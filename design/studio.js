@@ -212,7 +212,6 @@ const compact = matchMedia('(max-width:740px)'),
 let tasks,
   current,
   layout,
-  grouping,
   historyStack,
   folded,
   inspector,
@@ -227,7 +226,7 @@ function reset() {
   tasks = fixtures.map((t) => ({ ...t, notes: [], draft: '' }));
   current = 0;
   layout = rootLayout = workspaceSettings.layout();
-  grouping = 'Project';
+  perspectives.reset();
   folded = new Set();
   historyStack = [];
   inspector = '';
@@ -236,6 +235,7 @@ function reset() {
   appearance.reset();
   workspaceSettings.reset();
   render();
+  perspectives.sample();
 }
 function renderTree() {
   $('total').textContent = inbox().length || '';
@@ -246,25 +246,7 @@ function renderTree() {
         `<i class="dot ${online ? 'green' : 'sub'}" title="${name} · ${online ? 'connected' : 'offline'}"></i>`,
     )
     .join('');
-  $('groupLabel').textContent = grouping === 'Status' ? 'By status' : grouping + 's';
-  const key = (t) => (grouping === 'Status' ? status(t) : t[grouping.toLowerCase()]);
-  const groups = [...new Set(tasks.map(key))];
-  $('tree').innerHTML = groups
-    .map((g, i) => {
-      const closed = folded.has(g),
-        glyph = grouping === 'Host' ? 'server' : ['mountain', 'layers', 'cube'][i % 3];
-      const heading = `<span class="project-icon ${['accent', 'blue', 'green'][i % 3]}">${icon(glyph)}</span><span class="clip">${esc(g)}</span><span class="end">${icon(closed ? 'right' : 'down')}</span>`;
-      const rows = tasks
-        .map((t, j) =>
-          key(t) !== g
-            ? ''
-            : `<button data-act="task:${j}" class="task" aria-current="${current === j}" title="${esc(t.name)} · ${status(t)}"><span class="${status(t)}">${icon(status(t))}</span><span class="clip">${esc(t.name)}</span><time>${t.age}</time><small class="clip">${t.agent} · ${status(t) === 'Waiting' ? 'Needs you' : status(t)}${grouping === 'Host' ? '' : ' · ' + t.host}</small></button>`,
-        )
-        .join('');
-      return `<div class="group"><button class="row group-title" data-act="fold:${i}" aria-expanded="${!closed}">${heading}</button>${closed ? '' : rows}</div>`;
-    })
-    .join('');
-  $('tree').groups = groups;
+  perspectives.tree();
 }
 function renderBar() {
   const t = currentTask();
@@ -518,7 +500,6 @@ function renderPanes() {
 }
 function render() {
   taskTabs.prepare(currentTask());
-  renderTree();
   renderBar();
   renderPanes();
   renderInspector();
@@ -611,10 +592,11 @@ function act(action) {
   $('notice').textContent = '';
   if (a === 'nav') {
     if (drawer.matches) $('app').classList.toggle('open');
+    else if (perspectives.demo) $('app').classList.toggle('collapsed');
     else workspaceSettings.toggle('sidebar');
     return;
   }
-  $('app').classList.remove('open');
+  if (a !== 'fold' && a !== 'group') $('app').classList.remove('open');
   switch (a) {
     case 'reset':
       return reset();
@@ -676,16 +658,7 @@ function act(action) {
       return renderTree();
     }
     case 'group':
-      return modal(
-        'Group tasks',
-        ['Project', 'Host', 'Status']
-          .map((g, i) => option('groupBy:' + g, ['layers', 'server', 'inbox'][i], g, '', g === grouping))
-          .join(''),
-      );
-    case 'groupBy':
-      grouping = v;
-      folded.clear();
-      return renderTree();
+      return perspectives.menu();
     case 'inbox':
       return modal(
         'Inbox · oldest first',
@@ -796,7 +769,6 @@ function act(action) {
         t.decision = 'Opened for review';
         taskTabs.show('Changes');
       } else t.decision = 'Allowed once';
-      renderTree();
       renderBar();
       for (const tab of t.tabs) if (tab.panel && ['Work','Changes'].includes(tab.kind)) renderWork(tab);
       renderInspector();
@@ -849,7 +821,7 @@ function act(action) {
         option('looks', 'tune', 'Appearance', 'Design, palette and motion') +
           '<p>Workspace</p>' +
           option('guides', 'map', 'Guides & demos', 'Find a feature or try a workflow') +
-          option('group', 'tune', 'Group by ' + grouping.toLowerCase()) +
+          option('group', 'tune', 'Sidebar view', perspectives.label()) +
           option('split', 'Pair', 'Arrange panes', layout) +
           option('bindings', 'tune', 'Keyboard shortcuts', 'Import and export a profile') +
           '<a class="choice" href="../examples/keel.toml" download>' +

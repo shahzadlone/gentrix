@@ -37,6 +37,7 @@ Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The sh
 
 | Start here | Try this |
 | :--- | :--- |
+| [Compare navigation](http://localhost:8080/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
 | [One prompt, four harnesses](http://localhost:8080/delegates.html) | Press `Enter` once, then **Tile open tabs**. Write a finding in any child and watch it return to the parent. The lab reads the bullet list; you supply the reports. |
 | [Guided review](http://localhost:8080/presentation.html) | Start **Play tour**, interrupt with **Discuss**, take notes and return to the original thread. Voice depends on local browser support. |

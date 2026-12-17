@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="panes.css" />
     <link rel="stylesheet" href="bindings.css" />
     <link rel="stylesheet" href="launcher.css" />
+    <link rel="stylesheet" href="perspectives.css" />
     <link rel="icon" href="marks/weave.svg" />
     <script defer src="feature-data.js"></script>
     <script defer src="guide.js"></script>
@@ -36,6 +37,7 @@
     <script defer src="launcher.js"></script>
     <script defer src="targets.js"></script>
     <script defer src="delegation.js"></script>
+    <script defer src="perspectives.js"></script>
     <script defer src="studio.js"></script>
     <script defer src="migration.js"></script>
     <script defer src="bindings.js"></script>
@@ -54,6 +56,7 @@
       <button class="row guide-launch" aria-label="Open FAQ and demos" data-help="home"><b>?</b><span>Help</span></button>
       <button id="hideLab" class="icon" data-icon="close" aria-label="Hide design lab"></button>
     </nav>
+    <nav id="compareNav" aria-label="Navigation study" hidden></nav>
     <div id="app">
       <button id="scrim" data-act="nav" aria-label="Dismiss navigation"></button>
       <aside id="rail" aria-label="Task navigation">
@@ -82,7 +85,7 @@
         <div class="row section-label">
           <span id="groupLabel">Projects</span>
           <button class="help-dot" data-help="A04" aria-label="Help: Grouping tasks">?</button>
-          <button data-act="group" class="icon end" data-icon="tune" aria-label="Group tasks"></button>
+          <button data-act="group" class="icon end" data-icon="tune" aria-label="Choose sidebar view"></button>
         </div>
         <nav id="tree" aria-label="Tasks"></nav>
         <div class="rail-bottom">

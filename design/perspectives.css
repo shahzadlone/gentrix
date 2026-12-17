@@ -1,0 +1,68 @@
+#compareNav {
+  flex: none;
+  padding: 12px 20px 9px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#compareNav[hidden], #mixNav[hidden] { display: none; }
+.mode-strip { gap: 4px; }
+.mode-strip button, #tuneNav {
+  padding: 9px 12px;
+  border-radius: 9px;
+  color: var(--sub);
+  border: 1px solid transparent;
+  font-size: 13px;
+  gap: 7px;
+}
+.mode-strip button span { font: 11px var(--mono); color: var(--sub); }
+.mode-strip button[aria-pressed=true], .base-grid :checked + span {
+  background: var(--wash); color: var(--accent); border-color: var(--accent);
+}
+.mode-strip button[aria-pressed=true] span { color: inherit; }
+.mode-caption { grid-column: 1 / -1; color: var(--sub); padding-left: 4px; font-size: 12px; }
+#saveNav { min-width: 118px; }
+#saveNav:disabled { background: var(--wash); color: var(--accent); opacity: 1; }
+#tree .group-title .end { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); }
+#tree .task .identity { display: block; width: 16px; height: 16px; }
+#tree[data-view=agents] .task time { color: var(--text); }
+#tree[data-view=sessions] .task .clip:not(small) { font: 12px var(--mono); }
+#tree.brief .task small { display: none; }
+#mixNav { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.base-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+.base-grid label { position: relative; }
+.base-grid input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.base-grid span, #mixNav > label { cursor: pointer; display: flex; align-items: center; padding: 10px; gap: 8px; }
+.base-grid span { border: 1px solid var(--line); border-radius: 9px; }
+.base-grid input:focus-visible + span { outline: 2px solid var(--ink); }
+#mixNav input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+.nav-links { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.nav-links a { color: var(--accent); }
+@media (min-width: 901px) {
+  #compareNav:not([hidden]) ~ #app:not(.collapsed) { grid-template-columns: clamp(265px,22vw,315px) minmax(0,1fr); }
+}
+@media (max-width: 980px) {
+  .mode-strip button { padding-inline: 9px; }
+  .mode-strip .glyph { display: none; }
+}
+@media (max-width: 900px) {
+  #compareNav:not([hidden]) ~ #app { position: relative; }
+  #compareNav:not([hidden]) ~ #app.open :is(#scrim,#rail) { position: absolute; }
+}
+@media (max-width: 740px) {
+  #compareNav { padding: 7px; gap: 5px; grid-template-columns: 1fr; }
+  .mode-strip { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 2px; }
+  .mode-strip button { flex-direction: column; padding: 5px 0; font-size: clamp(10px,3vw,13px); gap: 3px; }
+  .mode-commands { grid-row: 3; justify-content: space-between; }
+  #compareNav .mode-commands button { font-size: 12px; min-height: 28px; padding-block: 4px; }
+  .mode-caption { font-size: 11px; line-height: 1.3; }
+  #compareNav:not([hidden]) ~ #app #rail { padding: 0 10px; width: min(312px,94vw); }
+  #compareNav:not([hidden]) ~ #app .primary-nav { display: flex; padding: 0 0 4px; }
+  #compareNav:not([hidden]) ~ #app .primary-nav .nav-item { width: auto; padding: 5px; font-size: 12px; gap: 4px; }
+  #compareNav:not([hidden]) ~ #app #rail kbd { display: none; }
+  #compareNav:not([hidden]) ~ #app .rail-bottom { display: flex; padding: 6px 0; }
+  #compareNav:not([hidden]) ~ #app .rail-bottom .nav-item { padding: 4px; font-size: 11px; gap: 4px; width: auto; }
+  #compareNav:not([hidden]) ~ #app .rail-bottom .end { display: none; }
+}

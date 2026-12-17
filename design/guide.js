@@ -4,7 +4,7 @@ const helpButton = (id, related = []) => `<button type="button" class="help-dot"
 const fieldGuide = (() => {
   const topics = { A: 'Getting started', B: 'Terminal & layout', C: 'Agents & attention', D: 'Code & browser', E: 'Remote & devices', F: 'Automation', G: 'Reliability', K: 'Gentrix workflows' };
   const targets = {
-    nav:'B03', new:'A03', find:'A06', inbox:'C02', task:'C01', fold:'A04', group:'A04', groupBy:'A04',
+    nav:'B03', new:'A03', find:'A06', inbox:'C02', task:'C01', fold:'A04', group:'A04',
     layout:'B02', arrange:'B02', zoom:'B02', machines:'E01', machine:'E01', settings:'G04', looks:'B07',
     changes:'D08', file:'D04', inspect:'C01', activity:'C08', more:'A08', service:'E08', recovery:'K02',
     allow:'C09', deny:'C09', undo:'C09', context:'C06', insert:'C06', back:'K01', cursor:'B07', cmd:'B01',
@@ -16,7 +16,7 @@ const fieldGuide = (() => {
     B03: ['Make the workspace yours', 'Customize → Workspace → Opening tab sets the tool for your next launch or new task. Layouts are optional. Logos lets you change Weave or download the motion kit. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
     B07: ['Try a theme or the cursor', 'Choose an effect under Customize → Background, then visit Themes to recolor it. Your effect stays selected as you compare colors. Under Panels, choose Expressive for a trailing cursor, Subtle for fades or Still for no animation. System reduced motion wins. Try cursor in Terminal never submits a command.'],
     B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review each shortcut, opening tab and appearance section before applying. No imported commands run.'],
-    A04: ['Organize the sidebar', 'Select the sliders beside Projects to group by project, host or status. Roomy keeps the agent, state and machine visible. For larger project trees choose Customize → Panels → Compact. Regrouping does not relocate work.'],
+    A04: ['Organize the sidebar', 'Use the sliders above the tree to switch between Projects, Sessions, Tasks, Agents and Custom. Compare A–E opens the same sample work in all five views. Tune E to group by project, session, status or machine and bring requests to the top. Make default remembers your choice in this browser. No work moves.'],
     B02: ['Arrange this workspace', 'Use Split beside + to preview positions and see your shortcuts. Choose a position first, then a tool inside it. Terminal contains Plain shell and harnesses. Esc cancels. Drag a divider or double-click to balance. Window floats a tool; drag its bar or corner, then Dock. Phones use tabs.'],
     C10: ['Try a child session', 'In a harness, choose Delegate. Choose a child harness and describe the task. Open beside or in a new tab. Jump back using the parent link. The study transfers only your note, not files or account permissions.'],
     C14: ['Try one prompt', 'In a notebook, choose Delegate → One prompt · multiple harnesses. Press Enter once. Open any child, type a finding and press Enter to return it. Tile open tabs to compare. This offline study uses a bulleted list and your own reports; no model runs.'],

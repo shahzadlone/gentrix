@@ -70,6 +70,7 @@ const taskTabs = (() => {
     $('tabCount').textContent = tasks.reduce((total, task) => total + (task.tabs?.length || 0), 0);
     strip.querySelector('[aria-pressed=true]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     paneWorkspace.mark();
+    renderTree();
   }
   function activate(tab, task = currentTask()) {
     const switching = task !== currentTask();
