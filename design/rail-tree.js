@@ -21,10 +21,12 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
     const status = !host.online ? 'Offline' : host.local ? 'Local' : 'Remote';
     const rows = host.spaces.map(space => {
       const last = space.last.last;
-      const tabs = `${space.tabs.length} tab${space.tabs.length === 1 ? '' : 's'}`;
+      const open = space.tabs.filter(t => !t.shelved).length;
+      const parked = space.tabs.length - open;
+      const tabs = `${open} tab${open === 1 ? '' : 's'}${parked ? ` · ${parked} parked` : ''}`;
       return `<button data-open="${last.id}" aria-current="${current && space === state.active.tab.space}" ${host.online ? '' : 'disabled'}
         aria-label="${space.name} · ${space.branch} · ${tabs} · ${host.name}" title="${space.name} · ${space.branch} · ${tabs} · Last tab: ${last.tab.name}">
-        ${map(last)}<strong>${space.name}</strong><small class="rail-branch">${space.branch}</small><span class="rail-tabs">${space.tabs.length}</span></button>`;
+        ${last.tab.empty ? icon('folder') : map(last)}<strong>${space.name}</strong><small class="rail-branch">${space.branch}</small><span class="rail-tabs">${open}${parked ? ` +${parked}` : ''}</span></button>`;
     }).join('');
     return `<div class="rail-host${current ? ' rail-trail' : ''}">
       <button data-host="${index}" aria-expanded="${!host.folded}">${icon('arrow')}${host.name}

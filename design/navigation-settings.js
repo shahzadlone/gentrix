@@ -94,7 +94,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     launcher: ['Open a tool', 'Choose a new tab or place a split beside the active pane. Terminal includes a plain shell and installed harness examples.'],
     spaces: ['Spaces & machines', 'Each miniature shows that space’s last tab and pane. Pick a space to resume it. Fold a machine without stopping work, or open Machines to inspect its route.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
-    'space-tabs': ['Tabs, Projects & Focus', 'Each tab remembers its splits. Hold a header to move a pane or click its grip to arrange. Projects opens search and Gather. Focus switches to a separate desk. Change tab styles in Customize navigation.'],
+    'space-tabs': ['Tabs, Projects & Focus', '× parks the entire layout. Undo or open Parked to bring it back. Drag a tab to a space to preview a move. Drag a pane header to rearrange splits.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both choices. Open Profile to review or download the same choices in gentrix.toml.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
     gather: ['Temporary review', 'This view never accepts input for an agent. Presets replace the selection across projects. Choose toggles individuals. Release returns to your desk; Add to Focus keeps the selection.'],
@@ -123,8 +123,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     'space-tabs': [
       'What does the filled cell mean?',
       'Mini maps and Detailed maps both show the real layout and the last active pane. Detailed maps also show tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
-      'Try a rearrangement',
-      'Drag a divider, or hold a pane header and drop on an edge. Drop in the center to swap. Projects searches across spaces; Focus has a separate arrangement and never changes these maps.',
+      'What stays running?',
+      'Closing a view keeps its drafts and sessions on the shelf. Restore from Parked, All tabs or the agent row. The study retains work until reload. Moving a tab on the same host changes its location, not its checkout. Use Focus across hosts; Machines → Bay handoff shows a separate cold transfer.',
     ],
     'navigation-settings': [
       'When does my choice take effect?',

@@ -52,6 +52,7 @@
   const workers = [];
   function prepare(space, tab, parent) {
     tab.space = space;
+    tab.checkout = space;
     tab.panes = tab.items.map(item => makePane(tab,item,parent));
     tab.last = tab.panes[0];
   }
@@ -118,6 +119,9 @@
   const indexes = createIndexes({hosts, workers, icon, mark, flag, source, hostOf, map, dialog, visit, gather});
   const mail = createPeerMail({workers,hostOf,source,mark,icon,visit,render,dialog});
   const checkout = createCheckout({root:$('checkout'), icon});
+  const crew = createPromptCrew({dialog,newTab,visit,render,mark,flag,hostOf,workers,focus,gather});
+  const bay = () => openBayHandoff({dialog,icon,devices});
+  const deskTabs = createDeskTabs({hosts,panes,visit,dialog,icon,map,mark,flag,focus,checkout,mail,bay,landing,current:() => active,crew});
   $('filesButton').onclick = () => checkout.toggle('files');
   $('changesButton').onclick = () => checkout.toggle('changes');
   const browserLab = createBrowserLab({privateView:true,
@@ -139,8 +143,8 @@
     }
   }
   function browserPane(p, node) {
-    const {space} = p.tab;
-    const work = p.tab.panes.find(q => q.state) || space.tabs.flatMap(t=>t.panes).find(q => q.state) || p;
+    const space = p.tab.checkout;
+    const work = p.work ||= p.tab.panes.find(q => q.state) || space.tabs.filter(t=>t.checkout === space).flatMap(t=>t.panes).find(q => q.state) || p;
     const task = {name:work.name, host:space.host.name, branch:space.branch, work, notes:work.evidence ||= []};
     node.classList.add('trailBrowser');
     p.panel = document.createElement('div');
@@ -176,12 +180,22 @@
       e.preventDefault();
       const line = input.value.trim();
       if (!line) return;
-      p[log] = line === 'clear' ? '' : p[log] + '\n$ ' + line + '\n' + runLine(line, p.tab.space) + '\n';
+      p[log] = line === 'clear' ? '' : p[log] + '\n$ ' + line + '\n' + runLine(line, p.tab.checkout) + '\n';
       pre.textContent = p[log];
       pre.scrollTop = pre.scrollHeight;
       input.value = p.line = '';
     };
     return node;
+  }
+  // An empty space has a navigation destination, not a running session.
+  function landing(space) {
+    if (!space.landing) {
+      const tab = {space,checkout:space,empty:true,name:'No open tabs',panes:[]};
+      tab.last = {id:++serial,tab,name:space.name};
+      panes.set(tab.last.id,tab.last);
+      space.landing = tab;
+    }
+    return space.landing;
   }
   function newTab(space, name, items) {
     let title = name;
@@ -204,21 +218,14 @@
         visit(origin,false);
         if (fromFocus) openFocus();
         resume?.();
-      } else visit(space.tabs[0].last,false);
+      } else visit(tab.space.last.last,false);
       resume = null;
     }
-    p.web = browserLinks.create(url, label, back, () => {
-      p.web.dispose();
-      space.tabs.splice(space.tabs.indexOf(tab),1);
-      panes.delete(p.id);
-      for (let i=previous.length-1; i>=0; i--) if (previous[i] === p) previous.splice(i,1);
-      space.last = space.tabs[0];
-      back();
-    });
+    p.web = browserLinks.create(url, label, back, () => deskTabs.park(tab,back));
     p.web.mount($('desk'));
     visit(p);
   });
-  let trail;
+  let trail, trailAgent;
   function openTrail() {
     if (!trail) {
       const host = hosts[1];
@@ -230,6 +237,7 @@
       trail.last = tab;
       const [shell, work, browser] = tab.panes;
       work.trail = true;
+      trailAgent = work;
       engine.insert(tab,browser.id,shell.id,'bottom');
       newTab(trail,'Build',[['Shell','Build output','','$ pnpm build\n✓ 3 bundles ready'],['Shell','Layout tests','','$ pnpm test layouts\n✓ 42 checks passed']]);
       host.spaces.unshift(trail);
@@ -238,14 +246,14 @@
     visit(trail.last.last);
     if (document.activeElement.matches('textarea')) document.activeElement.blur();
   }
-  function fixture(kind) {
+  function fixture(kind, binding) {
     if (kind === 'Browser') return ['Browser','Browser',''];
-    if (kind === 'Shell') return ['Shell','Terminal','','$ pwd\n/work/' + (active.tab.space.project || active.tab.space.name).toLowerCase()];
+    if (kind === 'Shell') return ['Shell','Terminal','','$ pwd\n' + runLine('pwd', binding)];
     return [kind,kind+' session','Ready','What should we work on?', 'Write a local note or message another session. No model is connected.'];
   }
   function create(kind, side) {
     if (!hostOf(active).online) return devices();
-    const item = fixture(kind);
+    const item = fixture(kind, side === 'tab' ? active.tab.space : active.tab.checkout);
     if (side === 'tab') return visit(newTab(active.tab.space, item[1], [item]).last);
     const tab = active.tab;
     const p = makePane(tab,item);
@@ -261,7 +269,8 @@
     const agent = typeof startup === 'string' && startup.startsWith('agent:') && startup.slice(6);
     const kind = startup === 'Preview' ? 'Browser' : startup === 'Work' ? 'Gents' : harnessMarks.has(agent) ? agent : 'Shell';
     const space = {name:esc(name),project:active.tab.space.project,branch:active.tab.space.branch,host,tabs:[]};
-    space.last = newTab(space,fixture(kind)[1],[fixture(kind)]);
+    const first = fixture(kind,space);
+    space.last = newTab(space,first[1],[first]);
     host.spaces.push(space);
     visit(space.last.last);
     if (startup === 'Changes') checkout.show('changes');
@@ -286,14 +295,16 @@
   }
   function updateNavigation() {
     const {space} = active.tab;
-    checkout.render((current() || active).tab.space);
+    const binding = (current() || active).tab.checkout;
+    checkout.render(binding);
+    deskTabs.render(active,inFocus);
     $('tabTools').hidden = inFocus;
-    $('splitTool').disabled = !!active.web;
+    $('splitTool').disabled = !!active.web || !!active.tab.empty;
     $('help').dataset.guide = inFocus ? 'focus' : 'space-tabs';
     const count = focus.tab.panes.length;
     $('focus').setAttribute('aria-pressed', inFocus);
     $('focus').querySelector('span').textContent = inFocus ? 'Exit Focus' : `Focus${count ? ' · ' + count : ''}`;
-    $('path').innerHTML = inFocus ? `${icon('aim')}<strong>Focus</strong>` : `${space.host.name}${icon('arrow')}<strong>${space.name}</strong>`;
+    $('path').innerHTML = inFocus ? `${icon('aim')}<strong>Focus</strong>` : `${space.host.name}${icon('arrow')}<strong>${space.name}</strong>${binding !== space ? `<small>Files · ${binding.name}</small>` : ''}`;
     $('return').hidden = inFocus || !previous.length;
     $('return').title = previous.length ? `Back to ${source(previous.at(-1))}` : '';
     indexes.render({active, tabs:preferences.tabs, focus:inFocus});
@@ -301,7 +312,7 @@
       $('tabs').innerHTML = `<div class="focusTools"><span>${count} linked · ${focus.tab.panes.filter(p => p.writer === 'focus').length} editing here</span><button data-pick-agent>+ Add agent</button>${count ? '<button data-clear-focus>Clear Focus</button>' : ''}</div>`;
     }
     const p = current();
-    $('status').textContent = p ? `${source(p)} · ${position(p)} · ${p.name}` : 'Focus · No agents added';
+    $('status').textContent = p?.tab.empty ? `${space.name} · No open tabs` : p ? `${source(p)} · ${position(p)} · ${p.name}` : 'Focus · No agents added';
   }
   function surface(p, view) {
     const reviewing = view === 'review', original = view === 'home';
@@ -352,8 +363,8 @@
       const changes = thread.querySelector('[data-trail-changes]');
       changes.disabled = reviewing;
       changes.onclick = () => checkout.show('changes');
-      if (canType) thread.insertAdjacentHTML('beforeend','<div class="advanced"><button data-delegate>＋ Delegate</button><a href="presentation.html">Present →</a></div>');
     }
+    if (canType && p.kind === 'Gents') thread.insertAdjacentHTML('beforeend','<div class="advanced"><button data-delegate>＋ Delegate</button><a href="presentation.html">Present →</a></div>');
     attachNotes(p,thread);
     for (const text of p.notes) {
       const note = document.createElement('p');
@@ -361,6 +372,7 @@
       note.textContent = text;
       thread.append(note);
     }
+    crew.mount(p,thread,canType);
     if (reviewing) {
       node.insertAdjacentHTML('beforeend', `<button class="jump" data-open="${p.id}">Go to original · ${position(p)} ↗</button>`);
     } else if (canType) {
@@ -371,12 +383,12 @@
         shell.type = 'button';
         shell.textContent = 'Shell';
         shell.title = 'Pause this study harness · Ctrl+C with no selection';
-        shell.onclick = () => {
+        shell.onclick = () => deskTabs.pause(p, () => {
           p.atShell = true;
           p.shellLog ||= '$ ' + p.kind + '\n^C\nHarness paused · Resume to return to the same draft.\n';
           render(p);
           paneNode(p).querySelector('input').focus();
-        };
+        });
         input.after(shell);
         input.onkeydown = e => {
           if (e.ctrlKey && e.key.toLowerCase() === 'c' && !e.isComposing && input.selectionStart === input.selectionEnd && !getSelection().toString()) {
@@ -408,6 +420,7 @@
     if (inFocus) focus.tab.last = p;
     else {
       active = p;
+      p.tab.shelved = false;
       p.tab.last = p;
       p.tab.space.last = p.tab;
     }
@@ -447,7 +460,12 @@
     if (web) { updateNavigation(); return; }
     if (empty) {
       engine.render(key, []);
-      $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
+      if (inFocus) {
+        $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
+      } else {
+        const kept = key.space.tabs.length;
+        $('emptyFocus').innerHTML = `<div>${icon('tiles')}<h2>No open tabs</h2><p>${kept ? 'Your layouts are on the shelf.' : 'This space is empty.'} No shell was started.</p>${kept ? '<button data-reopen>Show parked tabs</button>' : ''}<button data-start-tab>＋ New tab</button></div>`;
+      }
     } else {
       engine.render(key,key.panes.map(p => surface(p,view)));
       for (const p of key.panes) {
@@ -464,7 +482,8 @@
   }
   function visit(p, remember = true) {
     if (!hostOf(p).online) return devices();
-    if (remember && active !== p) previous.push(active);
+    if (p.tab.empty && p.tab.space.last !== p.tab) p = p.tab.space.last.last;
+    if (remember && active !== p && !active.tab.empty) previous.push(active);
     sideOpen(false);
     inFocus = false;
     rail.reveal(p);
@@ -718,14 +737,12 @@
     if ('devices' in data) devices();
     if ('pickAgent' in data) focus.picker(workers);
     if ('clearFocus' in data) focus.clear();
-    if ('delegate' in data) {
-      dialog('Delegate a review', '<div class="launchChoices">'+['Codex','Pi','Claude Code','Gemini CLI'].map(kind=>'<button data-worker="'+kind+'">'+mark({state:true,kind})+kind+'</button>').join('')+'</div><p>Open a child review in this space. No model runs.</p>', 'agent-views');
-    }
-    if (data.worker) {
-      $('modal').close();
-      const child = newTab(current().tab.space,data.worker+' review',[[data.worker,'Review trail hero','Working','Check mobile readability.','Reviewing the trail page example.']]).last;
-      child.parent = current();
-      visit(child);
+    if ('delegate' in data) crew.open(current());
+    if ('startTab' in data) $('newTool').click();
+    if ('reopen' in data) {
+      active.tab.space.showShelf = true;
+      deskTabs.render(active,false);
+      $('tabShelf').querySelector('button').focus();
     }
     if (data.open) {
       if (review.open) review.close();
@@ -748,6 +765,17 @@
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
     if (kind === 'workspace') openTrail();
+    if (kind === 'crew') {
+      openTrail();
+      visit(trailAgent);
+      crew.open(trailAgent);
+    }
+    if (kind === 'bay') bay();
+    if (kind === 'shelf') {
+      openTrail();
+      active.tab.space.showShelf = true;
+      deskTabs.park(active.tab);
+    }
     if (kind === 'files' || kind === 'changes') checkout.show(kind);
     if (kind === 'messages') mail.demo();
     if (kind === 'projects') $('browseProjects').click();
@@ -762,7 +790,7 @@
     }
     if (kind === 'gather') gather();
     if (kind === 'focus') focus.add([gents,linux,workers.find(p => p.kind === 'Claude Code')]);
-    if (kind === 'arrange') visit(studio.tabs[1].last);
+    if (kind === 'arrange') visit(linux);
     if (kind === 'machines') {
       devices();
       $('machineBook').querySelector('[data-view="map"]').click();

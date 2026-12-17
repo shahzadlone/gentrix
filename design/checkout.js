@@ -387,9 +387,7 @@ test('identifies the host', () => {
     remember();
     space = next;
     online = space?.host.online;
-    const key = space && JSON.stringify([space.host.name, space.name, space.branch]);
-    if (space && !states.has(key)) states.set(key, initial(space));
-    state = states.get(key);
+    state = space && forSpace(space);
     if (state && !online) state.review = false;
     paint();
   }
@@ -562,5 +560,14 @@ test('identifies the host', () => {
       else if (!right && e.target.parentElement !== list) e.target.parentElement.previousElementSibling.focus();
     }
   });
-  return {render, toggle, show};
+  function forSpace(s) {
+    if (!states.has(s)) states.set(s, initial(s));
+    return states.get(s);
+  }
+  function inspect(s) {
+    const {files, draft} = forSpace(s);
+    const dirty = files.filter(f => sides(f).length).length;
+    return [dirty && `${dirty} uncommitted file${dirty === 1 ? '' : 's'}`, draft && 'Unsent commit message'].filter(Boolean).join(' · ');
+  }
+  return {render, toggle, show, inspect, hasDraft: () => [...states.values()].some(s => s.draft)};
 }

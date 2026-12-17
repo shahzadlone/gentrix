@@ -49,7 +49,7 @@ const machineBook = (() => {
           <small id="machineMode" role="status"></small></div>
         <div class="book-choice"><small id="nextLabel"></small><div id="machineTarget" role="group" aria-labelledby="nextLabel"></div></div>
       </div>
-      <small class="book-note">Offline study · Example routes only. Nothing connects or runs. Disconnecting affects only that machine’s views.</small>
+      <small class="book-note">Offline study · routes are examples. Disconnect pauses views, not sessions.<button data-bay-tour>Bay handoff demo →</button></small>
     </div>`, 'machines');
     const root = document.getElementById('machineBook');
     const search = root.querySelector('#machineSearch');

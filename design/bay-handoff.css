@@ -1,0 +1,156 @@
+#modal:has(#bayHandoff) {
+  width: min(1088px, 96vw);
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 16px);
+  padding: 0;
+  box-shadow: 0 28px 110px #000b;
+  scrollbar-width: thin;
+  scroll-padding-block: 65px 18px;
+}
+#modal:has(#bayHandoff)::backdrop { background: #0009; backdrop-filter: blur(5px); }
+#modal:has(#bayHandoff) > header { position: sticky; top: 0; z-index: 2; background: var(--panel); min-height: 60px; padding: 0 16px 0 22px; }
+#bayHandoff {
+  --bay-edge: color-mix(in srgb, var(--accent) 36%, var(--line));
+  --bay-tone: color-mix(in srgb, var(--panel) 48%, var(--base));
+  padding: 0 20px 10px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#bayHandoff :is(.bay-route, .bay-host, .bay-bridge, .bay-bridge span, .bay-bar, .bay-bar code, .bay-line, .bay-file small, .bay-plot, .bay-actions, .bay-foot) { display: flex; align-items: center; gap: 9px; }
+#bayHandoff code { font: 12px/1.6 var(--mono); }
+#bayHandoff .glyph { width: 17px; height: 17px; flex: none; object-fit: contain; }
+#bayHandoff img[src$='/pi.svg'] { filter: invert(1); }
+#bayHandoff button { min-height: 32px; justify-content: center; }
+#bayHandoff .bay-route {
+  background: radial-gradient(circle, #ffffff15 .75px, transparent 1px) center / 13px 13px,
+    linear-gradient(110deg, var(--wash), transparent 52%), var(--base);
+  padding: 14px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  gap: 15px;
+}
+#bayHandoff .bay-host { gap: 14px; min-width: 150px; color: var(--sub); }
+#bayHandoff .bay-host:last-child { flex-direction: row-reverse; text-align: right; }
+#bayHandoff .bay-host .glyph { width: 44px; height: 44px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+#bayHandoff .bay-host strong { font: 500 21px/1.15 var(--display); letter-spacing: -.025em; }
+#bayHandoff .bay-host small { margin-top: 2px; font: 12px/1.45 var(--mono); }
+#bayHandoff .bay-owner { color: var(--ink); }
+#bayHandoff .bay-owner .glyph { color: var(--accent); background: var(--wash); border-color: var(--bay-edge); box-shadow: 0 0 36px var(--wash); }
+#bayHandoff .bay-owner small, #bayHandoff .bay-bridge { color: var(--accent); }
+#bayHandoff .bay-bridge { flex: 1; min-width: 0; }
+#bayHandoff .bay-bridge i { flex: 1; height: 1px; background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 10px); opacity: .6; }
+#bayHandoff .bay-bridge i:last-child::after { content: ''; display: block; width: 7px; height: 7px; border: solid currentColor; border-width: 1px 1px 0 0; transform: translateY(-50%) rotate(45deg); margin-left: auto; }
+#bayHandoff .bay-bridge span { padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; font: 12px var(--mono); }
+#bayHandoff .bay-fault { color: var(--amber); }
+#bayHandoff:is([data-phase=restored], [data-phase=open], [data-phase=running]) .bay-route { background-position: center, right; background-image: radial-gradient(circle, #ffffff15 .75px, transparent 1px), linear-gradient(250deg, var(--wash), transparent 52%); }
+
+#bayHandoff .bay-grid { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(346px, 1fr); gap: 14px; margin-top: 14px; }
+#bayWorkspace, #bayPanel { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); min-width: 0; background: var(--bay-tone); }
+#bayHandoff .bay-desk { display: flex; flex-direction: column; flex: 1; }
+#bayHandoff .bay-bar { padding: 12px 16px; }
+#bayHandoff .bay-bar strong { font: 500 18px var(--display); }
+#bayHandoff .bay-bar > .glyph, #bayHandoff .bay-tree span, #bayHandoff .bay-turn b:last-of-type, #bayHandoff .bay-console b { color: var(--accent); }
+#bayHandoff .bay-bar code { color: var(--sub); gap: 4px; margin-left: 5px; }
+#bayHandoff .bay-bar code svg { width: 14px; height: 14px; }
+#bayHandoff :is(.bay-bar, .bay-line) small { margin-left: auto; text-align: right; }
+#bayHandoff :is(.bay-files, .bay-console, .bay-history) { border-top: 1px solid var(--line); }
+#bayHandoff .bay-files { display: grid; grid-template-columns: 34% minmax(0, 1fr); }
+#bayHandoff .bay-tree { padding: 10px 9px; border-right: 1px solid var(--line); }
+#bayHandoff .bay-tree small { margin: 0 0 6px 7px; }
+#bayHandoff .bay-tree button { font: 12px/1.35 var(--mono); justify-content: start; padding: 5px 7px; min-height: 27px; gap: 8px; width: 100%; }
+#bayHandoff :is(.bay-tree, .bay-line) [aria-pressed=true] { background: var(--wash); color: var(--accent); }
+#bayHandoff .bay-tree button:last-child span, #bayHandoff .bay-file:has(textarea) small span { color: var(--amber); }
+#bayHandoff .bay-file { padding: 10px 16px; min-width: 0; display: flex; flex-direction: column; }
+#bayHandoff .bay-file small { gap: 6px; color: var(--ink); }
+#bayHandoff .bay-file small span { margin-left: auto; font-size: 11px; color: var(--sub); }
+#bayHandoff .bay-file code { white-space: pre-wrap; margin-top: 12px; max-height: 103px; overflow: auto; }
+#bayHandoff .bay-file del, #bayHandoff .bay-file ins { color: #f1a3a3; display: block; text-decoration: none; background: #ec626216; padding-left: 5px; }
+#bayHandoff .bay-file ins { background: var(--wash); color: var(--accent); }
+#bayHandoff textarea { width: 100%; margin-top: 9px; color: inherit; background: var(--base); border: 1px solid var(--line); border-radius: 7px; font: 12px/1.55 var(--mono); padding: 9px; }
+#bayHandoff textarea:focus { border-color: var(--accent); }
+#bayHandoff .bay-plot { flex: 1; flex-wrap: wrap; align-content: center; gap: 4px; margin-top: 8px; color: var(--accent); font: 12px var(--mono); }
+#bayHandoff .bay-plot strong { margin-left: auto; font: 500 18px var(--display); }
+#bayHandoff .bay-plot svg { width: 100%; height: 68px; stroke-width: 2; }
+#bayHandoff .bay-console { background: var(--base); padding: 12px 16px; }
+#bayHandoff .bay-console > code { display: block; margin-top: 7px; }
+#bayHandoff .bay-console span { color: var(--sub); margin-left: 12px; }
+#bayHandoff .bay-history { padding: 10px 16px 15px; flex: 1; }
+#bayHandoff .bay-history .bay-line { gap: 4px; }
+#bayHandoff .bay-history button { gap: 6px; padding: 5px 9px; }
+#bayHandoff .bay-turn { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; line-height: 1.5; margin-top: 10px; }
+#bayHandoff .bay-turn b { font: 12px/1.65 var(--mono); color: var(--sub); }
+
+#bayPanel { padding: 20px 22px; background: linear-gradient(150deg, var(--wash), transparent 38%), var(--bay-tone); }
+#bayHandoff .bay-step { color: var(--accent); text-transform: uppercase; letter-spacing: .09em; font: 11px/1.45 var(--mono); }
+#bayPanel h3 { font: 500 27px/1.08 var(--display); letter-spacing: -.025em; margin: 8px 0; outline: none; }
+#bayPanel p { font-size: 13px; color: color-mix(in srgb, var(--ink) 78%, var(--sub)); line-height: 1.52; margin: 0; }
+#bayHandoff .bay-list { margin-block: 14px; }
+#bayHandoff .bay-item { display: flex; gap: 11px; border-top: 1px solid var(--line); padding-block: 9px; }
+#bayHandoff .bay-item .glyph { color: var(--accent); margin-top: 2px; }
+#bayHandoff .bay-item small { margin-top: 2px; }
+#bayHandoff .bay-item code { display: block; font-size: 11px; }
+#bayHandoff details { color: var(--sub); font-size: 12px; }
+#bayHandoff summary { cursor: pointer; padding-block: 5px; }
+#bayHandoff summary svg { vertical-align: middle; margin-right: 4px; }
+#bayHandoff summary:hover { color: var(--ink); }
+#bayHandoff details small { padding: 6px 0; }
+#bayHandoff .bay-actions { margin-top: auto; justify-content: flex-end; flex-wrap: wrap; }
+#bayHandoff .bay-actions button { padding: 10px 12px; font-size: 13px; font-weight: 550; }
+#bayHandoff .bay-actions .bay-next, #bayHandoff .bay-actions .bay-confirm { color: var(--panel); background: var(--accent); }
+#bayHandoff .bay-actions .bay-confirm { order: -1; margin-right: auto; background: var(--amber); color: #16100a; }
+#bayHandoff .bay-actions button:is(.bay-next, .bay-confirm):hover { filter: brightness(1.12); box-shadow: 0 0 22px var(--wash); }
+#bayHandoff .bay-actions button:is(.bay-next, .bay-confirm):focus-visible { outline-color: var(--panel); outline-offset: -4px; }
+#bayHandoff .bay-foot { padding-top: 9px; color: var(--sub); font-size: 12px; flex-wrap: wrap; gap: 4px; }
+#bayHandoff .bay-foot small { margin-right: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  #bayHandoff:is([data-phase=retired], [data-phase=verified], [data-phase=open]) .bay-bridge i { animation: bay-route .8s linear; }
+  #bayPanel h3 { animation: bay-arrive .18s ease-out; }
+  @keyframes bay-route { to { background-position-x: 60px; } }
+  @keyframes bay-arrive { from { transform: translateY(3px); opacity: .5; } }
+}
+@media (max-width: 990px) {
+  #bayHandoff { padding-inline: 12px; }
+  #bayPanel { padding: 16px; }
+  #bayHandoff .bay-grid { gap: 10px; grid-template-columns: minmax(0, 1.25fr) minmax(326px, 1fr); }
+  #bayHandoff .bay-files { grid-template-columns: 150px minmax(0, 1fr); }
+  #bayHandoff .bay-file { padding-inline: 11px; }
+  #bayHandoff .bay-bar { flex-wrap: wrap; gap: 6px; }
+  #bayHandoff .bay-actions button { padding-inline: 9px; }
+}
+@media (max-width: 820px) {
+  #modal:has(#bayHandoff) { width: min(620px, 97vw); }
+  #modal:has(#bayHandoff) > header { min-height: 50px; padding-inline: 14px 8px; }
+  #modal:has(#bayHandoff) h2 { font-size: 21px; }
+  #bayHandoff .bay-grid { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+  #bayHandoff .bay-route { padding: 10px; gap: 6px; }
+  #bayHandoff .bay-host { min-width: 0; gap: 8px; }
+  #bayHandoff .bay-host strong { font-size: 18px; }
+  #bayHandoff .bay-host .glyph { width: 36px; height: 36px; padding: 7px; }
+  #bayPanel h3 { font-size: 24px; }
+  #bayHandoff .bay-list { margin-block: 10px; }
+  #bayHandoff .bay-item { padding-block: 7px; }
+  #bayHandoff .bay-foot small { width: 100%; }
+}
+@media (max-width: 525px) {
+  #bayHandoff { padding-inline: 8px; }
+  #bayHandoff .bay-route { gap: 3px; }
+  #bayHandoff .bay-host .glyph, #bayHandoff .bay-bridge span .glyph { display: none; }
+  #bayHandoff .bay-host small, #bayHandoff .bay-bridge span { font-size: 10px; }
+  #bayHandoff .bay-bridge span { padding: 4px 5px; text-align: center; }
+  #bayHandoff .bay-bridge { gap: 4px; }
+  #bayHandoff .bay-bar, #bayHandoff .bay-history, #bayHandoff .bay-console { padding-inline: 10px; }
+  #bayHandoff .bay-files { grid-template-columns: 126px minmax(0, 1fr); }
+  #bayHandoff .bay-tree { padding-inline: 4px; }
+  #bayHandoff .bay-tree button { font-size: 11px; padding-inline: 3px; gap: 5px; min-height: 32px; }
+  #bayHandoff .bay-file small { flex-wrap: wrap; font-size: 11px; gap: 2px; }
+  #bayHandoff .bay-file small .glyph { display: none; }
+  #bayHandoff .bay-file { padding: 9px; }
+  #bayHandoff .bay-line { flex-wrap: wrap; gap: 5px; }
+  #bayHandoff .bay-line small { font-size: 11px; }
+  #bayHandoff .bay-history button { padding-inline: 6px; }
+  #bayHandoff .bay-turn { gap: 6px 10px; }
+  #bayHandoff .bay-console span { margin-left: 2px; }
+  #bayHandoff .bay-actions { gap: 5px; }
+  #bayHandoff .bay-actions button { font-size: 12px; padding: 10px 8px; }
+}

@@ -272,5 +272,11 @@ function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dia
     compose(from, from.writer, null, workers.find(p => p.kind === 'Pi' && !p.parent));
   }
 
-  return {mount, refresh, demo};
+  function hasDraft(p) {
+    for (const [key, draft] of drafts) {
+      if (draft.text && (!p || key === p || key.to === p || (key === example && p === workers[0]))) return true;
+    }
+    return false;
+  }
+  return {mount, refresh, demo, hasDraft};
 }

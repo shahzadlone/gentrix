@@ -31,12 +31,12 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4"><strong>Quick look · 0:23 · MP4</strong></a> &nbsp; / &nbsp;
-  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-tour.mp4"><strong>Full walkthrough · 1:24 · MP4</strong></a> &nbsp; / &nbsp;
+  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4"><strong>Quick look · 0:28 · MP4</strong></a> &nbsp; / &nbsp;
+  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-tour.mp4"><strong>Full walkthrough · 2:27 · MP4</strong></a> &nbsp; / &nbsp;
   <a href="design/decisions.md#combined-workspace--accepted-interactions">Design decisions</a>
 </p>
 
-The walkthrough follows one desk from Source and Matrix through nested agents, Inbox, OMP, peer messages, Files and Git review. Both videos are captioned, silent recordings of the interactive study. If your browser downloads an MP4, open it in your video player.
+One Gents prompt opens four harnesses. Compare their reviews, park a layout, follow a message between machines, then see how a **Bay cold handoff** could restore files and conversation history on another host. Both films are silent, captioned recordings of the design study. The sandbox, agents and connections are simulated. If your browser downloads an MP4, open it in your video player.
 
 ## Try the design lab
 
@@ -55,8 +55,11 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | Start here | Try this |
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
+| [Combined tabs](http://localhost:8080/design/spaces.html#shelf) | Review the active panes, park the layout and restore it. Drag a tab to another Studio space for a move preview, or to Laptop to see why the process stays on Studio. |
+| [One prompt, four harnesses](http://localhost:8080/design/spaces.html#crew) | Delegate a review from Gents to Codex, Pi, Claude Code and OMP. Compare their individual tabs in Gather or keep them together in Focus. |
+| [Machine map](http://localhost:8080/design/spaces.html#machines) · [Bay handoff](http://localhost:8080/design/spaces.html#bay) | Inspect a route, then rehearse moving an entire sample sandbox. Save a draft, confirm shutdown and ownership transfer separately, interrupt and recover, then reopen on Lab. [What actually travels](research/source.md#a-tab-is-not-a-migration-unit). |
 | Compare tab lifecycles: [A · Close + Undo](http://localhost:8080/design/tabs-undo.html) · [B · Visible shelf](http://localhost:8080/design/tabs-shelf.html) · [C · Working set](http://localhost:8080/design/tabs-working.html) | Write a draft, put Preview away and bring it back. Try pinning, moving, detaching and ending a session separately. These are proposals, not defaults. |
-| [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Watch locally with playback controls. Jump to navigation at 0:17, OMP at 0:32, peer messages at 0:38 or Files at 0:57. |
+| [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Jump to a chapter: Gents at 0:11, Parked at 0:40, moving a tab at 0:50, peer messages at 1:02, Files at 1:26, machine links at 1:45 or Bay at 1:51. |
 | [Files](http://localhost:8080/design/files.html) · [Changes](http://localhost:8080/design/changes.html) · [Walkthrough](http://localhost:8080/design/file-guide.html) | Keep a preview, compare both sides of sidebar.ts and review a simulated commit. Return from a handbook tab without closing it. |
 | [Peer messages](http://localhost:8080/design/messages.html) | Send Gents’ question to Pi, expand it on Studio and reply to Laptop. Try a recipient with a draft before choosing delivery. |
 | [Spaces + Agents](http://localhost:8080/design/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |

@@ -25,19 +25,18 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   }
 
   function renderTabs(style) {
-    const tabs = active.tab.space.tabs;
+    const tabs = active.tab.space.tabs.filter(t => !t.shelved);
     tabsNav.innerHTML = tabs.map(tab => {
       const pending = tab.panes.filter(waiting).length;
       const size = count(tab.panes.length, 'pane');
       const caption = style === 'gallery' ? `<small>${tab.panes.map(mark).join('')}${size}</small>` : '';
       const names = tab.panes.map(p => p === tab.last ? `Resume ${p.name}` : p.name).join(' · ');
-      return `<button class="space-tab" data-style="${style}" data-open="${tab.last.id}" aria-current="${tab === active.tab}"
+      return `<div class="deskTab"><button class="space-tab" draggable="true" title="Drag to a space or right-click to move" data-style="${style}" data-open="${tab.last.id}" aria-current="${tab === active.tab}"
           aria-label="${tab.name} · ${size} · ${names}${pending ? ` · Needs you ${pending}` : ''}">
         ${map(tab.last)}<span><strong>${tab.name}</strong>${caption}</span>${pending ? `<b class="index-pending">${pending}</b>` : ''}
-      </button>`;
+      </button><button data-shelve="${tab.last.id}" aria-label="Park ${tab.name}" title="Close view · keep session on shelf">${icon('close')}</button></div>`;
     }).join('');
-    const buttons = [...tabsNav.children];
-    buttons[tabs.indexOf(active.tab)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    tabsNav.children[tabs.indexOf(active.tab)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   tabsNav.addEventListener('keydown', e => {
     if (!e.target.matches('.space-tab')) return;
@@ -47,8 +46,8 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   // Group originals only. A pane visible in Focus or Gather still has one home.
   function groups() {
     const spaces = hosts.flatMap(host => host.spaces);
-    const byProject = Map.groupBy(spaces, project);
-    return [...byProject].map(([name, homes]) => ({ name, homes }))
+    const byProject = Map.groupBy(spaces.flatMap(s => s.tabs), t => project(t.checkout));
+    return [...byProject].map(([name, tabs]) => ({ name, tabs }))
       .sort((a, b) => Number(a.name === 'No project') - Number(b.name === 'No project'));
   }
 
@@ -77,7 +76,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
       <div class="index-route"><strong>${host.name}</strong>${icon('arrow')}${space.name}
         <code>${space.branch}</code><small>${!host.online ? 'Offline' : host.local ? 'Local' : 'Remote'}</small></div>
       ${[...Map.groupBy(rows, p => p.tab)].map(([tab, panes]) => `<div class="index-tab">
-        <div>${map(tab.last)}${tab.name}</div><div>${panes.map(paneRow).join('')}</div>
+        <div>${map(tab.last)}${tab.name}${tab.shelved ? ' · Parked' : ''}${tab.checkout !== space ? ` · Files: ${tab.checkout.name}` : ''}</div><div>${panes.map(paneRow).join('')}</div>
       </div>`).join('')}
     </section>`;
   }
@@ -85,7 +84,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   function openProjects() {
     const list = groups();
     const all = 'All projects';
-    let selected = project(active.tab.space);
+    let selected = project(active.tab.checkout);
     let needsOnly = false;
     dialog('Projects', `<div id="projectExplorer">
       <div class="index-tools">
@@ -133,7 +132,8 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
       let total = 0;
       for (const group of list) {
         const rows = [];
-        for (const space of group.homes) for (const tab of space.tabs) for (const p of tab.panes) {
+        for (const tab of group.tabs) for (const p of tab.panes) {
+          const space = tab.checkout;
           if (needsOnly && !waiting(p)) continue;
           if (query) {
             const text = `${group.name} ${source(p)} ${space.branch} ${p.kind} ${p.name} ${flag(p)}`.toLowerCase();

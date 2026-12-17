@@ -38,6 +38,9 @@ h2 { font-size: clamp(1.85rem, 3vw, 2.5rem); font-weight: 530; }
 h3 { font-size: 1.13rem; line-height: 1.4; letter-spacing: -.02em; }
 a { color: var(--green); text-decoration-thickness: 1px; text-underline-offset: .22em; }
 a:hover { text-decoration-thickness: 2px; }
+#filmChapters { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 24px; }
+#filmChapters button { border:1px solid var(--line); border-radius:7px; padding:6px 10px; color:var(--text); background:var(--panel); font: .83rem/1.5 var(--mono); cursor:pointer; }
+#filmChapters button:is(:hover,[aria-current=true]) { color:var(--green); background:var(--wash); border-color:currentColor; }
 a[target]::after { content: ' ↗'; white-space: nowrap; }
 :focus-visible { outline: 3px solid var(--green); outline-offset: 4px; }
 .skip { position: absolute; top: -10em; padding: .6rem; background: var(--panel); }

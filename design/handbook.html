@@ -44,11 +44,55 @@
       </div>
 
       <div id="desktop-film">
-        <video controls playsinline preload="none" poster="gentrix-cover.webp" width="1408" height="912" aria-label="Gentrix design study: the full workspace walkthrough" style="width:100%;height:auto;border-radius:12px" src="gentrix-tour.mp4"></video>
-        <p>Silent, captioned design study · 1:24. Navigation at 0:17, OMP at 0:32, peer messages at 0:38 and Files at 0:57. <a href="desktop.html">Try the desk</a>.</p>
+        <video controls playsinline preload="none" poster="gentrix-cover.webp" width="1408" height="928" aria-label="Gentrix design study: the full workspace walkthrough" style="width:100%;height:auto;border-radius:12px" src="gentrix-tour.mp4"></video>
+        <p>Silent, captioned study · 2:27. Agents, machine links and Bay transfers are simulated. <a href="desktop.html">Try the desk</a>.</p>
+        <div id="filmChapters" role="group" aria-label="Play from chapter">
+          <button data-at="0">0:00 Workspace</button><button data-at="11">0:11 Gents</button><button data-at="33.5">0:34 Inbox</button>
+          <button data-at="39.5">0:40 Parked</button><button data-at="49.5">0:50 Move tab</button><button data-at="61.5">1:02 Peer messages</button>
+          <button data-at="86">1:26 Files &amp; Changes</button><button data-at="104.5">1:45 Machines</button><button data-at="110.5">1:51 Bay handoff</button>
+        </div>
+        <small id="filmStatus" role="status"></small>
+        <script>
+          const movie = document.querySelector('#desktop-film video');
+          const chapters = document.getElementById('filmChapters');
+          const statusLine = document.getElementById('filmStatus');
+          const markers = [...chapters.children];
+          let activeMarker, loading;
+          // Simple static servers can ignore Range. Use their full response for local seeks.
+          async function prepareSeek() {
+            if (location.protocol === 'file:' || movie.seekable.length && movie.seekable.end(0) > 0) return;
+            const response = await fetch(movie.src, {headers: {Range:'bytes=0-0'}});
+            if (!response.ok) throw new Error(response.statusText);
+            if (response.status === 200) movie.src = URL.createObjectURL(await response.blob());
+          }
+          chapters.onclick = async event => {
+            if (!event.target.matches('button')) return;
+            const start = Number(event.target.dataset.at);
+            statusLine.textContent = 'Opening chapter…';
+            try {
+              if (start) await (loading ||= prepareSeek());
+              movie.currentTime = start;
+              movie.scrollIntoView({block:'nearest'});
+              await movie.play();
+              statusLine.textContent = '';
+            } catch (error) {
+              if (error.name === 'AbortError') return;
+              loading = null;
+              statusLine.textContent = 'Unable to start this chapter. Use the video controls or open gentrix-tour.mp4 locally.';
+            }
+          };
+          movie.ontimeupdate = () => {
+            const current = markers.findLast(b => Number(b.dataset.at) <= movie.currentTime);
+            if (current === activeMarker) return;
+            activeMarker?.removeAttribute('aria-current');
+            current.setAttribute('aria-current','true');
+            activeMarker = current;
+          };
+        </script>
       </div>
       <section id="navigation" tabindex="-1" aria-labelledby="nav-title">
         <div class="chapter"><span>01 / Tasks &amp; tabs</span><a href="#contents">Contents</a></div>
+        <p><a href="#tab-lifecycle">Park, restore or move a tab</a> · <a href="#crew-tour">Send one prompt to four harnesses</a> · <a href="#bay-tour">Reopen a Bay on a different machine</a></p>
         <h2 id="nav-title">Find a change, then find it again</h2>
         <p>A task holds the project, branch and host. Tabs are different views of that task. Give a review its own name without renaming the task.</p>
         <div class="links">
@@ -85,6 +129,9 @@
           <div id="arrange"><dt>Arrange panes</dt><dd><a href="spaces.html#arrange">Try three splits</a>. Hold a pane header, drag over another pane and drop at an edge to split, or in its center to swap. Use the grip for an illustrated menu. Drag the seam or focus it and use arrow keys. A layout change never changes who edits.</dd></div>
           <div><dt>Adjust the sidebar</dt><dd>Drag the divider or use Up and Down. Double-click to balance. Choose a heading to fold that section. Projects opens its own explorer without adding a third section.</dd></div>
           <div id="space-tabs"><dt>Live split maps</dt><dd>Drag a seam in <a href="spaces.html#arrange">Checks</a>. The tab and its space both redraw as you drag. Click another pane to move the highlight. Switch spaces and back: each space shows the tab you left. <a href="spaces.html#tabs/splits">Mini maps</a> is the default. <a href="spaces.html#tabs/gallery">Detailed maps</a> adds tool icons and counts. Projects opens a dialog; Focus changes desks.</dd></div>
+          <div><dt>Where did my tab go?</dt><dd><a href="#tab-lifecycle">Park and restore layouts</a> or drag one onto a space to review placement. A tab’s location is not its working directory.</dd></div>
+          <div id="crew-tour"><dt>One prompt, four harnesses</dt><dd>In Gents choose <a href="spaces.html#crew">Delegate</a>. Read the shared prompt and per-agent assignments, then launch four tabs. Compare the sample responses in Gather. Release returns to Gents; Add to Focus keeps the group read-only. Visit OMP, record a note and use Back to Gents to see the summary change. Edit the brief to try your own assignment without contacting a model.</dd></div>
+          <div id="bay-tour"><dt>Take a sandbox to Lab</dt><dd>In <a href="spaces.html#machines">Machines → Map</a> inspect Studio and Lab. Open the separate <a href="spaces.html#bay">Bay handoff sample</a>. Compare Pi and OMP histories, review unsaved NOTES.md and save before stopping the running jobs. Verify a backup. Retirement is a second decision. Try interrupting publication or import: the old writer stays retired. Complete the same move, restore offline and explicitly open on Lab. Verify the same OMP history, path, Git changes and saved note. Start the two jobs separately: this is a new runtime, not transferred memory.</dd></div>
           <div id="agent-views"><dt>Who sent this worker?</dt><dd>Use the two icons beside Agents. <a href="spaces.html#agents/delegates">Nested sub-agents</a> keeps pending questions visible below a folded parent. Show nine more for the routine workers. Switch to <a href="spaces.html#agents/inbox">Inbox</a> for status groups. Linux checks has a Sub-agent badge; Retention policy is independent. Hover or focus a worker to read the parent task, shown inline on phones. Needs you filters either view. Switching here doesn’t rewrite defaults.</dd></div>
           <div id="projects"><dt>One project or all?</dt><dd>Open <a href="spaces.html#projects">Projects</a>. Search for <code>ci/linux</code>, select Needs you and Gather the matching online agent. Release returns to the same desk. Clear filters to see All projects, including unassigned work under No project. Selecting a pane jumps to its original instead of gathering. Press / to search, Down to focus a result, Esc to clear a query and again to exit.</dd></div>
           <div id="navigation-settings"><dt>Save my view</dt><dd>Choose Customize navigation at the bottom of the sidebar. Pick <a href="spaces.html#settings">Tabs</a> and <a href="spaces.html#settings/agents">Agents</a> independently. The outlined card is the selection; Default marks the saved view. Try now lasts until reload. Save defaults remembers both choices when local storage is available. Use built-ins stages Mini maps and Nested sub-agents without saving. Close to discard.<details><summary>See the four choices together</summary><img src="navigation-choices.webp" loading="lazy" style="max-width:100%;height:auto" alt="Two live layout styles and two agent grouping previews showing how a Sub-agent badge identifies a delegate in Inbox."></details></dd></div>
@@ -346,7 +393,9 @@
       <section id="tab-lifecycle" tabindex="-1" aria-labelledby="lifecycle-title">
         <div class="chapter"><span>10 / Compare tab lifecycles</span><a href="#contents">Contents</a></div>
         <h2 id="lifecycle-title">What happens when you put a tab away?</h2>
-        <p>Use Preview’s draft field as a bookmark. Write a few words, put the tab away, then bring it back. Compare the same example using the three buttons at the top. These are alternatives, not changes to your preferences.</p>
+        <p><a href="spaces.html#shelf">Try Close + Undo with the shelf in Ridgeline</a>. Review the running Gents session and the CSS change. Cancel leaves everything in place. Choose <strong>Park tab</strong> to keep the entire layout, then pick its miniature or Undo. Normally the Parked count opens the shelf on demand; this walkthrough expands it for you. Nothing is stopped when Undo disappears. The design study lasts until reload.</p>
+        <p><strong>Move a view.</strong> In <a href="desktop.html">the workspace</a>, drag the trail tab onto Studio → Gentrix. Look at the destination preview before releasing. Check the checkout name in the review and choose Move tab. Files still shows Ridgeline. Undo moves it back. Alternatively, select the four-arrow button or right-click the tab. Try Laptop → Gentrix instead: the same project name doesn’t mean the same machine. Choose Focus to see linked agents without moving a process.</p>
+        <p><strong>Compare the earlier studies.</strong> Use Preview’s draft field as a bookmark. Write a few words, put the tab away, then bring it back. The three examples below are alternatives, not saved preferences.</p>
         <img src="tab-options.webp" loading="lazy" width="936" height="565" style="max-width:100%;height:auto" alt="Close and undo a view, restore a parked preview from the shelf, or swap Build for Tests via Recent.">
         <ol class="steps">
           <li><div class="screen"><small>Build　Review　<b>Preview ×</b></small><div>Build　Review</div><b>View closed · Undo</b></div><h3><a href="tabs-undo.html">A · Close + Undo</a></h3><p>Press ×. Undo immediately or return later using All tabs → Closed views. The old position and draft survive.</p></li>

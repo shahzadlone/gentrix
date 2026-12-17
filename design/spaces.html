@@ -19,6 +19,12 @@
   <link rel="stylesheet" href="index-views.css">
   <link rel="stylesheet" href="navigation-settings.css">
   <link rel="stylesheet" href="workspace-flow.css">
+  <link rel="stylesheet" href="desk-tabs.css">
+  <link rel="stylesheet" href="prompt-crew.css">
+  <link rel="stylesheet" href="bay-handoff.css">
+  <script defer src="desk-tabs.js"></script>
+  <script defer src="prompt-crew.js"></script>
+  <script defer src="bay-handoff.js"></script>
   <script defer src="study-tools.js"></script>
   <script defer src="palettes.js"></script>
   <script defer src="ridge.js"></script>
@@ -96,8 +102,17 @@
       </div>
     </header>
     <div id="tabLine"><nav id="tabs" aria-label="Space tabs"></nav>
-      <div id="tabTools"><button id="newTool" title="New tab · Alt T" aria-label="New tab">＋</button><button id="splitTool" title="Split pane" aria-label="Split pane"><svg><use href="#side"/></svg></button><button id="allTabs" aria-label="All tabs" title="All tabs · Alt O"><svg><use href="#tiles"/></svg><span>All tabs</span></button></div>
+      <div id="tabTools">
+        <button id="newTool" title="New tab · Alt T" aria-label="New tab">＋</button>
+        <button id="splitTool" title="Split pane" aria-label="Split pane"><svg><use href="#side"/></svg></button>
+        <button id="placeTab" title="Move tab · or drag a tab to a space" aria-label="Move tab"><svg><use href="#move"/></svg></button>
+        <button id="showShelf" hidden aria-expanded="false" aria-controls="tabShelf" aria-label="Parked tabs"><svg><use href="#inbox"/></svg><span>Parked</span><b></b></button>
+        <button id="allTabs" aria-label="All tabs" title="All tabs · Alt O"><svg><use href="#tiles"/></svg><span>All tabs</span></button>
+      </div>
     </div>
+    <nav id="tabShelf" hidden aria-label="Parked layouts"></nav>
+    <div id="tabNotice" role="status" hidden><span></span><button>Undo</button></div>
+    <div id="dropHint" hidden></div>
     <div id="workArea">
     <div id="desk">
       <div id="layout"></div>

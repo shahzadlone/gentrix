@@ -75,7 +75,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     function list() {
       const rows = [];
       for (const host of hosts) for (const space of host.spaces) for (const tab of space.tabs) {
-        const path = `${host.name} / ${space.name} / ${tab.name}`;
+        const path = `${host.name} / ${space.name} / ${tab.name}${tab.shelved ? ' · Parked' : ''}${tab.checkout !== space ? ' · Files: '+tab.checkout.name : ''}`;
         const hits = tab.panes.filter(p => `${path} ${p.name} ${p.kind}`.toLowerCase().includes(input.value.trim().toLowerCase()));
         if (!hits.length) continue;
         rows.push(`<div class="resultGroup"><small>${map(tab.last)}${esc(path)}</small>${hits.map(p => `<button data-jump="${p.id}" ${host.online ? '' : 'disabled'}>${mark(p)}${esc(p.name)}<small>${host.online ? p.kind : 'Offline'}</small></button>`).join('')}</div>`);
@@ -96,7 +96,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     const positions = {tab:'New tab',left:'Left',right:'Right',top:'Above',bottom:'Below'};
     const pane = current();
     dialog(group ? 'Open in terminal' : 'Open a tool', `<div id="launchTools">
-      <div class="navSwitch">${Object.entries(positions).map(([key,name]) => `<button data-side="${key}" aria-pressed="${side === key}" ${key !== 'tab' && pane.web ? 'disabled' : ''}>${name}</button>`).join('')}</div>
+      <div class="navSwitch">${Object.entries(positions).map(([key,name]) => `<button data-side="${key}" aria-pressed="${side === key}" ${key !== 'tab' && (pane.web || pane.tab.empty) ? 'disabled' : ''}>${name}</button>`).join('')}</div>
       <p>${esc(pane.tab.space.name)} · ${side === 'tab' ? 'Independent layout' : positions[side] + ' of ' + esc(pane.name)}</p>
       ${group ? `<button data-group="root">← All tools</button><div class="launchChoices">${['Shell', ...harnessMarks.keys()].map(kind => `<button data-kind="${kind}">${mark({kind,state:kind !== 'Shell'})}${kind === 'Shell' ? 'Plain shell' : kind}</button>`).join('')}</div>` : `<div class="launchChoices">
       <button data-group="terminal">${icon('Terminal')}Terminal ${icon('right')}</button><button data-kind="Browser">${icon('Preview')}Browser</button></div>

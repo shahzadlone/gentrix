@@ -106,7 +106,7 @@ function runLine(command, t) {
     case 'help':
       return 'Study commands: ' + terminalCommands.join(' · ');
     case 'pwd':
-      return '/work/' + t.project.toLowerCase();
+      return t.branch?.startsWith('~/') ? t.branch : '/work/' + (t.project || t.name).toLowerCase();
     case 'whoami':
       return 'demo';
     case 'ls':
