@@ -13,7 +13,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Sidebar → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Spaces and Agents | Sidebar → Projects / Work board | Resize or fold either section. Add a project index, regroup checkouts and change local workflow columns. Same task, same count; reveal filtered targets without destroying the saved scope. | A02 A08 B03 | A02 A09 A13 W10 R08 |
+| A04 | 2 | Spaces and Agents | Sidebar → Projects / Work board | Resize or fold either section. Add a project index, regroup checkouts and change local workflow columns. Same task, same count; reveal filtered targets without destroying the saved scope. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
@@ -24,9 +24,9 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | B01 | 1 | Shell and jobs | Terminal → New shell | Inherit verified directory or choose one. Distinguish shell, foreground command, job exit and retained output. | G01 | T01 T06 |
-| B02 | 1 | Move, split and zoom | Layout picker / pane seams | Drag, use arrows, rotate or focus; restore prior geometry and active pane. Compact screens tab the same resources. | B01 | T03 T10 |
+| B02 | 1 | Move, split and zoom | Layout picker / pane seams | Drag, use arrows, rotate or focus; restore prior geometry and active pane. Compact screens tab the same resources. | B01 | T03 T10 A15 |
 | B03 | 1 | Quiet chrome | Settings → Appearance | Collapse rail or configure tab labels and status order. Keep execution boundary and unresolved request reachable at narrow widths. | B02 | A02 T09 |
-| B04 | 1 | Size and control | Terminal header → Viewers | Join as spectator, pan independently, request takeover. Only a confirmed controller resizes; disconnected input is fenced. | G01 | T03 R07 |
+| B04 | 1 | Size and control | Terminal header → Viewers | Join as spectator, pan independently, request takeover. Only a confirmed controller resizes; disconnected input is fenced. | G01 | T03 R07 A14 |
 | B05 | 1 | Terminal fidelity | Terminal / Compatibility | Negotiate capabilities; preserve alternate screen, graphics and cursor across join. Show fallback, not garbled output. | G01 | T02 T09 |
 | B06 | 1 | Read and capture | Terminal → Find / Copy | Search logical lines, select by keyboard or mouse and preview captured range. Preserve position under output pressure and flag missing history. | B05 | T04 T09 |
 | B07 | 1 | Type and accessibility | Settings → Appearance | Preview colors, font metrics, IME and motion in a sample pane. Report unavailable assets and offer reversible fallback. | B05 | T09 R08 |
@@ -124,5 +124,5 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K10 | 7 | Bounded proposals | Extensions → Pack details | Show publisher, build, limits and proposed changes. Require distribution clearance and host validation; pack failure leaves the shell usable. | F09 | P04 P06 |
 | K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 |
 | K12 | 2 | Review budget | Delegate → Limits | Bound concurrent writers and group reviewer evidence by decision. Missing or conflicting reports stay visible. | C10 C12 | A06 A07 |
-| K13 | 2 | Magnetic panes | Agents → Drag / Position | Preview the target edge before linking a viewer. Reposition or unlink without touching the source. Cross-host operation also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 T03 |
+| K13 | 2 | Magnetic panes and Focus | Pane header → Arrange / Focus → Add | Hold and drag to split or swap. Focus starts read-only. Require clean explicit handoff. Exit preserves the set; Clear returns editors and restores parked originals. Cross-host control also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 A14 A15 T03 |
 | K14 | 2 | Gather and Release | Workspace → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |

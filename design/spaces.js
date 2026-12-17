@@ -17,7 +17,7 @@
     { name: 'Laptop', local: true, online: true, spaces: [
       { name: 'Gentrix', project: 'Gentrix', branch: 'feat/spaces', tabs: [
         { name: 'Design', items: [
-          ['Gents', 'Sidebar navigation', 'Working', 'How do we keep remote work close without losing our place?', 'Keep one home for every pane. Show machines above the spaces they own and keep agents within reach below.', 'Try Gather to compare the sidebar reviews, or drag Codex · Linux checks to an edge. The original stays on Studio.'],
+          ['Gents', 'Sidebar navigation', 'Working', 'How do we keep remote work close without losing our place?', 'Keep one home for every pane. Show machines above the spaces they own and keep agents within reach below.', 'Try Gather for a quick review, or open Focus to work with several agents. Hold a pane header to rearrange it.'],
           ['Shell', 'Local preview', '', '$ pnpm dev\n\n  Gentrix · design lab\n  Local   http://localhost:8080\n\n  Ready in 214 ms\n  Watching design/'],
         ] },
         { name: 'Review', items: [
@@ -50,75 +50,125 @@
       ] }] },
     ] },
   ];
+  const home = hosts[0].spaces[0], studio = hosts[1].spaces[0];
+  home.tabs.push({name: 'Build', items: [
+    ['Shell', 'Build status', '', '$ pnpm build\n\n  3 bundles ready\n  Watching local changes'],
+    ['Shell', 'Layout tests', '', '$ pnpm test layouts\n\n  42 checks passed'],
+    ['Shell', 'Preview server', '', '$ pnpm preview\n\n  localhost:4173'],
+  ]});
   let serial = 0;
+  const workers = [];
+  function prepare(space, tab, parent) {
+    tab.space = space;
+    tab.panes = tab.items.map(([kind, name, state, prompt, answer, tip]) => {
+      const p = {id: ++serial, tab, kind, name, state, prompt, answer, tip, parent, writer: 'home', draft: '', notes: []};
+      panes.set(p.id, p);
+      if (p.state) workers.push(p);
+      return p;
+    });
+    tab.last = tab.panes[0];
+  }
   for (const host of hosts) for (const space of host.spaces) {
     space.host = host;
-    for (const tab of space.tabs) {
-      tab.space = space;
-      tab.links = new Map();
-      tab.panes = tab.items.map(([kind, name, state, prompt, answer, tip], index) => {
-        const pane = { id: ++serial, tab, kind, name, state, prompt, answer, tip, index, draft: '', notes: [] };
-        panes.set(pane.id, pane);
-        return pane;
-      });
-      tab.last = tab.panes[0];
-    }
+    for (const tab of space.tabs) prepare(space, tab);
     space.last = space.tabs[0];
   }
-  const workers = [...panes.values()].filter(p => p.state);
+  const [gents, keyboard, linux] = workers;
+  keyboard.parent = linux.parent = gents;
+  const sidebarGroup = [gents, keyboard, linux];
+  // Add the larger fixture once, keeping all references stable across comparison modes.
+  function expandTeam() {
+    if (workers.length > 6) return;
+    const checks = [
+      ['Pi', 'Touch targets', 'Needs you', 'May the sidebar use 44 px rows on touch screens?'],
+      ['OMP', 'Offline recovery', 'Working', 'Reattaching to the test host after a simulated disconnect.'],
+      ['Claude Code', 'Contrast', 'Ready', 'Every status uses a text label as well as a color.'],
+      ['Codex', 'Keyboard order', 'Working', 'Checking the reading order after rearranging the tiles.'],
+      ['Pi', 'Screen readers', 'Ready', 'Status changes are announced once, without repeating child counts.'],
+      ['Claude Code', 'Small windows', 'Needs you', 'Should the compact layout switch to a drawer at 760 px?'],
+      ['OMP', 'Startup time', 'Ready', 'No remote connection is needed for the first local shell.'],
+      ['Pi', 'Port forwarding', 'Working', 'Checking an occupied local port against the alternate route.'],
+      ['Codex', 'Font scaling', 'Working', 'Testing larger type with the smallest supported tile.'],
+      ['Claude Code', 'Session history', 'Ready', 'Closed sessions remain searchable without restarting them.'],
+    ];
+    for (let i = 0; i < checks.length; i += 2) {
+      const tab = {name: ['Input', 'Appearance', 'Access', 'Runtime', 'Continuity'][i/2], items: checks.slice(i,i+2).map(([kind,name,state,answer]) => [kind,name,state,`Review ${name.toLowerCase()} for the sidebar.`,answer])};
+      studio.tabs.push(tab);
+      prepare(studio, tab, gents);
+    }
+  }
   const hostOf = p => p.tab.space.host;
   const source = p => `${hostOf(p).name} / ${p.tab.space.name} / ${p.tab.name}`;
-  const position = p => [['Only pane'], ['Left', 'Right'], ['Left', 'Top right', 'Bottom right']][p.tab.panes.length - 1][p.index];
   const mark = p => `<img alt="" class="tool" src="${p.state ? 'harnesses/' + agents[p.kind] : 'trace.svg'}">`;
   const flag = p => hostOf(p).online ? p.state : 'Offline';
   const waiting = p => flag(p) === 'Needs you';
   const previous = [];
-  let active = panes.get(1), needsOnly = false;
+  let active = gents, inFocus = false, needsOnly = false;
   const sideOpen = open => document.body.classList.toggle('show', open);
-  function map(p) {
-    return `<span class="map grid-${p.tab.panes.length}" aria-hidden="true">${p.tab.panes.map(t => `<i class="${t === p ? 'target' : ''}"></i>`).join('')}</span>`;
+  const preferences = {tabs: 'splits', projects: 'off', agents: 'tree'};
+  const engine = arrangeDesk($('layout'), {dialog, icon, changed() {
+    updateNavigation();
+    if (!inFocus) sidebar();
+  }});
+  const focus = createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw: render, leave: exitFocus, mark});
+  const rail = createRail({hosts, workers, icon, mark, flag, waiting, source, hostOf, map, preview});
+  const indexes = createIndexes({hosts, workers, icon, mark, flag, source, hostOf, map, dialog, visit, gather});
+  const current = () => inFocus ? focus.tab.last : active;
+  function position(p) {
+    const box = engine.geometry(p.tab).find(rect => rect.id === p.id);
+    if (!box) return p.name;
+    const horizontal = box.w > .99 ? '' : box.x + box.w/2 < .5 ? 'left' : 'right';
+    const vertical = box.h > .99 ? '' : box.y + box.h/2 < .5 ? 'top' : 'bottom';
+    const label = `${vertical} ${horizontal}`.trim();
+    return label ? label[0].toUpperCase() + label.slice(1) : 'Only pane';
   }
-  const projects = Object.groupBy(workers.filter(p => p.tab.space.project), p => p.tab.space.project);
-  $('projects').querySelector('nav').innerHTML = Object.entries(projects).map(([name, group]) => {
-    const count = new Set(group.map(hostOf)).size;
-    return `<button data-project="${name}">${name}<small>${group.length} agent${group.length === 1 ? '' : 's'} · ${count} host${count === 1 ? '' : 's'}</small></button>`;
-  }).join('');
+  function map(p) {
+    return `<span class="map" aria-hidden="true">${engine.geometry(p.tab).map(({id,x,y,w,h}) => `<i class="${id === p.id ? 'target' : ''}" style="left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%"></i>`).join('')}</span>`;
+  }
   function sidebar() {
-    $('spaces').innerHTML = hosts.map((host, i) => `<div class="machine">
-      <button data-host="${i}" aria-expanded="${!host.folded}">${icon('arrow')}${host.name}<small>${!host.online ? 'Offline' : host.local ? 'Local' : 'Remote'}</small></button>
-      ${host.folded ? '' : host.spaces.map(space => `<button data-open="${space.last.last.id}" ${host.online ? '' : 'disabled'} aria-current="${space === active.tab.space}">
-        <span class="initial">${space.name[0]}</span><span>${space.name}<small>${space.branch}</small></span><small>${space.tabs.length}</small></button>`).join('')}</div>`).join('');
     $('filter').textContent = `Needs you ${workers.filter(waiting).length}`;
     $('filter').setAttribute('aria-pressed', needsOnly);
-    const visible = workers.filter(p => !needsOnly || waiting(p)).sort((a,b) => Number(waiting(b)) - Number(waiting(a)));
-    $('agents').innerHTML = visible.map(p => {
-      const linked = active.tab.links.has(p);
-      return `<div class="agent" data-agent="${p.id}">
-        <button data-open="${p.id}" draggable="${p.tab !== active.tab && hostOf(p).online}" aria-current="${p === active}" aria-label="${p.kind} · ${p.name} · ${source(p)} · ${flag(p)}">
-          ${mark(p)}<span>${p.kind}<small>${p.name} · ${hostOf(p).name}</small></span><b class="${waiting(p) ? 'ask' : ''}">${flag(p)}</b>
-        </button>${p.tab === active.tab ? '' : `<button data-link="${p.id}" aria-pressed="${linked}" aria-label="${linked ? 'Unlink' : 'Show beside'} ${p.kind} · ${p.name}" ${!linked && !hostOf(p).online ? 'disabled' : ''}>${icon(linked ? 'close' : 'bring')}</button>`}
-      </div>`;
-    }).join('') || '<p>No requests waiting.</p>';
+    rail.render({active:current() || active, mode:preferences.agents, focus:inFocus ? new Set(focus.tab.panes) : null, needsOnly});
   }
-  function tabs() {
-    const { tab } = active, { space } = tab;
-    $('path').innerHTML = `${space.host.name}${icon('arrow')}<strong>${space.name}</strong>`;
-    $('tabs').innerHTML = space.tabs.map(item => `<button data-open="${item.last.id}" aria-current="${item === tab}">${map(item.last)}${item.name}</button>`).join('');
-    $('return').hidden = !previous.length;
-    $('return').title = previous.length ? `Back to ${source(previous.at(-1))} · ${previous.at(-1).name}` : '';
-    $('status').textContent = `${source(active)} · ${position(active)} · ${active.name}`;
+  function updateNavigation() {
+    const {space} = active.tab;
+    const {projects, tabs} = preferences;
+    const count = focus.tab.panes.length;
+    $('projects').hidden = projects !== 'sidebar' && projects !== 'both';
+    $('addProjects').hidden = !$('projects').hidden;
+    $('browseProjects').hidden = projects !== 'full' && projects !== 'both';
+    $('focus').setAttribute('aria-pressed', inFocus);
+    $('focus').querySelector('span').textContent = inFocus ? 'Exit Focus' : `Focus${count ? ' · ' + count : ''}`;
+    $('path').innerHTML = inFocus ? `${icon('aim')}<strong>Focus</strong>` : `${space.host.name}${icon('arrow')}<strong>${space.name}</strong>`;
+    $('return').hidden = inFocus || !previous.length;
+    $('return').title = previous.length ? `Back to ${source(previous.at(-1))}` : '';
+    indexes.render({active, tabs, projects, focus:inFocus});
+    if (inFocus) {
+      $('tabs').innerHTML = `<div class="focusTools"><span>${count} linked · ${focus.tab.panes.filter(p => p.writer === 'focus').length} editing here</span><button data-pick-agent>+ Add agent</button>${count ? '<button data-clear-focus>Clear Focus</button>' : ''}</div>`;
+    }
+    const p = current();
+    $('status').textContent = p ? `${source(p)} · ${position(p)} · ${p.name}` : 'Focus · No agents added';
   }
-  function surface(p, link = false, gathered = false) {
+  function surface(p, view) {
+    const reviewing = view === 'review', original = view === 'home';
+    const linked = focus.tab.panes.includes(p);
+    const canType = !reviewing && p.writer === view;
+    const online = hostOf(p).online;
     const node = document.createElement('article');
     node.dataset.pane = p.id;
+    node.dataset.view = view;
     node.setAttribute('aria-label', `${p.name} · ${source(p)}`);
     node.tabIndex = -1;
-    node.innerHTML = `<header>${mark(p)}<strong>${p.kind === 'Shell' ? p.name : p.kind}</strong>
-      <small>${link ? 'Read only' : p.name === p.kind || !p.state ? position(p) : flag(p)}</small>
-      ${gathered ? `<b class="${waiting(p) ? 'ask' : ''}">${flag(p)}</b>` : link ? `<button aria-label="Position ${p.name}" data-position="${p.id}">${icon('move')}</button><button aria-label="Remove link to ${p.name}" data-link="${p.id}">${icon('close')}</button>` : ''}</header>`;
-    if (link) node.insertAdjacentHTML('beforeend', `<button class="origin" data-open="${p.id}">${source(p)} ↗</button>`);
-    if (!hostOf(p).online) {
-      node.insertAdjacentHTML('beforeend', `<p class="offline">${hostOf(p).name} offline · no live output</p>`);
+    const grip = `<button class="grip" aria-label="Arrange ${p.name}" title="Click to arrange · Hold to drag">${icon('move')}</button>`;
+    const remove = original ? `<button data-park="${p.id}" aria-label="Close original ${p.name}">${icon('close')}</button>` : `<button data-remove="${p.id}" aria-label="Remove ${p.name} from Focus">${icon('close')}</button>`;
+    node.innerHTML = `<header>${reviewing ? '' : grip}${mark(p)}<strong>${p.state ? p.kind : p.name}</strong><small class="${waiting(p) ? 'ask' : ''}">${p.state ? flag(p) : 'Shell'}</small>${!reviewing && (!original || (linked && !canType && !p.parked && online)) ? remove : ''}</header>`;
+    if (!original) node.insertAdjacentHTML('beforeend', `<button class="origin" data-open="${p.id}">${source(p)} ↗</button>`);
+    if (!online) {
+      node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>${hostOf(p).name} offline</h2><p>Editing suspended. ${p.draft ? 'Draft retained in the editing view.' : 'No live output.'}</p><button data-devices>Machines</button></div>`);
+      return node;
+    }
+    if (p.parked && original) {
+      node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original parked</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
       return node;
     }
     if (!p.state) {
@@ -127,7 +177,14 @@
       node.append(pre);
       return node;
     }
-    node.insertAdjacentHTML('beforeend', `<div class="thread"><small>${p.name}</small><h2>${p.prompt}</h2><p>${p.answer}</p>${!link && p.tip ? `<p class="tip">${p.tip}</p>` : ''}</div>`);
+    if (linked && !reviewing) {
+      const owner = original ? 'Focus' : 'Original';
+      const action = !canType ? `<button data-take="${p.id}">Edit here</button>`
+        : original ? `<button data-focus-pane="${p.id}">View in Focus</button>`
+        : `<button data-release-input="${p.id}">Return control</button>`;
+      node.insertAdjacentHTML('beforeend', `<div class="authority ${canType ? 'writer' : 'reader'}"><span>${icon(canType ? 'pen' : 'eye')}${canType ? 'Editing here' : `Read only · Editor: ${owner}`}</span>${action}</div>`);
+    }
+    node.insertAdjacentHTML('beforeend', `<div class="thread"><small>${p.name}</small><h2>${p.prompt}</h2><p>${p.answer}</p>${original && p.tip ? `<p class="tip">${p.tip}</p>` : ''}</div>`);
     const thread = node.querySelector('.thread');
     for (const text of p.notes) {
       const note = document.createElement('p');
@@ -135,9 +192,9 @@
       note.textContent = text;
       thread.append(note);
     }
-    if (link) {
+    if (reviewing) {
       node.insertAdjacentHTML('beforeend', `<button class="jump" data-open="${p.id}">Go to original · ${position(p)} ↗</button>`);
-    } else {
+    } else if (canType) {
       node.insertAdjacentHTML('beforeend', `<form><textarea rows="2" aria-label="Local note for ${p.name}" placeholder="Write a local note…"></textarea><button>Record</button></form>`);
       const input = node.querySelector('textarea');
       input.value = p.draft;
@@ -148,86 +205,105 @@
         p.notes.push(p.draft.trim());
         p.draft = '';
         if (waiting(p)) p.state = 'Noted';
-        render(true);
+        render(p);
+        const history = paneNode(p).querySelector('.thread');
+        history.scrollTop = history.scrollHeight;
       };
+    } else if (original) {
+      node.insertAdjacentHTML('beforeend', `<button class="jump" data-focus-pane="${p.id}">Go to Focus editor ↗</button>`);
     }
     return node;
   }
+  const paneNode = p => $('layout').querySelector(`article[data-pane="${p.id}"]`);
   function select(p) {
-    active = p;
-    p.tab.last = p;
-    p.tab.space.last = p.tab;
-    p.tab.space.host.folded = false;
-    for (const node of $('layout').children) node.classList.toggle('chosen', Number(node.dataset.pane) === p.id);
+    if (inFocus) focus.tab.last = p;
+    else {
+      active = p;
+      p.tab.last = p;
+      p.tab.space.last = p.tab;
+    }
+  }
+  function highlight() {
+    for (const node of $('layout').querySelectorAll('article')) node.classList.toggle('chosen', +node.dataset.pane === current()?.id);
+  }
+  function aim(p) {
+    const node = paneNode(p);
+    if (!node) return;
+    node.scrollIntoView({block:'nearest',inline:'nearest'});
+    (node.querySelector('textarea') || node).focus({preventScroll:true});
+  }
+  function rememberView() {
+    for (const node of $('layout').querySelectorAll('article')) {
+      const p = panes.get(+node.dataset.pane);
+      const body = node.querySelector('.thread,pre');
+      if (!body) continue;
+      const input = node.querySelector('textarea');
+      p[node.dataset.view] = {scroll:body.scrollTop,start:input?.selectionStart,end:input?.selectionEnd};
+    }
+  }
+  function render(target) {
+    rememberView();
+    preview(null);
+    if (target) select(target);
     sidebar();
-    tabs();
-  }
-  const edges = ['left', 'right', 'top', 'bottom'];
-  function showLinks(last) {
-    const links = active.tab.links;
-    $('beside').hidden = !links.size;
-    $('beside').replaceChildren();
-    const lanes = new Map();
-    for (const [p, edge] of links) {
-      if (!lanes.has(edge)) {
-        const lane = document.createElement('div');
-        lane.dataset.edge = edge;
-        lanes.set(edge, lane);
-        $('beside').append(lane);
+    const key = inFocus ? focus.tab : active.tab;
+    const view = inFocus ? 'focus' : 'home';
+    const empty = !key.panes.length;
+    document.body.classList.toggle('focusing', inFocus);
+    $('emptyFocus').hidden = !empty;
+    $('layout').hidden = empty;
+    if (empty) {
+      engine.render(key, []);
+      $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
+    } else {
+      engine.render(key,key.panes.map(p => surface(p,view)));
+      for (const p of key.panes) {
+        const memo = p[view];
+        if (!memo) continue;
+        const node = paneNode(p), body = node.querySelector('.thread,pre');
+        if (body) body.scrollTop = memo.scroll;
+        if (memo.start != null) node.querySelector('textarea')?.setSelectionRange(memo.start,memo.end);
       }
-      lanes.get(edge).append(surface(p, true));
+      highlight();
     }
-    for (const thread of $('beside').querySelectorAll('.thread:has(.note)')) thread.scrollTop = thread.scrollHeight;
-    if (last) $('beside').querySelector(`[data-pane="${last.id}"]`).scrollIntoView({ block: 'nearest' });
-  }
-  function render(focus) {
-    $('layout').className = 'grid-' + active.tab.panes.length;
-    $('layout').replaceChildren(...active.tab.panes.map(p => surface(p)));
-    select(active);
-    showLinks();
-    for (const thread of $('layout').querySelectorAll('.thread:has(.note)')) thread.scrollTop = thread.scrollHeight;
-    if (focus) {
-      const pane = $('layout').querySelector('.chosen');
-      pane.scrollIntoView({ block: 'nearest' });
-      (pane.querySelector('textarea') || pane).focus({ preventScroll: true });
-      $('spaces').querySelector('[aria-current=true]').scrollIntoView({ block: 'nearest' });
-    }
+    updateNavigation();
+    if (target) aim(target);
   }
   function visit(p, remember = true) {
-    if (!hostOf(p).online) {
-      $('status').textContent = `${source(p)} offline · stayed in ${active.name}`;
-      return devices();
-    }
+    if (!hostOf(p).online) return devices();
     if (remember && active !== p) previous.push(active);
     sideOpen(false);
-    active = p;
-    render(true);
+    inFocus = false;
+    rail.reveal(p);
+    render(p);
+    $('spaces').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
   }
-  function link(p, edge) {
-    const links = active.tab.links;
-    if (edge && (active.tab === p.tab || !hostOf(p).online)) return;
-    if (edge) links.set(p, edge); else links.delete(p);
+  function openFocus() {
     sideOpen(false);
-    sidebar();
-    showLinks(edge && p);
-    $('status').textContent = edge ? `${p.kind} · ${source(p)} · ${edge} · read only` : `View removed · ${p.kind} stays in ${source(p)}`;
+    inFocus = true;
+    render(focus.tab.last);
+  }
+  function exitFocus() {
+    inFocus = false;
+    render(active);
   }
 
   // Gather never reparents a pane. The underlying desk keeps its DOM, scroll and selection.
   const review = $('review');
-  function gather(group = projects.Gentrix) {
+  function gather(group = sidebarGroup) {
     const selected = new Set(group);
     const board = $('board');
-    const presets = { review: p => p.tab.space.project === 'Gentrix', waiting, all: () => true };
+    const presets = { review: p => sidebarGroup.includes(p), waiting, all: () => true };
     function paint() {
       const list = [...selected];
+      $('keep').disabled = !list.length;
       const count = new Set(list.map(hostOf)).size;
       $('summary').textContent = `${list.length} view${list.length === 1 ? '' : 's'} · ${count} machine${count === 1 ? '' : 's'} · read only`;
       for (const button of $('sets').querySelectorAll('[data-set]')) {
         button.setAttribute('aria-pressed', workers.every(p => selected.has(p) === presets[button.dataset.set](p)));
       }
       for (const button of $('picks').children) button.setAttribute('aria-pressed', selected.has(panes.get(+button.dataset.pick)));
-      board.replaceChildren(...list.map(p => surface(p, true, true)));
+      board.replaceChildren(...list.map(p => surface(p, 'review')));
       board.style.setProperty('--cols', list.length === 4 ? 2 : Math.max(1, Math.min(3, list.length)));
       board.style.setProperty('--rows', list.length > 3 ? 2 : 1);
       if (!list.length) board.textContent = 'No agents selected. Choose a set or pick individual agents.';
@@ -256,48 +332,21 @@
       if (!selected.delete(p)) selected.add(p);
       paint();
     };
-    $('resume').textContent = `Release or Esc → ${source(active)} · ${active.name}`;
+    $('keep').onclick = () => {
+      review.close();
+      focus.add([...selected]);
+    };
+    $('resume').textContent = `Release or Esc → ${inFocus ? "Focus" : source(active)}`;
     review.showModal();
     paint();
   }
   $('gather').onclick = () => gather(needsOnly ? workers.filter(waiting) : undefined);
   $('release').onclick = () => review.close();
   review.onclose = () => {
-    const pane = $('layout').querySelector('.chosen');
-    (pane.querySelector('textarea') || pane).focus({ preventScroll: true });
+    if (current() && !$('modal').open) aim(current());
     $('board').replaceChildren();
   };
-  function preview(row) {
-    const peek = $('peek');
-    peek.hidden = !row || mobile.matches;
-    if (peek.hidden) return;
-    const p = panes.get(Number(row.dataset.agent));
-    peek.innerHTML = `${map(p)}<div><strong>${p.name}</strong><small>${source(p)} · ${position(p)}</small><small>${!hostOf(p).online ? 'Offline · check machine' : 'Name → jump' + (p.tab === active.tab ? '' : ' · drag to an edge' + (active.tab.links.has(p) ? ' · × unlinks' : ' · split → right'))}</small></div>`;
-    peek.style.top = Math.max(8, Math.min(row.getBoundingClientRect().top, innerHeight - peek.offsetHeight - 10)) + 'px';
-  }
-  function dialog(title, content) {
-    $('heading').textContent = title;
-    $('content').innerHTML = content;
-    $('modal').showModal();
-  }
-  function devices() {
-    machineBook.open(hosts, dialog, i => {
-      const host = hosts[i];
-      host.online = !host.online;
-      $('modal').close();
-      render(false);
-      $('status').textContent = `${host.name} ${host.online ? 'reconnected' : 'offline'} · focus unchanged`;
-    });
-  }
-  $('machines').onclick = devices;
-  $('help').onclick = () => dialog('Try the workspace', `<p>One home for each pane. The Agents list points there, even when its machine is folded.</p>
-    <ol><li>Write a draft in Gents. Find <strong>Codex · Linux checks</strong> under Agents.</li>
-    <li>Hover or focus its name to see the exact split. Select it to jump. <strong>Back</strong> returns to your draft.</li>
-    <li><strong>Gather</strong> opens a temporary review. Compare all agents, only waiting requests or your own selection. <strong>Release</strong> restores your draft.</li>
-    <li><strong>Magnetic panes:</strong> drag an agent to the glowing edge of the desk. Or use ${icon('bring')} to link on the right, then ${icon('move')} to reposition. On a phone, edges stack in reading order.</li>
-    <li>Drag the divider between Spaces and Agents or use the arrow keys. Click either heading to fold it. Add <strong>Projects</strong> to gather by project.</li>
-    <li>Go to the original, record a note, then go Back. Remove the link with ×. Try disconnecting Studio under Machines.</li></ol>
-    <p>This is a local interaction study. Machines and outputs are examples. Notes stay in memory until reload.</p>`);
+
   const divider = $('divider');
   function resize(percent) {
     const value = Math.max(20, Math.min(80, Math.round(percent)));
@@ -324,60 +373,104 @@
     divider.hidden = $('agents').hidden || $('spaces').hidden;
     preview(null);
   };
-  $('removeProjects').onclick = $('addProjects').onclick = () => {
-    $('projects').hidden = !$('projects').hidden;
-    $('addProjects').hidden = !$('projects').hidden;
-  };
 
-  function positionLink(p) {
-    dialog('Magnetic panes', `<p>Bring <strong>${p.kind} · ${p.name}</strong> here from ${source(p)}. Pick an edge or drag the agent there. The original stays put.</p>
-      <div id="edges">${edges.map(edge => `<button data-place="${edge}" aria-pressed="${active.tab.links.get(p) === edge}"><span class="diagram ${edge}"></span>${edge}</button>`).join('')}</div>
-      <p>Read only · one link per agent in this tab. Narrow screens stack these views.</p>`);
-    for (const button of $('edges').children) button.onclick = () => {
+  function preview(row) {
+    const peek = $('peek');
+    peek.hidden = !row || mobile.matches || !!dragged;
+    if (peek.hidden) return;
+    const p = panes.get(+row.dataset.agent);
+    const hint = !hostOf(p).online ? 'Offline · check machine' : p.writer === 'focus' ? 'Editing in Focus · original is read only' : inFocus && !focus.tab.panes.includes(p) ? 'Drag or use + to add a read-only view' : 'Open original · Shift F to add to Focus';
+    peek.innerHTML = `${map(p)}<div><strong>${p.name}</strong><small>${source(p)} · ${position(p)}</small><small>${hint}</small></div>`;
+    peek.style.top = Math.max(8, Math.min(row.getBoundingClientRect().top, innerHeight - peek.offsetHeight - 10)) + 'px';
+  }
+  function dialog(title, content) {
+    $('heading').textContent = title;
+    $('content').innerHTML = content;
+    $('modal').showModal();
+  }
+  function devices() {
+    machineBook.open(hosts, dialog, i => {
+      const host = hosts[i];
+      host.online = !host.online;
       $('modal').close();
-      link(p, button.dataset.place);
-    };
+      render();
+      $('status').textContent = `${host.name} ${host.online ? 'reconnected · same study session' : 'offline · editing paused'}`;
+    });
   }
-  const desk = $('desk'), guide = $('guide');
-  let dragged;
-  $('agents').ondragstart = e => {
-    const button = e.target.closest('button[draggable=true]');
-    if (!button) return e.preventDefault();
-    dragged = panes.get(+button.dataset.open);
-    e.dataTransfer.effectAllowed = 'link';
-    e.dataTransfer.setData('text/plain', dragged.name);
-    preview(null);
+  $('machines').onclick = devices;
+  $('help').onclick = () => dialog('Try the workspace', `<ol>
+    <li>Hover or focus an agent name to locate its original. Click to jump. Back returns to your draft.</li>
+    <li>Click a pane’s arrow grip to arrange it, or hold its header and drag onto another pane. Drag a seam to resize.</li>
+    <li><strong>Gather</strong> is a quick read-only review. Release returns to the desk. Add to Focus keeps the selected views for longer.</li>
+    <li><strong>Focus</strong> is optional. Add an agent with the hover button there, or press Shift F on an agent name anywhere. No processes move.</li>
+    <li><strong>Edit here</strong> moves typing to that view. A draft blocks handoff. Record or clear it first. Exit Focus retains the set; Clear Focus releases it.</li>
+    <li>Use <strong>Compare views</strong> for three tab, project and agent designs. <a href="navigation.html">Earlier A–E comparison ↗</a></li></ol>
+    <p>Offline study. Hosts and agents are examples. Notes and views reset on reload.</p>`);
+  const options = {
+    tabs: [
+      ['splits','Split maps','Each tab owns a layout. Its miniature follows moves, resizes and the active pane.'],
+      ['compact','Compact','More titles fit. Hover or focus a tab to preview its panes before switching.'],
+      ['gallery','Gallery','Show the open layouts at a glance. Choose one by its contents.'],
+    ],
+    projects: [
+      ['sidebar','Sidebar','Expand a project below Agents to jump to a checkout across machines.'],
+      ['full','Explorer','Keep the rail quiet. Open Projects in the top bar to search and compare checkouts.'],
+      ['both','Both','Keep project shortcuts in the rail and open the explorer for detail.'],
+    ],
+    agents: [
+      ['tree','Delegates','Gents has 12 children. Pending questions stay visible when you fold the group.'],
+      ['inbox','Inbox','Group the same agents by what needs you, regardless of who launched them.'],
+      ['flat','List','See each agent separately. A direct jump still opens its original split.'],
+    ],
   };
-  function endDrag() {
-    dragged = null;
-    guide.hidden = true;
+  let category;
+  function compare(kind, choice) {
+    category = kind;
+    sideOpen(false);
+    if (inFocus) exitFocus();
+    if (kind === 'agents') {
+      expandTeam();
+      needsOnly = false;
+    }
+    if (kind === 'tabs' && active.tab.space !== home) visit(home.last.last);
+    const list = options[kind];
+    const value = choice || (preferences[kind] === 'off' ? list[0][0] : preferences[kind]);
+    preferences[kind] = value;
+    $('variants').hidden = false;
+    $('compare').setAttribute('aria-expanded',true);
+    for (const button of $('variants').querySelectorAll('[data-compare]')) button.setAttribute('aria-pressed',button.dataset.compare === kind);
+    $('choices').innerHTML = list.map(([id,label],i) => `<button data-choice="${id}" aria-pressed="${value === id}"><span>${'ABC'[i]}</span>${label}</button>`).join('');
+    $('explanation').textContent = list.find(row => row[0] === value)[2];
+    sidebar();
+    updateNavigation();
+    if (kind === 'projects' && value === 'full') indexes.openProjects();
+    else if (kind !== 'tabs') {
+      const id = kind === 'agents' ? 'agents' : 'spaces';
+      if ($(id).hidden) $(id).closest('section').querySelector('[aria-controls]').click();
+      if (kind === 'agents') $('agents').scrollTop = 0;
+      document.body.classList.remove('collapsed');
+      if (mobile.matches) sideOpen(true);
+    }
   }
-  $('agents').ondragend = endDrag;
-  desk.ondragleave = e => { if (!desk.contains(e.relatedTarget)) guide.hidden = true; };
-  function nearestEdge(e) {
-    const r = desk.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    const distances = [x, 1-x, y, 1-y];
-    const min = Math.min(...distances);
-    return min <= .32 ? edges[distances.indexOf(min)] : '';
+  function done() {
+    category = null;
+    $('variants').hidden = true;
+    $('compare').setAttribute('aria-expanded',false);
   }
-  desk.ondragover = e => {
-    if (!dragged) return;
-    e.preventDefault();
-    const edge = nearestEdge(e);
-    e.dataTransfer.dropEffect = edge ? 'link' : 'none';
-    if (!guide.hidden && guide.className === edge) return;
-    guide.hidden = false;
-    guide.className = edge;
-    guide.textContent = edge ? `${dragged.kind} · ${edge} · read only` : 'Move to an edge to link · Esc cancels';
+  $('compare').onclick = () => category ? done() : compare('tabs');
+  $('done').onclick = done;
+  $('variants').onclick = e => {
+    const button = e.target.closest('button');
+    if (button?.dataset.compare) compare(button.dataset.compare);
+    if (button?.dataset.choice) compare(category,button.dataset.choice);
   };
-  desk.ondrop = e => {
-    if (!dragged) return;
-    e.preventDefault();
-    const edge = nearestEdge(e), p = dragged;
-    endDrag();
-    if (edge) link(p, edge);
+  $('addProjects').onclick = () => {
+    preferences.projects = preferences.projects === 'full' ? 'both' : 'sidebar';
+    if (category === 'projects') compare(category,preferences.projects);
+    else updateNavigation();
   };
+  $('removeProjects').onclick = () => { preferences.projects = preferences.projects === 'both' ? 'full' : 'off'; if (category === 'projects') done(); updateNavigation(); };
+  $('focus').onclick = () => inFocus ? exitFocus() : openFocus();
   $('filter').onclick = () => { needsOnly = !needsOnly; sidebar(); };
   $('return').onclick = () => {
     const p = previous.at(-1);
@@ -388,8 +481,7 @@
   document.querySelector('.expand').onclick = () => mobile.matches ? sideOpen(true) : document.body.classList.remove('collapsed');
   $('veil').onclick = () => sideOpen(false);
   mobile.onchange = () => { sideOpen(false); preview(null); };
-  // Don't reopen the locator under a stationary pointer when a jump redraws the list.
-  let hovered;
+  let hovered, dragged;
   $('agents').onpointermove = e => {
     const row = e.target.closest('.agent');
     if (row !== hovered) preview(row);
@@ -398,12 +490,71 @@
   $('agents').onpointerleave = () => { hovered = null; preview(null); };
   $('agents').addEventListener('focusin', e => preview(e.target.closest('.agent')));
   $('agents').addEventListener('focusout', () => preview(null));
+  $('agents').onkeydown = e => {
+    const row = e.target.closest('.agent');
+    if (!row || !e.shiftKey || e.key.toLowerCase() !== 'f') return;
+    e.preventDefault();
+    const p = panes.get(+row.dataset.agent);
+    if (hostOf(p).online) focus.add([p]); else devices();
+  };
+  const desk = $('desk'), guide = $('guide');
+  $('agents').ondragstart = e => {
+    const row = e.target.closest('.agent');
+    if (!row || !inFocus) return e.preventDefault();
+    const p = panes.get(+row.dataset.agent);
+    if (!hostOf(p).online || focus.tab.panes.includes(p)) return e.preventDefault();
+    dragged = p;
+    e.dataTransfer.effectAllowed = 'link';
+    e.dataTransfer.setData('application/x-gentrix-study',String(p.id));
+    preview(null);
+  };
+  function endDrag() { dragged = null; guide.hidden = true; }
+  $('agents').ondragend = endDrag;
+  desk.ondragleave = e => { if (!desk.contains(e.relatedTarget)) guide.hidden = true; };
+  function dropZone(e) {
+    const node = e.target.closest('article');
+    if (!node && focus.tab.panes.length) return null;
+    const r = (node || desk).getBoundingClientRect();
+    const x = (e.clientX-r.left)/r.width, y = (e.clientY-r.top)/r.height;
+    const d = [x,1-x,y,1-y], min = Math.min(...d);
+    if (node && min > .33) return null;
+    return {r, id:node && +node.dataset.pane, edge:['left','right','top','bottom'][d.indexOf(min)]};
+  }
+  desk.ondragover = e => {
+    if (!dragged) return;
+    e.preventDefault();
+    const zone = dropZone(e);
+    e.dataTransfer.dropEffect = zone ? 'link' : 'none';
+    guide.hidden = !zone;
+    if (!zone) return;
+    const {r, id, edge} = zone;
+    const vertical = edge === 'top' || edge === 'bottom';
+    const width = r.width / (!id || vertical ? 1 : 2), height = r.height / (!id || !vertical ? 1 : 2);
+    Object.assign(guide.style,{left:`${edge === 'right' ? r.right-width : r.left}px`,top:`${edge === 'bottom' ? r.bottom-height : r.top}px`,width:`${width}px`,height:`${height}px`});
+    guide.textContent = `${dragged.kind} · read only`;
+  };
+  desk.ondrop = e => {
+    if (!dragged) return;
+    e.preventDefault();
+    const zone = dropZone(e), p = dragged;
+    endDrag();
+    if (!zone) return;
+    if (zone.id) {
+      focus.tab.panes.push(p);
+      engine.insert(focus.tab,p.id,zone.id,zone.edge);
+    }
+    focus.add([p]);
+  };
   for (const type of ['pointerdown','focusin']) $('layout').addEventListener(type, e => {
     const node = e.target.closest('article');
-    if (node && Number(node.dataset.pane) !== active.id) select(panes.get(Number(node.dataset.pane)));
+    if (!node || +node.dataset.pane === current()?.id) return;
+    select(panes.get(+node.dataset.pane));
+    highlight();
+    sidebar();
+    updateNavigation();
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('modal').open) { sideOpen(false); preview(null); }
+    if (e.key === 'Escape' && !$('modal').open && !review.open) { sideOpen(false); preview(null); }
   });
   document.addEventListener('click', e => {
     const btn = e.target.closest('button');
@@ -411,34 +562,39 @@
     preview(null);
     const data = btn.dataset;
     if ('close' in data) $('modal').close();
-    if (data.project) gather(projects[data.project]);
+    if ('devices' in data) devices();
+    if ('pickAgent' in data) focus.picker(workers);
+    if ('clearFocus' in data) focus.clear();
     if (data.open) {
       if (review.open) review.close();
-      visit(panes.get(Number(data.open)));
+      visit(panes.get(+data.open));
     }
-    if (data.position) positionLink(panes.get(+data.position));
-    if (data.link) {
-      const p = panes.get(+data.link);
-      link(p, active.tab.links.has(p) ? null : 'right');
+    if (data.add) {
+      $('modal').close();
+      focus.add([panes.get(+data.add)]);
     }
-    if (data.host) {
-      const host = hosts[data.host];
-      host.folded = !host.folded;
-      sidebar();
-      $('spaces').querySelector(`[data-host="${data.host}"]`).focus();
-    }
+    if (data.focusPane) { focus.tab.last = panes.get(+data.focusPane); openFocus(); }
+    if (data.take) focus.transfer(panes.get(+data.take),inFocus ? 'focus' : 'home');
+    if (data.releaseInput) focus.transfer(panes.get(+data.releaseInput),'home');
+    if (data.remove) focus.remove([panes.get(+data.remove)]);
+    if (data.park) focus.park(panes.get(+data.park));
+    if (data.restore) { const p = panes.get(+data.restore); p.parked = false; render(p); }
   });
-  render(false);
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
-    if (location.hash === '#gather') gather();
-    if (location.hash === '#magnetic') positionLink(workers.find(p => p.name === 'Linux checks'));
-    if (location.hash === '#machines') {
+    done();
+    const [kind, choice] = location.hash.slice(1).split('/');
+    if (Object.hasOwn(options,kind)) compare(kind, options[kind].find(row => row[0] === choice)?.[0]);
+    if (kind === 'gather') gather();
+    if (kind === 'focus') focus.add([gents,linux,workers.find(p => p.kind === 'Claude Code')]);
+    if (kind === 'arrange') visit(studio.tabs[1].last);
+    if (kind === 'machines') {
       devices();
       $('machineBook').querySelector('[data-view="map"]').click();
     }
   }
+  render();
   window.onhashchange = demo;
   demo();
 })();

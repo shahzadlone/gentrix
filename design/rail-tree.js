@@ -1,0 +1,137 @@
+'use strict';
+
+function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf, map, preview }) {
+  const spaces = document.getElementById('spaces');
+  const agents = document.getElementById('agents');
+  const disclosures = new Map();
+  let state, destination;
+
+  function reveal(p) {
+    hostOf(p).folded = false;
+    if (p.parent) {
+      let count = 0;
+      for (const worker of workers) if (worker.parent === p.parent) count++;
+      disclosures.set(p.parent.id, { count, expanded: true });
+    }
+    destination = p;
+  }
+
+  function machine(host, index) {
+    const current = !state.focus && host === hostOf(state.active);
+    const status = !host.online ? 'Offline' : host.local ? 'Local' : 'Remote';
+    const rows = host.spaces.map(space => {
+      const last = space.last.last;
+      const tabs = `${space.tabs.length} tab${space.tabs.length === 1 ? '' : 's'}`;
+      return `<button data-open="${last.id}" aria-current="${current && space === state.active.tab.space}" ${host.online ? '' : 'disabled'}
+        aria-label="${space.name} · ${space.branch} · ${tabs} · ${host.name}" title="${space.name} · ${space.branch} · ${tabs} · Last tab: ${last.tab.name}">
+        ${map(last)}<strong>${space.name}</strong><small class="rail-branch">${space.branch}</small><span class="rail-tabs">${space.tabs.length}</span></button>`;
+    }).join('');
+    return `<div class="rail-host${current ? ' rail-trail' : ''}">
+      <button data-host="${index}" aria-expanded="${!host.folded}">${icon('arrow')}${host.name}
+        <small class="rail-connection" data-online="${host.online}">${status}</small></button>
+      <div class="rail-branches">${rows}</div></div>`;
+  }
+
+  function addButton(p, included) {
+    const action = included ? 'Already in Focus' : hostOf(p).online ? 'Add to Focus' : 'Offline';
+    const label = `${action} · ${p.kind} · ${p.name}`;
+    const check = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
+    return `<button data-add="${p.id}" title="${label}" aria-label="${label}" aria-pressed="${included}" ${included || !hostOf(p).online ? 'disabled' : ''}>
+      ${included ? check : icon('bring')}</button>`;
+  }
+
+  function row(p) {
+    const { active, focus, mode } = state;
+    const included = focus?.has(p);
+    const host = hostOf(p);
+    const status = flag(p);
+    const parent = p.parent ? ` · From ${p.parent.kind} · ${p.parent.name}` : '';
+    const editor = p.writer === 'focus' ? 'Focus' : included ? 'Home' : '';
+    const label = `${p.kind} · ${p.name} · ${source(p)} · ${status}${parent}${editor ? ` · Edit in ${editor}` : ''}`;
+    const access = editor ? `<span class="rail-editor">Edit: ${editor}</span>` : '';
+    const badge = `<span class="rail-status" data-status="${status}">${status}</span>`;
+    const name = `<strong>${p.name}</strong>`;
+    const via = mode === 'inbox' && p.parent ? ` · via ${p.parent.kind}` : '';
+    const detail = mode === 'flat'
+      ? `<span class="rail-task">${name}${access}</span><small>${host.name}</small>${badge}`
+      : `<span class="rail-task"><span>${name}${access}</span>
+          <span><small>${p.kind} · ${host.name}${via}</small>${mode === 'inbox' ? '' : badge}</span></span>`;
+    return `<div class="agent" data-agent="${p.id}">
+      <button data-open="${p.id}" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
+        ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
+  }
+
+  function family(parent, children) {
+    if (!children) return state.needsOnly && !waiting(parent) ? '' : row(parent);
+    const requests = children.filter(waiting);
+    const showParent = !state.needsOnly || waiting(parent);
+    if (state.needsOnly && !requests.length) return showParent ? row(parent) : '';
+    const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}${parent.kind} · ${parent.name}</div>`;
+    const count = children.length;
+    const other = count - requests.length;
+    const saved = disclosures.get(parent.id);
+    const expanded = saved?.count === count ? saved.expanded : count <= 4;
+    // A disclosure can hide routine work, never a request for input.
+    const summary = `<span>${count} worker${count === 1 ? '' : 's'}</span>${requests.length ? `<span class="rail-waiting">${requests.length} waiting</span>` : ''}`;
+    const toggle = !other ? `<div class="rail-summary">${summary}</div>` :
+      `<button data-family="${parent.id}" data-count="${count}" aria-expanded="${expanded}" class="rail-summary">
+        ${icon('arrow')}${summary}<span class="rail-more">${expanded ? `Hide ${other}` : `Show ${other} more`}</span></button>`;
+    const rest = !state.needsOnly && expanded ? children.filter(p => !waiting(p)).map(row).join('') : '';
+    return `<div role="group" aria-label="${parent.kind} · ${parent.name}">${head}
+      <div class="rail-branches">${state.needsOnly ? '' : toggle}${requests.map(row).join('')}${rest}</div></div>`;
+  }
+
+  function tree() {
+    const groups = Map.groupBy(workers, p => p.parent ?? null);
+    return (groups.get(null) ?? []).map(p => family(p, groups.get(p))).join('');
+  }
+
+  function inbox(list) {
+    const groups = Map.groupBy(list, flag);
+    const rank = status => status === 'Needs you' ? -1 : status === 'Offline' ? 1 : 0;
+    return [...groups].sort(([a], [b]) => rank(a) - rank(b)).map(([status, group]) => {
+      return `<div role="group" aria-label="${status}"><div class="rail-inbox" data-status="${status}">${status} <span>${group.length}</span></div>
+        ${group.map(row).join('')}</div>`;
+    }).join('');
+  }
+
+  function renderAgents() {
+    const { mode, needsOnly } = state;
+    agents.dataset.mode = mode;
+    const list = needsOnly && mode !== 'tree' ? workers.filter(waiting) : workers;
+    const rows = mode === 'tree' ? tree() : mode === 'inbox' ? inbox(list) : list.map(row).join('');
+    agents.innerHTML = rows || `<p class="rail-empty">${needsOnly ? 'No requests waiting.' : 'No agents.'}</p>`;
+  }
+
+  function render(next) {
+    const reset = next.mode !== state?.mode || next.needsOnly !== state?.needsOnly;
+    state = next;
+    spaces.innerHTML = hosts.map(machine).join('');
+    renderAgents();
+    if (reset) agents.scrollTop = 0;
+    if (destination) {
+      spaces.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+      agents.querySelector(`[data-agent="${destination.id}"]`)?.scrollIntoView({ block: 'nearest' });
+      destination = null;
+    }
+  }
+
+  spaces.addEventListener('click', event => {
+    const button = event.target.closest('[data-host]');
+    if (!button) return;
+    const host = hosts[button.dataset.host];
+    host.folded = !host.folded;
+    button.setAttribute('aria-expanded', !host.folded);
+    preview(null);
+  });
+  agents.addEventListener('click', event => {
+    const button = event.target.closest('[data-family]');
+    if (!button) return;
+    const id = Number(button.dataset.family);
+    disclosures.set(id, { count: Number(button.dataset.count), expanded: button.getAttribute('aria-expanded') !== 'true' });
+    preview(null);
+    renderAgents();
+    agents.querySelector(`[data-family="${id}"]`).focus({ preventScroll: true });
+  });
+  return { render, reveal };
+}

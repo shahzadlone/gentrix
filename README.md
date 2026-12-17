@@ -23,7 +23,7 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 ## Try the design lab
 
-[Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/studio.html`** in your browser. Keep the folder together. No install, build or account required.
+[Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/spaces.html`** in your browser. Keep the folder together. No install, build or account required.
 
 Or serve it locally:
 
@@ -33,13 +33,15 @@ cd gentrix
 python3 -m http.server 8080 --bind 127.0.0.1 --directory design
 ```
 
-Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The shortcuts below use this local server. If you opened the ZIP directly, open the matching file in `design/` instead.
+Open **[Spaces + Agents](http://localhost:8080/spaces.html)** by default or the [full design lab](http://localhost:8080/studio.html). The shortcuts below use this local server. If you opened the ZIP directly, open the matching file in `design/` instead.
 
 | Start here | Try this |
 | :--- | :--- |
-| [Spaces + Agents](http://localhost:8080/spaces.html) | Click **Codex · Linux checks** to jump to its exact split. Go **Back**, then use the split icon beside Codex to see the same agent here. This study uses sample machines. |
+| [Spaces + Agents](http://localhost:8080/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
 | [Gather and Release](http://localhost:8080/spaces.html#gather) | Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
-| [Magnetic panes](http://localhost:8080/spaces.html#magnetic) | Pick an edge. Drag **Codex · Linux checks** to another edge to move that link, not the original process. |
+| [Focus](http://localhost:8080/spaces.html#focus) | Three agents, three machines, initially read-only. **Edit here** takes control if the other view is clean. Leave a draft and try **Clear Focus**. |
+| [Arrange panes](http://localhost:8080/spaces.html#arrange) | Hold a header and drag to another pane, drag a seam, or click the grip for precise arrangement. |
+| [Compare tabs](http://localhost:8080/spaces.html#tabs) · [Projects](http://localhost:8080/spaces.html#projects) · [Agents](http://localhost:8080/spaces.html#agents) | Try three presentations per category. The agent comparison adds ten more delegates to the sample team. |
 | [Machine map](http://localhost:8080/spaces.html#machines) | Find a route, compare Map and List, or turn off local placement for the next run. Existing views stay open. |
 | [Compare navigation](http://localhost:8080/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
@@ -49,12 +51,12 @@ Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The sh
 | [Appearance](http://localhost:8080/themes.html) | Hover to preview a palette. Switch themes without resetting the background. Choose **Panels → Still** to turn off motion. |
 | [Visual handbook](http://localhost:8080/handbook.html) | Follow illustrated walkthroughs, or press `F1` on a control in the workspace for its guide. |
 
-**Start small.** `Alt T` opens a new tab. `Alt Shift` + an arrow chooses where to split before you pick a tool. `Alt O` searches open tabs by name or ID. Reloading clears study tabs and notes; appearance can persist in browser storage.
+**In the full design lab:** `Alt T` opens a new tab. `Alt Shift` + an arrow chooses where to split before you pick a tool. `Alt O` searches open tabs by name or ID. Reloading clears study tabs and notes; appearance can persist in browser storage.
 
 <details>
-<summary>Watch a 16-second workspace demo</summary>
+<summary>Watch a 16-second Focus demo</summary>
 
-![Hover over Codex, drag to the right edge, gather three reviewers and then all six agents, release back to the draft and inspect the Studio route](design/spaces-tour.gif)
+![Hover to locate an agent, collect reviewers in Focus, take control and return to the original layout](design/spaces-tour.gif)
 
 These are browser captures from the offline study. No agent starts, switches machines or receives your draft.
 
@@ -65,7 +67,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 86 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.
-- **[Implementation plan](PLAN.md)** — eight stages, 54 acceptance scenarios and proposed performance gates.
+- **[Implementation plan](PLAN.md)** — eight stages, 56 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 
 ## Weave
