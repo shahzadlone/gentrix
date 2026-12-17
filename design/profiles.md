@@ -15,7 +15,7 @@ By default **Alt+Shift+Left / Right / Up / Down** and **Alt+Shift+W** open the p
 ### Optional agent handoff
 
 1. Choose **Migrate with an agent**. Use your existing ChatGPT or Claude account outside the study. For [Codex](https://developers.openai.com/codex/auth) or [Claude Code](https://code.claude.com/docs/en/authentication), follow the official CLI sign-in instructions in your own terminal. A browser login alone doesn’t authenticate a CLI. Already have another provider? Pick an agent you’ve signed in to yourself. Check plan access and usage limits there.
-2. Choose an agent, source and any of **Shortcuts**, **Appearance** and **First pane**. Read or copy the migration request. It contains supported values and the selected format, not your source text. Paste it into the chosen app and separately supply only the sanitized lines you want to share. That app’s privacy and billing terms apply. Never paste credentials, keys or sign-in codes here.
+2. Choose an agent, source and any of **Shortcuts**, **Appearance** **First pane** and **Navigation**. Read or copy the migration request. It contains supported values and the selected format, not your source text. Paste it into the chosen app and separately supply only the sanitized lines you want to share. That app’s privacy and billing terms apply. Never paste credentials, keys or sign-in codes here.
 3. Paste the plain TOML reply back into Gentrix. It must start with `schema = 1` and contain only requested sections. Review it like an untrusted file. Neither pasting nor reviewing applies changes. The study doesn’t authenticate, inspect your machine, send files or run an agent.
 
 Design references: [Herdr desktop’s copyable migration prompt](https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/frame/welcome/main.js) and [TUI prefix guidance](https://herdr.dev/tui/docs/quick-start/), [Rex’s optional migration and key recap](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.21), [T3 Code’s skippable provider setup](https://t3.codes/docs/welcome-page) and [Orca’s choice of agent or blank terminal](https://orca.dev/docs/first-session). These are onboarding references, not claims of compatible authentication or session migration.
@@ -30,6 +30,10 @@ schema = 1
 [workspace]
 startup = "Terminal"
 
+[navigation]
+tabs = "splits"
+agents = "delegates"
+
 [appearance]
 theme = "Source"
 background = "Matrix"
@@ -38,6 +42,8 @@ background = "Matrix"
 - **Appearance** and **First pane** are separate, initially unchecked options. Review changes before selecting them. For settings only, clear the shortcut selection; even in Replace mode this leaves custom keys alone. Invalid settings are unavailable, not silently substituted. Other sections, including layouts and routes, don’t take effect.
 - Appearance replaces the current look immediately. Missing fields take study defaults. `Source` and `Matrix` are the default theme and background. A fresh export shows `design`, `theme`, `motion`, `finish`, `density`, `leading`, `mark`, `background`, `intensity`, `speed` and `[appearance.custom]` with `base`, `panel`, `accent`, `secondary` hex colors. Use the exact names from an export. The proposed specimen below has a different appearance vocabulary.
 - `startup` selects the first pane on the next load, without replacing any open tab or draft. `Terminal` is the default plain shell; examples include `Work`, `Preview`, `Changes` and `agent:Gents`. This is a study view, not a startup command.
+- **Navigation** controls [Spaces + Agents](spaces.html). `tabs` takes `splits` (default), `compact` or `gallery`; `agents` takes `delegates` (default) or `inbox`. A missing choice keeps its prior value. Unknown view names or invalid types block that section. No Projects mode is needed: open the explorer on demand. The two controls in the Agents header switch only the current view.
+- [Customize navigation](spaces.html#settings) previews the choices. **Profile · keel.toml → Open file** stages only navigation from a schema 1 study profile. **Try now** applies until reload. **Save defaults** remembers the displayed pair locally. **Use built-ins** stages Split maps and Delegates. **Download keel.toml** writes a new navigation-only file; copy the two keys into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
 - **New portable profile** exports current settings, custom bindings and the current split when present. **Update an existing profile** merges only active `[bindings]` entries, retaining other entries, comments and sections in the downloaded copy. Check private data before sharing. Neither mode overwrites the original file. Browser storage can be unavailable, especially on `file:` URLs; download a copy to keep your changes.
 
 ## Three artifacts, only one required to share

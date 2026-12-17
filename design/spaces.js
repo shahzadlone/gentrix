@@ -17,7 +17,7 @@
     { name: 'Laptop', local: true, online: true, spaces: [
       { name: 'Gentrix', project: 'Gentrix', branch: 'feat/spaces', tabs: [
         { name: 'Design', items: [
-          ['Gents', 'Sidebar navigation', 'Working', 'How do we keep remote work close without losing our place?', 'Keep one home for every pane. Show machines above the spaces they own and keep agents within reach below.', 'Try Gather for a quick review, or open Focus to work with several agents. Hold a pane header to rearrange it.'],
+          ['Gents', 'Sidebar navigation', 'Working', 'How do we keep remote work close without losing our place?', 'Keep one home for every pane. Show machines above the spaces they own and keep agents within reach below.', 'Use Projects → Gather for a quick review, or open Focus to work with several agents. Hold a pane header to rearrange it.'],
           ['Shell', 'Local preview', '', '$ pnpm dev\n\n  Gentrix · design lab\n  Local   http://localhost:8080\n\n  Ready in 214 ms\n  Watching design/'],
         ] },
         { name: 'Review', items: [
@@ -105,8 +105,18 @@
   const previous = [];
   let active = gents, inFocus = false, needsOnly = false;
   const sideOpen = open => document.body.classList.toggle('show', open);
-  const preferences = {tabs: 'splits', projects: 'off', agents: 'tree'};
-  const engine = arrangeDesk($('layout'), {dialog, icon, changed() {
+  const preferences = navigationSettings.read();
+  const engine = arrangeDesk($('layout'), {dialog, icon, previewSize() {
+    if (inFocus) return;
+    const boxes = engine.geometry(active.tab);
+    for (const map of document.querySelectorAll('#spaces [aria-current=true] .map, #tabs [aria-current=true] .map')) {
+      boxes.forEach(({x,y,w,h}, i) => {
+        const style = map.children[i].style;
+        style.left = x*100 + '%'; style.top = y*100 + '%';
+        style.width = w*100 + '%'; style.height = h*100 + '%';
+      });
+    }
+  }, changed() {
     updateNavigation();
     if (!inFocus) sidebar();
   }});
@@ -126,23 +136,21 @@
     return `<span class="map" aria-hidden="true">${engine.geometry(p.tab).map(({id,x,y,w,h}) => `<i class="${id === p.id ? 'target' : ''}" style="left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%"></i>`).join('')}</span>`;
   }
   function sidebar() {
+    for (const button of $('agentViews').children) button.setAttribute('aria-pressed', button.dataset.mode === preferences.agents);
     $('filter').textContent = `Needs you ${workers.filter(waiting).length}`;
     $('filter').setAttribute('aria-pressed', needsOnly);
     rail.render({active:current() || active, mode:preferences.agents, focus:inFocus ? new Set(focus.tab.panes) : null, needsOnly});
   }
   function updateNavigation() {
     const {space} = active.tab;
-    const {projects, tabs} = preferences;
+    $('help').dataset.guide = inFocus ? 'focus' : 'space-tabs';
     const count = focus.tab.panes.length;
-    $('projects').hidden = projects !== 'sidebar' && projects !== 'both';
-    $('addProjects').hidden = !$('projects').hidden;
-    $('browseProjects').hidden = projects !== 'full' && projects !== 'both';
     $('focus').setAttribute('aria-pressed', inFocus);
     $('focus').querySelector('span').textContent = inFocus ? 'Exit Focus' : `Focus${count ? ' · ' + count : ''}`;
     $('path').innerHTML = inFocus ? `${icon('aim')}<strong>Focus</strong>` : `${space.host.name}${icon('arrow')}<strong>${space.name}</strong>`;
     $('return').hidden = inFocus || !previous.length;
     $('return').title = previous.length ? `Back to ${source(previous.at(-1))}` : '';
-    indexes.render({active, tabs, projects, focus:inFocus});
+    indexes.render({active, tabs:preferences.tabs, focus:inFocus});
     if (inFocus) {
       $('tabs').innerHTML = `<div class="focusTools"><span>${count} linked · ${focus.tab.panes.filter(p => p.writer === 'focus').length} editing here</span><button data-pick-agent>+ Add agent</button>${count ? '<button data-clear-focus>Clear Focus</button>' : ''}</div>`;
     }
@@ -340,7 +348,6 @@
     review.showModal();
     paint();
   }
-  $('gather').onclick = () => gather(needsOnly ? workers.filter(waiting) : undefined);
   $('release').onclick = () => review.close();
   review.onclose = () => {
     if (current() && !$('modal').open) aim(current());
@@ -380,13 +387,16 @@
     if (peek.hidden) return;
     const p = panes.get(+row.dataset.agent);
     const hint = !hostOf(p).online ? 'Offline · check machine' : p.writer === 'focus' ? 'Editing in Focus · original is read only' : inFocus && !focus.tab.panes.includes(p) ? 'Drag or use + to add a read-only view' : 'Open original · Shift F to add to Focus';
-    peek.innerHTML = `${map(p)}<div><strong>${p.name}</strong><small>${source(p)} · ${position(p)}</small><small>${hint}</small></div>`;
+    peek.innerHTML = `${map(p)}<div><strong>${p.name}</strong><small>${source(p)} · ${position(p)}</small>${p.parent ? `<small>Sub-agent of ${p.parent.kind} · ${p.parent.name}</small>` : ''}<small>${hint}</small></div>`;
     peek.style.top = Math.max(8, Math.min(row.getBoundingClientRect().top, innerHeight - peek.offsetHeight - 10)) + 'px';
   }
-  function dialog(title, content) {
+  function dialog(title, content, topic) {
+    $('dialogHelp').dataset.guide = topic || '';
     $('heading').textContent = title;
     $('content').innerHTML = content;
+    $('dialogHelp').hidden = true;
     $('modal').showModal();
+    $('dialogHelp').hidden = !topic;
   }
   function devices() {
     machineBook.open(hosts, dialog, i => {
@@ -398,78 +408,29 @@
     });
   }
   $('machines').onclick = devices;
-  $('help').onclick = () => dialog('Try the workspace', `<ol>
-    <li>Hover or focus an agent name to locate its original. Click to jump. Back returns to your draft.</li>
-    <li>Click a pane’s arrow grip to arrange it, or hold its header and drag onto another pane. Drag a seam to resize.</li>
-    <li><strong>Gather</strong> is a quick read-only review. Release returns to the desk. Add to Focus keeps the selected views for longer.</li>
-    <li><strong>Focus</strong> is optional. Add an agent with the hover button there, or press Shift F on an agent name anywhere. No processes move.</li>
-    <li><strong>Edit here</strong> moves typing to that view. A draft blocks handoff. Record or clear it first. Exit Focus retains the set; Clear Focus releases it.</li>
-    <li>Use <strong>Compare views</strong> for three tab, project and agent designs. <a href="navigation.html">Earlier A–E comparison ↗</a></li></ol>
-    <p>Offline study. Hosts and agents are examples. Notes and views reset on reload.</p>`);
-  const options = {
-    tabs: [
-      ['splits','Split maps','Each tab owns a layout. Its miniature follows moves, resizes and the active pane.'],
-      ['compact','Compact','More titles fit. Hover or focus a tab to preview its panes before switching.'],
-      ['gallery','Gallery','Show the open layouts at a glance. Choose one by its contents.'],
-    ],
-    projects: [
-      ['sidebar','Sidebar','Expand a project below Agents to jump to a checkout across machines.'],
-      ['full','Explorer','Keep the rail quiet. Open Projects in the top bar to search and compare checkouts.'],
-      ['both','Both','Keep project shortcuts in the rail and open the explorer for detail.'],
-    ],
-    agents: [
-      ['tree','Delegates','Gents has 12 children. Pending questions stay visible when you fold the group.'],
-      ['inbox','Inbox','Group the same agents by what needs you, regardless of who launched them.'],
-      ['flat','List','See each agent separately. A direct jump still opens its original split.'],
-    ],
-  };
-  let category;
-  function compare(kind, choice) {
-    category = kind;
-    sideOpen(false);
-    if (inFocus) exitFocus();
-    if (kind === 'agents') {
-      expandTeam();
-      needsOnly = false;
-    }
-    if (kind === 'tabs' && active.tab.space !== home) visit(home.last.last);
-    const list = options[kind];
-    const value = choice || (preferences[kind] === 'off' ? list[0][0] : preferences[kind]);
-    preferences[kind] = value;
-    $('variants').hidden = false;
-    $('compare').setAttribute('aria-expanded',true);
-    for (const button of $('variants').querySelectorAll('[data-compare]')) button.setAttribute('aria-pressed',button.dataset.compare === kind);
-    $('choices').innerHTML = list.map(([id,label],i) => `<button data-choice="${id}" aria-pressed="${value === id}"><span>${'ABC'[i]}</span>${label}</button>`).join('');
-    $('explanation').textContent = list.find(row => row[0] === value)[2];
+  function setViews(next) {
+    Object.assign(preferences, next);
+    preview(null);
     sidebar();
     updateNavigation();
-    if (kind === 'projects' && value === 'full') indexes.openProjects();
-    else if (kind !== 'tabs') {
-      const id = kind === 'agents' ? 'agents' : 'spaces';
-      if ($(id).hidden) $(id).closest('section').querySelector('[aria-controls]').click();
-      if (kind === 'agents') $('agents').scrollTop = 0;
-      document.body.classList.remove('collapsed');
-      if (mobile.matches) sideOpen(true);
-    }
   }
-  function done() {
-    category = null;
-    $('variants').hidden = true;
-    $('compare').setAttribute('aria-expanded',false);
+  function showAgents(mode) {
+    if ($('agents').hidden) document.querySelector('[aria-controls=agents]').click();
+    document.body.classList.remove('collapsed');
+    if (mobile.matches) sideOpen(true);
+    setViews({agents:mode});
   }
-  $('compare').onclick = () => category ? done() : compare('tabs');
-  $('done').onclick = done;
-  $('variants').onclick = e => {
+  function settings(section) {
+    customizeNavigation({dialog, icon, preferences, section, apply(next, message) {
+      setViews(next);
+      if (message) $('status').textContent = message;
+    }});
+  }
+  $('settings').onclick = () => settings('tabs');
+  $('agentViews').onclick = e => {
     const button = e.target.closest('button');
-    if (button?.dataset.compare) compare(button.dataset.compare);
-    if (button?.dataset.choice) compare(category,button.dataset.choice);
+    if (button) showAgents(button.dataset.mode);
   };
-  $('addProjects').onclick = () => {
-    preferences.projects = preferences.projects === 'full' ? 'both' : 'sidebar';
-    if (category === 'projects') compare(category,preferences.projects);
-    else updateNavigation();
-  };
-  $('removeProjects').onclick = () => { preferences.projects = preferences.projects === 'both' ? 'full' : 'off'; if (category === 'projects') done(); updateNavigation(); };
   $('focus').onclick = () => inFocus ? exitFocus() : openFocus();
   $('filter').onclick = () => { needsOnly = !needsOnly; sidebar(); };
   $('return').onclick = () => {
@@ -583,9 +544,17 @@
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
-    done();
     const [kind, choice] = location.hash.slice(1).split('/');
-    if (Object.hasOwn(options,kind)) compare(kind, options[kind].find(row => row[0] === choice)?.[0]);
+    if (kind === 'projects') $('browseProjects').click();
+    if (kind === 'settings') settings(choice === 'agents' ? 'agents' : 'tabs');
+    if (kind === 'tabs') {
+      if (Object.hasOwn(navigationSettings.choices.tabs, choice)) setViews({tabs:choice});
+      else settings('tabs');
+    }
+    if (kind === 'agents') {
+      expandTeam();
+      showAgents(Object.hasOwn(navigationSettings.choices.agents, choice) ? choice : preferences.agents);
+    }
     if (kind === 'gather') gather();
     if (kind === 'focus') focus.add([gents,linux,workers.find(p => p.kind === 'Claude Code')]);
     if (kind === 'arrange') visit(studio.tabs[1].last);

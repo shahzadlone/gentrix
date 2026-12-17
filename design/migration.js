@@ -23,7 +23,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
   const formats = Object.keys(sources).filter(id => id !== 'profile');
   let provider, agent, format = formats.includes(initial) ? initial : formats[0], reply = '';
   const scopes = new Set(['bindings']);
-  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'First pane' };
+  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'First pane', navigation: 'Navigation' };
 
   function account() {
     page('1 · Choose your subscription', `
@@ -70,6 +70,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
       `[appearance] may contain theme (${Object.keys(palettes).join(', ')}, Custom), background (${Object.keys(ambience.styles).join(', ')}) and motion (Still, Subtle, Expressive) as quoted strings. Missing fields use defaults. For Custom include [appearance.custom] with base, panel, accent, secondary as quoted #RRGGBB.`,
     );
     if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: Terminal for a plain shell, Work, Preview, Changes or agent: followed by one of ' + taskTabs.harnesses.join(', ') + '.');
+    if (scopes.has('navigation')) lines.push('[navigation] with tabs (splits, compact or gallery) and agents (delegates or inbox) as quoted strings. Omit unknown fields.');
     return lines.join('\n\n');
   }
 

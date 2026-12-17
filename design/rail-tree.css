@@ -90,9 +90,9 @@
 .rail-origin, .rail-inbox { padding: 5px 8px; }
 .rail-inbox { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; }
 .rail-inbox::after { content: ''; height: 1px; flex: 1; margin-left: 3px; background: var(--line); }
-#agents[data-mode=flat] .agent [data-open] { min-height: 33px; gap: 6px; font-size: 12px; }
-#agents[data-mode=flat] strong { display: block; }
-#agents[data-mode=flat] .agent small { flex: none; }
+.parent-tag { display: inline-flex; align-items: center; gap: 3px; flex: none; color: #bfcbfa; background: #7186f21c; border-radius: 5px; padding: 1px 5px; font: 11px/1.35 Inter, sans-serif; }
+.parent-tag svg { width: 13px; height: 13px; stroke-width: 2; }
+#agents .agent .parent-task { display: none; }
 .rail-empty { padding: 0 9px; color: var(--sub); }
 
 #agents .agent:has([data-add]) [data-open] { padding-right: 3px; }
@@ -102,8 +102,9 @@
 #agents [data-add]:not(:disabled):hover { background: var(--wash); }
 #agents .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 0; pointer-events: none; }
 @media (any-pointer: coarse), (max-width: 760px) {
+  #agents .agent .parent-task { display: block; margin-top: 3px; color: #bfcbfa; }
   #spaces [data-host], #spaces [data-open], #agents .rail-summary { min-height: 40px; }
-  #agents .agent [data-open], #agents[data-mode=flat] .agent [data-open] { min-height: 44px; }
+  #agents .agent [data-open] { min-height: 44px; }
   #agents [data-add] { padding: 11px 10px; }
   #agents .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 1; pointer-events: auto; }
 }

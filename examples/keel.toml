@@ -10,6 +10,8 @@ density = "comfortable"
 motion = "system"
 
 [navigation]
+tabs = "splits"
+agents = "delegates"
 group_by = ["project", "host"]
 sort = "manual"
 pinned = ["atlas", "beacon"]

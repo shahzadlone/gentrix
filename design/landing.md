@@ -11,9 +11,9 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
-| A02 | 1 | Project adoption | Sidebar → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
+| A02 | 1 | Project adoption | Projects → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Spaces and Agents | Sidebar → Projects / Work board | Resize or fold either section. Add a project index, regroup checkouts and change local workflow columns. Same task, same count; reveal filtered targets without destroying the saved scope. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 |
+| A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Split maps by default, Compact or Gallery. Delegates by default, Inbox with parent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
@@ -125,4 +125,4 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 |
 | K12 | 2 | Review budget | Delegate → Limits | Bound concurrent writers and group reviewer evidence by decision. Missing or conflicting reports stay visible. | C10 C12 | A06 A07 |
 | K13 | 2 | Magnetic panes and Focus | Pane header → Arrange / Focus → Add | Hold and drag to split or swap. Focus starts read-only. Require clean explicit handoff. Exit preserves the set; Clear returns editors and restores parked originals. Cross-host control also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 A14 A15 T03 |
-| K14 | 2 | Gather and Release | Workspace → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |
+| K14 | 2 | Gather and Release | Projects → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |

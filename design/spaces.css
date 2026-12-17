@@ -27,13 +27,13 @@ small, .views, footer, #help, #return, .label button { font-size: 12px; font-wei
 small { display: block; }
 strong { font-weight: 550; }
 header { min-height: 56px; }
-header button:last-child, .label button:last-child, footer a { margin-left: auto; }
+header > button:last-child, .label > button:last-child, footer a { margin-left: auto; }
 aside { width: var(--rail); flex: none; border-right: 1px solid var(--line); padding: 0 10px; display: flex; flex-direction: column; }
 aside header { padding: 0 4px 0 10px; }
 .places, .people { min-height: 0; display: flex; flex-direction: column; }
 #sections { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .places { flex: 0 0 max(44px, var(--ratio,50%)); }
-.people, #sections:has([hidden]) .places { flex: 1; }
+.people, #sections:has(nav[hidden]) .places { flex: 1; }
 #sections section:has(nav[hidden]) { flex: none; }
 #divider { flex: none; height: 13px; position: relative; touch-action: none; cursor: row-resize; }
 #divider::before, #divider::after { content: ''; position: absolute; margin: auto; inset: 0; background: var(--line); height: 1px; }
@@ -42,9 +42,6 @@ aside header { padding: 0 4px 0 10px; }
 .label { font: 12px var(--mono); text-transform: uppercase; letter-spacing: .09em; padding: 7px 0 5px; }
 .label button[aria-controls] { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; gap: 5px; }
 .label button[aria-expanded=true] svg { transform: rotate(90deg); }
-#projects { max-height: 31%; overflow: auto; border-top: 1px solid var(--line); }
-#projects nav button { width: 100%; justify-content: space-between; font-size: 13px; }
-#projects nav small { font-size: 11px; }
 .label button { font-family: Inter,sans-serif; letter-spacing: 0; padding: 6px 9px; }
 #filter { color: var(--amber); }
 #filter[aria-pressed=true] { background: #efbd721c; }
@@ -143,26 +140,14 @@ li svg { vertical-align: middle; color: var(--accent); }
   .label { padding-block: 1px; }
 
  }
-.views button:last-child { margin-left:auto; color:var(--accent); }
 #path { font-size:13px; color:var(--sub); gap:6px; }
 #path strong { font:22px var(--display); letter-spacing:-.025em; color:white; }
 .location { gap:6px; }
 .actions { display:flex; align-items:center; gap:6px; margin-left:auto; }
 .actions button { font-size:13px; padding:7px 10px; gap:6px; }
-.actions #help { font:13px var(--mono); padding:5px 10px; color:var(--sub); }
 #focus, #release, #resolve, .focusPicker button:not(:disabled):hover, #emptyFocus button, .offline button { color:var(--accent); border:1px solid #42df8240; background:var(--wash); }
 #focus[aria-pressed=true] { background:var(--accent); color:var(--base); }
 #focus:hover, #release:hover, #resolve:hover { border-color:var(--accent); }
-#variants { margin-bottom:14px; padding:10px 13px; background:#141716ed; border:1px solid #384139; border-radius:13px; }
-.categories, #choices { display:flex; gap:6px; align-items:center; }
-.categories { padding-bottom:8px; margin-bottom:9px; border-bottom:1px solid var(--line); }
-#variants button { padding:6px 10px; color:var(--sub); font-size:13px; }
-#variants [aria-pressed=true] { color:var(--accent); }
-#choices button { background:#ffffff04; border:1px solid var(--line); }
-#choices [aria-pressed=true] { border-color:#42df8270; background:var(--wash); }
-#choices span { font:12px var(--mono); opacity:.8; }
-#done { margin-left:auto; }
-#variants p { font-size:12px; color:#b4bdb6; margin:8px 0 0; line-height:1.45; }
 #tabs { min-width:0; }
 .map { display:inline-block; position:relative; width:26px; height:19px; flex:none; }
 .map i { position:absolute; border:1px solid currentColor; border-radius:3px; transform:scale(.9); opacity:.75; }
@@ -217,20 +202,13 @@ li svg { vertical-align: middle; color: var(--accent); }
   .location { flex-wrap:wrap; padding-block:6px; }
   .actions { gap:2px; }
   .actions button { padding:6px; }
-  #variants { padding:8px; }
-  #choices { flex-wrap:wrap; }
-  #variants button { padding:6px 8px; gap:5px; font-size:12px; }
 }
 @media(max-width:760px) {
   #path strong { font-size:17px; }
   #path { gap:3px; font-size:12px; }
-  #gather svg, .actions #focus svg { display:none; }
+  #browseProjects svg, .actions #focus svg { display:none; }
   #keep, #release { font-size:12px; padding:7px; }
   #review > header { flex-wrap:wrap; }
-  #variants { margin-bottom:7px; }
-  #variants button { padding:6px; }
-  #variants p { font-size:11px; }
-  #choices { gap:4px; }
   .actions button { font-size:12px; }
   .focusTools { gap:4px; }
   .focusTools button { padding:6px; }

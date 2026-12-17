@@ -3,7 +3,7 @@
 // Only these local study actions can cross the import boundary. Source text stays in the dialog.
 const keyBindings = (() => {
   const storageKey = 'gentrix.bindings.v1';
-  const maxBytes = 256 * 1024;
+  const { maxBytes } = studyProfile;
   const primary = /Mac|iPhone|iPad/.test(navigator.platform) ? 'meta' : 'ctrl';
   const labels = {
     leader: 'Start leader', 'leader.send': 'Pass key to browser',
@@ -118,11 +118,15 @@ focus_pane_up = "prefix+k"
 focus_pane_right = "prefix+l"
 resize_pane_left = "prefix+shift+h"
 resize_pane_right = "prefix+shift+l"`],
-    profile: ['Gentrix', 'keel.toml · review shortcuts, appearance and first pane independently', `schema = 1
+    profile: ['Gentrix', 'keel.toml · review shortcuts, navigation, appearance and first pane independently', `schema = 1
 preset = "daily-1"
 
 [workspace]
 startup = "Terminal"
+
+[navigation]
+tabs = "splits"
+agents = "delegates"
 
 [appearance]
 theme = "Source"
@@ -410,114 +414,19 @@ background = "Matrix"
     }
   }
 
-  // Portable TOML subset. Retain original lines and replace only matching string values, never reserialize an uploaded file.
-  const literal = /"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*'/y;
-  function readValue(line, start) {
-    let pos = start;
-    const space = () => { while (line[pos] === ' ' || line[pos] === '\t') pos++; };
-    function value(depth) {
-      // Each nested split in an exported layout adds a panes array and an inline table.
-      if (depth > 128) throw Error('Value nested too deeply');
-      space();
-      const c = line[pos];
-      if (c === '"' || c === "'") {
-        literal.lastIndex = pos;
-        const token = literal.exec(line)?.[0];
-        if (!token) throw Error('Expected a single-line string');
-        pos += token.length;
-        return c === '"' ? JSON.parse(token) : token.slice(1, -1);
-      }
-      if (c === '[' || c === '{') {
-        const end = c === '[' ? ']' : '}';
-        const items = [];
-        const fields = new Set();
-        pos++; space();
-        while (line[pos] !== end) {
-          if (c === '{') {
-            const field = /^([\w-]+)\s*=/.exec(line.slice(pos));
-            if (!field || fields.has(field[1])) throw Error('Invalid inline table');
-            fields.add(field[1]); pos += field[0].length;
-          }
-          items.push(value(depth + 1)); space();
-          if (line[pos] === end) break;
-          if (line[pos++] !== ',') throw Error('Expected a single-line array or table');
-          space();
-        }
-        pos++;
-        return c === '[' ? items : {};
-      }
-      const token = /^(?:true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?)/.exec(line.slice(pos))?.[0];
-      if (!token) throw Error('Unsupported TOML value');
-      pos += token.length;
-      return JSON.parse(token);
-    }
-    const item = value(0);
-    if (!/^\s*(?:#.*)?$/.test(line.slice(pos))) throw Error('Unexpected text after value');
-    return { item, end: pos };
-  }
   function toml(text, format, add, scopes) {
-    const profile = format === 'profile';
-    const doc = { lines: text.split(/\r?\n/), newline: text.includes('\r\n') ? '\r\n' : '\n', entries: new Map() };
-    const tables = new Set();
-    const fields = new Set();
-    let table = '';
-    for (let i = 0; i < doc.lines.length; i++) {
-      const line = doc.lines[i];
-      if (/^\s*(?:#|$)/.test(line)) continue;
-      const header = /^\s*(\[{1,2})\s*([\w-]+(?:\.[\w-]+)*)\s*(\]{1,2})\s*(?:#.*)?$/.exec(line);
-      const error = message => Error(`Line ${i + 1}: ${message}`);
-      if (header && header[1].length === header[3].length) {
-        table = header[2]; fields.clear();
-        if (scopes && !scopes.has(table === 'appearance.custom' ? 'appearance' : table)) throw error(`[${table}] is outside the requested sections`);
-        if (profile && (table.startsWith('bindings.') || header[1] === '[[' && ['bindings', 'appearance', 'appearance.custom', 'workspace'].includes(table) || header[1] === '[' && tables.has(table))) throw error('Duplicate or unsupported table');
-        tables.add(table);
-        if (table === 'bindings') doc.insert = i + 1;
-        if (!profile && table !== 'keys') add(line, '', '', 'Only [keys] shortcuts are mapped');
-        continue;
-      }
-      if (!profile && table !== 'keys') { add(line, '', '', 'Outside [keys] · never executed'); continue; }
-      try {
-        const m = /^\s*("(?:[^"\\]|\\.)*"|'[^']*'|[\w-]+)\s*=\s*/.exec(line);
-        if (!m) throw Error('Expected key = value or a simple table header');
-        const key = m[1][0] === '"' ? JSON.parse(m[1]) : m[1][0] === "'" ? m[1].slice(1, -1) : m[1];
-        if (fields.has(key)) throw Error('Duplicate key: ' + key);
-        fields.add(key);
-        const start = m[0].length;
-        const { item, end } = readValue(line, start);
-        if (profile) {
-          if (!table && key === 'schema') {
-            if (item !== 1 || line.slice(start, end) !== '1') throw Error('Only schema = 1 can be used');
-            doc.schema = 1;
-          }
-          if (scopes && !table && key !== 'schema') throw Error('Expected only schema = 1 and the requested sections');
-          if (!table && ['bindings', 'appearance', 'workspace'].includes(key)) throw Error(`Use a [${key}] table, not an inline map`);
-          if (table === 'workspace' && key === 'startup') doc.startup = item;
-          else if (table === 'appearance' || table === 'appearance.custom') {
-            const look = doc.appearance ??= Object.create(null);
-            if (table === 'appearance.custom') (look.custom ??= Object.create(null))[key] = item;
-            else if (key === 'custom') throw Error('Use [appearance.custom] for custom colors');
-            else look[key] = item;
-          } else if (scopes && table === 'workspace') throw Error('Only startup is supported in [workspace]');
-          if (table !== 'bindings') continue;
-          if (typeof item !== 'string') throw Error('Binding actions must be strings');
-          const id = normalize(key) || key;
-          if (doc.entries.has(id)) throw Error('Duplicate shortcut: ' + key);
-          doc.entries.set(id, { i, start, end, item });
-          doc.insert = i + 1;
-          if (add) add(line, key, Object.hasOwn(labels, item) ? item : '');
-        } else {
-          for (const trigger of Array.isArray(item) && item.length ? item : [item]) {
-            if (typeof trigger === 'string' && ['switch_tab', 'switch_workspace'].includes(key) && /1\.\.9$/.test(trigger)) {
-              for (let n = 1; n <= 9; n++) add(line, trigger.replace('1..9', n), (key === 'switch_tab' ? 'tab.' : 'task.') + n);
-            } else add(line, trigger, lookup(herdr, key));
-          }
+    return studyProfile.parse(text, { format, add, scopes, normalize,
+      binding(line, key, item) {
+        if (add) add(line, key, Object.hasOwn(labels, item) ? item : '');
+      },
+      herdrKey(line, key, item) {
+        for (const trigger of Array.isArray(item) && item.length ? item : [item]) {
+          if (typeof trigger === 'string' && ['switch_tab', 'switch_workspace'].includes(key) && /1\.\.9$/.test(trigger)) {
+            for (let n = 1; n <= 9; n++) add(line, trigger.replace('1..9', n), (key === 'switch_tab' ? 'tab.' : 'task.') + n);
+          } else add(line, trigger, lookup(herdr, key));
         }
-      } catch (e) {
-        if (profile) throw error(e.message);
-        add(line, '', '', e.message);
-      }
-    }
-    return doc;
+      },
+    });
   }
   function encode(value) {
     if (Array.isArray(value)) return '[' + value.map(encode).join(', ') + ']';
@@ -530,7 +439,7 @@ background = "Matrix"
     const { custom, ...look } = appearance.profile();
     const layout = paneWorkspace.profile();
     return ['schema = 1\npreset = "daily-1"', table('workspace', { startup: workspaceSettings.startup() }),
-      table('appearance', look), custom && table('appearance.custom', custom),
+      table('navigation', navigationSettings.read()), table('appearance', look), custom && table('appearance.custom', custom),
       layout && table('layout.current', layout), '[bindings]\n' + active.map(pair => entry(...pair)).join('\n')].filter(Boolean).join('\n\n') + '\n';
   }
   function mergeProfile(text) {
@@ -669,7 +578,7 @@ background = "Matrix"
         settings = profileSettings(doc);
       }
     } else jsonRows(text, kind, add);
-    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, appearance or startup settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
+    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, navigation, appearance or startup settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
     if (rows.some(r => r.action && r.action !== 'remove' && r.key.startsWith('leader ')) && !rows.some(r => r.action === 'leader')) {
       if (rows.length >= 512) throw Error(budgetError);
       rows.unshift({ raw: 'Default prefix · change if needed', key: 'ctrl+b', action: 'leader', checked: true });
@@ -716,6 +625,16 @@ background = "Matrix"
         detail: 'Replaces appearance now. Missing fields use defaults.',
         differences,
         apply: () => appearance.install(next),
+      };
+    });
+    if (doc.navigation) section('kbNavigation', 'Navigation', () => {
+      const current = navigationSettings.read();
+      const next = navigationSettings.resolve(doc.navigation, current);
+      return {
+        summary: Object.keys(doc.navigation).map(k => navigationSettings.choices[k][next[k]]).join(' · '),
+        detail: 'On the next Spaces + Agents load. Other defaults stay unchanged.',
+        differences: Object.keys(doc.navigation).filter(k => current[k] !== next[k]).map(k => k + ': ' + current[k] + ' → ' + next[k]),
+        apply: () => navigationSettings.save(doc.navigation),
       };
     });
     if (doc.startup !== undefined) section('kbStartup', 'First pane', () => {
@@ -829,7 +748,7 @@ background = "Matrix"
   function start(message = '') {
     const count = active.length;
     page('Bring your setup', `<button class="kb-assist" id="kbAssist">${icon('agent')}
-      <span><strong>Migrate with an agent</strong><small>Use your subscription to translate shortcuts, appearance or first pane.</small></span>
+      <span><strong>Migrate with an agent</strong><small>Use your subscription to translate shortcuts, navigation, appearance or first pane.</small></span>
       ${icon('right')}</button>
       <div class="kb-tools"><strong>Import directly</strong><select aria-label="Shortcut format" id="kbFormat">${Object.entries(sources).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join('')}</select>
       ${btn('kbStarter', 'Load starter')}${file('kbFile')}</div>
@@ -1051,7 +970,7 @@ background = "Matrix"
     function update() {
       const merge = select.value === 'update';
       base.hidden = !merge;
-      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, appearance, first pane and the current split, if any. No pasted config or local approvals.';
+      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, first pane and the current split, if any. No pasted config or local approvals.';
       $('kbError').textContent = ''; $('kbDiff').textContent = ''; text = '';
       try {
         if (merge) {

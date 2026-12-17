@@ -70,7 +70,7 @@ function createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw, lea
       const present = tab.panes.includes(p);
       const offline = !hostOf(p).online;
       return `<button data-add="${p.id}" ${present || offline ? 'disabled' : ''}>${mark(p)}<span>${p.name}<small>${source(p)}</small></span><small>${present ? 'In Focus' : offline ? 'Offline' : 'Add'}</small></button>`;
-    }).join('')}</div>`);
+    }).join('')}</div>`, 'focus');
   }
   return { tab, add, transfer, park, remove, clear, picker };
 }

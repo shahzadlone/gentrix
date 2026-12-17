@@ -12,6 +12,9 @@
   <link rel="stylesheet" href="arrange.css">
   <link rel="stylesheet" href="rail-tree.css">
   <link rel="stylesheet" href="index-views.css">
+  <link rel="stylesheet" href="navigation-settings.css">
+  <script defer src="study-profile.js"></script>
+  <script defer src="navigation-settings.js"></script>
   <script defer src="ambience.js"></script>
   <script defer src="machines.js"></script>
   <script defer src="arrange.js"></script>
@@ -32,17 +35,37 @@
     <symbol id="aim" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="4"/></symbol>
     <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="pen" viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4"/></symbol>
+    <symbol id="delegates" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><path d="M6.5 9v7q0 2 2 2H13"/><rect x="13" y="15" width="8" height="6" rx="1.5"/><path d="M6.5 12H17V9"/><rect x="13" y="3" width="8" height="6" rx="1.5"/></symbol>
+    <symbol id="inbox" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h5l2 3h4l2-3h5M10 9h4"/></symbol>
+    <symbol id="child" viewBox="0 0 24 24"><path d="M5 4v7a5 5 0 0 0 5 5h10m-5-5 5 5-5 5"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5q0-1 1-1h6l3 3h7q1 0 1 1v10q0 2-2 2H5q-2 0-2-2zM3 10h18"/></symbol>
+    <symbol id="tune" viewBox="0 0 24 24"><path d="M2 7h4m6 0h10M2 17h10m6 0h4"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
   </svg>
   <button id="veil" aria-label="Dismiss sidebar"></button>
   <aside aria-label="Workspace navigation" id="sidebar">
     <header><img src="marks/weave.svg" width="28" height="28" alt=""><span class="brand">Gentrix</span><button class="collapse" aria-label="Hide sidebar"><svg><use href="#side"/></svg></button></header>
     <div id="sections">
-      <section class="places"><div class="label"><button aria-controls="spaces" aria-expanded="true"><svg><use href="#arrow"/></svg>Spaces</button><button id="machines">Machines</button></div><nav id="spaces" aria-label="Spaces by machine"></nav></section>
+      <section class="places">
+        <div class="label"><button aria-controls="spaces" aria-expanded="true"><svg><use href="#arrow"/></svg>Spaces</button>
+          <button class="help-dot" data-guide="spaces" aria-label="About spaces and machines">?</button>
+          <button id="machines" aria-haspopup="dialog">Machines</button>
+        </div>
+        <nav id="spaces" aria-label="Spaces by machine"></nav>
+      </section>
       <div id="divider" role="separator" aria-label="Resize spaces and agents" tabindex="0" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
-      <section class="people"><div class="label"><button aria-controls="agents" aria-expanded="true"><svg><use href="#arrow"/></svg>Agents</button><button id="filter" aria-pressed="false">Needs you</button></div><nav id="agents" aria-label="Jump to agent"></nav></section>
+      <section class="people">
+        <div class="label"><button aria-controls="agents" aria-expanded="true"><svg><use href="#arrow"/></svg>Agents</button>
+          <div id="agentViews" role="group" aria-label="Agent view">
+            <button data-mode="delegates" title="Delegates · group by parent" aria-label="Delegates" aria-pressed="true"><svg><use href="#delegates"/></svg></button>
+            <button data-mode="inbox" title="Inbox · group by status" aria-label="Inbox" aria-pressed="false"><svg><use href="#inbox"/></svg></button>
+          </div>
+          <button class="help-dot" data-guide="agent-views" aria-label="About agent views">?</button>
+          <button id="filter" aria-pressed="false">Needs you</button>
+        </div>
+        <nav id="agents" aria-label="Jump to agent"></nav>
+      </section>
     </div>
-    <section id="projects" hidden><div class="label">Projects<button id="removeProjects">Remove</button></div><nav aria-label="Projects across machines"></nav></section>
-    <div class="views"><button id="addProjects">+ Projects</button><button id="compare" aria-controls="variants" aria-expanded="false">Compare views</button></div>
+    <div class="views"><button id="settings" aria-haspopup="dialog"><svg><use href="#tune"/></svg>Customize navigation</button></div>
   </aside>
   <main>
     <header class="location">
@@ -50,16 +73,11 @@
       <button id="return" hidden><svg><use href="#back"/></svg>Back</button>
       <div id="path"></div>
       <div class="actions">
-        <button id="browseProjects" hidden>Projects</button>
-        <button id="gather"><svg><use href="#tiles"/></svg>Gather</button>
+        <button id="browseProjects" aria-haspopup="dialog"><svg><use href="#folder"/></svg>Projects<svg><use href="#arrow"/></svg></button>
         <button id="focus"><svg><use href="#aim"/></svg><span>Focus</span></button>
-        <button id="help" aria-label="How to try">?</button>
+        <button class="help-dot" id="help" data-guide="space-tabs" aria-label="Workspace help">?</button>
       </div>
     </header>
-    <section id="variants" hidden aria-label="Navigation comparison">
-      <div class="categories"><button data-compare="tabs">Tabs</button><button data-compare="projects">Projects</button><button data-compare="agents">Agents</button><button id="done">Done</button></div>
-      <div id="choices"></div><p id="explanation"></p>
-    </section>
     <nav id="tabs" aria-label="Space tabs"></nav>
     <div id="desk">
       <div id="layout"></div>
@@ -70,15 +88,16 @@
   </main>
   <div id="peek" aria-hidden="true" hidden></div>
   <dialog id="review" aria-labelledby="reviewTitle">
-    <header><span class="reviewIcon"><svg><use href="#tiles"/></svg></span><div><h2 id="reviewTitle">Gather</h2><small id="summary"></small></div><button id="keep">Add to Focus</button><button id="release"><svg><use href="#back"/></svg>Release</button></header>
+    <header><span class="reviewIcon"><svg><use href="#tiles"/></svg></span><div><h2 id="reviewTitle">Gather</h2><small id="summary"></small></div><button class="help-dot" data-guide="gather" aria-label="About Gather">?</button><button id="keep">Add to Focus</button><button id="release" autofocus><svg><use href="#back"/></svg>Release</button></header>
     <div id="sets"><button data-set="review">Sidebar review</button><button data-set="waiting">Needs you</button><button data-set="all">All agents</button><button id="choose" aria-expanded="false" aria-controls="picks">Choose…</button></div>
     <div id="picks" hidden></div>
     <section id="board" aria-label="Temporary read-only views"></section>
     <footer id="resume"></footer>
   </dialog>
   <dialog id="modal" aria-labelledby="heading">
-    <header><h2 id="heading"></h2><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></header>
+    <header><h2 id="heading"></h2><button class="help-dot" id="dialogHelp" hidden aria-label="Help for this dialog">?</button><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></header>
     <div id="content"></div>
   </dialog>
+  <div id="navHint" popover="manual"></div>
 </body>
 </html>

@@ -50,7 +50,7 @@ const machineBook = (() => {
         <div class="book-choice"><small id="nextLabel"></small><div id="machineTarget" role="group" aria-labelledby="nextLabel"></div></div>
       </div>
       <small class="book-note">Offline study · Example routes only. Nothing connects or runs. Disconnecting affects only that machine’s views.</small>
-    </div>`);
+    </div>`, 'machines');
     const root = document.getElementById('machineBook');
     const search = root.querySelector('#machineSearch');
     const results = root.querySelector('#machineResults');

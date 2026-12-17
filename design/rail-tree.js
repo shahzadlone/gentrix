@@ -51,11 +51,11 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
     const access = editor ? `<span class="rail-editor">Edit: ${editor}</span>` : '';
     const badge = `<span class="rail-status" data-status="${status}">${status}</span>`;
     const name = `<strong>${p.name}</strong>`;
-    const via = mode === 'inbox' && p.parent ? ` · via ${p.parent.kind}` : '';
-    const detail = mode === 'flat'
-      ? `<span class="rail-task">${name}${access}</span><small>${host.name}</small>${badge}`
-      : `<span class="rail-task"><span>${name}${access}</span>
-          <span><small>${p.kind} · ${host.name}${via}</small>${mode === 'inbox' ? '' : badge}</span></span>`;
+    const child = mode === 'inbox' && p.parent;
+    const via = child ? `<span class="parent-tag">${icon('child')}${p.parent.kind}</span>` : '';
+    const detail = `<span class="rail-task"><span>${name}${access}</span>
+          <span><small>${p.kind} · ${host.name}</small>${mode === 'inbox' ? via : badge}</span>
+          ${child ? `<small class="parent-task">From ${p.parent.name}</small>` : ''}</span>`;
     return `<div class="agent" data-agent="${p.id}">
       <button data-open="${p.id}" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
         ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
@@ -98,8 +98,7 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
   function renderAgents() {
     const { mode, needsOnly } = state;
     agents.dataset.mode = mode;
-    const list = needsOnly && mode !== 'tree' ? workers.filter(waiting) : workers;
-    const rows = mode === 'tree' ? tree() : mode === 'inbox' ? inbox(list) : list.map(row).join('');
+    const rows = mode === 'delegates' ? tree() : inbox(needsOnly ? workers.filter(waiting) : workers);
     agents.innerHTML = rows || `<p class="rail-empty">${needsOnly ? 'No requests waiting.' : 'No agents.'}</p>`;
   }
 

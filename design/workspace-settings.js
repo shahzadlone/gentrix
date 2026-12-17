@@ -99,6 +99,7 @@ const workspaceSettings = (() => {
   function content() {
     return `<div id="workspaceSetup">
       <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
+      <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Navigation · preview tabs and agents ↗</a>
       <details id="startupChoices">${startContent()}</details>
       <h3>Optional starting layouts</h3>
       <div class="layout-cards">${Object.keys(layouts).map((name) => `<button data-layout-choice="${name}">${icon(name)}${name}</button>`).join('')}</div>

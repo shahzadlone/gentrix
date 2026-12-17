@@ -1,6 +1,6 @@
 'use strict';
 
-function arrangeDesk(layout, { dialog, icon, changed }) {
+function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
   // Only the split tree belongs to a tab. A pane can occupy different leaves in two desks.
   const desks = new WeakMap();
   const split = (axis, a, b, ratio = .5) => ({ axis, a, b, ratio });
@@ -216,7 +216,8 @@ function arrangeDesk(layout, { dialog, icon, changed }) {
     if (t.size === size) return;
     t.ratio = size / t.extent;
     paint();
-    if (!gesture) changed();
+    if (gesture) previewSize();
+    else changed();
   }
 
   function menu(id) {
@@ -224,7 +225,7 @@ function arrangeDesk(layout, { dialog, icon, changed }) {
     const others = current.panes.filter(p => p !== pane);
     if (!others.length) {
       dialog('Arrange pane', `<div id="arrange"><div class="arrange-alone">${icon('tiles')}Only pane in this tab</div>
-        <p>With two or more panes, drag a header to split or swap, or use this menu to choose a position.</p></div>`);
+        <p>With two or more panes, drag a header to split or swap, or use this menu to choose a position.</p></div>`, 'arrange');
       return;
     }
     const moves = Object.entries(motions).map(([action, label]) => `<button data-arrange="${action}"><span aria-hidden="true"></span>${label}</button>`).join('');
@@ -239,7 +240,7 @@ function arrangeDesk(layout, { dialog, icon, changed }) {
       </div>
       <div id="arrangeSizes" hidden></div>
       <small>${stacked ? 'Columns stack on narrow screens. ' : ''}Drag a header to an edge to split, or to the center to swap. Drag a divider to resize.</small>
-    </div>`);
+    </div>`, 'arrange');
     const menu = document.getElementById('arrange');
     menu.querySelector('strong').textContent = pane.name;
     const targets = menu.querySelector('.arrange-targets');
@@ -377,6 +378,7 @@ function arrangeDesk(layout, { dialog, icon, changed }) {
         else {
           g.split.ratio = g.ratio;
           paint();
+          previewSize();
         }
       }
       return;

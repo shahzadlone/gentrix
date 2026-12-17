@@ -38,10 +38,10 @@ Open **[Spaces + Agents](http://localhost:8080/spaces.html)** by default or the 
 | Start here | Try this |
 | :--- | :--- |
 | [Spaces + Agents](http://localhost:8080/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
-| [Gather and Release](http://localhost:8080/spaces.html#gather) | Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
+| [Gather and Release](http://localhost:8080/spaces.html#gather) | Open **Projects → Gather** or use the direct link. Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
 | [Focus](http://localhost:8080/spaces.html#focus) | Three agents, three machines, initially read-only. **Edit here** takes control if the other view is clean. Leave a draft and try **Clear Focus**. |
 | [Arrange panes](http://localhost:8080/spaces.html#arrange) | Hold a header and drag to another pane, drag a seam, or click the grip for precise arrangement. |
-| [Compare tabs](http://localhost:8080/spaces.html#tabs) · [Projects](http://localhost:8080/spaces.html#projects) · [Agents](http://localhost:8080/spaces.html#agents) | Try three presentations per category. The agent comparison adds ten more delegates to the sample team. |
+| [Navigation settings](http://localhost:8080/spaces.html#settings) · [Projects](http://localhost:8080/spaces.html#projects) · [Inbox](http://localhost:8080/spaces.html#agents/inbox) | Preview three tab styles and two agent views. Try them temporarily or save defaults. Open Projects to gather a selection. Inbox marks delegates with their parent. |
 | [Machine map](http://localhost:8080/spaces.html#machines) | Find a route, compare Map and List, or turn off local placement for the next run. Existing views stay open. |
 | [Compare navigation](http://localhost:8080/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
@@ -64,6 +64,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 
 ## Inside Gentrix
 
+- **[Interaction decisions](design/decisions.md)** — selected defaults, small behaviors to preserve, open questions and regression walkthroughs. [Studio](design/decisions-studio.md) · [Sessions and machines](design/decisions-sessions.md).
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 86 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.

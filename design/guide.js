@@ -15,8 +15,8 @@ const fieldGuide = (() => {
   const labNotes = {
     B03: ['Make the workspace yours', 'Customize → Workspace → Opening tab sets the tool for your next launch or new task. Layouts are optional. Logos lets you change Weave or download the motion kit. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
     B07: ['Try a theme or the cursor', 'Choose an effect under Customize → Background, then visit Themes to recolor it. Your effect stays selected as you compare colors. Under Panels, choose Expressive for a trailing cursor, Subtle for fades or Still for no animation. System reduced motion wins. Try cursor in Terminal never submits a command.'],
-    B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review each shortcut, opening tab and appearance section before applying. No imported commands run.'],
-    A04: ['Organize the sidebar', 'Use the sliders above the tree to switch between Projects, Sessions, Tasks, Agents and Custom. Compare A–E opens the same sample work in all five views. Tune E to group by project, session, status or machine and bring requests to the top. Make default remembers your choice in this browser. No work moves.'],
+    B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review each shortcut, opening tab, navigation and appearance section before applying. No imported commands run.'],
+    A04: ['Find the right workspace', 'In Spaces + Agents use the two icons beside Agents to switch between Delegates and Inbox. A branch badge names a sub-agent’s parent. Customize navigation previews defaults. Projects opens the explorer and Gather. The Studio sliders show an earlier grouping experiment.'],
     B02: ['Arrange this workspace', 'Use Split beside + to preview positions and see your shortcuts. Choose a position first, then a tool inside it. Terminal contains Plain shell and harnesses. Esc cancels. Drag a divider or double-click to balance. Window floats a tool; drag its bar or corner, then Dock. Phones use tabs.'],
     C10: ['Try a child session', 'In a harness, choose Delegate. Choose a child harness and describe the task. Open beside or in a new tab. Jump back using the parent link. The study transfers only your note, not files or account permissions.'],
     C14: ['Try one prompt', 'In a notebook, choose Delegate → One prompt · multiple harnesses. Press Enter once. Open any child, type a finding and press Enter to return it. Tile open tabs to compare. This offline study uses a bulleted list and your own reports; no model runs.'],
@@ -136,7 +136,8 @@ const fieldGuide = (() => {
       const related = [...new Set([...g.requires, ...ids.filter((key) => plan.groups[key].requires.includes(id))])].filter((key) => !links.includes(key)).slice(0,6);
       const details = Object.entries(plan.decisions).filter(([,d]) => d.groups.includes(id));
       const note = labNotes[id];
-      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',C04:'agents',C06:'agents',C10:'agents',C14:'agents',D06:'browsers',D07:'browsers',K11:'browsers',A04:'navigation',A06:'navigation',A08:'navigation'})[id];
+      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',C04:'agents',C06:'agents',C10:'agents',C14:'agents',D06:'browsers',D07:'browsers',K11:'browsers',A04:'spaces',A06:'navigation',A08:'navigation',E14:'machines',K13:'focus',K14:'gather'})[id];
+      const workspace = ({A04:'settings',E14:'machines',K13:'focus',K14:'projects'})[id];
       const local = note ? `<details open><summary>${note[0]}</summary><p>${note[1]}</p></details>` : '';
       const browser = id === 'D06' ? `<details open><summary>What can an agent do?</summary><p>Agent → choose Gents or OMP and one task. Allow once runs a local sequence of clicks on the visible trail site. Use Take back to interrupt or finish, then Review to check the steps. Use Temporary if changes should not affect your remembered page. The study does not connect to an agent, share sign-ins or visit arbitrary URLs.</p></details>
         <details><summary>How do I debug a page?</summary><p>Open Inspect → Pick on page. Select the title or a control to read its dimensions, font, color and viewport. Try 44px targets to compare tap areas. Attach to Work saves a dated measurement and your comments to the task, not the page or the agent.</p></details>` : '';
@@ -144,6 +145,7 @@ const fieldGuide = (() => {
         <h1>${esc(entry.q)}</h1><div class="location">${esc(g.surface)} · Proposed workflow</div><p>${esc(entry.how)}</p>${shortcuts}${local}${browser}
         ${chapter ? `<p><a href="handbook.html#${chapter}" target="_blank" rel="noopener">Visual walkthrough · ${chapter} ↗</a></p>` : ''}
         ${id === 'C14' ? '<p><a href="delegates.html" target="_blank" rel="noopener">Open the four-reviewer prompt ↗</a></p>' : ''}
+        ${workspace ? `<p><a href="spaces.html#${workspace}" target="_blank" rel="noopener">Try ${esc(label(id))} in the workspace ↗</a></p>` : ''}
         <section id="experiment" aria-live="polite"></section>
         ${scene ? `<button class="btn jump" data-live="${scene}">Open workspace example ${icon('arrow')}</button>` : ''}
         <details><summary>Behavior &amp; limits</summary><p>${esc(g.scope)}</p><p>${esc(g.flow)}</p></details>

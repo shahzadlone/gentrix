@@ -1,4 +1,15 @@
 Object.assign(guides, {
+  E14: {
+    q: 'Where will the next agent run if my workstation goes offline?',
+    tip: 'Map and List show the same routes. The local switch changes placement for new runs, not existing sessions.',
+    how: 'Open Machines from Spaces. Find a checkout, inspect its host, compare Map and List and check the next-run target. Local environment off means remote only. Repair the unavailable route or choose another eligible destination explicitly. Inspecting a route does not grant access.',
+    demo: 'Decide where the next review can start',
+    rows: [['Laptop', 'Local · shell open'], ['Studio', 'Remote · ci/linux'], ['Lab', 'Remote · offline']],
+    actions: [
+      ['Exclude Laptop', 'Only Studio is eligible', 'The existing local shell stays open. Nothing has launched.', 'Disconnect Studio', 'No eligible remote remains. The review waits for a choice; it never silently starts on Laptop.'],
+      ['Find ci/linux', 'Studio owns the checkout', 'Map highlights the connection to Studio, not the similarly named work on Laptop.', 'Switch to List', 'The same host and route remain selected without opening or moving a pane.']
+    ]
+  },
   E01: {
     q: 'How do I save my studio machine and tell why it won’t connect?',
     tip: 'Check the SSH destination, Gentrix service and version for one machine without interrupting the others.',

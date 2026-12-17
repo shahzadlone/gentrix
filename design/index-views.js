@@ -2,13 +2,12 @@
 
 function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, dialog, visit, gather }) {
   const tabsNav = document.getElementById('tabs');
-  const projectsNav = document.querySelector('#projects nav');
   const modal = document.getElementById('modal');
   const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
   const waiting = p => flag(p) === 'Needs you';
   const online = p => hostOf(p).online;
   const project = space => space.project || 'No project';
-  const folder = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V5q0-1 1-1h6l3 3h7q1 0 1 1v10q0 2-2 2H5q-2 0-2-2zM3 10h18"/></svg>';
+  const folder = icon('folder');
   let active;
 
   function moveFocus(e, buttons) {
@@ -77,8 +76,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   function groups() {
     const spaces = hosts.flatMap(host => host.spaces);
     const byProject = Map.groupBy(spaces, project);
-    const agents = Map.groupBy(workers, p => project(p.tab.space));
-    return [...byProject].map(([name, homes]) => ({ name, homes, agents: agents.get(name) || [] }))
+    return [...byProject].map(([name, homes]) => ({ name, homes }))
       .sort((a, b) => Number(a.name === 'No project') - Number(b.name === 'No project'));
   }
 
@@ -91,37 +89,6 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
 
   function gatherButton(agents) {
     return agents.length ? `<button data-index-gather title="Gather online agents in a read-only view">${icon('tiles')}Gather ${count(agents.length, 'agent')}</button>` : '';
-  }
-
-  const expanded = new Set();
-  function renderProjects(both) {
-    const list = groups();
-    projectsNav.innerHTML = (both ? `<button data-index-browse>${folder}Browse projects${icon('arrow')}</button>` : '') + list.map((group, i) => {
-      const open = expanded.has(group.name);
-      return `<button data-index-group="${i}" aria-expanded="${open}" aria-controls="projectHomes${i}">
-          ${icon('arrow')}${groupLabel(group)}</button>
-        <div id="projectHomes${i}" class="index-homes" ${open ? '' : 'hidden'}>
-          ${group.homes.map(space => `<button data-open="${space.last.last.id}" aria-current="${space === active.tab.space}" ${space.host.online ? '' : 'disabled'}>
-            <span>${space.host.name} / ${space.name}<small>${space.branch}${space.host.online ? '' : ' · Offline'}</small></span>${icon('arrow')}</button>`).join('')}
-          ${gatherButton(group.agents.filter(online))}
-        </div>`;
-    }).join('');
-    projectsNav.onclick = e => {
-      const button = e.target.closest('button');
-      if (!button) return;
-      if (button.hasAttribute('data-index-browse')) return openProjects();
-      if (button.hasAttribute('data-index-group')) {
-        const { name } = list[button.dataset.indexGroup];
-        const open = !expanded.has(name);
-        if (open) expanded.add(name); else expanded.delete(name);
-        button.setAttribute('aria-expanded', open);
-        button.nextElementSibling.hidden = !open;
-      }
-      if (button.hasAttribute('data-index-gather')) {
-        const toggle = button.parentElement.previousElementSibling;
-        gather(list[toggle.dataset.indexGroup].agents.filter(online));
-      }
-    };
   }
 
   function paneRow(p) {
@@ -146,6 +113,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   function openProjects() {
     hidePreview();
     const list = groups();
+    const all = 'All projects';
     let selected = project(active.tab.space);
     let needsOnly = false;
     dialog('Projects', `<div id="projectExplorer">
@@ -158,7 +126,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
       <div id="projectSummary" role="status"></div>
       <div id="projectResults"><nav id="projectList" aria-label="Matching projects"></nav>
         <div id="projectDetail"></div></div>
-    </div>`);
+    </div>`, 'projects');
     const root = document.getElementById('projectExplorer');
     const search = document.getElementById('projectSearch');
     const filter = document.getElementById('projectNeeds');
@@ -208,8 +176,12 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
       }
       filter.setAttribute('aria-pressed', needsOnly);
       summary.textContent = `${count(results.length, 'group')} · ${count(total, 'pane')}${query || needsOnly ? ' matching' : ''}`;
+      if (results.length > 1) {
+        const rows = results.flatMap(result => result.rows);
+        results.unshift({ name: all, rows, agents: rows.filter(p => p.state), homes: results.flatMap(result => result.homes) });
+      }
       nav.hidden = !results.length;
-      nav.innerHTML = results.map(group => `<button data-index-project="${group.name}" aria-controls="projectDetail">${folder}${groupLabel(group)}</button>`).join('');
+      nav.innerHTML = results.map(group => `<button data-index-project="${group.name}" aria-controls="projectDetail">${group.name === all ? icon('tiles') : folder}${groupLabel(group)}</button>`).join('');
       if (!results.length) {
         detail.innerHTML = '<div class="index-empty">No matching panes.<button>Clear filters</button></div>';
         detail.onclick = null;
@@ -252,11 +224,9 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
 
   document.getElementById('browseProjects').onclick = openProjects;
   return {
-    openProjects,
     render(state) {
       active = state.active;
       if (!state.focus) renderTabs(state.tabs);
-      if (state.projects === 'sidebar' || state.projects === 'both') renderProjects(state.projects === 'both');
     },
   };
 }

@@ -1,4 +1,26 @@
 Object.assign(guides, {
+  K13: {
+    q: 'Can I work with several agents without moving their original panes?',
+    tip: 'Add read-only links to Focus. Edit here transfers control explicitly. A draft or uncertain connection blocks transfer.',
+    how: 'Choose Focus and add an agent from the picker or rail. Drag a header to an edge to split or the center to swap. Click its grip for precise placement. Visit the original through its path. Exit keeps the set; Clear returns control and restores parked originals.',
+    demo: 'Review Linux checks in Focus',
+    rows: [['Home', 'Studio / Gentrix / Checks'], ['Editor', 'Original'], ['Focus', 'Reader · same Codex session']],
+    actions: [
+      ['Edit here', 'Focus now edits', 'The original is read-only. Neither the process nor its working directory moved.', 'Park original', 'A return card keeps the original split available. Returning control restores the pane.'],
+      ['Start a draft at home', 'Unsent input stays private', 'Focus sees the same public output, not the original editor’s draft.', 'Try to take control', 'Transfer is blocked. Go to the draft and finish or erase it before trying again.']
+    ]
+  },
+  K14: {
+    q: 'How do I compare agents briefly and get back to my draft?',
+    tip: 'Projects → Gather opens a read-only board. Release returns to the desk; Add to Focus keeps the links.',
+    how: 'Find a project or choose All projects, narrow the results, then Gather the matching online agents. Choose individuals or use a preset across projects. Every tile has an origin. Jump to an original only when you intend to change your destination.',
+    demo: 'Inspect reviews from two machines',
+    rows: [['Project', 'Gentrix · Laptop and Studio'], ['Agents', 'Three online'], ['Draft', 'Private to its editor']],
+    actions: [
+      ['Gather three', 'Three readers, no new runs', 'The board excludes the draft. Reading a question does not resolve it.', 'Release', 'The board closes. The previous pane, draft and scroll position are retained.'],
+      ['Filter Needs you', 'Only matching requests remain', 'Keyboard review is ready, but Linux checks needs a decision.', 'Add selection to Focus', 'Linux checks has one linked view. The original is still the editor until an explicit handoff.']
+    ]
+  },
   C01: {
     q: 'How can I tell whether my agent finished or just went quiet?',
     tip: 'Check who reported a status and when, even if a shell or another program has taken over the terminal.',
