@@ -13,9 +13,9 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Projects → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Split maps by default, Gallery for larger maps. Delegates by default, Inbox with parent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 P10 |
+| A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Mini maps by default, Detailed maps for larger maps. Nested sub-agents by default, Inbox with Sub-agent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 P10 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
-| A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
+| A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 P12 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
 | A08 | 1 | Stable addressing | Task menu → Copy address | Resolve a ref to machine, task, pane and run; refuse ambiguous names. Moving a view preserves the program identity. | G01 | A08 T10 |
 
@@ -38,21 +38,21 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
-| C01 | 2 | Honest program status | Task row → Activity | Inspect state, source and observation age. Use explicit reports over guesses; unknown stays a working terminal. | B01 | A01 |
+| C01 | 2 | Honest program status | Task row → Activity | Inspect state, source and observation age. Use explicit reports over guesses; unknown stays a working terminal. | B01 | A01 A19 A21 |
 | C02 | 2 | One Inbox | Agents → Inbox / Board | Sort by actionable age, preview evidence, resolve once and return. Clear a finished event without settling the task. Neither reading nor changing a project column answers a prompt. | C01 F02 | A02 A03 A13 A16 |
 | C03 | 2 | Notifications | Inbox → Delivery | Test an alert, set quiet hours and routing, deep-link to the matching revision. Suppress duplicate/focused notifications. | C02 | A02 A09 |
 | C04 | 2 | Harness adapters | Task menu → Start agent | Inspect the installed harness, location and supported controls. Expose a raw terminal if structured chat is unavailable. | B01 | A01 A08 |
 | C05 | 2 | View or hand off | Work → Continue in… | Label same-session switches versus bounded copies. Preview omitted context and keep the source intact on failure. Retain visible device context, not authorization. | C04 | A05 R11 |
 | C06 | 2 | Context composer | Work → Add context | Reference a range, file or task; preview the precise outbound set and edit the draft before sending. | C04 B06 | A04 A05 |
-| C07 | 2 | Queue and steer | Composer → Delivery | Queue by default. Explicit steering targets the active run; hold incoming automation while a human types. Uncertain sends remain inspectable. | C06 | A04 A16 A17 |
+| C07 | 2 | Queue and steer | Composer → Delivery | Queue by default. Explicit steering targets the active run; hold incoming automation while a human types. Uncertain sends remain inspectable. | C06 | A04 A16 A17 A19 A21 |
 | C08 | 2 | Turn timeline | Work → Turn menu | Expand tool evidence, fork, edit or inspect checkpoint. Show file effects and conversation effects independently before rewind. | C04 | A05 W03 |
-| C09 | 2 | Single-use decisions | Inline request / Inbox | Show literal action, scope and issuer; allow once, deny or cancel. A stale second answer shows the winner instead of acting again. | C02 G01 | A03 |
-| C10 | 2 | Helper tree | Work → Delegate | Preview adapter, brief, role, base, owner and tree limits. Open each managed child in a pane or tab, trace replies and failures to its parent, preview orphaned services before stopping. | C04 F02 | A06 |
-| C11 | 2 | Exact resume | Recovery → Conversation | Match native session ID and workspace, offer history or new attempt if unsupported. Never silently replay text. | G02 C04 | A08 T07 |
+| C09 | 2 | Single-use decisions | Inline request / Inbox | Show literal action, scope and issuer; allow once, deny or cancel. A stale second answer shows the winner instead of acting again. | C02 G01 | A03 A19 |
+| C10 | 2 | Helper tree | Work → Delegate | Preview adapter, brief, role, base, owner and tree limits. Open each managed child in a pane or tab, trace replies and failures to its parent, preview orphaned services before stopping. | C04 F02 | A06 A18 A19 |
+| C11 | 2 | Exact resume | Recovery → Conversation | Match native session ID and workspace, offer history or new attempt if unsupported. Never silently replay text. | G02 C04 | A08 T07 T11 |
 | C12 | 2 | Usage and limits | Activity → Usage | Show observed usage and reset time by account. Pause on unknown cost or limits; confirm a change of payer. | C04 | A07 |
 | C13 | 6 | Voice | Composer → Microphone | Pick route, show recording, preview editable transcript and stop on loss of authority. Playback and recording are separate. | C06 | R06 |
-| C14 | 2 | One prompt, many harnesses | Parent composer → Delegates | Resolve a named roster from one message. Show each requested and effective route, access and launch receipt. Follow live child tabs, tile them or return to a single parent summary. Repair only the missing assignment. | C10 C12 C09 | A10 A11 |
-| C15 | 2 | Peer messages | Agents → Message session / Work → Received | Find a running peer across spaces. Queue an attributed message or explicitly steer a supported turn. Expand the receipt, open the source and reply without granting keyboard access. Linked machines qualify in Stage 4. | A08 C04 C07 F01 F02 | A16 A17 P01 |
+| C14 | 2 | One prompt, many harnesses | Parent composer → Delegates | Resolve a named roster from one message. Show each requested and effective route, access and launch receipt. Follow live child tabs, tile them or return to a single parent summary. Repair only the missing assignment. | C10 C12 C09 | A10 A11 A18 W13 |
+| C15 | 2 | Peer messages | Agents → Message session / Work → Received | Find a running peer across spaces. Queue an attributed message or explicitly steer a supported turn. Expand the receipt, open the source and reply without granting keyboard access. Linked machines qualify in Stage 4. | A08 C04 C07 F01 F02 | A16 A17 P01 A20 A21 |
 
 ## Code and delivery
 
@@ -63,7 +63,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | D03 | 3 | Setup and cleanup | Project → Recipes | Diff trusted local vs suggested setup, preview costs and hooks. Retry only failed steps; keep commits and history independent. | D01 | W01 W06 |
 | D04 | 3 | Files and editor | Workspace header → Files | Open a resizable tree beside the tab. Follow or pin a checkout. Preview, keep, quick open, edit and reveal externally. On competing save show both versions and preserve the unsaved buffer. Require a verified remote editor route for a remote folder. | D01 | W02 W03 R12 W11 W12 |
 | D05 | 3 | Artifact viewer | Files → Preview | Detect data type, expose raw or rendered, bound large content and require explicit active-content trust. | D04 | W03 R04 |
-| D06 | 3 | Browser evidence | Preview → Inspect | Select a region, element or screenshot and attach a revision-linked note. Browser control returns explicitly to the human. | C06 D05 | W03 A04 P10 |
+| D06 | 3 | Browser evidence | Preview → Inspect | Select a region, element or screenshot and attach a revision-linked note. Browser control returns explicitly to the human. | C06 D05 | W03 A04 P10 P11 |
 | D07 | 6 | Device testing | Preview → Devices | Choose real host and device, inspect owner and access, reset or release it. Unsupported platforms explain the missing capability. Display device owner after handoff and offer image-only capture. | D06 E01 | R06 R07 R11 |
 | D08 | 3 | Diff and comments | Workspace header → Changes | Toggle a Git tree beside the tab. Jump to a hunk or reveal in Files. Select turn, base or index, comment on ranges and route feedback. Mark an obsolete anchor rather than posting to a wrong line. | C08 D01 | W03 W04 W11 W12 |
 | D09 | 3 | Selective commit | Changes → Staged | Review the exact staged set, edit message and commit. Stop on index drift, preserve others' edits and separate push. | D08 | W04 W12 |
@@ -76,13 +76,13 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | E01 | 4 | Machine book | Machines → Add | Verify endpoint and version, then connect. Diagnose per-host unavailability without blocking other hosts. | G01 B04 | R07 T07 |
-| E02 | 5 | Pair and share | Machines → Share | Select viewer scope, audience and expiry, show route and revoke. New devices never acquire the keyboard by observation. | E01 C09 | R07 R10 |
-| E03 | 5 | Place and relocate | New task → Place / Move work | Explain eligibility, weights and context constraints before sending. Compare attach, move and fork. Retire old writer before handoff. Interrupted moves resume from receipts. | E14 K09 | W08 P05 R12 R13 |
+| E02 | 5 | Pair and share | Machines → Share | Select viewer scope, audience and expiry, show route and revoke. New devices never acquire the keyboard by observation. | E01 C09 | R07 R10 P12 |
+| E03 | 5 | Place and relocate | New task → Place / Move work | Explain eligibility, weights and context constraints before sending. Compare attach, move and fork. Retire old writer before handoff. Interrupted moves resume from receipts. | E14 K09 | W08 P05 R12 R13 P12 |
 | E04 | 4 | Path picker | Terminal → Go to / Insert | Browse the emitting host, insert shell-safe text or open there. Reject controls; forget individual recents. | E01 B06 | R03 |
 | E05 | 4 | Remote drop | Composer or Terminal → Drop | Resolve original target, stage bytes or quote local path, show progress. A completed upload awaiting insertion cannot retarget itself. Distinguish model vision, staged bytes and publishable attachments. | E01 C06 | R04 R05 W09 |
 | E06 | 4 | Open on viewer | Link menu → Preview / Open | Pick a viewer, protect edited downloads and close short-lived callback routes. If ambiguous, ask rather than opening on another person's screen. | E05 E08 | R02 R06 |
 | E07 | 4 | Bulk file transfer | Files → Transfer | Preview manifest, conflicts, policy and quota. Stage before completion and recover a partial transfer without overwriting silently. | D04 E05 | R04 R05 |
-| E08 | 4 | Open localhost | Terminal link → Services | Resolve host, listener and port. Allocate an alternate on collision, preserve URL and show viewer/route lifetime. Copying text is inert. | E01 | R01 R02 |
+| E08 | 4 | Open localhost | Terminal link → Services | Resolve host, listener and port. Allocate an alternate on collision, preserve URL and show viewer/route lifetime. Copying text is inert. | E01 | R01 R02 P12 |
 | E09 | 4 | Managed forwards | Services → Routes | Inspect scoped direction, destination and expiry. Reclaim or close an orphan only after verifying ownership. | E08 | R01 R07 |
 | E10 | 6 | Remote audio | Services → Audio | Expose device and owner, require permission, indicate active capture and stop on interruption. | E02 | R06 |
 | E11 | 6 | Phone and tablet | Mobile drawer → Task | Swipe or tap between views, answer via Inbox, edit offline drafts. Explicit control required before resizing the host. | B04 E02 | T03 A04 R06 |
@@ -95,11 +95,11 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped window, space, tab or pane IDs. Preview and apply background layout operations without transferring input. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 P09 A16 |
-| F02 | 1 | Watch and wait | Activity → Watch / CLI | Watch from a cursor, wait for actual child or object close, surface gaps distinctly and reconcile without stealing focus. | F01 | P01 T06 |
-| F03 | 4 | Scripting | Automation library → Scripts | Choose execution location, review grants and bind an event. No client, timeout and empty reply have different outcomes. | F02 C09 | P01 P04 |
-| F04 | 2 | Skills and MCP | Settings → Integrations | Inspect resolved tools and sign-in per host, task and harness. Preview import, disable or revoke separately. Never copy grants to another host. | C04 F01 | P04 P08 A01 |
+| F02 | 1 | Watch and wait | Activity → Watch / CLI | Watch from a cursor, wait for actual child or object close, surface gaps distinctly and reconcile without stealing focus. | F01 | P01 T06 A18 T11 |
+| F03 | 4 | Scripting | Automation library → Scripts | Choose execution location, review grants and bind an event. No client, timeout and empty reply have different outcomes. | F02 C09 | P01 P04 P11 |
+| F04 | 2 | Skills and MCP | Settings → Integrations | Inspect resolved tools and sign-in per host, task and harness. Preview import, disable or revoke separately. Never copy grants to another host. | C04 F01 | P04 P08 A01 A21 P11 |
 | F05 | 5 | Schedules | Automation library → Trigger | Preview next occurrences, delivery and cost. Choose missed-run behavior and collapse duplicates. | F02 C12 | P02 |
-| F06 | 5 | Durable workflows | Automation library → Runs | Trace a job graph, stop at gates and reconcile uncertain effects before retry. Keep cancelled and completed distinct. | C10 F05 | P02 A06 |
+| F06 | 5 | Durable workflows | Automation library → Runs | Trace a job graph, stop at gates and reconcile uncertain effects before retry. Keep cancelled and completed distinct. | C10 F05 | P02 A06 A20 W13 P11 |
 | F07 | 7 | Resident bots | Automation library → Bots | Set persona, memory, owner and restricted work scope. Reassign jobs explicitly and retain auditable handoffs. | F06 | P03 |
 | F08 | 7 | Connectors | Automation library → Channels | Choose account, room and audience, preview outgoing data. On disconnect distinguish local removal from external uninstall. | F07 | P03 |
 | F09 | 7 | Extension gallery | Settings → Extensions | Preview grants, install a pinned revision and roll back on failure. Disconnect an embedded app without losing layout. Explain external-only support. Retain built-in safe mode. | G04 F01 | P04 R09 |
@@ -109,7 +109,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | G01 | 1 | Independent keeper | Machines → Runtime | Inspect keeper and node separately. Replace a client or node and prove continuity; interrupted jobs cannot be labeled live. | — | T01 T07 |
-| G02 | 1 | Cold recovery | Inspector → Recovery | After reboot restore checkpointed views and focus. Inspect saved-through time and gaps. Offer verified native resume or reviewed new run separately; invalid policy prevents execution. | G01 | T07 T08 |
+| G02 | 1 | Cold recovery | Inspector → Recovery | After reboot restore checkpointed views and focus. Inspect saved-through time and gaps. Offer verified native resume or reviewed new run separately; invalid policy prevents execution. | G01 | T07 T08 T11 |
 | G03 | 1 | Retention and privacy | Settings → Storage / Privacy | Preview retained data, export redacted diagnostics, restore or purge explicitly. No plaintext fallback when storage fails. Review diagnostic evidence separately from an outgoing issue. | G01 | T08 P06 P07 |
 | G04 | 1 | Portable configuration | Settings → Profile | Show resolved keys, revision diff and unresolved local targets. Activate atomically or retain last good profile. Coordinate fleet upgrades with per-host progress. | G01 | R08 R09 P07 P10 |
 | G05 | 1 | Resource pressure | Machines → Resources | Attribute memory, disk and process costs. Evict caches before stopping work and maintain emergency stop. | B10 G03 | T04 T08 |

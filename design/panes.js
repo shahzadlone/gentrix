@@ -136,14 +136,15 @@ const paneWorkspace = (() => {
       el.tabIndex = -1;
       for (const type of ['pointerdown','focusin','click']) el.addEventListener(type, () => select(tab), true);
       mounted.add(tab);
-      if (slot === 'term') renderTerm(tab);
+      if (tab.web) tab.web.mount(el);
+      else if (slot === 'term') renderTerm(tab);
       else if (slot === 'work') renderWork(tab);
       else browserLab.render(currentTask(), zoom(), tab);
     }
     tab.panel.setAttribute('aria-label', taskTabs.title(tab));
     const header = tab.panel.querySelector('.pane-title');
     header.dataset.position = String(position).padStart(2, '0');
-    header.querySelector('.pane-zoom').outerHTML = zoom();
+    if (!tab.web) header.querySelector('.pane-zoom').outerHTML = zoom();
     return tab.panel;
   }
   function render() {

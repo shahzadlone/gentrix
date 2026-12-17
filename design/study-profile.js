@@ -114,8 +114,8 @@ const navigationSettings = (() => {
   const key = 'gentrix.navigation.1';
   const defaults = { tabs: 'splits', agents: 'delegates' };
   const choices = {
-    tabs: { splits: 'Split maps', gallery: 'Gallery' },
-    agents: { delegates: 'Delegates', inbox: 'Inbox' },
+    tabs: { splits: 'Mini maps', gallery: 'Detailed maps' },
+    agents: { delegates: 'Nested sub-agents', inbox: 'Inbox' },
   };
   const privateView = window !== window.parent && new URLSearchParams(location.search).has('present');
   let session;

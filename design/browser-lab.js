@@ -1,7 +1,7 @@
 'use strict';
 
 // The address bar and both controllers operate on the same local trail sample.
-const browserLab = (() => {
+function createBrowserLab({ helpButton, privateView, refreshWork }) {
   const routes = ['/skyline', '/mist', '/hidden-lake'];
   const targets = {
     '.sample h1': 'Trail name',
@@ -26,7 +26,7 @@ const browserLab = (() => {
   function startSession(task, tab) {
     const profile = fresh(tab.startPage);
     const session = { profile, expanded: false };
-    if (inPresentation || !tab.primary || !task.port) return session;
+    if (privateView || !tab.primary || !task.port) return session;
     session.saved = profile;
     session.key = `gentrix:browser:v1:${task.project}:${task.host}:${task.port}`;
     try {
@@ -76,7 +76,7 @@ const browserLab = (() => {
       <div class="bl-status" role="status" hidden></div>
       <div class="bl-body">
         <div class="preview-stage bl-stage">
-          <article class="sample"><canvas aria-hidden="true"></canvas>
+          <div class="sample"><canvas aria-hidden="true"></canvas>
             <div class="row sample-head">${icon('mountain')}Ridgeline${control('guide', '', 'class="end bl-guide"')}</div>
             <div class="sample-copy"><div class="eyebrow"></div><h1></h1><p></p>
               <div class="row">${icon('pin')}<span class="bl-distance"></span> · <span class="bl-gain"></span><span class="end"></span>
@@ -84,7 +84,7 @@ const browserLab = (() => {
                 ${glyph('next', 'right', 'Next trail', 'bl-next')}
               </div>
             </div>
-          </article>
+          </div>
         </div>
         <section class="bl-sheet" aria-labelledby="bl-title-${tab.id}" hidden></section>
       </div>`;
@@ -243,7 +243,7 @@ const browserLab = (() => {
     }
 
     function visible() {
-      return !document.hidden && currentTask() === task && stage.clientWidth && stage.clientHeight && !document.querySelector('dialog[open]');
+      return !document.hidden && stage.isConnected && stage.clientWidth && stage.clientHeight && !document.querySelector('dialog[open]');
     }
 
     function step() {
@@ -321,12 +321,7 @@ const browserLab = (() => {
       attachmentIndex = task.notes.length;
       task.notes.push(lastNote);
       feedback = '';
-      const work = task.tabs.find(item => item.kind === 'Work' && item.panel);
-      if (work && !work.atShell) {
-        renderWork(work);
-        const thread = work.panel.querySelector('.thread');
-        thread.scrollTop = thread.scrollHeight;
-      }
+      refreshWork(task, true);
       openSheet('receipt', 'Attached to Work', `<p>Local to ${esc(task.name)}. Nothing was sent.</p><p class="bl-receipt">${esc(lastNote)}</p><div class="bl-actions">${button('view:Work', 'View Work', 'bl-main')}${control('undo', 'Undo attachment')}</div>`);
     }
 
@@ -362,8 +357,7 @@ const browserLab = (() => {
       if (id === 'attach') return attach();
       if (id === 'undo') {
         task.notes.splice(attachmentIndex, 1);
-        const work = task.tabs.find(item => item.kind === 'Work' && item.panel);
-        if (work) renderWork(work);
+        refreshWork(task, false);
         closeSheet();
         return message('Attachment removed from Work.');
       }
@@ -465,4 +459,4 @@ const browserLab = (() => {
       for (const tab of task.tabs) if (tab.kind === 'Preview') close(tab);
     },
   };
-})();
+}

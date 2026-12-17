@@ -10,11 +10,22 @@
   <link rel="stylesheet" href="brand.css">
   <link rel="stylesheet" href="ambience.css">
   <link rel="stylesheet" href="spaces.css">
+  <link rel="stylesheet" href="browser-lab.css">
+  <link rel="stylesheet" href="checkout.css">
+  <link rel="stylesheet" href="peer-mail.css">
   <link rel="stylesheet" href="machines.css">
   <link rel="stylesheet" href="arrange.css">
   <link rel="stylesheet" href="rail-tree.css">
   <link rel="stylesheet" href="index-views.css">
   <link rel="stylesheet" href="navigation-settings.css">
+  <link rel="stylesheet" href="workspace-flow.css">
+  <script defer src="study-tools.js"></script>
+  <script defer src="palettes.js"></script>
+  <script defer src="ridge.js"></script>
+  <script defer src="browser-lab.js"></script>
+  <script defer src="checkout.js"></script>
+  <script defer src="peer-mail.js"></script>
+  <script defer src="workspace-flow.js"></script>
   <script defer src="study-profile.js"></script>
   <script defer src="navigation-settings.js"></script>
   <script defer src="ambience.js"></script>
@@ -27,6 +38,7 @@
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="side" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></symbol>
     <symbol id="bring" viewBox="0 0 24 24"><rect x="2" y="4" width="11" height="16" rx="2"/><path d="M17 4h3q2 0 2 2v12q0 2-2 2h-3M5 12h5m-2.5-2.5v5"/></symbol>
     <symbol id="back" viewBox="0 0 24 24"><path d="M4 9h10a6 6 0 0 1 0 12h-2M9 4 4 9l5 5"/></symbol>
@@ -46,6 +58,7 @@
   <button id="veil" aria-label="Dismiss sidebar"></button>
   <aside aria-label="Workspace navigation" id="sidebar">
     <header><img src="marks/weave.svg" width="28" height="28" alt=""><span class="brand">Gentrix</span><button class="collapse" aria-label="Hide sidebar"><svg><use href="#side"/></svg></button></header>
+    <div id="railTools"><button id="newTask">＋ New task</button><button id="findTask">Search <kbd>Ctrl K</kbd></button></div>
     <div id="sections">
       <section class="places">
         <div class="label"><button aria-controls="spaces" aria-expanded="true"><svg><use href="#arrow"/></svg>Spaces</button>
@@ -58,7 +71,7 @@
       <section class="people">
         <div class="label"><button aria-controls="agents" aria-expanded="true"><svg><use href="#arrow"/></svg>Agents</button>
           <div id="agentViews" role="group" aria-label="Agent view">
-            <button data-mode="delegates" title="Delegates · group by parent" aria-label="Delegates" aria-pressed="true"><svg><use href="#delegates"/></svg></button>
+            <button data-mode="delegates" title="Nested sub-agents · group by parent" aria-label="Nested sub-agents" aria-pressed="true"><svg><use href="#delegates"/></svg></button>
             <button data-mode="inbox" title="Inbox · group by status" aria-label="Inbox" aria-pressed="false"><svg><use href="#inbox"/></svg></button>
           </div>
           <button class="help-dot" data-guide="agent-views" aria-label="About agent views">?</button>
@@ -67,7 +80,7 @@
         <nav id="agents" aria-label="Jump to agent"></nav>
       </section>
     </div>
-    <div class="views"><button id="settings" aria-haspopup="dialog"><svg><use href="#tune"/></svg>Customize navigation</button></div>
+    <div class="views"><a href="handbook.html" id="guides"><svg><use href="#folder"/></svg>Guides &amp; demos <kbd>F1</kbd></a><button id="settings" aria-haspopup="dialog"><svg><use href="#tune"/></svg>Customize navigation</button></div>
   </aside>
   <main>
     <header class="location">
@@ -77,16 +90,23 @@
       <div class="actions">
         <button id="browseProjects" aria-haspopup="dialog"><svg><use href="#folder"/></svg>Projects<svg><use href="#arrow"/></svg></button>
         <button id="focus"><svg><use href="#aim"/></svg><span>Focus</span></button>
+        <div class="repoActions"><button id="filesButton" aria-controls="checkout" aria-pressed="false"><svg><use href="#folder"/></svg>Files</button><button id="changesButton" aria-controls="checkout" aria-pressed="false"><svg><use href="#child"/></svg>Changes</button></div>
+        <button id="customize" title="Customize workspace" aria-label="Customize workspace"><svg><use href="#tune"/></svg><span>Customize</span></button>
         <button class="help-dot" id="help" data-guide="space-tabs" aria-label="Workspace help">?</button>
       </div>
     </header>
-    <nav id="tabs" aria-label="Space tabs"></nav>
+    <div id="tabLine"><nav id="tabs" aria-label="Space tabs"></nav>
+      <div id="tabTools"><button id="newTool" title="New tab · Alt T" aria-label="New tab">＋</button><button id="splitTool" title="Split pane" aria-label="Split pane"><svg><use href="#side"/></svg></button><button id="allTabs" aria-label="All tabs" title="All tabs · Alt O"><svg><use href="#tiles"/></svg><span>All tabs</span></button></div>
+    </div>
+    <div id="workArea">
     <div id="desk">
       <div id="layout"></div>
       <div id="emptyFocus" hidden></div>
       <div id="guide" hidden></div>
     </div>
-    <footer><span id="status" role="status"></span><a href="studio.html">Offline study · Design lab ↗</a></footer>
+      <section id="checkout" hidden></section>
+    </div>
+    <footer><span id="status" role="status"></span><a href="studio.html">Offline study · Studio tools →</a></footer>
   </main>
   <div id="peek" aria-hidden="true" hidden></div>
   <dialog id="review" aria-labelledby="reviewTitle">

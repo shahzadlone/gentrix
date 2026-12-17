@@ -2,16 +2,8 @@
 
 // Separate study: tabs here own splits. The earlier studio's tabs represent individual tools.
 (() => {
-  const $ = id => document.getElementById(id);
   const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
   const mobile = matchMedia('(max-width: 760px)');
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const colors = { accent: '#06b250', secondary: '#39e265' };
-  function scene() { ambience.show('Matrix', colors, motion.matches ? 'Still' : 'Expressive', 65); }
-  scene();
-  motion.onchange = scene;
-
-  const agents = { Gents: 'gents.png', Codex: 'codex.svg', Pi: 'pi.svg', 'Claude Code': 'claudecode.svg', OMP: 'omp.svg' };
   const panes = new Map();
   const hosts = [
     { name: 'Laptop', local: true, online: true, spaces: [
@@ -60,13 +52,14 @@
   const workers = [];
   function prepare(space, tab, parent) {
     tab.space = space;
-    tab.panes = tab.items.map(([kind, name, state, prompt, answer, tip]) => {
+    tab.panes = tab.items.map(item => makePane(tab,item,parent));
+    tab.last = tab.panes[0];
+  }
+  function makePane(tab,[kind,name,state,prompt,answer,tip],parent) {
       const p = {id: ++serial, tab, kind, name, state, prompt, answer, tip, parent, writer: 'home', draft: '', notes: []};
       panes.set(p.id, p);
       if (p.state) workers.push(p);
       return p;
-    });
-    tab.last = tab.panes[0];
   }
   for (const host of hosts) for (const space of host.spaces) {
     space.host = host;
@@ -78,7 +71,7 @@
   const sidebarGroup = [gents, keyboard, linux];
   // Add the larger fixture once, keeping all references stable across comparison modes.
   function expandTeam() {
-    if (workers.length > 6) return;
+    if (workers.some(p => p.name === 'Touch targets')) return;
     const checks = [
       ['Pi', 'Touch targets', 'Needs you', 'May the sidebar use 44 px rows on touch screens?'],
       ['OMP', 'Offline recovery', 'Working', 'Reattaching to the test host after a simulated disconnect.'],
@@ -99,8 +92,8 @@
   }
   const hostOf = p => p.tab.space.host;
   const source = p => `${hostOf(p).name} / ${p.tab.space.name} / ${p.tab.name}`;
-  const mark = p => `<img alt="" class="tool" src="${p.state ? 'harnesses/' + agents[p.kind] : 'trace.svg'}">`;
-  const flag = p => hostOf(p).online ? p.state : 'Offline';
+  const mark = p => p.kind === 'Browser' ? icon('globe') : `<img alt="" class="tool" src="${p.state ? 'harnesses/' + harnessMarks.get(p.kind) : 'trace.svg'}">`;
+  const flag = p => !hostOf(p).online ? 'Offline' : p.atShell ? 'At shell' : p.state;
   const waiting = p => flag(p) === 'Needs you';
   const previous = [];
   let active = gents, inFocus = false, needsOnly = false;
@@ -123,6 +116,156 @@
   const focus = createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw: render, leave: exitFocus, mark});
   const rail = createRail({hosts, workers, icon, mark, flag, waiting, source, hostOf, map, preview});
   const indexes = createIndexes({hosts, workers, icon, mark, flag, source, hostOf, map, dialog, visit, gather});
+  const mail = createPeerMail({workers,hostOf,source,mark,icon,visit,render,dialog});
+  const checkout = createCheckout({root:$('checkout'), icon});
+  $('filesButton').onclick = () => checkout.toggle('files');
+  $('changesButton').onclick = () => checkout.toggle('changes');
+  const browserLab = createBrowserLab({privateView:true,
+    helpButton: () => '<button class="help-dot" data-guide="browsers" aria-label="Browser help">?</button>',
+    refreshWork(task) {
+      const thread = paneNode(task.work)?.querySelector('.thread');
+      if (!thread) return;
+      thread.querySelectorAll('.browserNote').forEach(note => note.remove());
+      attachNotes(task.work, thread);
+      thread.scrollTop = thread.scrollHeight;
+    }
+  });
+  function attachNotes(p, thread) {
+    for (const text of p.evidence || []) {
+      const note = document.createElement('p');
+      note.className = 'note browserNote';
+      note.textContent = text;
+      thread.append(note);
+    }
+  }
+  function browserPane(p, node) {
+    const {space} = p.tab;
+    const work = p.tab.panes.find(q => q.state) || space.tabs.flatMap(t=>t.panes).find(q => q.state) || p;
+    const task = {name:work.name, host:space.host.name, branch:space.branch, work, notes:work.evidence ||= []};
+    node.classList.add('trailBrowser');
+    p.panel = document.createElement('div');
+    node.append(p.panel);
+    browserLab.render(task,'',p);
+    const bar = p.panel.querySelector('.bl-bar');
+    bar.prepend(node.querySelector('.grip'));
+    node.firstChild.remove();
+    node.addEventListener('click', e => {
+      if (!e.target.closest('[data-act="view:Work"]')) return;
+      if (work !== p) visit(work);
+      else dialog('Browser notes', work.evidence.map(text => '<pre>'+esc(text)+'</pre>').join(''), 'browsers');
+    });
+    return node;
+  }
+  function shellPane(p, node) {
+    node.classList.add('flowShell');
+    const pre = document.createElement('pre');
+    const log = p.atShell ? 'shellLog' : 'prompt';
+    pre.textContent = p[log];
+    node.append(pre);
+    node.insertAdjacentHTML('beforeend', '<form><img class="tool" src="trace.svg" alt=""><input aria-label="Study command" placeholder="Type help for study commands" autocomplete="off" spellcheck="false"></form>');
+    if (p.atShell) {
+      const resume = document.createElement('button');
+      resume.textContent = 'Resume ' + p.kind;
+      resume.onclick = () => { p.atShell = false; render(p); };
+      node.querySelector('header').append(resume);
+    }
+    const input = node.querySelector('input');
+    input.value = p.line || '';
+    input.oninput = () => { p.line = input.value; };
+    node.querySelector('form').onsubmit = e => {
+      e.preventDefault();
+      const line = input.value.trim();
+      if (!line) return;
+      p[log] = line === 'clear' ? '' : p[log] + '\n$ ' + line + '\n' + runLine(line, p.tab.space) + '\n';
+      pre.textContent = p[log];
+      pre.scrollTop = pre.scrollHeight;
+      input.value = p.line = '';
+    };
+    return node;
+  }
+  function newTab(space, name, items) {
+    let title = name;
+    for (let n = 2; space.tabs.some(t => t.name === title); n++) title = name + ' ' + n;
+    const tab = {name:title, items};
+    prepare(space,tab);
+    space.tabs.push(tab);
+    return tab;
+  }
+  const openBook = () => browserLinks.open(new URL('handbook.html', location.href).href, 'Handbook');
+  browserLinks.connect((url, label, resume) => {
+    const origin = active, fromFocus = inFocus;
+    const space = origin.tab.space;
+    const target = new URL(url);
+    const name = target.pathname.endsWith('handbook.html') ? 'Handbook' : 'Browser';
+    const tab = newTab(space, name, [['Browser',name,'']]);
+    const p = tab.last;
+    function back() {
+      if (panes.has(origin.id) && hostOf(origin).online) {
+        visit(origin,false);
+        if (fromFocus) openFocus();
+        resume?.();
+      } else visit(space.tabs[0].last,false);
+      resume = null;
+    }
+    p.web = browserLinks.create(url, label, back, () => {
+      p.web.dispose();
+      space.tabs.splice(space.tabs.indexOf(tab),1);
+      panes.delete(p.id);
+      for (let i=previous.length-1; i>=0; i--) if (previous[i] === p) previous.splice(i,1);
+      space.last = space.tabs[0];
+      back();
+    });
+    p.web.mount($('desk'));
+    visit(p);
+  });
+  let trail;
+  function openTrail() {
+    if (!trail) {
+      const host = hosts[1];
+      trail = {name:'Ridgeline', host, project:'Ridgeline',branch:'feat/trail-hero',path:'src/hero.css',before:'height: 420px;',after:'min-height: 100svh;\nalign-items: end;',tabs:[]};
+      const tab = newTab(trail,'Trail page redesign',[
+        ['Shell','Terminal','','$ pnpm dev  ·  server log\n\n  VITE  v7.2.4   ready in 214 ms\n  →  Local     localhost:5173/\n  →  Studio    forwarded\n  12:42:07 [vite] hmr update /src/hero.css\n\n$ pnpm typecheck\n✓ No errors · 38 files in 1.2s'],
+        ['Gents','Trail page redesign','Working','Give the trail page a full-bleed hero.','I moved the title into the lower third and added a soft gradient. The landscape now fills the viewport without cropping the trail name.'],
+        ['Browser','Browser','']]);
+      trail.last = tab;
+      const [shell, work, browser] = tab.panes;
+      work.trail = true;
+      engine.insert(tab,browser.id,shell.id,'bottom');
+      newTab(trail,'Build',[['Shell','Build output','','$ pnpm build\n✓ 3 bundles ready'],['Shell','Layout tests','','$ pnpm test layouts\n✓ 42 checks passed']]);
+      host.spaces.unshift(trail);
+      tab.last = work;
+    }
+    visit(trail.last.last);
+    if (document.activeElement.matches('textarea')) document.activeElement.blur();
+  }
+  function fixture(kind) {
+    if (kind === 'Browser') return ['Browser','Browser',''];
+    if (kind === 'Shell') return ['Shell','Terminal','','$ pwd\n/work/' + (active.tab.space.project || active.tab.space.name).toLowerCase()];
+    return [kind,kind+' session','Ready','What should we work on?', 'Write a local note or message another session. No model is connected.'];
+  }
+  function create(kind, side) {
+    if (!hostOf(active).online) return devices();
+    const item = fixture(kind);
+    if (side === 'tab') return visit(newTab(active.tab.space, item[1], [item]).last);
+    const tab = active.tab;
+    const p = makePane(tab,item);
+    tab.panes.push(p);
+    engine.insert(tab,p.id,active.id,side);
+    visit(p);
+  }
+  function addTask(name) {
+    const host = hostOf(active);
+    if (!host.online) return devices();
+    let startup;
+    try { startup = JSON.parse(localStorage.getItem('gentrix.workspace.1'))?.startup; } catch {}
+    const agent = typeof startup === 'string' && startup.startsWith('agent:') && startup.slice(6);
+    const kind = startup === 'Preview' ? 'Browser' : startup === 'Work' ? 'Gents' : harnessMarks.has(agent) ? agent : 'Shell';
+    const space = {name:esc(name),project:active.tab.space.project,branch:active.tab.space.branch,host,tabs:[]};
+    space.last = newTab(space,fixture(kind)[1],[fixture(kind)]);
+    host.spaces.push(space);
+    visit(space.last.last);
+    if (startup === 'Changes') checkout.show('changes');
+  }
   const current = () => inFocus ? focus.tab.last : active;
   function position(p) {
     const box = engine.geometry(p.tab).find(rect => rect.id === p.id);
@@ -143,6 +286,9 @@
   }
   function updateNavigation() {
     const {space} = active.tab;
+    checkout.render((current() || active).tab.space);
+    $('tabTools').hidden = inFocus;
+    $('splitTool').disabled = !!active.web;
     $('help').dataset.guide = inFocus ? 'focus' : 'space-tabs';
     const count = focus.tab.panes.length;
     $('focus').setAttribute('aria-pressed', inFocus);
@@ -179,11 +325,16 @@
       node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original parked</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
       return node;
     }
-    if (!p.state) {
-      const pre = document.createElement('pre');
-      pre.textContent = p.prompt;
-      node.append(pre);
+    if (p.kind === 'Browser') return browserPane(p,node);
+    if (!p.state) return shellPane(p,node);
+    if (p.atShell && !original) {
+      node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Harness paused</h2><p>Messages are held until you resume the agent. This view cannot type into the shell.</p><button data-open="${p.id}">Open original</button></div>`);
       return node;
+    }
+    if (p.atShell) {
+      node.querySelector('header strong').textContent = 'Shell';
+      node.querySelector('header small').textContent = p.kind + ' paused';
+      return shellPane(p,node);
     }
     if (linked && !reviewing) {
       const owner = original ? 'Focus' : 'Original';
@@ -194,6 +345,16 @@
     }
     node.insertAdjacentHTML('beforeend', `<div class="thread"><small>${p.name}</small><h2>${p.prompt}</h2><p>${p.answer}</p>${original && p.tip ? `<p class="tip">${p.tip}</p>` : ''}</div>`);
     const thread = node.querySelector('.thread');
+    if (p.trail) {
+      thread.classList.add('trailWork');
+      thread.insertAdjacentHTML('beforeend', `<div class="trailPatch"><button type="button" data-trail-changes>src/hero.css <span>+2 −1  ›</span></button>
+        <code>.trail-hero {</code><del>−   height: 420px;</del><ins>+   min-height: 100svh;</ins><ins>+   align-items: end;</ins><code>}</code></div>`);
+      const changes = thread.querySelector('[data-trail-changes]');
+      changes.disabled = reviewing;
+      changes.onclick = () => checkout.show('changes');
+      if (canType) thread.insertAdjacentHTML('beforeend','<div class="advanced"><button data-delegate>＋ Delegate</button><a href="presentation.html">Present →</a></div>');
+    }
+    attachNotes(p,thread);
     for (const text of p.notes) {
       const note = document.createElement('p');
       note.className = 'note';
@@ -205,8 +366,27 @@
     } else if (canType) {
       node.insertAdjacentHTML('beforeend', `<form><textarea rows="2" aria-label="Local note for ${p.name}" placeholder="Write a local note…"></textarea><button>Record</button></form>`);
       const input = node.querySelector('textarea');
+      if (original && !linked) {
+        const shell = document.createElement('button');
+        shell.type = 'button';
+        shell.textContent = 'Shell';
+        shell.title = 'Pause this study harness · Ctrl+C with no selection';
+        shell.onclick = () => {
+          p.atShell = true;
+          p.shellLog ||= '$ ' + p.kind + '\n^C\nHarness paused · Resume to return to the same draft.\n';
+          render(p);
+          paneNode(p).querySelector('input').focus();
+        };
+        input.after(shell);
+        input.onkeydown = e => {
+          if (e.ctrlKey && e.key.toLowerCase() === 'c' && !e.isComposing && input.selectionStart === input.selectionEnd && !getSelection().toString()) {
+            e.preventDefault();
+            shell.click();
+          }
+        };
+      }
       input.value = p.draft;
-      input.oninput = () => { p.draft = input.value; };
+      input.oninput = () => { p.draft = input.value; mail.refresh(); };
       node.querySelector('form').onsubmit = e => {
         e.preventDefault();
         if (!p.draft.trim()) return input.focus();
@@ -220,6 +400,7 @@
     } else if (original) {
       node.insertAdjacentHTML('beforeend', `<button class="jump" data-focus-pane="${p.id}">Go to Focus editor ↗</button>`);
     }
+    mail.mount(p,node,canType);
     return node;
   }
   const paneNode = p => $('layout').querySelector(`article[data-pane="${p.id}"]`);
@@ -232,7 +413,7 @@
     }
   }
   function highlight() {
-    for (const node of $('layout').querySelectorAll('article')) node.classList.toggle('chosen', +node.dataset.pane === current()?.id);
+    for (const node of $('layout').querySelectorAll('article[data-pane]')) node.classList.toggle('chosen', +node.dataset.pane === current()?.id);
   }
   function aim(p) {
     const node = paneNode(p);
@@ -241,7 +422,7 @@
     (node.querySelector('textarea') || node).focus({preventScroll:true});
   }
   function rememberView() {
-    for (const node of $('layout').querySelectorAll('article')) {
+    for (const node of $('layout').querySelectorAll('article[data-pane]')) {
       const p = panes.get(+node.dataset.pane);
       const body = node.querySelector('.thread,pre');
       if (!body) continue;
@@ -259,7 +440,11 @@
     const empty = !key.panes.length;
     document.body.classList.toggle('focusing', inFocus);
     $('emptyFocus').hidden = !empty;
-    $('layout').hidden = empty;
+    const web = !empty && key.last?.web;
+    for (const surface of $('desk').querySelectorAll('.webSurface')) surface.hidden = surface !== web?.root;
+    $('layout').hidden = empty || !!web;
+    for (const node of $('layout').querySelectorAll('.trailBrowser')) browserLab.detach(panes.get(+node.dataset.pane));
+    if (web) { updateNavigation(); return; }
     if (empty) {
       engine.render(key, []);
       $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
@@ -351,7 +536,7 @@
   $('release').onclick = () => review.close();
   review.onclose = () => {
     if (current() && !$('modal').open) aim(current());
-    $('board').replaceChildren();
+    if (!review.dataset.suspended) $('board').replaceChildren();
   };
 
   const divider = $('divider');
@@ -386,7 +571,7 @@
     peek.hidden = !row || mobile.matches || !!dragged;
     if (peek.hidden) return;
     const p = panes.get(+row.dataset.agent);
-    const hint = !hostOf(p).online ? 'Offline · check machine' : p.writer === 'focus' ? 'Editing in Focus · original is read only' : inFocus && !focus.tab.panes.includes(p) ? 'Drag or use + to add a read-only view' : 'Open original · Shift F to add to Focus';
+    const hint = document.activeElement.matches('input,textarea') ? 'Press Esc to leave the editor, then hold Shift and tap F' : !hostOf(p).online ? 'Offline · check machine' : p.writer === 'focus' ? 'Editing in Focus · original is read only' : inFocus && !focus.tab.panes.includes(p) ? 'Drag or use + to add a read-only view' : 'Click to open · Hover or Tab here, hold Shift and tap F for Focus';
     peek.innerHTML = `${map(p)}<div><strong>${p.name}</strong><small>${source(p)} · ${position(p)}</small>${p.parent ? `<small>Sub-agent of ${p.parent.kind} · ${p.parent.name}</small>` : ''}<small>${hint}</small></div>`;
     peek.style.top = Math.max(8, Math.min(row.getBoundingClientRect().top, innerHeight - peek.offsetHeight - 10)) + 'px';
   }
@@ -452,13 +637,15 @@
   $('agents').onpointerleave = () => { hovered = null; preview(null); };
   $('agents').addEventListener('focusin', e => preview(e.target.closest('.agent')));
   $('agents').addEventListener('focusout', () => preview(null));
-  $('agents').onkeydown = e => {
-    const row = e.target.closest('.agent');
-    if (!row || !e.shiftKey || e.key.toLowerCase() !== 'f') return;
+  document.addEventListener('keydown', e => {
+    if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !e.shiftKey || e.key.toLowerCase() !== 'f' || document.querySelector('dialog[open]')) return;
+    if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+    const row = e.target.closest('#agents .agent') || $('agents').querySelector('.agent:hover');
+    if (!row) return;
     e.preventDefault();
     const p = panes.get(+row.dataset.agent);
     if (hostOf(p).online) focus.add([p]); else devices();
-  };
+  });
   const desk = $('desk'), guide = $('guide');
   $('agents').ondragstart = e => {
     const row = e.target.closest('.agent');
@@ -474,7 +661,7 @@
   $('agents').ondragend = endDrag;
   desk.ondragleave = e => { if (!desk.contains(e.relatedTarget)) guide.hidden = true; };
   function dropZone(e) {
-    const node = e.target.closest('article');
+    const node = e.target.closest('article[data-pane]');
     if (!node && focus.tab.panes.length) return null;
     const r = (node || desk).getBoundingClientRect();
     const x = (e.clientX-r.left)/r.width, y = (e.clientY-r.top)/r.height;
@@ -508,7 +695,7 @@
     focus.add([p]);
   };
   for (const type of ['pointerdown','focusin']) $('layout').addEventListener(type, e => {
-    const node = e.target.closest('article');
+    const node = e.target.closest('article[data-pane]');
     if (!node || +node.dataset.pane === current()?.id) return;
     select(panes.get(+node.dataset.pane));
     highlight();
@@ -516,7 +703,11 @@
     updateNavigation();
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('modal').open && !review.open) { sideOpen(false); preview(null); }
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      sideOpen(false);
+      preview(null);
+      if (e.target.matches('textarea,input')) e.target.blur();
+    }
   });
   document.addEventListener('click', e => {
     const btn = e.target.closest('button');
@@ -527,6 +718,15 @@
     if ('devices' in data) devices();
     if ('pickAgent' in data) focus.picker(workers);
     if ('clearFocus' in data) focus.clear();
+    if ('delegate' in data) {
+      dialog('Delegate a review', '<div class="launchChoices">'+['Codex','Pi','Claude Code','Gemini CLI'].map(kind=>'<button data-worker="'+kind+'">'+mark({state:true,kind})+kind+'</button>').join('')+'</div><p>Open a child review in this space. No model runs.</p>', 'agent-views');
+    }
+    if (data.worker) {
+      $('modal').close();
+      const child = newTab(current().tab.space,data.worker+' review',[[data.worker,'Review trail hero','Working','Check mobile readability.','Reviewing the trail page example.']]).last;
+      child.parent = current();
+      visit(child);
+    }
     if (data.open) {
       if (review.open) review.close();
       visit(panes.get(+data.open));
@@ -542,10 +742,14 @@
     if (data.park) focus.park(panes.get(+data.park));
     if (data.restore) { const p = panes.get(+data.restore); p.parked = false; render(p); }
   });
+  workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addTask,openTrail,openBook});
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
+    if (kind === 'workspace') openTrail();
+    if (kind === 'files' || kind === 'changes') checkout.show(kind);
+    if (kind === 'messages') mail.demo();
     if (kind === 'projects') $('browseProjects').click();
     if (kind === 'settings') settings(choice === 'agents' ? 'agents' : 'tabs');
     if (kind === 'tabs') {

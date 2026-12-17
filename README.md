@@ -23,6 +23,8 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 ## Try the design lab
 
+[![Ridgeline workspace, file review, agent mail and retained handbook tab](design/desktop-tour.webp)](http://localhost:8080/design/desktop.html)
+
 [Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/spaces.html`** in your browser. Keep the folder together. No install, build or account required.
 
 Or serve a clean checkout locally. Start at the repository root so the handbook can reach the example profile and research files:
@@ -37,11 +39,14 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 
 | Start here | Try this |
 | :--- | :--- |
+| [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
+| [Files](http://localhost:8080/design/files.html) · [Changes](http://localhost:8080/design/changes.html) · [Walkthrough](http://localhost:8080/design/file-guide.html) | Keep a preview, compare both sides of sidebar.ts and review a simulated commit. Return from a handbook tab without closing it. |
+| [Peer messages](http://localhost:8080/design/messages.html) | Send Gents’ question to Pi, expand it on Studio and reply to Laptop. Try a recipient with a draft before choosing delivery. |
 | [Spaces + Agents](http://localhost:8080/design/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
 | [Gather and Release](http://localhost:8080/design/spaces.html#gather) | Open **Projects → Gather** or use the direct link. Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
 | [Focus](http://localhost:8080/design/spaces.html#focus) | Three agents, three machines, initially read-only. **Edit here** takes control if the other view is clean. Leave a draft and try **Clear Focus**. |
 | [Arrange panes](http://localhost:8080/design/spaces.html#arrange) | Hold a header and drag to another pane, drag a seam, or click the grip for precise arrangement. |
-| [Navigation settings](http://localhost:8080/design/spaces.html#settings) · [Projects](http://localhost:8080/design/spaces.html#projects) · [Inbox](http://localhost:8080/design/spaces.html#agents/inbox) | Preview both tab styles and two agent views. Try them temporarily or save defaults. Open Projects to gather a selection. Inbox marks delegates with their parent. |
+| [Navigation settings](http://localhost:8080/design/spaces.html#settings) · [Projects](http://localhost:8080/design/spaces.html#projects) · [Inbox](http://localhost:8080/design/spaces.html#agents/inbox) | Preview both tab styles and two agent views. Try them temporarily or save defaults. Open Projects to gather a selection. Inbox marks each sub-agent and reveals its parent in the preview. |
 | [Machine map](http://localhost:8080/design/spaces.html#machines) | Find a route, compare Map and List, or turn off local placement for the next run. Existing views stay open. |
 | [Compare navigation](http://localhost:8080/design/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/design/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
@@ -68,7 +73,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 87 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.
-- **[Implementation plan](PLAN.md)** — eight stages, 62 acceptance scenarios and proposed performance gates.
+- **[Implementation plan](PLAN.md)** — eight stages, 70 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 
 ## Weave
@@ -97,7 +102,7 @@ The [interactive feature map](http://localhost:8080/design/feature-map.html) con
 | [Rex](research/rex.md) | 140 | 13 | R06–R12 mirroring and parking; R32–R38 live undo; R56–R62 restore; R73–R83 host-aware conveniences; R84–R109 control |
 | [Additional comparisons](research/comparisons.md) | — | 3 | [T3 vs Orca: 31:53 walkthrough and navigation audit](research/comparisons.md#c3--t3-code-vs-orca-after-a-month); runtime vs worktree vs chat; compositing vs mirroring. TV04 and TV09 in the T3 dossier also compare products and are counted only there. |
 
-**Source deep dives:** [Herdr](research/herdr-audit.md) · [Orca](research/orca-audit.md) · [T3 Code](research/t3-audit.md) · [Rex](research/rex-audit.md). These follow existing records down to file trees, Git review, peer delivery and agent-controlled layouts. [Message a peer](http://localhost:8080/design/studio.html#/help/C15) and [Files and Changes](http://localhost:8080/design/handbook.html#files) are proposed workflows, not a running integration.
+**Source deep dives:** [Herdr](research/herdr-audit.md) · [Orca](research/orca-audit.md) · [T3 Code](research/t3-audit.md) · [Rex](research/rex-audit.md). These follow existing records down to file trees, Git review, peer delivery and agent-controlled layouts. The [agent and recovery cases](PLAN.md#agents-and-human-attention) distinguish message receipts from work completion, stopping a wait from stopping an agent, and reachable reviewers from the full requested roster. Rex evidence is limited to published contracts and public adapter source. The desktop exercises use in-memory examples, not a real repository or agent transport.
 
 **Method and limits.** The 53 distinct reviewed videos were examined through time-distributed decoded frames and available captions/transcripts, chapters and selected detail frames. Not 53 uninterrupted audiovisual watches. OV08, OV10 and HV15 lacked usable captions. RV14 is a separate inaccessible livestream, not counted. [Rex RV01–RV06](research/rex.md#video-evidence) are six Mitchell Hashimoto uploads, including the earlier Superlogical name; RV07 is an interview featuring him, not a seventh upload by him. Each dossier has video IDs, evidence levels, links and observations. Public docs, changelogs, releases, published protocols and available code anchor the claims. No commercial product was installed or independently benchmarked here. Source revisions can be ahead of releases; comparisons can lag current features. This is a broad, dated inventory, not proof that every undocumented option or future behavior has been discovered.
 

@@ -1,0 +1,94 @@
+:root { --wash: color-mix(in srgb, var(--accent) 12%, transparent); --ink:#f2f5f3; }
+#workArea { display:flex; flex:1; min-height:0; position:relative; }
+#desk > .webSurface { position:absolute; inset:0; border:1px solid var(--line); overflow:hidden; border-radius:12px; }
+#tabLine, #tabTools, #railTools, .repoActions, .advanced, .resultGroup > small { display:flex; align-items:center; gap:4px; }
+#tabLine { padding-bottom:10px; min-width:0; }
+#tabLine #tabs { flex:0 1 auto; padding:0; overflow-x:auto; }
+#tabTools, .repoActions { flex:none; color:var(--sub); }
+#tabTools button { padding:6px; font-size:12px; }
+#tabTools #newTool { font-size:18px; }
+#railTools { justify-content:space-between; padding:0 2px 10px; font-size:13px; }
+#railTools button, #guides { white-space:nowrap; }
+#guides, #settings { font-size:12px; padding:8px 5px; gap:6px; }
+#guides kbd, #railTools kbd { color:var(--sub); border:1px solid var(--line); padding:2px 4px; border-radius:5px; font:10px var(--mono); }
+#settings { margin-left:auto; width:auto; }
+#guides kbd { display:none; }
+#sidebar .views { justify-content:space-between; }
+#sidebar .views :is(a,button) { font-size:11px; gap:4px; padding-inline:3px; }
+#sidebar .views svg { width:14px; }
+#sidebar .views { flex-wrap:wrap; }
+#sidebar header img { object-fit:contain; }
+#path, #path strong { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#path strong { font-size:19px; }
+#customize { color:var(--sub); border:1px solid var(--line); }
+.repoActions { border-inline-start:1px solid var(--line); padding-left:6px; }
+.repoActions [aria-pressed=true], .advanced, #flowOptions [aria-pressed=true], .launchChoices button:hover { color:var(--accent); background:var(--wash); }
+#layout article { background:color-mix(in srgb,var(--panel) 89%,transparent); }
+#layout article.chosen { border-color:color-mix(in srgb,var(--accent) 52%,var(--line)); }
+#layout .trailWork h2 { font:500 clamp(17px,4cqi,23px)/1.35 var(--display); letter-spacing:-.015em; }
+.trailPatch { border:1px solid var(--line); border-radius:9px; overflow:auto; margin:20px 0; font:12px/1.8 var(--mono); }
+.trailPatch button { width:100%; justify-content:space-between; background:var(--wash); color:var(--accent); border-radius:0; }
+.trailPatch :is(code,del,ins) { display:block; padding:2px 12px; white-space:pre; text-decoration:none; }
+.trailPatch del { background:#df515122; color:#ff9d9d; }
+.trailPatch ins { background:#38ca7422; color:var(--accent); }
+#layout .flowShell pre { flex:1; padding:16px 20px; line-height:1.62; }
+.flowShell form { margin:0; padding:10px 18px; border:none; border-top:1px solid var(--line); align-items:center; background:transparent; }
+.flowShell input, #findPane, #flowTask input { min-width:0; flex:1; padding:4px; background:none; border:none; color:inherit; font:13px var(--mono); }
+.trailBrowser > div { flex:1; display:flex; min-height:0; }
+.trailBrowser .bl-root { flex:1; min-width:0; color:inherit; }
+.trailBrowser .row { display:flex; align-items:center; gap:6px; }
+.trailBrowser .end { margin-left:auto; }
+.trailBrowser .bl-bar { min-height:40px; flex:none; }
+.trailBrowser .glyph, .launchChoices .glyph, .advanced .glyph { width:16px; height:16px; flex:none; object-fit:contain; }
+.trailBrowser .bl-nav { margin:0; border-radius:0; }
+.trailBrowser input { color:inherit; min-width:0; width:100%; }
+.trailBrowser .sample-head { font-size:16px; }
+.trailBrowser .sample-copy p { color:white; }
+.trailBrowser .sample-head .glyph { width:22px; height:22px; }
+.trailBrowser .sample-copy h1 { font-size:clamp(28px,7cqw,56px); }
+.trailBrowser [hidden], #tabTools[hidden] { display:none; }
+#flowOptions, .launchChoices { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); margin:14px 0; }
+#flowOptions { max-height:50dvh; overflow-y:auto; padding:3px; }
+#flowOptions button, .launchChoices button { border:1px solid var(--line); padding:12px; }
+#flowOptions button { align-items:start; flex-direction:column; }
+#flowOptions button[aria-pressed=true] { border-color:var(--accent); }
+#flowOptions canvas, .swatches { width:100%; border-radius:6px; background:var(--base); }
+.swatches { height:36px; display:flex; overflow:hidden; border:1px solid var(--line); }
+.swatches i { flex:1; }
+.advanced { flex-wrap:wrap; border-radius:8px; background:none; font-size:12px; gap:6px; }
+#flowSettings .navSwitch, #launchTools .navSwitch { flex-wrap:wrap; max-width:100%; }
+#findPane, #flowTask input { width:100%; border:1px solid var(--line); padding:12px; border-radius:9px; }
+#flowTask label { flex:1; min-width:0; }
+#paneResults { max-height:55vh; overflow:auto; }
+.resultGroup { margin:14px 0; }
+.resultGroup > small { padding:5px; gap:8px; }
+.resultGroup button { width:100%; }
+.resultGroup button small { margin-left:auto; }
+:root[data-design=Grid] #layout article, :root[data-finish=Flush] #layout article { border-radius:3px; }
+:root[data-finish=Glass] #layout article { background:color-mix(in srgb,var(--panel) 72%,transparent); backdrop-filter:blur(5px); }
+:root[data-design=Folio] { --display: Georgia,serif; }
+:root[data-density=Compact] #layout article header { min-height:32px; padding-block:1px; }
+:root[data-shade=light] { color-scheme:light; color:#17231c; --ink:#17231c; --sub:#47534c; --line:#162a2426; --amber:#935214; }
+[data-shade=light] :is(#path strong,#settings,#sidebar button:not([aria-current=true]),#tabLine button:not([aria-current=true]),#layout pre,#layout p,#layout del) { color:inherit; }
+[data-shade=light] :is(#sidebar, #layout article form, #checkout) { background:var(--panel); color:var(--ink); }
+[data-shade=light] #layout textarea { color:inherit; }
+[data-shade=light] :is(dialog,#peek,.bl-sheet,.bl-nav,#navHint) { color-scheme:dark; --base:#0b0b0b; --panel:#141414; --line:#ffffff20; --accent:#42df82; --ink:#f4f7f5; --sub:#acb6af; color:var(--ink); }
+@media(max-width:1080px) {
+  #customize span, .actions button:not(#focus,#customize) svg, #allTabs span { display:none; }
+  .actions, .repoActions { gap:2px; }
+  .actions button { padding:6px; font-size:12px; }
+}
+@media(max-width:760px) {
+  .location { height:auto; flex-wrap:wrap; padding-block:5px; }
+  #path { flex:1; }
+  #tabLine { padding-block:5px; }
+  #tabTools { margin-left:auto; }
+}
+@media(max-width:570px) {
+  .location .actions { flex:1 0 100%; justify-content:space-between; }
+  .location #path { display:flex; }
+  .location .actions button { padding-inline:5px; }
+  #tabTools button { padding:4px; }
+  #tabTools span { display:none; }
+  #launchTools .navSwitch button, #flowSettings .navSwitch button { padding:6px; font-size:12px; }
+}

@@ -1,11 +1,5 @@
 'use strict';
 
-const harnessMarks = new Map([
-  ['Gents', 'gents.png'], ['OMP', 'omp.svg'], ['Pi', 'pi.svg'], ['Claude Code', 'claudecode.svg'],
-  ['Codex', 'codex.svg'], ['Gemini CLI', 'gemini.svg'], ['OpenCode', 'opencode.svg'],
-  ['Muse', 'muse.svg'], ['Antigravity', 'antigravity.svg'], ['Cowork', 'claudecode.svg'], ['Grok', 'grok.svg'],
-]);
-
 // Presets remember the last tab for each role. A manual split can hold several of the same role.
 const taskTabs = (() => {
   const kinds = {
@@ -99,6 +93,7 @@ const taskTabs = (() => {
     const index = task.tabs.indexOf(tab);
     if (task.tabs.length === 1) return;
     if (tab.kind === 'Preview') browserLab.close(tab);
+    tab.web?.dispose();
     task.tabs.splice(index, 1);
     task.closed = { tab, index };
     paneWorkspace.remove(task, tab);

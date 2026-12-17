@@ -9,7 +9,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     splits: 'Follow the active pane and split proportions as you resize.',
     gallery: 'Scan larger layouts, tool icons and pane counts together.',
     delegates: 'Follow a team. Gents has two workers. Fold the branch and Linux checks stays visible until answered.',
-    inbox: 'Answer first. Linux checks and Retention policy move together. Only the delegate carries a Gents badge.',
+    inbox: 'Answer first. Linux checks and Retention policy move together. Only Linux checks has a Sub-agent badge in Needs you.',
   };
   const pair = '<span class="samplePair"><i></i><i></i></span>';
   const grid = '<span class="sampleGrid"><i></i><i></i><i></i></span>';
@@ -42,7 +42,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     section = key;
     for (const tab of root.querySelectorAll('[data-section]')) tab.setAttribute('aria-pressed', tab.dataset.section === key);
     $('navCards').innerHTML = Object.entries(choices[key]).map(([id,label]) => `<div class="navCard">
-      <div class="sample${key === 'agents' ? ' sampleAgents' : ''}" inert>${samples[id] ?? sample(id)}</div>
+      <div class="navSample${key === 'agents' ? ' sampleAgents' : ''}" inert>${samples[id] ?? sample(id)}</div>
       <button data-choice="${id}"><strong>${label}${id === saved[key] ? '<small>Default</small>' : ''}</strong><span>${captions[id]}</span></button></div>`).join('');
     $('navDetail').textContent = key === 'tabs' ? 'Both maps follow the active pane as you resize. Focus has its own layout.' : 'Same four agents, different order. Use the icons beside Agents to switch temporarily. Needs you filters either view.';
     update();
@@ -87,8 +87,13 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
 // A single popover follows the active parent control, including inside a modal dialog.
 (() => {
   const topics = {
+    appearance: ['Customize workspace', 'Choose a palette or background independently. Navigation lets you preview and save your tab and agent views.'],
+    checkout: ['Files & Changes', 'Browse the active checkout beside your work. The two buttons share one inspector. Switch between the tree and Git review without leaving the current tab.'],
+    'peer-messages': ['Message another agent', 'Pick an existing session. Queue a note, or steer a supported turn. Sending a message does not give anyone keyboard access.'],
+    browsers: ['Browser preview', 'Use the arrows to visit another trail, inspect a page element or attach a measurement to Work. This local study does not browse the public web.'],
+    launcher: ['Open a tool', 'Choose a new tab or place a split beside the active pane. Terminal includes a plain shell and installed harness examples.'],
     spaces: ['Spaces & machines', 'Each miniature shows that space’s last tab and pane. Pick a space to resume it. Fold a machine without stopping work, or open Machines to inspect its route.'],
-    'agent-views': ['Delegates & Inbox', 'The tree groups workers under their parent. Inbox groups by status; a branch badge names the parent. Needs you filters either view. Hover to locate, click to jump, Shift F to add to Focus.'],
+    'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
     'space-tabs': ['Tabs, Projects & Focus', 'Each tab remembers its splits. Hold a header to move a pane or click its grip to arrange. Projects opens search and Gather. Focus switches to a separate desk. Change tab styles in Customize navigation.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both choices. Open Profile to review or download the same choices in gentrix.toml.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
@@ -98,6 +103,11 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     machines: ['Machine routes', 'Map and List show the same machines. The local switch affects new work only. Connection changes here are examples, not real connections.'],
   };
   const answers = {
+    appearance: ['Does a theme reset my background?', 'No. The same animation takes the new colors immediately. Your system’s reduced-motion setting takes precedence.', 'Choose a default', 'Open Navigation to try Mini maps or Detailed maps and switch between Nested sub-agents and Inbox. Save defaults to keep them on this device.'],
+    checkout: ['Where is this file?', 'Files follows the current space. Expand a directory and select a file to preview it. Keep preserves the preview while you explore other files.', 'Review changes', 'Switch to Changes and inspect the staged and unstaged groups separately. Review what you intend to commit. These examples never change your disk.'],
+    'peer-messages': ['Can two independent agents talk?', 'Choose another live session by task and machine. A message is not a new delegate, a shell command or permission to take over.', 'Follow delivery', 'Queue for later or explicitly steer a supported turn. A draft can hold delivery. Expand the attributed message at the recipient and reply to the original sender. This study uses local examples.'],
+    browsers: ['How do I review a browser?', 'Open Browser controls to navigate the trail sample. Choose Inspect and select an element, or use Agent to try a bounded walkthrough.', 'Bring evidence back', 'Attach your finding to Work. A documentation link opens its own browser tab; Return leaves it open. Close removes only that tab.'],
+    launcher: ['New tab or split?', 'A tab gives the tool its own layout. A split keeps the active pane visible beside it. Place first, then choose a tool.', 'Find it again', 'Use All tabs to jump to the exact running pane. Hold a pane header to rearrange it. This study never launches programs on your machine.'],
     'spaces': [
       'Where will I land?',
       'A space remembers its last tab. The filled rectangle marks the pane that will receive focus. Drag a divider to see the miniature change with the actual split.',
@@ -106,19 +116,19 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     ],
     'agent-views': [
       'Who is waiting for me?',
-      'Delegates keeps workers under their parent. Hiding routine work never hides a question. Inbox sorts those same sessions by status, with requests first.',
+      'The nested view keeps workers under their parent. Hiding routine work never hides a question. Inbox sorts those same sessions by status, with requests first.',
       'Follow the same agent',
-      'Find Linux checks under Sidebar navigation. Switch to Inbox: the Gents branch badge identifies its parent. Retention policy is an independent agent. Hover or focus a row for its exact home; click to jump there.',
+      'Find Linux checks under Sidebar navigation. Switch to Inbox: the Sub-agent badge marks a child. Hover or focus it to see Gents and its task. Retention policy is an independent agent. Hover or focus a row for its exact home; click to jump there.',
     ],
     'space-tabs': [
       'What does the filled cell mean?',
-      'Split maps and Gallery both show the real layout and the last active pane. Gallery also shows tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
+      'Mini maps and Detailed maps both show the real layout and the last active pane. Detailed maps also show tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
       'Try a rearrangement',
       'Drag a divider, or hold a pane header and drop on an edge. Drop in the center to swap. Projects searches across spaces; Focus has a separate arrangement and never changes these maps.',
     ],
     'navigation-settings': [
       'When does my choice take effect?',
-      'Pick Tabs and Agents separately. The green outline marks your draft. Default identifies the saved choice. Use built-ins stages Split maps and Delegates; close without saving to discard your changes.',
+      'Pick Tabs and Agents separately. The green outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps and Nested sub-agents; close without saving to discard your changes.',
       'Try it before saving',
       'Try now lasts until reload. Save defaults stores both on this device. Profile → Open file previews the navigation keys only. Download gentrix.toml to carry the pair to a different machine.',
     ],
@@ -138,7 +148,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       'Who has the keyboard?',
       'New Focus views are read-only. Edit here takes control only from a clean editor. A draft blocks handoff; finish or erase it at the current editor. Closing the original while Focus has control offers to park it.',
       'Exit or clear?',
-      'Exit keeps the set and control. Clear returns control, restores parked originals and removes the links. Neither stops work. Use Shift F on an agent to add it again.',
+      'Exit keeps the set and control. Clear returns control, restores parked originals and removes the links. Neither stops work. Hover the agent or Tab to its row, then hold Shift and tap F. Leave any text field first.',
     ],
     'arrange': [
       'Move a pane or swap two?',
@@ -158,7 +168,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   function explain(button) {
     const id = button.dataset.guide;
     const [question, answer, heading, example] = answers[id];
-    const url = 'handbook.html#' + id;
+    const url = 'handbook.html#' + ({checkout: 'files', launcher: 'panes'}[id] || id);
     button.focus({ preventScroll: true });
     hide();
     faq.innerHTML = `<div class="faqBar">FAQ · ${topics[id][0]}<button autofocus aria-label="Close FAQ">×</button></div>

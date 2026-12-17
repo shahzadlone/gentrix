@@ -396,7 +396,7 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
 
   function cancel() { if (gesture) finish(false); }
   function headerFor(el) {
-    const header = el.closest('article > header');
+    const header = el.closest('article > header, .trailBrowser .bl-bar');
     const control = el.closest('button, a, input, textarea, [role="button"], [contenteditable]');
     return header && (!control || control.matches('.grip')) ? header : null;
   }
@@ -418,7 +418,7 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
       g.ratio = split.ratio;
       g.size = split.size;
     } else {
-      g.id = +handle.parentElement.dataset.pane;
+      g.id = +handle.closest('article').dataset.pane;
       if (tiles.size > 1) g.timer = setTimeout(hold, 240);
     }
   });
@@ -442,7 +442,7 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
     const header = headerFor(e.target);
     if (!header) return;
     e.stopPropagation();
-    if (!suppressClick || !e.detail) menu(+header.parentElement.dataset.pane);
+    if (!suppressClick || !e.detail) menu(+header.closest('article').dataset.pane);
     suppressClick = false;
   });
   layout.addEventListener('dblclick', e => {

@@ -46,19 +46,19 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
       const included = focus?.has(p);
       const host = hostOf(p);
       const status = flag(p);
-      const parent = p.parent ? ` · From ${p.parent.kind} · ${p.parent.name}` : '';
+      const parent = p.parent ? ` · Sub-agent of ${p.parent.kind} · ${p.parent.name}` : '';
       const editor = p.writer === 'focus' ? 'Focus' : included ? 'Home' : '';
       const label = `${p.kind} · ${p.name} · ${source(p)} · ${status}${parent}${editor ? ` · Edit in ${editor}` : ''}`;
       const access = editor ? `<span class="rail-editor">Edit: ${editor}</span>` : '';
       const badge = `<span class="rail-status" data-status="${status}">${status}</span>`;
       const name = `<strong>${p.name}</strong>`;
       const child = mode === 'inbox' && p.parent;
-      const via = child ? `<span class="parent-tag">${icon('child')}${p.parent.kind}</span>` : '';
+      const via = child ? `<span class="parent-tag">${icon('child')}Sub-agent</span>` : '';
       const detail = `<span class="rail-task"><span>${name}${access}</span>
             <span><small>${p.kind} · ${host.name}</small>${mode === 'inbox' ? via : badge}</span>
-            ${child ? `<small class="parent-task">From ${p.parent.name}</small>` : ''}</span>`;
+            ${child ? `<small class="parent-task">${p.parent.kind} · ${p.parent.name}</small>` : ''}</span>`;
       return `<div class="agent" data-agent="${p.id}">
-        <button data-open="${p.id}" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
+        <button data-open="${p.id}" aria-keyshortcuts="Shift+F" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
           ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
     }
 

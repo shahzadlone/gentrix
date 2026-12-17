@@ -115,7 +115,7 @@ Object.assign(guides, {
   B03: {
     q: 'How do I get a plain terminal without losing track of the machine or pending requests?',
     tip: 'Hide the rail, name tabs and prioritize status items while keeping the execution machine and requests in reach.',
-    how: 'Open Settings, then Appearance, and collapse the rail or choose Split maps for smaller tab labels. Pick a fixed name and icon for a tab, or let it follow the program title. Order status items by priority and preview a narrow window. Lower-priority items move to overflow first; the execution machine and unresolved requests remain accessible.',
+    how: 'Open Settings, then Appearance, and collapse the rail or choose Mini maps for smaller tab labels. Pick a fixed name and icon for a tab, or let it follow the program title. Order status items by priority and preview a narrow window. Lower-priority items move to overflow first; the execution machine and unresolved requests remain accessible.',
     demo: 'Fit Trail into a narrow window',
     rows: [['Width', '72 columns · rail open'], ['Live title', 'vite · localhost:5173'], ['Status', 'studio · 1 request · branch · clock']],
     actions: [
