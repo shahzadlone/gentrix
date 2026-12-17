@@ -21,9 +21,24 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 > **Today: an interactive design lab and a product specification.** The lab runs locally in your browser. It doesn't start shells, connect to machines or send prompts to models. The persistence and orchestration described above are design goals.
 
-## Try the design lab
+<p align="center">
+  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="design/gentrix-cover.webp">
+      <img src="design/gentrix-teaser.webp" width="100%" alt="Gentrix preview: Source and Matrix, agent navigation, a browser and Git review">
+    </picture>
+  </a>
+</p>
 
-[![Ridgeline workspace, file review, agent mail and retained handbook tab](design/desktop-tour.webp)](http://localhost:8080/design/desktop.html)
+<p align="center">
+  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4"><strong>Quick look · 0:23 · MP4</strong></a> &nbsp; / &nbsp;
+  <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-tour.mp4"><strong>Full walkthrough · 1:24 · MP4</strong></a> &nbsp; / &nbsp;
+  <a href="design/decisions.md#combined-workspace--accepted-interactions">Design decisions</a>
+</p>
+
+The walkthrough follows one desk from Source and Matrix through nested agents, Inbox, OMP, peer messages, Files and Git review. Both videos are captioned, silent recordings of the interactive study. If your browser downloads an MP4, open it in your video player.
+
+## Try the design lab
 
 [Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/spaces.html`** in your browser. Keep the folder together. No install, build or account required.
 
@@ -40,6 +55,8 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | Start here | Try this |
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
+| Compare tab lifecycles: [A · Close + Undo](http://localhost:8080/design/tabs-undo.html) · [B · Visible shelf](http://localhost:8080/design/tabs-shelf.html) · [C · Working set](http://localhost:8080/design/tabs-working.html) | Write a draft, put Preview away and bring it back. Try pinning, moving, detaching and ending a session separately. These are proposals, not defaults. |
+| [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Watch locally with playback controls. Jump to navigation at 0:17, OMP at 0:32, peer messages at 0:38 or Files at 0:57. |
 | [Files](http://localhost:8080/design/files.html) · [Changes](http://localhost:8080/design/changes.html) · [Walkthrough](http://localhost:8080/design/file-guide.html) | Keep a preview, compare both sides of sidebar.ts and review a simulated commit. Return from a handbook tab without closing it. |
 | [Peer messages](http://localhost:8080/design/messages.html) | Send Gents’ question to Pi, expand it on Studio and reply to Laptop. Try a recipient with a draft before choosing delivery. |
 | [Spaces + Agents](http://localhost:8080/design/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |

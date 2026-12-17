@@ -29,6 +29,7 @@
         <li><a href="#review">Design review</a></li>
         <li><a href="#files">Files &amp; Changes</a></li>
         <li><a href="#peer-messages">Peer messages</a></li>
+        <li><a href="#tab-lifecycle">Tab lifecycle</a></li>
       </ol>
       <a href="guides.html" target="_blank" rel="noopener">FAQ &amp; demos</a>
       <a href="feature-map.html" target="_blank" rel="noopener">Feature map</a>
@@ -42,6 +43,10 @@
         <p class="scope">Links marked ↗ open a new tab. Keep working in the same lab tab to carry notes between steps. Reload clears tabs and notes. This study uses sample output, not a live shell, model or remote host.</p>
       </div>
 
+      <div id="desktop-film">
+        <video controls playsinline preload="none" poster="gentrix-cover.webp" width="1408" height="912" aria-label="Gentrix design study: the full workspace walkthrough" style="width:100%;height:auto;border-radius:12px" src="gentrix-tour.mp4"></video>
+        <p>Silent, captioned design study · 1:24. Navigation at 0:17, OMP at 0:32, peer messages at 0:38 and Files at 0:57. <a href="desktop.html">Try the desk</a>.</p>
+      </div>
       <section id="navigation" tabindex="-1" aria-labelledby="nav-title">
         <div class="chapter"><span>01 / Tasks &amp; tabs</span><a href="#contents">Contents</a></div>
         <h2 id="nav-title">Find a change, then find it again</h2>
@@ -337,6 +342,19 @@
           <li><div class="screen"><small>Pi / Received</small><b>Question · M1</b><div>Does the cold run include…</div><small>Held · draft</small></div><h3>Keep the draft</h3><p>Try again with an unfinished note in Pi. The message waits. Record or erase the note, then open the card. Reading is distinct from accepting it into context.</p></li>
           <li><div class="screen"><small>Pi → Gents</small><b>Reply to M1</b><div>Open Gents ↗</div></div><h3>Reply and return</h3><p>Expand the message, reply in your own words and follow the receipt back to the sender. This local simulation does not call an agent or type into a shell.</p></li>
         </ol>
+      </section>
+      <section id="tab-lifecycle" tabindex="-1" aria-labelledby="lifecycle-title">
+        <div class="chapter"><span>10 / Compare tab lifecycles</span><a href="#contents">Contents</a></div>
+        <h2 id="lifecycle-title">What happens when you put a tab away?</h2>
+        <p>Use Preview’s draft field as a bookmark. Write a few words, put the tab away, then bring it back. Compare the same example using the three buttons at the top. These are alternatives, not changes to your preferences.</p>
+        <img src="tab-options.webp" loading="lazy" width="936" height="565" style="max-width:100%;height:auto" alt="Close and undo a view, restore a parked preview from the shelf, or swap Build for Tests via Recent.">
+        <ol class="steps">
+          <li><div class="screen"><small>Build　Review　<b>Preview ×</b></small><div>Build　Review</div><b>View closed · Undo</b></div><h3><a href="tabs-undo.html">A · Close + Undo</a></h3><p>Press ×. Undo immediately or return later using All tabs → Closed views. The old position and draft survive.</p></li>
+          <li><div class="screen"><small>Build　Review　<b>Preview ↓</b></small><div>Parked</div><b>Tests　Preview · Draft</b></div><h3><a href="tabs-shelf.html">B · Visible shelf</a></h3><p>Press ↓. The tab stays on a second row so you can bring it back with one click. Compare the space it takes with A.</p></li>
+          <li><div class="screen"><small>Build　Review　Preview</small><div>Review　Preview　<b>Tests</b></div><b>Recent · Build</b></div><h3><a href="tabs-working.html">C · Working set</a></h3><p>Open Recent → Tests. Build steps aside automatically. Reset C, pin Build and repeat. Pins are extra; drafts and outstanding questions are protected.</p></li>
+        </ol>
+        <p>Right-click a tab or choose Tab actions. Try moving it to Research, undoing the move and detaching a window. Close the window to dock it again. End session removes the sample instead of hiding it. The examples run only until reload.</p>
+        <details><summary>Watch the combined desktop flow</summary><img src="desktop-tour.webp" loading="lazy" style="max-width:100%;height:auto" alt="Follow the Ridgeline patch into Files, the handbook and a question to Pi."></details>
       </section>
       <footer><a href="#top">Back to top</a><a href="product.md" target="_blank" rel="noopener">Product design notes</a><a href="../README.md" target="_blank" rel="noopener">Research index</a></footer>
     </main>

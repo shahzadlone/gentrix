@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-palette="Source" data-motion="Expressive" data-mark="Weave">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gentrix · Tab lifecycle</title>
+  <link rel="icon" href="marks/weave.svg">
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="ambience.css">
+  <link rel="stylesheet" href="tab-lifecycle.css">
+  <script defer src="study-tools.js"></script>
+  <script defer src="ridge.js"></script>
+  <script defer src="ambience.js"></script>
+  <script defer src="tab-lifecycle.js"></script>
+</head>
+<body>
+  <header class="mast"><a class="brand" href="desktop.html"><img id="brandMark" src="marks/weave.svg" alt="" width="29">Gentrix</a><span>Tab lifecycle</span><small>Interactive study · Nothing runs on a host</small></header>
+  <main>
+    <nav id="modes" aria-label="Compare tab lifecycles">
+      <a href="#undo"><span>A</span><div><strong>Close + Undo</strong><small>Familiar strip · manual cleanup</small></div></a>
+      <a href="#shelf"><span>B</span><div><strong>Visible shelf</strong><small>Keep parked work in sight</small></div></a>
+      <a href="#working"><span>C</span><div><strong>Working set</strong><small>Three recent tabs + pins</small></div></a>
+    </nav>
+    <div class="coach"><span id="tip"></span><button id="help" aria-label="How this option works" aria-describedby="tip">?</button><button id="reset">Reset example</button></div>
+    <section class="workbench">
+      <aside><h2>Spaces</h2><small>Studio · online</small><div id="homes"></div><h2>Agents</h2><div id="roster"></div><a href="desktop.html" class="exit">← Full desktop</a></aside>
+      <section class="workspace">
+        <header class="bar"><div id="strip"></div><button id="add" title="Add a tab" aria-label="Add a tab">＋</button><button id="library"></button></header>
+        <div id="shelf" hidden></div>
+        <div id="toolbar"></div>
+        <div id="desk"></div>
+        <div id="notice" role="status"></div>
+      </section>
+    </section>
+    <footer><span>Switch A / B / C to compare the same work. Each option keeps its own state until reload.</span><a href="handbook.html#tab-lifecycle">Walkthrough →</a></footer>
+  </main>
+  <dialog id="modal" aria-labelledby="title"><header><h2 id="title"></h2><button id="dismiss" aria-label="Dismiss">×</button></header><div id="body"></div></dialog>
+</body>
+</html>
