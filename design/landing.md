@@ -4,7 +4,7 @@
 
 **Every row below is proposed, not implemented.** The stage is when the whole family should qualify, not when the first button can be drawn. Stage 0 is a feasibility gate for B04/B05/B10/G01/K08. Local work comes first. A platform-specific detail still needs that platform's Stage 6 qualification; a gated dependency can push a detail later. Multiple group assignments mean multiple obligations, not multiple copies of the control. The inspector is a temporary side panel or full-width sheet. Every consequential action includes an explicit target and visible result.
 
-The master IDs are the scope of the product. Under them the 706 **source decisions** describe the exact affordance or system boundary and expected outcome for each finding. Include = adopt the capability; Adapt = solve the same need differently; Gate = conditional on support, permission, license or experiment; Avoid = reject that behavior and use the specified alternative. No launch is implied by a design-study control. Scenario IDs below refer to PLAN, not the similarly named research IDs.
+The master IDs are the scope of the product. Under them the 734 **source decisions** describe the exact affordance or system boundary and expected outcome for each finding. Include = adopt the capability; Adapt = solve the same need differently; Gate = conditional on support, permission, license or experiment; Avoid = reject that behavior and use the specified alternative. No launch is implied by a design-study control. Scenario IDs below refer to PLAN, not the similarly named research IDs.
 
 ## Enter and organize
 
@@ -13,7 +13,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Sidebar → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Personal task tree | Sidebar → Spaces and Agents | Browse spaces by machine or jump through the agent list. Regroup tasks, pin an index, undo. Same task, same count; a reordered feed cannot move the clicked target. | A08 | A02 A09 R08 |
+| A04 | 2 | Spaces and Agents | Sidebar → Projects / Work board | Resize or fold either section. Add a project index, regroup checkouts and change local workflow columns. Same task, same count; reveal filtered targets without destroying the saved scope. | A02 A08 B03 | A02 A09 A13 W10 R08 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
@@ -39,7 +39,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | C01 | 2 | Honest program status | Task row → Activity | Inspect state, source and observation age. Use explicit reports over guesses; unknown stays a working terminal. | B01 | A01 |
-| C02 | 2 | One Inbox | Inbox → request | Sort by actionable age, preview underlying evidence, resolve once and return. Reading a summary never answers the prompt. | C01 F02 | A02 A03 |
+| C02 | 2 | One Inbox | Agents → Inbox / Board | Sort by actionable age, preview evidence, resolve once and return. Clear a finished event without settling the task. Neither reading nor changing a project column answers a prompt. | C01 F02 | A02 A03 A13 |
 | C03 | 2 | Notifications | Inbox → Delivery | Test an alert, set quiet hours and routing, deep-link to the matching revision. Suppress duplicate/focused notifications. | C02 | A02 A09 |
 | C04 | 2 | Harness adapters | Task menu → Start agent | Inspect the installed harness, location and supported controls. Expose a raw terminal if structured chat is unavailable. | B01 | A01 A08 |
 | C05 | 2 | View or hand off | Work → Continue in… | Label same-session switches versus bounded copies. Preview omitted context and keep the source intact on failure. Retain visible device context, not authorization. | C04 | A05 R11 |
@@ -68,7 +68,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | D09 | 3 | Selective commit | Changes → Staged | Review the exact staged set, edit message and commit. Stop on index drift, preserve others' edits and separate push. | D08 | W04 |
 | D10 | 3 | Branch operations | Branch switcher → Graph | Preview refs and protected work, continue or abort conflicts. Block removal when dirty, locked or still owned. | D01 | W05 W06 |
 | D11 | 3 | Publish and watch | Changes → Publish | Confirm target and stack, publish with per-step receipts, reconcile before retry, wake only for new review or CI evidence. Explain readiness ordering and any missing check. | D09 D10 | W04 W05 W09 |
-| D12 | 7 | Trackers | Project → Issues | Link account and issue, open a task, choose where a reply lands. Hide unsupported transitions; never turn read access into write access. | D11 | W05 P03 |
+| D12 | 7 | Trackers | Project → Issues | Choose issue sources, then launch target. Show a separate receipt for optional board sync. Hide unsupported transitions; never turn read access into write access. | D11 A04 | W05 W10 P03 |
 
 ## Remote and devices
 
@@ -76,7 +76,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 |---|---|---|---|---|---|---|
 | E01 | 4 | Machine book | Machines → Add | Verify endpoint and version, then connect. Diagnose per-host unavailability without blocking other hosts. | G01 B04 | R07 T07 |
 | E02 | 5 | Pair and share | Machines → Share | Select viewer scope, audience and expiry, show route and revoke. New devices never acquire the keyboard by observation. | E01 C09 | R07 R10 |
-| E03 | 5 | Place and relocate | Task menu → Move work | Compare attach, move and fork, verify destination, retire old writer before handoff. Interrupted moves resume from receipts. Explain placement weights and offer a separate clone without moving the session. | E01 K09 | W08 P05 R12 |
+| E03 | 5 | Place and relocate | New task → Place / Move work | Explain eligibility, weights and context constraints before sending. Compare attach, move and fork. Retire old writer before handoff. Interrupted moves resume from receipts. | E14 K09 | W08 P05 R12 R13 |
 | E04 | 4 | Path picker | Terminal → Go to / Insert | Browse the emitting host, insert shell-safe text or open there. Reject controls; forget individual recents. | E01 B06 | R03 |
 | E05 | 4 | Remote drop | Composer or Terminal → Drop | Resolve original target, stage bytes or quote local path, show progress. A completed upload awaiting insertion cannot retarget itself. Distinguish model vision, staged bytes and publishable attachments. | E01 C06 | R04 R05 W09 |
 | E06 | 4 | Open on viewer | Link menu → Preview / Open | Pick a viewer, protect edited downloads and close short-lived callback routes. If ambiguous, ask rather than opening on another person's screen. | E05 E08 | R02 R06 |
@@ -87,6 +87,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | E11 | 6 | Phone and tablet | Mobile drawer → Task | Swipe or tap between views, answer via Inbox, edit offline drafts. Explicit control required before resizing the host. | B04 E02 | T03 A04 R06 |
 | E12 | 4 | Stale connection | Task banner → Recovery | Keep last output scrollable and timestamped. Revalidate generation, ownership and routes before accepting input. | E01 G02 | R05 R07 |
 | E13 | 6 | Platform integrations | Machines → Compatibility | Inspect shell, path mappings and platform matrix. Expose unsupported shortcuts and host services separately. | E01 B05 | T09 R08 |
+| E14 | 4 | Machine topology | Machines → Map / List | Find a host, inspect routes and repair the failing leg. Choose local eligibility separately from service shutdown. Explain when no target qualifies. Sharing and automatic placement are separate Stage 5 actions. | E01 E12 A03 | R07 R12 R13 |
 
 ## Control and extension
 
@@ -95,7 +96,7 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped space, tab or pane IDs. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 |
 | F02 | 1 | Watch and wait | Activity → Watch / CLI | Watch from a cursor, wait for actual child or object close, surface gaps distinctly and reconcile without stealing focus. | F01 | P01 T06 |
 | F03 | 4 | Scripting | Automation library → Scripts | Choose execution location, review grants and bind an event. No client, timeout and empty reply have different outcomes. | F02 C09 | P01 P04 |
-| F04 | 2 | Skills and MCP | Settings → Integrations | Inspect inbound vs outbound capabilities and version, preview install or removal and revoke without stripping unrelated settings. | C04 F01 | P04 A01 |
+| F04 | 2 | Skills and MCP | Settings → Integrations | Inspect resolved tools and sign-in per host, task and harness. Preview import, disable or revoke separately. Never copy grants to another host. | C04 F01 | P04 P08 A01 |
 | F05 | 5 | Schedules | Automation library → Trigger | Preview next occurrences, delivery and cost. Choose missed-run behavior and collapse duplicates. | F02 C12 | P02 |
 | F06 | 5 | Durable workflows | Automation library → Runs | Trace a job graph, stop at gates and reconcile uncertain effects before retry. Keep cancelled and completed distinct. | C10 F05 | P02 A06 |
 | F07 | 7 | Resident bots | Automation library → Bots | Set persona, memory, owner and restricted work scope. Reassign jobs explicitly and retain auditable handoffs. | F06 | P03 |
@@ -123,3 +124,5 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | K10 | 7 | Bounded proposals | Extensions → Pack details | Show publisher, build, limits and proposed changes. Require distribution clearance and host validation; pack failure leaves the shell usable. | F09 | P04 P06 |
 | K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 |
 | K12 | 2 | Review budget | Delegate → Limits | Bound concurrent writers and group reviewer evidence by decision. Missing or conflicting reports stay visible. | C10 C12 | A06 A07 |
+| K13 | 2 | Magnetic panes | Agents → Drag / Position | Preview the target edge before linking a viewer. Reposition or unlink without touching the source. Cross-host operation also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 T03 |
+| K14 | 2 | Gather and Release | Workspace → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |

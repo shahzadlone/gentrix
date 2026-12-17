@@ -38,6 +38,9 @@ Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The sh
 | Start here | Try this |
 | :--- | :--- |
 | [Spaces + Agents](http://localhost:8080/spaces.html) | Click **Codex · Linux checks** to jump to its exact split. Go **Back**, then use the split icon beside Codex to see the same agent here. This study uses sample machines. |
+| [Gather and Release](http://localhost:8080/spaces.html#gather) | Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
+| [Magnetic panes](http://localhost:8080/spaces.html#magnetic) | Pick an edge. Drag **Codex · Linux checks** to another edge to move that link, not the original process. |
+| [Machine map](http://localhost:8080/spaces.html#machines) | Find a route, compare Map and List, or turn off local placement for the next run. Existing views stay open. |
 | [Compare navigation](http://localhost:8080/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
 | [One prompt, four harnesses](http://localhost:8080/delegates.html) | Press `Enter` once, then **Tile open tabs**. Write a finding in any child and watch it return to the parent. The lab reads the bullet list; you supply the reports. |
@@ -48,12 +51,21 @@ Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The sh
 
 **Start small.** `Alt T` opens a new tab. `Alt Shift` + an arrow chooses where to split before you pick a tool. `Alt O` searches open tabs by name or ID. Reloading clears study tabs and notes; appearance can persist in browser storage.
 
+<details>
+<summary>Watch a 16-second workspace demo</summary>
+
+![Hover over Codex, drag to the right edge, gather three reviewers and then all six agents, release back to the draft and inspect the Studio route](design/spaces-tour.gif)
+
+These are browser captures from the offline study. No agent starts, switches machines or receives your draft.
+
+</details>
+
 ## Inside Gentrix
 
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
-- **[Master requirements](FEATURES.md)** — 83 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
+- **[Master requirements](FEATURES.md)** — 86 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.
-- **[Implementation plan](PLAN.md)** — eight stages, 49 acceptance scenarios and proposed performance gates.
+- **[Implementation plan](PLAN.md)** — eight stages, 54 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 
 ## Weave
@@ -69,20 +81,20 @@ The three strokes of the Gentrix **G** double as a motion system. The workspace 
 
 ## Research ledger
 
-The [interactive feature map](http://localhost:8080/feature-map.html) connects **706 evidence records** to design decisions: 325 Include, 224 Adapt, 138 Gate and 19 Avoid. These are not counts of shipped features. Each [inventory row](inventory.csv) links back to its source. An exported plan may list the same record under multiple workflows.
+The [interactive feature map](http://localhost:8080/feature-map.html) connects **734 evidence records** to design decisions: 340 Include, 229 Adapt, 146 Gate and 19 Avoid. These are not counts of shipped features. Each [inventory row](inventory.csv) links back to its source. An exported plan may list the same record under multiple workflows.
 
 <details>
 <summary>Sources, video coverage and limits</summary>
 
 | Evidence | Numbered feature / constraint records | YouTube reviews | What to read first |
 |---|---:|---:|---|
-| [T3 Code](research/t3.md) | 198 | 10 | T189–T198 [full video crosswalk](research/comparisons.md#tv03--full-walkthrough-crosswalk); T43–T62 turn control and handoffs; T91–T101 review; T120–T152 remote and durable work |
-| [Orca](research/orca.md) | 210 | 10 | O01–O27 workspace boundaries; O86–O117 agent interaction; O118–O147 orchestration and bots |
+| [T3 Code](research/t3.md) | 216 | 10 | T189–T198 [full video crosswalk](research/comparisons.md#tv03--full-walkthrough-crosswalk); T43–T62 turn control and handoffs; T91–T101 review; T120–T152 remote and durable work; T199–T216 machine routes, grouping and tool scope |
+| [Orca](research/orca.md) | 220 | 10 | O01–O27 workspace boundaries; O86–O117 agent interaction; O118–O147 orchestration and bots |
 | [Herdr](research/herdr.md) | 158 | 17 | H27–H39 status; H65–H88 core; H89–H139 desktop; do not merge TUI and core claims |
 | [Rex](research/rex.md) | 140 | 13 | R06–R12 mirroring and parking; R32–R38 live undo; R56–R62 restore; R73–R83 host-aware conveniences; R84–R109 control |
-| [Additional comparisons](research/comparisons.md) | — | 2 | Runtime vs worktree vs chat; compositing vs mirroring. TV04 and TV09 in the T3 dossier also compare products and are counted only there. |
+| [Additional comparisons](research/comparisons.md) | — | 3 | [T3 vs Orca: 31:53 walkthrough and navigation audit](research/comparisons.md#c3--t3-code-vs-orca-after-a-month); runtime vs worktree vs chat; compositing vs mirroring. TV04 and TV09 in the T3 dossier also compare products and are counted only there. |
 
-**Method and limits.** The 52 distinct reviewed videos were examined through time-distributed decoded frames and available captions/transcripts, chapters and selected detail frames. Not 52 uninterrupted audiovisual watches. OV08, OV10 and HV15 lacked usable captions. RV14 is a separate inaccessible livestream, not counted. [Rex RV01–RV06](research/rex.md#video-evidence) are six Mitchell Hashimoto uploads, including the earlier Superlogical name; RV07 is an interview featuring him, not a seventh upload by him. Each dossier has video IDs, evidence levels, links and observations. Public docs, changelogs, releases, published protocols and available code anchor the claims. No commercial product was installed or independently benchmarked here. Source revisions can be ahead of releases; comparisons can lag current features. This is a broad, dated inventory, not proof that every undocumented option or future behavior has been discovered.
+**Method and limits.** The 53 distinct reviewed videos were examined through time-distributed decoded frames and available captions/transcripts, chapters and selected detail frames. Not 53 uninterrupted audiovisual watches. OV08, OV10 and HV15 lacked usable captions. RV14 is a separate inaccessible livestream, not counted. [Rex RV01–RV06](research/rex.md#video-evidence) are six Mitchell Hashimoto uploads, including the earlier Superlogical name; RV07 is an interview featuring him, not a seventh upload by him. Each dossier has video IDs, evidence levels, links and observations. Public docs, changelogs, releases, published protocols and available code anchor the claims. No commercial product was installed or independently benchmarked here. Source revisions can be ahead of releases; comparisons can lag current features. This is a broad, dated inventory, not proof that every undocumented option or future behavior has been discovered.
 
 </details>
 

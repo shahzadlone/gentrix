@@ -1,0 +1,152 @@
+'use strict';
+
+const machineBook = (() => {
+  const routes = {
+    Laptop: ['Local', 'This device', 'Private socket'],
+    Studio: ['SSH', 'studio.lan', 'Office VPN'],
+    Lab: ['SSH', 'lab.lan', 'Direct LAN'],
+  };
+  const icons = {
+    search: 'M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0Zm-2 5 6 6',
+    map: 'M9 3h6v5H9zM2 16h6v5H2zm14 0h6v5h-6zM5 16v-4h14v4M12 8v4',
+    list: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
+    local: 'M4 17V5h16v12M2 17h20l-1 2H3z',
+    remote: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h1m-1 11h1',
+  };
+  const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
+  let view = 'list', selected = 0, local = true, target = '';
+
+  function connection(host, i) {
+    const action = host.online ? 'Disconnect' : 'Reconnect';
+    return `<button data-device="${i}" aria-label="${action} ${host.name}">${action}</button>`;
+  }
+
+  function matches(host, query) {
+    if (!query) return true;
+    const contains = text => text.toLowerCase().includes(query);
+    return contains(host.name) || contains(host.local ? 'local' : 'remote') ||
+      contains(host.online ? 'online' : 'offline') || routes[host.name].some(contains) ||
+      host.spaces.some(space => contains(space.name) || contains(space.branch) || space.tabs.some(tab => contains(tab.name)));
+  }
+
+  function open(hosts, dialog, callback) {
+    const modal = document.getElementById('modal');
+    if (modal.open) return;
+    dialog('Machines', `<div id="machineBook">
+      <div class="book-tools">
+        <label>${icon('search')}<input id="machineSearch" type="search" placeholder="Search machines, routes or spaces" aria-label="Search machines, routes or spaces" autocomplete="off"></label>
+        <div role="group" aria-label="Machine view">
+          <button data-view="map">${icon('map')}Map</button>
+          <button data-view="list">${icon('list')}List</button>
+        </div>
+      </div>
+      <div class="book-grid">
+        <div id="machineResults"></div>
+        <section id="machineDetail" aria-live="polite" aria-label="Machine details"></section>
+      </div>
+      <div class="book-options">
+        <div><button id="machineLocal" role="switch" aria-describedby="machineMode">Local environment</button>
+          <small id="machineMode" role="status"></small></div>
+        <div class="book-choice"><small id="nextLabel"></small><div id="machineTarget" role="group" aria-labelledby="nextLabel"></div></div>
+      </div>
+      <small class="book-note">Offline study · Example routes only. Nothing connects or runs. Disconnecting affects only that machine’s views.</small>
+    </div>`);
+    const root = document.getElementById('machineBook');
+    const search = root.querySelector('#machineSearch');
+    const results = root.querySelector('#machineResults');
+    const detail = root.querySelector('#machineDetail');
+    const toggle = root.querySelector('#machineLocal');
+    const next = root.querySelector('#machineTarget');
+
+    function destinations() {
+      toggle.setAttribute('aria-checked', local);
+      root.querySelector('#machineMode').textContent = local ? 'New runs can use this device or a remote.' : 'Remote only. Existing local views stay open.';
+      // Losing eligibility must never silently move the next run to another host.
+      let available = false;
+      const options = hosts.map((host, i) => {
+        const blocked = !host.online ? 'Offline' : host.local && !local ? 'Local disabled' : '';
+        if (!blocked) available = true;
+        else if (String(i) === target) target = '';
+        return `<button data-target="${i}" aria-pressed="${String(i) === target}" ${blocked ? 'disabled' : ''}>${host.name}</button>`;
+      });
+      root.querySelector('#nextLabel').textContent = available ? 'Next run · Preview' : 'No eligible machines';
+      next.innerHTML = options.join('');
+    }
+
+    function inspect(i) {
+      for (const button of results.querySelectorAll('[data-machine]')) button.setAttribute('aria-pressed', Number(button.dataset.machine) === i);
+      const host = hosts[i];
+      const [transport, endpoint, via] = routes[host.name];
+      detail.dataset.online = host.online;
+      detail.innerHTML = `<div class="book-title"><h3>${host.name}</h3><span class="book-state">${host.online ? 'Online' : 'Offline'}</span></div>
+        <div class="book-route">${transport} · ${via}<code>${endpoint}</code></div>
+        <div class="book-caption">Spaces · ${host.spaces.length}</div>
+        ${host.spaces.map(space => `<div class="book-space"><strong>${space.name}</strong><code>${space.branch}</code>
+          <small>${space.tabs.map(tab => tab.name).join(' · ')}</small></div>`).join('')}
+        ${view === 'map' && !host.local ? connection(host, i) : ''}`;
+    }
+
+    function render() {
+      for (const button of root.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === view);
+      const query = search.value.trim().toLowerCase();
+      const visible = [];
+      let online = 0;
+      hosts.forEach((host, i) => {
+        if (!matches(host, query)) return;
+        visible.push(i);
+        if (host.online) online++;
+      });
+      detail.hidden = !visible.length;
+      results.className = `book-${view}`;
+      if (!visible.length) {
+        results.innerHTML = '<div class="book-empty"><span role="status">No matching machines</span><button data-clear>Clear search</button></div>';
+        return;
+      }
+      results.innerHTML = `<div class="book-source"><img src="marks/weave.svg" width="26" height="26" alt="">This window<small role="status">${online}/${visible.length} online</small></div>
+        <div class="book-nodes">${visible.map(i => {
+          const host = hosts[i];
+          const [transport, endpoint] = routes[host.name];
+          return `<div class="book-node" data-online="${host.online}">
+            <button data-machine="${i}" aria-controls="machineDetail">
+              ${icon(host.local ? 'local' : 'remote')}
+              <span><strong>${host.name}</strong><small>${transport} · ${endpoint}</small></span>
+              <span class="book-state">${host.online ? 'Online' : 'Offline'}</span>
+            </button>
+            ${view === 'list' && !host.local ? connection(host, i) : ''}
+          </div>`;
+        }).join('')}</div>`;
+      inspect(visible.includes(selected) ? selected : visible[0]);
+    }
+
+    search.oninput = render;
+    next.onclick = e => {
+      if (!e.target.matches('[data-target]')) return;
+      target = e.target.dataset.target;
+      for (const choice of next.children) choice.setAttribute('aria-pressed', choice.dataset.target === target);
+    };
+    toggle.onclick = () => { local = !local; destinations(); };
+    root.onclick = event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const data = button.dataset;
+      if (data.view) {
+        view = data.view;
+        render();
+      } else if ('clear' in data) {
+        search.value = '';
+        render();
+        search.focus();
+      } else if ('machine' in data) {
+        selected = Number(data.machine);
+        inspect(selected);
+      } else if ('device' in data) {
+        selected = Number(data.device);
+        callback(selected);
+        if (String(selected) === target) target = '';
+      }
+    };
+    destinations();
+    render();
+  }
+  return { open };
+})();
