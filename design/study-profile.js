@@ -114,7 +114,7 @@ const navigationSettings = (() => {
   const key = 'gentrix.navigation.1';
   const defaults = { tabs: 'splits', agents: 'delegates' };
   const choices = {
-    tabs: { splits: 'Split maps', compact: 'Compact', gallery: 'Gallery' },
+    tabs: { splits: 'Split maps', gallery: 'Gallery' },
     agents: { delegates: 'Delegates', inbox: 'Inbox' },
   };
   const privateView = window !== window.parent && new URLSearchParams(location.search).has('present');
@@ -133,7 +133,16 @@ const navigationSettings = (() => {
   }
   function read() {
     if (session || privateView) return { ...session || defaults };
-    try { return resolve(JSON.parse(localStorage.getItem(key)) || {}, defaults); }
+    // A retired saved choice must not invalidate a sibling preference. Imports stay strict.
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      const result = { ...defaults };
+      for (const [field, options] of Object.entries(choices)) {
+        const value = saved?.[field];
+        if (typeof value === 'string' && Object.hasOwn(options, value)) result[field] = value;
+      }
+      return result;
+    }
     catch { return { ...defaults }; }
   }
   function save(values) {

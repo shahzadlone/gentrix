@@ -1,4 +1,4 @@
-# Keel · feature landing ledger
+# Gentrix · feature landing ledger
 
 [Search all decisions](feature-map.html) · [Full requirements and evidence](../FEATURES.md) · [Stage contracts and scenario oracles](../PLAN.md) · [Studio](studio.html)
 
@@ -13,7 +13,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Projects → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Split maps by default, Compact or Gallery. Delegates by default, Inbox with parent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 |
+| A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Split maps by default, Gallery for larger maps. Delegates by default, Inbox with parent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 P10 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
@@ -24,7 +24,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | B01 | 1 | Shell and jobs | Terminal → New shell | Inherit verified directory or choose one. Distinguish shell, foreground command, job exit and retained output. | G01 | T01 T06 |
-| B02 | 1 | Move, split and zoom | Layout picker / pane seams | Drag, use arrows, rotate or focus; restore prior geometry and active pane. Compact screens tab the same resources. | B01 | T03 T10 A15 |
+| B02 | 1 | Move, split and zoom | Layout picker / pane seams | Drag, use arrows, rotate or focus; restore prior geometry and active pane. Compact screens tab the same resources. | B01 | T03 T10 A15 P09 |
 | B03 | 1 | Quiet chrome | Settings → Appearance | Collapse rail or configure tab labels and status order. Keep execution boundary and unresolved request reachable at narrow widths. | B02 | A02 T09 |
 | B04 | 1 | Size and control | Terminal header → Viewers | Join as spectator, pan independently, request takeover. Only a confirmed controller resizes; disconnected input is fenced. | G01 | T03 R07 A14 |
 | B05 | 1 | Terminal fidelity | Terminal / Compatibility | Negotiate capabilities; preserve alternate screen, graphics and cursor across join. Show fallback, not garbled output. | G01 | T02 T09 |
@@ -39,12 +39,12 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
 | C01 | 2 | Honest program status | Task row → Activity | Inspect state, source and observation age. Use explicit reports over guesses; unknown stays a working terminal. | B01 | A01 |
-| C02 | 2 | One Inbox | Agents → Inbox / Board | Sort by actionable age, preview evidence, resolve once and return. Clear a finished event without settling the task. Neither reading nor changing a project column answers a prompt. | C01 F02 | A02 A03 A13 |
+| C02 | 2 | One Inbox | Agents → Inbox / Board | Sort by actionable age, preview evidence, resolve once and return. Clear a finished event without settling the task. Neither reading nor changing a project column answers a prompt. | C01 F02 | A02 A03 A13 A16 |
 | C03 | 2 | Notifications | Inbox → Delivery | Test an alert, set quiet hours and routing, deep-link to the matching revision. Suppress duplicate/focused notifications. | C02 | A02 A09 |
 | C04 | 2 | Harness adapters | Task menu → Start agent | Inspect the installed harness, location and supported controls. Expose a raw terminal if structured chat is unavailable. | B01 | A01 A08 |
 | C05 | 2 | View or hand off | Work → Continue in… | Label same-session switches versus bounded copies. Preview omitted context and keep the source intact on failure. Retain visible device context, not authorization. | C04 | A05 R11 |
 | C06 | 2 | Context composer | Work → Add context | Reference a range, file or task; preview the precise outbound set and edit the draft before sending. | C04 B06 | A04 A05 |
-| C07 | 2 | Queue and steer | Composer → Delivery | Queue by default. Explicit steering targets the active run; hold incoming automation while a human types. Uncertain sends remain inspectable. | C06 | A04 |
+| C07 | 2 | Queue and steer | Composer → Delivery | Queue by default. Explicit steering targets the active run; hold incoming automation while a human types. Uncertain sends remain inspectable. | C06 | A04 A16 A17 |
 | C08 | 2 | Turn timeline | Work → Turn menu | Expand tool evidence, fork, edit or inspect checkpoint. Show file effects and conversation effects independently before rewind. | C04 | A05 W03 |
 | C09 | 2 | Single-use decisions | Inline request / Inbox | Show literal action, scope and issuer; allow once, deny or cancel. A stale second answer shows the winner instead of acting again. | C02 G01 | A03 |
 | C10 | 2 | Helper tree | Work → Delegate | Preview adapter, brief, role, base, owner and tree limits. Open each managed child in a pane or tab, trace replies and failures to its parent, preview orphaned services before stopping. | C04 F02 | A06 |
@@ -52,6 +52,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | C12 | 2 | Usage and limits | Activity → Usage | Show observed usage and reset time by account. Pause on unknown cost or limits; confirm a change of payer. | C04 | A07 |
 | C13 | 6 | Voice | Composer → Microphone | Pick route, show recording, preview editable transcript and stop on loss of authority. Playback and recording are separate. | C06 | R06 |
 | C14 | 2 | One prompt, many harnesses | Parent composer → Delegates | Resolve a named roster from one message. Show each requested and effective route, access and launch receipt. Follow live child tabs, tile them or return to a single parent summary. Repair only the missing assignment. | C10 C12 C09 | A10 A11 |
+| C15 | 2 | Peer messages | Agents → Message session / Work → Received | Find a running peer across spaces. Queue an attributed message or explicitly steer a supported turn. Expand the receipt, open the source and reply without granting keyboard access. Linked machines qualify in Stage 4. | A08 C04 C07 F01 F02 | A16 A17 P01 |
 
 ## Code and delivery
 
@@ -60,12 +61,12 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | D01 | 3 | Checkout strategy | New task → Workspace | Choose shared, worktree or copy; preview base, dirty files and barrier. Suppress repeated create while provisioning. | A03 | W01 |
 | D02 | 3 | Multi-root tasks | Project → Roots | Select repositories and per-root policy. Show partial completion and recovery for each, not one green summary. | D01 | W02 |
 | D03 | 3 | Setup and cleanup | Project → Recipes | Diff trusted local vs suggested setup, preview costs and hooks. Retry only failed steps; keep commits and history independent. | D01 | W01 W06 |
-| D04 | 3 | Files and editor | Inspector → Files | Quick open, edit and reveal externally. On competing save show both versions and preserve the unsaved buffer. Require a verified remote editor route for a remote folder. | D01 | W02 W03 R12 |
+| D04 | 3 | Files and editor | Workspace header → Files | Open a resizable tree beside the tab. Follow or pin a checkout. Preview, keep, quick open, edit and reveal externally. On competing save show both versions and preserve the unsaved buffer. Require a verified remote editor route for a remote folder. | D01 | W02 W03 R12 W11 W12 |
 | D05 | 3 | Artifact viewer | Files → Preview | Detect data type, expose raw or rendered, bound large content and require explicit active-content trust. | D04 | W03 R04 |
-| D06 | 3 | Browser evidence | Preview → Inspect | Select a region, element or screenshot and attach a revision-linked note. Browser control returns explicitly to the human. | C06 D05 | W03 A04 |
+| D06 | 3 | Browser evidence | Preview → Inspect | Select a region, element or screenshot and attach a revision-linked note. Browser control returns explicitly to the human. | C06 D05 | W03 A04 P10 |
 | D07 | 6 | Device testing | Preview → Devices | Choose real host and device, inspect owner and access, reset or release it. Unsupported platforms explain the missing capability. Display device owner after handoff and offer image-only capture. | D06 E01 | R06 R07 R11 |
-| D08 | 3 | Diff and comments | Changes → Compare | Select turn, base or index, comment on ranges and route feedback. Mark an obsolete anchor rather than posting to a wrong line. | C08 D01 | W03 W04 |
-| D09 | 3 | Selective commit | Changes → Staged | Review the exact staged set, edit message and commit. Stop on index drift, preserve others' edits and separate push. | D08 | W04 |
+| D08 | 3 | Diff and comments | Workspace header → Changes | Toggle a Git tree beside the tab. Jump to a hunk or reveal in Files. Select turn, base or index, comment on ranges and route feedback. Mark an obsolete anchor rather than posting to a wrong line. | C08 D01 | W03 W04 W11 W12 |
+| D09 | 3 | Selective commit | Changes → Staged | Review the exact staged set, edit message and commit. Stop on index drift, preserve others' edits and separate push. | D08 | W04 W12 |
 | D10 | 3 | Branch operations | Branch switcher → Graph | Preview refs and protected work, continue or abort conflicts. Block removal when dirty, locked or still owned. | D01 | W05 W06 |
 | D11 | 3 | Publish and watch | Changes → Publish | Confirm target and stack, publish with per-step receipts, reconcile before retry, wake only for new review or CI evidence. Explain readiness ordering and any missing check. | D09 D10 | W04 W05 W09 |
 | D12 | 7 | Trackers | Project → Issues | Choose issue sources, then launch target. Show a separate receipt for optional board sync. Hide unsupported transitions; never turn read access into write access. | D11 A04 | W05 W10 P03 |
@@ -93,7 +94,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
-| F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped space, tab or pane IDs. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 |
+| F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped window, space, tab or pane IDs. Preview and apply background layout operations without transferring input. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 P09 A16 |
 | F02 | 1 | Watch and wait | Activity → Watch / CLI | Watch from a cursor, wait for actual child or object close, surface gaps distinctly and reconcile without stealing focus. | F01 | P01 T06 |
 | F03 | 4 | Scripting | Automation library → Scripts | Choose execution location, review grants and bind an event. No client, timeout and empty reply have different outcomes. | F02 C09 | P01 P04 |
 | F04 | 2 | Skills and MCP | Settings → Integrations | Inspect resolved tools and sign-in per host, task and harness. Preview import, disable or revoke separately. Never copy grants to another host. | C04 F01 | P04 P08 A01 |
@@ -110,7 +111,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | G01 | 1 | Independent keeper | Machines → Runtime | Inspect keeper and node separately. Replace a client or node and prove continuity; interrupted jobs cannot be labeled live. | — | T01 T07 |
 | G02 | 1 | Cold recovery | Inspector → Recovery | After reboot restore checkpointed views and focus. Inspect saved-through time and gaps. Offer verified native resume or reviewed new run separately; invalid policy prevents execution. | G01 | T07 T08 |
 | G03 | 1 | Retention and privacy | Settings → Storage / Privacy | Preview retained data, export redacted diagnostics, restore or purge explicitly. No plaintext fallback when storage fails. Review diagnostic evidence separately from an outgoing issue. | G01 | T08 P06 P07 |
-| G04 | 1 | Portable configuration | Settings → Profile | Show resolved keys, revision diff and unresolved local targets. Activate atomically or retain last good profile. Coordinate fleet upgrades with per-host progress. | G01 | R08 R09 P07 |
+| G04 | 1 | Portable configuration | Settings → Profile | Show resolved keys, revision diff and unresolved local targets. Activate atomically or retain last good profile. Coordinate fleet upgrades with per-host progress. | G01 | R08 R09 P07 P10 |
 | G05 | 1 | Resource pressure | Machines → Resources | Attribute memory, disk and process costs. Evict caches before stopping work and maintain emergency stop. | B10 G03 | T04 T08 |
 | K01 | 1 | Return ticket | Back / Forward | Restore private viewport, draft and filter across jumps; a missing origin opens retained history. | A06 | A09 |
 | K02 | 1 | Recovery card | Inspector → Recovery | Read separate process, file, provider and backup evidence. A successful commit never proves backup freshness. | G02 | T07 W06 |

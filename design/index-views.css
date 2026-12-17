@@ -1,4 +1,4 @@
-/* The same space tabs, shown at three levels of detail. */
+/* The same space tabs, shown at two levels of detail. */
 #tabs:has(.space-tab) { gap: 5px; padding-bottom: 10px; overflow-x: auto; flex: none; scrollbar-width: thin; }
 #tabs .space-tab {
   flex: none; min-height: 36px; border: 1px solid transparent; border-radius: 9px; padding: 7px 12px;
@@ -7,9 +7,6 @@
 #tabs .space-tab:hover { color: white; background: #ffffff10; }
 #tabs .space-tab[aria-current=true] { color: var(--accent); border-color: #42df824d; background: var(--wash); }
 #tabs .space-tab .map { width: 25px; height: 18px; }
-#tabs .space-tab[data-style=compact] { background: none; padding: 4px 11px; min-height: 31px; border: 0; border-radius: 5px 5px 0 0; }
-#tabs .space-tab[data-style=compact]:hover { background: #ffffff09; }
-#tabs .space-tab[data-style=compact][aria-current=true] { box-shadow: inset 0 -2px var(--accent); }
 #tabs .space-tab[data-style=gallery] { gap: 13px; min-width: 178px; padding: 10px 13px; border-radius: 12px; }
 #tabs .space-tab[data-style=gallery]:not([aria-current=true]) { border-color: var(--line); }
 #tabs .space-tab[data-style=gallery] .map { width: 66px; height: 44px; }
@@ -23,18 +20,6 @@
   flex: none; margin-left: auto; border-radius: 10px; min-width: 18px; text-align: center;
   color: var(--amber); font: 11px/18px var(--mono); background: #efbd721a; padding-inline: 5px;
 }
-#tabPreview {
-  position: fixed; z-index: 3; pointer-events: none; display: flex; gap: 16px; align-items: center;
-  width: max-content; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: hidden; padding: 14px 16px;
-  border-radius: 12px; border: 1px solid #365d46; background: #181b19; box-shadow: 0 10px 35px #0009;
-}
-#tabPreview .map { width: 78px; height: 59px; color: var(--accent); }
-#tabPreview strong { font-size: 13px; }
-#tabPreview small { display: flex; gap: 7px; align-items: center; margin-top: 6px; overflow-wrap: anywhere; }
-#tabPreview small span { font-size: 11px; color: var(--amber); }
-#tabPreview .tool { width: 15px; height: 15px; }
-#tabPreview .tab-home { color: var(--accent); }
-
 #projectList button { justify-content: flex-start; gap: 8px; font-size: 13px; width: 100%; }
 #projectList [data-index-project="All projects"] { margin-bottom: 9px; }
 #browseProjects { color: #cdd4cf; }

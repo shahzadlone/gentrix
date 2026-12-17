@@ -2,7 +2,7 @@
 
 **Promise:** on supported clients, identical profile bytes plus the same versioned built-in assets and declared dependencies yield the same logical setup. No implicit per-machine drift. Missing fonts, unavailable backends, smaller displays and different local paths must be visible, not faked. A dotfile cannot transplant a live process, approve a new machine, supply a missing CLI or reproduce pixels across different displays.
 
-[Example `keel.toml`](../examples/keel.toml) · [Experimental equality probe](../lab/probes.py). This is a proposed contract, not a released loader. The probe covers a deliberately named subset: identity, layout proportions, navigation references, canonical digest and target availability. It is **not** a validator for untrusted profiles.
+[Example `gentrix.toml`](../examples/gentrix.toml) · [Experimental equality probe](../lab/probes.py). This is a proposed contract, not a released loader. The probe covers a deliberately named subset: identity, layout proportions, navigation references, canonical digest and target availability. It is **not** a validator for untrusted profiles.
 
 ## Try your shortcuts in the study
 
@@ -42,15 +42,15 @@ background = "Matrix"
 - **Appearance** and **First pane** are separate, initially unchecked options. Review changes before selecting them. For settings only, clear the shortcut selection; even in Replace mode this leaves custom keys alone. Invalid settings are unavailable, not silently substituted. Other sections, including layouts and routes, don’t take effect.
 - Appearance replaces the current look immediately. Missing fields take study defaults. `Source` and `Matrix` are the default theme and background. A fresh export shows `design`, `theme`, `motion`, `finish`, `density`, `leading`, `mark`, `background`, `intensity`, `speed` and `[appearance.custom]` with `base`, `panel`, `accent`, `secondary` hex colors. Use the exact names from an export. The proposed specimen below has a different appearance vocabulary.
 - `startup` selects the first pane on the next load, without replacing any open tab or draft. `Terminal` is the default plain shell; examples include `Work`, `Preview`, `Changes` and `agent:Gents`. This is a study view, not a startup command.
-- **Navigation** controls [Spaces + Agents](spaces.html). `tabs` takes `splits` (default), `compact` or `gallery`; `agents` takes `delegates` (default) or `inbox`. A missing choice keeps its prior value. Unknown view names or invalid types block that section. No Projects mode is needed: open the explorer on demand. The two controls in the Agents header switch only the current view.
-- [Customize navigation](spaces.html#settings) previews the choices. **Profile · keel.toml → Open file** stages only navigation from a schema 1 study profile. **Try now** applies until reload. **Save defaults** remembers the displayed pair locally. **Use built-ins** stages Split maps and Delegates. **Download keel.toml** writes a new navigation-only file; copy the two keys into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
+- **Navigation** controls [Spaces + Agents](spaces.html). `tabs` takes `splits` (default) or `gallery`; `agents` takes `delegates` (default) or `inbox`. A missing choice keeps its prior value. Unknown view names or invalid types block that section. No Projects mode is needed: open the explorer on demand. The two controls in the Agents header switch only the current view.
+- [Customize navigation](spaces.html#settings) previews the choices. **Profile · gentrix.toml → Open file** stages only navigation from a schema 1 study profile. **Try now** applies until reload. **Save defaults** remembers the displayed pair locally. **Use built-ins** stages Split maps and Delegates. **Download gentrix.toml** writes a new navigation-only file; copy the two keys into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
 - **New portable profile** exports current settings, custom bindings and the current split when present. **Update an existing profile** merges only active `[bindings]` entries, retaining other entries, comments and sections in the downloaded copy. Check private data before sharing. Neither mode overwrites the original file. Browser storage can be unavailable, especially on `file:` URLs; download a copy to keep your changes.
 
 ## Three artifacts, only one required to share
 
 | Artifact | Contents | Handling |
 |---|---|---|
-| `~/.config/keel/keel.toml` or platform config equivalent | Entire portable intent: versioned baseline, settings, keyed routes, key tables, layouts, presentation, packs by digest and recipes. | User owned. Honor XDG, allow explicit path. Share via Git/dotfiles, symlink manager or deliberate profile publish. Never execute it as Lua/shell. |
+| `~/.config/gentrix/gentrix.toml` or platform config equivalent | Entire portable intent: versioned baseline, settings, keyed routes, key tables, layouts, presentation, packs by digest and recipes. | User owned. Honor XDG, allow explicit path. Share via Git/dotfiles, symlink manager or deliberate profile publish. Never execute it as Lua/shell. |
 | Private bindings and approvals | `(profile identity, route ID, target tuple, intent digest)` → approved local peer/path/UUID/program, workspace policy, grant expiry, OS-keychain references. | Local only. Changes that affect execution require review; typography changes should not invalidate unrelated approvals. No credentials, login sessions or executable search paths in the portable data. |
 | Local state | Window coordinates, scrolling, last focus, draft, journal, cached views, device-only overrides, recent paths, downloaded artifacts. | Excluded from exports by default. An exportable layout captures relative geometry and logical references only. Never confuse this with encrypted backup. |
 
@@ -77,12 +77,12 @@ A single file is sufficient for the default install and named built-ins. Vendore
 
 | Proposed operation | Must show or do |
 |---|---|
-| `keel config init` | Optional; write a minimal file only on request. Running without any file works. |
-| `keel config check --strict` | Parse and validate offline, list missing pins and unsupported settings, no downloads, commands or changes. |
-| `keel config explain bindings` | Winning layer, overridden values, scope conflicts, actual platform chord and literal fallback. |
-| `keel config export --exact` | Standalone expanded intent with schema, defaults revision, font/theme/pack digests and relative layout. Preview excluded data. |
-| `keel config plan` / `apply` | Side-by-side setup drift, affected windows, needed local reviews, pending restarts; apply only the reviewed revision. |
-| `keel route bind` | Resolve one ID locally. Present exact target, workspace and execution implications; no remote action until intentional open. |
-| `keel config rollback` / `--safe-mode` | Prior working presentation without executable extensions; reach settings even after a bad remap. Does not restore files or change running processes. |
+| `gentrix config init` | Optional; write a minimal file only on request. Running without any file works. |
+| `gentrix config check --strict` | Parse and validate offline, list missing pins and unsupported settings, no downloads, commands or changes. |
+| `gentrix config explain bindings` | Winning layer, overridden values, scope conflicts, actual platform chord and literal fallback. |
+| `gentrix config export --exact` | Standalone expanded intent with schema, defaults revision, font/theme/pack digests and relative layout. Preview excluded data. |
+| `gentrix config plan` / `apply` | Side-by-side setup drift, affected windows, needed local reviews, pending restarts; apply only the reviewed revision. |
+| `gentrix route bind` | Resolve one ID locally. Present exact target, workspace and execution implications; no remote action until intentional open. |
+| `gentrix config rollback` / `--safe-mode` | Prior working presentation without executable extensions; reach settings even after a bad remap. Does not restore files or change running processes. |
 
-These are interface proposals. For an executable demonstration **today**, run `python3 lab/probes.py Portability` from the project root. No Keel binary is needed.
+These are interface proposals. For an executable demonstration **today**, run `python3 lab/probes.py Portability` from the project root. No Gentrix binary is needed.

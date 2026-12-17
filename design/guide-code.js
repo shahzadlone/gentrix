@@ -36,7 +36,7 @@ Object.assign(guides, {
   D04: {
     q: 'What happens to my unsaved changes if a Gent saves the same file?',
     tip: 'Compare your buffer with the latest file on its actual host before deciding what to save.',
-    how: 'Open Inspector → Files, use Quick Open and check the host and folder in the breadcrumbs. Reveal the file in an external editor if needed, but return to Compare if another writer saves first. Autosave pauses on that conflict; merge the versions or save your buffer separately. Check encoding and line endings before writing.',
+    how: 'Toggle Files at the top right beside Changes. Follow the focused folder or pin a root. Select to preview, Keep to pin a file. Use Quick Open and check the host and folder in the breadcrumbs. Reveal the file in an external editor if needed, but return to Compare if another writer saves first. Autosave pauses on that conflict; merge the versions or save your buffer separately. Check encoding and line endings before writing.',
     demo: 'src/hero.css · The file changed on studio',
     rows: [['Your buffer', 'Heading size 48px → 44px'], ['On disk', 'Gent changed top padding 64px → 40px'], ['Format', 'UTF-8 · LF']],
     actions: [
@@ -82,7 +82,7 @@ Object.assign(guides, {
   D08: {
     q: 'How do I comment on just the lines a Gent changed without posting to the wrong revision?',
     tip: 'Choose a comparison, anchor a discussion to a range and send it privately or publish it on purpose.',
-    how: 'In Changes → Compare, choose a turn, checkpoint, working tree, index, branch or hosted review and verify both revisions. Switch between split and unified views, then select the relevant lines; a turn comparison alone doesn’t prove who typed them. Check notices for renamed, binary or shortened files before judging the full change. If the anchor goes stale, locate the new range yourself before sending or publishing.',
+    how: 'Toggle Changes beside Files at the top right. Inspect staged, unstaged, untracked and conflicted files. Select a path to jump to the hunk. In Compare, choose a turn, checkpoint, working tree, index, branch or hosted review and verify both revisions. Switch between split and unified views, then select the relevant lines; a turn comparison alone doesn’t prove who typed them. Check notices for renamed, binary or shortened files before judging the full change. If the anchor goes stale, locate the new range yourself before sending or publishing.',
     demo: 'Trail review · A comment outlived its lines',
     rows: [['Comparison', 'Turn 6 → Turn 7 · 9ac72e'], ['Draft', 'hero.css:42–46 · Keep the focus ring'], ['Review head', 'b5d812 · file renamed to banner.css']],
     actions: [

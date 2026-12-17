@@ -421,7 +421,8 @@
     setViews({agents:mode});
   }
   function settings(section) {
-    customizeNavigation({dialog, icon, preferences, section, apply(next, message) {
+    const examples = [...sidebarGroup, workers.find(p => p.kind === 'Claude Code')];
+    customizeNavigation({dialog, icon, preferences, section, sample: mode => rail.sample(examples, mode), apply(next, message) {
       setViews(next);
       if (message) $('status').textContent = message;
     }});

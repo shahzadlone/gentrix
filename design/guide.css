@@ -13,7 +13,8 @@
 }
 #helpTip strong { display: block; font-size: 13px; margin-bottom: 4px; }
 #helpTip a { display: block; padding: 5px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-#helpTip a:first-of-type { margin-top: 4px; font-weight: 650; }
+#helpTip a:first-of-type { text-decoration: none; }
+#helpTip u { display: block; margin-top: 7px; font-weight: 650; }
 #helpTip a:is(:hover,:focus-visible) { text-decoration-thickness: 2px; }
 #guide { width: min(1010px,96vw); height: min(800px,94dvh); max-height: 94dvh; padding: 0; overflow: hidden; font: 14px/1.6 var(--sans); border-radius: 14px; }
 #guide > header { height: 56px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 550; }

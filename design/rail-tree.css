@@ -1,4 +1,4 @@
-#spaces, #agents {
+#spaces, :is(#agents, .sampleAgents) {
   --guide: #ffffff35;
   --indent: 26px;
   --gutter: 16px;
@@ -9,12 +9,12 @@
   font-size: 13px;
   padding-bottom: 6px;
 }
-:is(#spaces, #agents) button { border-radius: 7px; }
-:is(#spaces, #agents) :is([data-host], [data-open], [data-family]) { width: 100%; gap: 7px; padding: 5px 8px; }
-:is(#spaces, #agents) [aria-expanded] svg { width: 16px; height: 16px; color: var(--sub); }
-:is(#spaces, #agents) [aria-expanded=true] svg { transform: rotate(90deg); }
-:is(#spaces, #agents) [data-open] { min-width: 0; }
-:is(#spaces, #agents) [data-open] :is(strong, small), #agents .rail-origin {
+:is(#spaces, #agents, .sampleAgents) button { border-radius: 7px; }
+:is(#spaces, #agents, .sampleAgents) :is([data-host], [data-open], [data-family]) { width: 100%; gap: 7px; padding: 5px 8px; }
+:is(#spaces, #agents, .sampleAgents) [aria-expanded] svg { width: 16px; height: 16px; color: var(--sub); }
+:is(#spaces, #agents, .sampleAgents) [aria-expanded=true] svg { transform: rotate(90deg); }
+:is(#spaces, #agents, .sampleAgents) [data-open] { min-width: 0; }
+:is(#spaces, #agents, .sampleAgents) [data-open] :is(strong, small), :is(#agents, .sampleAgents) .rail-origin {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -43,7 +43,7 @@
 
 #spaces [data-host] { color: #d9dfdb; font-weight: 600; min-height: 31px; }
 #spaces [data-host][aria-expanded=false] + .rail-branches { display: none; }
-#spaces .rail-trail [data-host][aria-expanded=false], #spaces [aria-current=true], #agents .agent:has([aria-current=true]) {
+#spaces .rail-trail [data-host][aria-expanded=false], #spaces [aria-current=true], :is(#agents, .sampleAgents) .agent:has([aria-current=true]) {
   color: var(--accent);
   background: var(--wash);
   box-shadow: inset 2px 0 var(--accent);
@@ -65,46 +65,46 @@
 .rail-branch, .rail-tabs { font: 11px/1.45 var(--mono); color: var(--sub); }
 .rail-tabs { margin-left: auto; min-width: 17px; border-radius: 4px; text-align: center; background: #ffffff0d; }
 
-#agents .agent { display: flex; align-items: center; gap: 0; border-radius: 7px; }
-#agents .agent [data-open] { flex: 1; min-height: 42px; font-size: inherit; }
-#agents .agent [aria-current=true] { background: transparent; }
-#agents .agent:hover { background-color: #ffffff0d; }
-#agents .agent [data-open]:hover { background: transparent; }
-#agents .agent [draggable=true] { cursor: grab; }
-#agents .tool { width: 17px; height: 17px; flex: none; pointer-events: none; }
-#agents .rail-task { flex: 1; min-width: 0; line-height: 1.3; }
-#agents .rail-task > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-#agents .rail-task > span + span { margin-top: 2px; }
-#agents .agent small { margin: 0; font-size: 11px; }
+:is(#agents, .sampleAgents) .agent { display: flex; align-items: center; gap: 0; border-radius: 7px; }
+:is(#agents, .sampleAgents) .agent [data-open] { flex: 1; min-height: 42px; font-size: inherit; }
+:is(#agents, .sampleAgents) .agent [aria-current=true] { background: transparent; }
+:is(#agents, .sampleAgents) .agent:hover { background-color: #ffffff0d; }
+:is(#agents, .sampleAgents) .agent [data-open]:hover { background: transparent; }
+:is(#agents, .sampleAgents) .agent [draggable=true] { cursor: grab; }
+:is(#agents, .sampleAgents) .tool { width: 17px; height: 17px; flex: none; pointer-events: none; }
+:is(#agents, .sampleAgents) .rail-task { flex: 1; min-width: 0; line-height: 1.3; }
+:is(#agents, .sampleAgents) .rail-task > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+:is(#agents, .sampleAgents) .rail-task > span + span { margin-top: 2px; }
+:is(#agents, .sampleAgents) .agent small { margin: 0; font-size: 11px; }
 .rail-editor, .rail-status { flex: none; color: var(--sub); font-size: 10.5px; white-space: nowrap; }
 .rail-editor { display: block; color: #c2d8cd; }
 .rail-status { display: flex; gap: 5px; align-items: center; }
 .rail-status::before { background: #747d77; width: 5px; height: 5px; }
 .rail-status[data-status='Working']::before { background: var(--accent); }
 .rail-status[data-status='Needs you']::before { background: currentColor; }
-#agents [data-status='Needs you'], .rail-waiting { color: var(--amber); }
-#agents .rail-summary, .rail-origin, .rail-inbox { display: flex; align-items: center; gap: 6px; font-size: 11px; min-height: 28px; color: var(--sub); }
-#agents .rail-summary { padding: 3px 6px; gap: 4px; white-space: nowrap; }
-#agents .rail-summary svg { width: 13px; height: 13px; }
+:is(#agents, .sampleAgents) [data-status='Needs you'], .rail-waiting { color: var(--amber); }
+:is(#agents, .sampleAgents) .rail-summary, .rail-origin, .rail-inbox { display: flex; align-items: center; gap: 6px; font-size: 11px; min-height: 28px; color: var(--sub); }
+:is(#agents, .sampleAgents) .rail-summary { padding: 3px 6px; gap: 4px; white-space: nowrap; }
+:is(#agents, .sampleAgents) .rail-summary svg { width: 13px; height: 13px; }
 .rail-more { margin-left: auto; color: #d9dfdb; }
 .rail-origin, .rail-inbox { padding: 5px 8px; }
 .rail-inbox { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; }
 .rail-inbox::after { content: ''; height: 1px; flex: 1; margin-left: 3px; background: var(--line); }
 .parent-tag { display: inline-flex; align-items: center; gap: 3px; flex: none; color: #bfcbfa; background: #7186f21c; border-radius: 5px; padding: 1px 5px; font: 11px/1.35 Inter, sans-serif; }
 .parent-tag svg { width: 13px; height: 13px; stroke-width: 2; }
-#agents .agent .parent-task { display: none; }
+:is(#agents, .sampleAgents) .agent .parent-task { display: none; }
 .rail-empty { padding: 0 9px; color: var(--sub); }
 
-#agents .agent:has([data-add]) [data-open] { padding-right: 3px; }
-#agents [data-add] { padding: 6px; flex: none; color: var(--accent); }
-#agents [data-add] svg { pointer-events: none; }
-#agents [data-add][aria-pressed=true] { opacity: 1; }
-#agents [data-add]:not(:disabled):hover { background: var(--wash); }
-#agents .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 0; pointer-events: none; }
+:is(#agents, .sampleAgents) .agent:has([data-add]) [data-open] { padding-right: 3px; }
+:is(#agents, .sampleAgents) [data-add] { padding: 6px; flex: none; color: var(--accent); }
+:is(#agents, .sampleAgents) [data-add] svg { pointer-events: none; }
+:is(#agents, .sampleAgents) [data-add][aria-pressed=true] { opacity: 1; }
+:is(#agents, .sampleAgents) [data-add]:not(:disabled):hover { background: var(--wash); }
+:is(#agents, .sampleAgents) .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 0; pointer-events: none; }
 @media (any-pointer: coarse), (max-width: 760px) {
-  #agents .agent .parent-task { display: block; margin-top: 3px; color: #bfcbfa; }
-  #spaces [data-host], #spaces [data-open], #agents .rail-summary { min-height: 40px; }
-  #agents .agent [data-open] { min-height: 44px; }
-  #agents [data-add] { padding: 11px 10px; }
-  #agents .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 1; pointer-events: auto; }
+  :is(#agents, .sampleAgents) .agent .parent-task { display: block; margin-top: 3px; color: #bfcbfa; }
+  #spaces [data-host], #spaces [data-open], :is(#agents, .sampleAgents) .rail-summary { min-height: 40px; }
+  :is(#agents, .sampleAgents) .agent [data-open] { min-height: 44px; }
+  :is(#agents, .sampleAgents) [data-add] { padding: 11px 10px; }
+  :is(#agents, .sampleAgents) .agent:not(:hover, :focus-within) [data-add][aria-pressed=false] { opacity: 1; pointer-events: auto; }
 }

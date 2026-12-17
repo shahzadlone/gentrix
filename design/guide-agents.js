@@ -87,6 +87,18 @@ Object.assign(guides, {
       ['Attach pasted output', 'Test output added as a file', 'The 48 KB paste appears as heading-test.txt beside the range and quote. The question stays editable above the attachments.', 'Remove test output', 'Only the pasted file is removed. The original selection, quote and question are still in the unsent draft.']
     ]
   },
+  C15: {
+    q: 'Can I message an agent already working in a different space?',
+    tip: 'Choose the existing session. A note, a queued turn and an accepted interruption have different receipts.',
+    how: 'In Agents choose Message session. Check the machine, space, task and live recipient. Queue is the default. Steer now needs an active turn, adapter support and permission. The recipient sees an expandable sender card. Open its source and use Back to return, or reply to that exact conversation. No new delegate or terminal keystrokes are involved.',
+    demo: 'Two spaces · one question',
+    rows: [['Sender', 'Laptop / Notes / Reviewer'], ['Recipient', 'Studio / Gentrix / Manager · turn 12'], ['Question', 'Does the fix include the empty header?']],
+    actions: [
+      ['Queue a question', 'Notes / Reviewer → Manager · held', 'Manager is typing. The question is stored, not injected. Its sender and first line are visible without opening the conversation.', 'Expand after the draft clears', 'Manager receives the next turn. The draft survives. Reply targets Notes / Reviewer, not whichever agent is now selected.'],
+      ['Steer an eligible turn', 'Manager accepted context · turn 12', 'The linked adapter acknowledged the exact turn. Search can reveal the folded message. No shell text, Enter or approval was sent.', 'Visit sender and return', 'The source opens at Notes / Reviewer. Back restores the same Manager conversation and scroll position.'],
+      ['Try a raw shell', 'No message adapter', 'A terminal address alone cannot accept a model message. The draft is still yours.', 'Keep as an Inbox note', 'The note is readable by the user. No agent receipt, new process or raw input was generated.']
+    ]
+  },
   C07: {
     q: 'Should I queue a follow-up or change what the agent is doing now?',
     tip: 'Queue after the current turn, steer that turn explicitly or check an uncertain send before trying again.',

@@ -13,7 +13,7 @@ import tomllib
 import unittest
 
 
-EXAMPLE = Path(__file__).resolve().parents[1] / 'examples' / 'keel.toml'
+EXAMPLE = Path(__file__).resolve().parents[1] / 'examples' / 'gentrix.toml'
 
 
 def profile(text, places):

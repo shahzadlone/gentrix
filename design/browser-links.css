@@ -1,0 +1,30 @@
+#linkPane, #linkMenu, #navFAQ {
+  --link-ink: var(--ink, #eff5f1);
+  --link-accent: var(--accent, #42df82);
+  --link-border: var(--line, #ffffff22);
+  box-sizing: border-box; position: fixed; padding: 0; background: var(--panel, #151816);
+  font: 13px/1.5 var(--sans, Inter, sans-serif); color: var(--link-ink); text-align: left;
+  border: 1px solid var(--link-border); border-radius: 14px; box-shadow: 0 22px 75px #0008;
+}
+:is(#linkPane,#linkMenu,#navFAQ)::backdrop { background: #05080570; backdrop-filter: none; }
+#linkPane { margin: 0 0 0 auto; width: min(840px, max(58vw, 640px)); height: 100dvh; max-width: 100vw; max-height: 100dvh; overflow: hidden; border-radius: 14px 0 0 14px; }
+#linkPane[open] { display: grid; grid-template-rows: auto 1fr; }
+#linkPane iframe { width: 100%; height: 100%; border: none; background: #111; }
+.linkBar, #navFAQ .faqBar { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--link-border); }
+#linkPane b { flex: 1; font-weight: 450; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sub, #adb5ae); }
+:is(#linkPane,#linkMenu,#navFAQ) :is(a,button) { display: flex; align-items: center; cursor: pointer; background: none; border: none; font: inherit; color: var(--link-accent); border-radius: 7px; padding: 6px 8px; text-decoration: none; }
+:is(#linkPane,#navFAQ) button { font-size: 21px; line-height: 1; color: inherit; margin-left: auto; }
+:is(#linkPane,#linkMenu,#navFAQ) :is(a,button):is(:hover,:focus-visible) { background: var(--wash, #42df821c); outline: 1px solid var(--link-accent); }
+#linkMenu { inset: auto; margin: 0; padding: 6px; width: min(268px, 96vw); border-radius: 12px; }
+#linkMenu::backdrop { background: transparent; }
+#linkMenu :is(button,a) { width: 100%; justify-content: space-between; padding: 10px; color: inherit; }
+#linkMenu small { font-size: 11px; color: var(--link-accent); }
+#navFAQ { width: min(510px,95vw); max-height: 89dvh; margin: auto; }
+#navFAQ .faqBar { font: 11px var(--mono); color: var(--link-accent); text-transform: uppercase; letter-spacing: .09em; }
+#navFAQ .faqBody { padding: 12px 24px 16px; }
+#navFAQ h2 { font: 26px/1.16 var(--display); letter-spacing: -.03em; }
+#navFAQ h3 { margin: 22px 0 5px; font-size: 15px; }
+#navFAQ p { margin: 6px 0 12px; font-size: 14px; }
+#navFAQ .faqLinks { border-top: 1px solid var(--link-border); padding: 10px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; }
+#navFAQ a[data-external] { color: var(--sub); }
+@media (max-width: 640px) { #linkPane { border-radius: 0; } #linkPane .linkBar span { display: none; } }

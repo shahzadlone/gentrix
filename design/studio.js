@@ -824,9 +824,9 @@ function act(action) {
           option('group', 'tune', 'Sidebar view', perspectives.label()) +
           option('split', 'Pair', 'Arrange panes', layout) +
           option('bindings', 'tune', 'Keyboard shortcuts', 'Import and export a profile') +
-          '<a class="choice" href="../examples/keel.toml" download>' +
+          '<a class="choice" href="../examples/gentrix.toml" download>' +
           icon('file') +
-          'Download proposed dotfile example</a><p>Appearance and your Ridgeline browser preferences are saved locally when storage is available. The original Keel profile is an example, not an export.</p>',
+          'Download proposed dotfile example</a><p>Appearance and your Ridgeline browser preferences are saved locally when storage is available. The proposed Gentrix profile is an example, not an export.</p>',
       );
     case 'guides':
       return fieldGuide.open();

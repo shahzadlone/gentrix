@@ -9,32 +9,35 @@
 #settings svg { color: var(--accent); }
 button.help-dot, .actions button.help-dot { flex: none; font: 12px/1 var(--mono); color: var(--sub); padding: 0; width: 21px; height: 21px; justify-content: center; border-radius: 50%; border: 1px solid #ffffff38; }
 button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-color: currentColor; background: var(--wash); }
-#navHint { inset: auto; margin: 0; padding: 15px 16px 9px; width: min(310px, 96vw); max-height: 90dvh; color: white; background: #171b19; border: 1px solid #365d46; border-radius: 13px; box-shadow: 0 12px 38px #0009; font: 13px/1.55 Inter, sans-serif; text-transform: none; letter-spacing: normal; }
+#navHint { cursor: pointer; inset: auto; margin: 0; padding: 15px 16px 9px; width: min(310px, 96vw); max-height: 90dvh; color: white; background: #171b19; border: 1px solid #365d46; border-radius: 13px; box-shadow: 0 12px 38px #0009; font: 13px/1.55 Inter, sans-serif; text-transform: none; letter-spacing: normal; }
 #navHint strong { font: 18px var(--display); }
-#navHint p { margin: 7px 0; }
-#navHint a { color: var(--accent); padding-left: 0; }
-#modal:has(#navSetup) { width: min(746px, 96vw); max-width: 96vw; max-height: 94dvh; background: linear-gradient(150deg,#18251e,transparent 40%), var(--panel); padding: 14px 22px 18px; }
+#navHint button { display: grid; padding: 0 0 5px; font: inherit; color: inherit; cursor: pointer; }
+#navHint button:hover { background: none; }
+#navHint b { font-weight: 550; color: var(--accent); }
+#modal:has(#navSetup) { width: min(824px, 96vw); max-width: 96vw; max-height: 94dvh; background: linear-gradient(150deg,#18251e,transparent 40%), var(--panel); padding: 14px 22px 18px; }
 #modal:has(#navSetup) > header { margin-bottom: 10px; }
 #navSetup { font-size: 13px; }
 .navSwitch { width: max-content; background: #0004; }
 .navSwitch button { padding: 7px 14px; color: var(--sub); }
 #navCards { margin: 16px 0 10px; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; }
-#navCards button { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 7px; border: 1px solid #ffffff24; padding: 9px 9px 15px; border-radius: 13px; background: #ffffff03; color: #bdc6bf; font-size: 12px; }
-#navCards button:hover { border-color: #ffffff55; }
-#navCards button[aria-pressed=true] { border-color: var(--accent); background: var(--wash); }
-#navCards button[aria-pressed=true] strong { color: var(--accent); }
-#navCards button > :not(.sample) { padding-inline: 4px; }
-#navCards strong { color: white; font-size: 14px; display: flex; align-items: center; gap: 7px; }
-#navCards strong::after { content: ''; margin-left: auto; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #ffffff59; }
-#navCards [aria-pressed=true] strong::after { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px #122b1b; }
-#navCards strong small { font: 10px var(--mono); border: 1px solid #ffffff25; border-radius: 5px; padding: 2px 4px; }
+.navCard { position: relative; display: flex; flex-direction: column; gap: 7px; min-width: 0; border: 1px solid #ffffff24; padding: 9px 9px 15px; border-radius: 13px; background: #ffffff03; }
+.navCard:hover { border-color: #ffffff55; }
+.navCard:has([aria-pressed=true]) { border-color: var(--accent); background: var(--wash); }
+.navCard > button { flex-direction: column; align-items: stretch; gap: 6px; padding: 0 4px; font-size: 12px; color: #bdc6bf; }
+.navCard > button::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.navCard > button:focus-visible { outline: 0; }
+.navCard > button:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 3px; }
+.navCard > button[aria-pressed=true] strong { color: var(--accent); }
+.navCard > button strong { color: white; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+.navCard > button strong::after { content: ''; margin-left: auto; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #ffffff59; }
+.navCard > [aria-pressed=true] strong::after { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px #122b1b; }
+.navCard > button strong small { font: 10px var(--mono); border: 1px solid #ffffff25; border-radius: 5px; padding: 2px 4px; }
 .sample { display: grid; align-content: center; justify-content: stretch; gap: 9px; min-height: 118px; background: #0c0e0d; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; color: #dee6e1; margin-bottom: 4px; }
-.sample > span, .sampleBranch > span, .sampleStrip > *, .sampleStrip small { display: flex; align-items: center; gap: 7px; }
-.sample em { color: var(--amber); font-size: 11px; font-style: normal; margin-left: auto; }
-.sample .tool { width: 15px; height: 15px; }
-.sample .sampleBranch { display: grid; gap: 9px; margin-left: 7px; padding-left: 16px; border-left: 1px solid #ffffff45; }
-.sampleBranch > span::before { content: ''; margin-left: -16px; width: 9px; border-bottom: 1px solid #ffffff45; }
-.sample .parent-tag { margin-left: auto; }
+.sample.sampleAgents { display: block; min-height: 282px; color: white; padding: 7px; font-size: 13px; }
+.sampleAgents [data-status="Needs you"] { color: var(--amber); }
+.sampleAgents .agent .parent-task { display: block; color: #bfcbfa; margin-top: 2px; }
+.sample > span, .sampleStrip > *, .sampleStrip small { display: flex; align-items: center; gap: 7px; }
+.sampleStrip .tool { width: 14px; height: 14px; }
 .sampleStrip { justify-content: center; }
 .sampleStrip > * { padding: 4px; gap: 4px; }
 .sampleStrip b { font-weight: 550; border-radius: 5px; color: var(--accent); background: var(--wash); }
@@ -46,12 +49,11 @@ button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-
 .sampleDesk .samplePair { width: 100%; height: 48px; gap: 5px; color: var(--accent); }
 .sampleDesk i:first-child { opacity: .32; }
 .sampleDesk i:last-child { color: var(--sub); }
-.sample .sampleTip { padding: 8px; background: #1a221e; border: 1px solid #365d46; border-radius: 7px; width: max-content; margin: auto; }
-.sampleTip .sampleGrid { color: var(--accent); width: 39px; height: 30px; }
-[data-choice=compact] .sampleStrip b { border-bottom: 2px solid; border-radius: 0; background: none; }
-[data-choice=gallery] .sampleStrip b { padding: 10px; gap: 10px; border: 1px solid #42df8240; border-radius: 8px; font-size: 13px; }
-[data-choice=gallery] .sampleGrid { width: 60px; height: 44px; gap: 4px; }
-[data-choice=gallery] small { font-size: 10px; gap: 3px; margin-top: 4px; }
+.navCard .sample:not(.sampleAgents) { min-height: 138px; }
+.navCard > button:not(:disabled):hover { background: none; }
+.navCard:has([data-choice=gallery]) .sampleStrip > * { padding: 7px; gap: 7px; border: 1px solid #ffffff18; border-radius: 8px; font-size: 13px; }
+.sampleStrip :is(.sampleGrid, .samplePair):has(+ span) { width: 44px; height: 32px; gap: 3px; }
+.sampleStrip small { font-size: 10px; gap: 3px; margin-top: 4px; }
 #navDetail, #navFile p { font-size: 12px; margin: 7px 0 12px; }
 #navFile { border-block: 1px solid var(--line); }
 #navFile summary { padding: 12px 0; cursor: pointer; color: #d6ded9; }
@@ -76,17 +78,12 @@ button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-
   #modal:has(#navSetup) { padding: 8px 12px 12px; }
   #modal:has(#navSetup) h2 { font-size: 21px; }
   #navCards { grid-auto-flow: row; }
-  #navCards button { display: grid; grid-template-columns: minmax(155px, 43%) 1fr; padding: 7px; align-items: center; gap: 3px; }
-  #navCards .sample { grid-row: span 2; min-height: 94px; padding: 5px; margin: 0; }
-  #navCards strong { font-size: 13px; gap: 4px; flex-wrap: wrap; }
-  .sampleStrip { gap: 0; }
-  .sampleStrip > * { padding: 3px; }
-  .sampleDesk .samplePair { height: 39px; }
-  #navCards:has([data-choice=inbox]) button { display: flex; align-items: stretch; padding: 10px; }
+  .navCard { padding: 7px; }
+  #navCards .sample { padding: 5px; margin: 0; }
+  .sample.sampleAgents { min-height: 0; }
+  .navCard > button strong { font-size: 13px; gap: 4px; flex-wrap: wrap; }
+  .sampleStrip { gap: 0; flex-wrap: wrap; }
+  .sampleDesk .samplePair { height: 35px; }
   .navActions { flex-wrap: wrap; gap: 5px; }
   .navActions button, #navTry { padding: 7px 6px; font-size: 12px; }
-}
-@media (max-width: 360px) {
-  #navCards button { display: flex; align-items: stretch; }
-  .sampleStrip { justify-content: center; }
 }

@@ -84,7 +84,7 @@ const fieldGuide = (() => {
     if (tip.parentNode !== owner) owner.append(tip);
     const message = id === 'home' ? 'Search the feature guide and try decisions without running a command.' : guides[id].tip;
     const link = (key, text) => `<a href="${href(key)}" data-help="${key}">${esc(text)} →</a>`;
-    tip.innerHTML = `<strong>${esc(label(id))}</strong>${esc(message)}${link(id, 'Open the FAQ')}` +
+    tip.innerHTML = `<a href="${href(id)}" data-help="${id}"><strong>${esc(label(id))}</strong>${esc(message)}<u>Open the FAQ →</u></a>` +
       (related ? related.split(' ').map((key) => link(key, label(key))).join('') : '');
     tip.showPopover({ source: el });
     const rect = el.getBoundingClientRect();
@@ -127,7 +127,7 @@ const fieldGuide = (() => {
     if (id === 'home') {
       $('article').innerHTML = `<div class="guide-hero"><div class="eyebrow">Gentrix · Field guide</div><h1>What are you<br><span>trying to do?</span></h1><p>Explore ${ids.length} proposed features. Try a choice, see the tradeoff and undo it. Nothing here runs on your machine.</p></div>
         <div class="starts">${['A01','B07','C09','D06','E08','K02'].map((key) => `<button data-doc="${key}">${icon(({A01:'Terminal',B07:'tune',C09:'shield',D06:'Preview',E08:'link',K02:'undo'})[key])}<strong>${esc(label(key))}</strong><small>${esc(guides[key].tip)}</small></button>`).join('')}</div>
-        <p>Hover over a section’s <b>?</b> to preview its guide and follow a topic link, or click it to open the guide directly. For a specific control, focus it and press F1. Esc returns to your work.</p><p><a href="handbook.html" target="_blank" rel="noopener">Visual handbook and walkthroughs ↗</a></p><a href="feature-map.html" target="_blank" rel="noopener">Browse the full feature map ↗</a>`;
+        <p>Hover over a section’s <b>?</b> to preview its guide and follow a topic link, or click it to open the guide directly. For a specific control, focus it and press F1. Esc returns to your work.</p><p><a href="handbook.html">Visual handbook and walkthroughs →</a> · <a href="handbook.html" data-external target="_blank" rel="noopener">Open docs externally ↗</a></p><a href="feature-map.html" target="_blank" rel="noopener">Browse the full feature map ↗</a>`;
     } else {
       const g = plan.groups[id], entry = guides[id];
       const scene = scenesByFeature[id];
@@ -136,14 +136,15 @@ const fieldGuide = (() => {
       const related = [...new Set([...g.requires, ...ids.filter((key) => plan.groups[key].requires.includes(id))])].filter((key) => !links.includes(key)).slice(0,6);
       const details = Object.entries(plan.decisions).filter(([,d]) => d.groups.includes(id));
       const note = labNotes[id];
-      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',C04:'agents',C06:'agents',C10:'agents',C14:'agents',D06:'browsers',D07:'browsers',K11:'browsers',A04:'spaces',A06:'navigation',A08:'navigation',E14:'machines',K13:'focus',K14:'gather'})[id];
+      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',C04:'agents',C06:'agents',C10:'agents',C14:'agents',C15:'peer-messages',D04:'files',D08:'changes',D09:'changes',D06:'browsers',D07:'browsers',K11:'browsers',A04:'spaces',A06:'navigation',A08:'navigation',E14:'machines',K13:'focus',K14:'gather'})[id];
+      const docs = chapter ? 'handbook.html#' + chapter : 'feature-map.html#' + id;
       const workspace = ({A04:'settings',E14:'machines',K13:'focus',K14:'projects'})[id];
       const local = note ? `<details open><summary>${note[0]}</summary><p>${note[1]}</p></details>` : '';
       const browser = id === 'D06' ? `<details open><summary>What can an agent do?</summary><p>Agent → choose Gents or OMP and one task. Allow once runs a local sequence of clicks on the visible trail site. Use Take back to interrupt or finish, then Review to check the steps. Use Temporary if changes should not affect your remembered page. The study does not connect to an agent, share sign-ins or visit arbitrary URLs.</p></details>
         <details><summary>How do I debug a page?</summary><p>Open Inspect → Pick on page. Select the title or a control to read its dimensions, font, color and viewport. Try 44px targets to compare tap areas. Attach to Work saves a dated measurement and your comments to the task, not the page or the agent.</p></details>` : '';
-      $('article').innerHTML = `<div class="row breadcrumb"><span class="eyebrow">${id} · ${topics[id[0]]}</span><a class="end" href="${href(id)}" target="_blank" rel="noopener">Open separately ↗</a></div>
+      $('article').innerHTML = `<div class="row breadcrumb"><span class="eyebrow">${id} · ${topics[id[0]]}</span><a class="end" href="${docs}" data-external target="_blank" rel="noopener noreferrer">Open docs externally ↗</a></div>
         <h1>${esc(entry.q)}</h1><div class="location">${esc(g.surface)} · Proposed workflow</div><p>${esc(entry.how)}</p>${shortcuts}${local}${browser}
-        ${chapter ? `<p><a href="handbook.html#${chapter}" target="_blank" rel="noopener">Visual walkthrough · ${chapter} ↗</a></p>` : ''}
+        <p><a href="${docs}">${chapter ? `Visual walkthrough · ${chapter}` : `Documentation · ${id}`} →</a></p>
         ${id === 'C14' ? '<p><a href="delegates.html" target="_blank" rel="noopener">Open the four-reviewer prompt ↗</a></p>' : ''}
         ${workspace ? `<p><a href="spaces.html#${workspace}" target="_blank" rel="noopener">Try ${esc(label(id))} in the workspace ↗</a></p>` : ''}
         <section id="experiment" aria-live="polite"></section>
@@ -151,7 +152,7 @@ const fieldGuide = (() => {
         <details><summary>Behavior &amp; limits</summary><p>${esc(g.scope)}</p><p>${esc(g.flow)}</p></details>
         ${details.length ? `<details><summary>Specific options &amp; edge cases · ${details.length}</summary>${details.map(([key,d]) => `<section><b>${esc(d.name)}</b> <a target="_blank" rel="noopener" href="feature-map.html#${key}">${key} ↗</a><small>${esc(d.surface)}</small><p>${esc(d.behavior)}</p></section>`).join('')}</details>` : ''}
         <details><summary>How to check the outcome</summary>${g.cases.map((key) => `<p>${esc(plan.cases[key][0])}</p><p class="result">${esc(plan.cases[key][1])}</p>`).join('')}</details>
-        <h3>Related</h3><div class="related">${related.map((key) => `<button data-doc="${key}">${esc(label(key))}</button>`).join('')}<a href="feature-map.html#${id}" target="_blank" rel="noopener">Design record ↗</a></div>`;
+        <h3>Related</h3><div class="related">${related.map((key) => `<button data-doc="${key}">${esc(label(key))}</button>`).join('')}${chapter ? `<a href="feature-map.html#${id}">Design record →</a>` : ''}</div>`;
       demo();
     }
     $('article').scrollTop = 0;
@@ -226,7 +227,7 @@ const fieldGuide = (() => {
     window.addEventListener('resize', clearHint);
     document.addEventListener('close', clearHint, true);
     document.addEventListener('click', (event) => {
-      const target = event.target.closest('[data-help]');
+      const target = event.target.closest('[data-help]') ?? (tip.contains(event.target) ? origin : null);
       if (target?.tagName === 'A' && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
       const id = target?.dataset.help;
       if (tip.contains(target)) origin?.focus({ preventScroll: true });

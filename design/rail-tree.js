@@ -40,66 +40,69 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
       ${included ? check : icon('bring')}</button>`;
   }
 
-  function row(p) {
-    const { active, focus, mode } = state;
-    const included = focus?.has(p);
-    const host = hostOf(p);
-    const status = flag(p);
-    const parent = p.parent ? ` · From ${p.parent.kind} · ${p.parent.name}` : '';
-    const editor = p.writer === 'focus' ? 'Focus' : included ? 'Home' : '';
-    const label = `${p.kind} · ${p.name} · ${source(p)} · ${status}${parent}${editor ? ` · Edit in ${editor}` : ''}`;
-    const access = editor ? `<span class="rail-editor">Edit: ${editor}</span>` : '';
-    const badge = `<span class="rail-status" data-status="${status}">${status}</span>`;
-    const name = `<strong>${p.name}</strong>`;
-    const child = mode === 'inbox' && p.parent;
-    const via = child ? `<span class="parent-tag">${icon('child')}${p.parent.kind}</span>` : '';
-    const detail = `<span class="rail-task"><span>${name}${access}</span>
-          <span><small>${p.kind} · ${host.name}</small>${mode === 'inbox' ? via : badge}</span>
-          ${child ? `<small class="parent-task">From ${p.parent.name}</small>` : ''}</span>`;
-    return `<div class="agent" data-agent="${p.id}">
-      <button data-open="${p.id}" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
-        ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
-  }
+  function roster(list, view, folds) {
+    function row(p) {
+      const { active, focus, mode } = view;
+      const included = focus?.has(p);
+      const host = hostOf(p);
+      const status = flag(p);
+      const parent = p.parent ? ` · From ${p.parent.kind} · ${p.parent.name}` : '';
+      const editor = p.writer === 'focus' ? 'Focus' : included ? 'Home' : '';
+      const label = `${p.kind} · ${p.name} · ${source(p)} · ${status}${parent}${editor ? ` · Edit in ${editor}` : ''}`;
+      const access = editor ? `<span class="rail-editor">Edit: ${editor}</span>` : '';
+      const badge = `<span class="rail-status" data-status="${status}">${status}</span>`;
+      const name = `<strong>${p.name}</strong>`;
+      const child = mode === 'inbox' && p.parent;
+      const via = child ? `<span class="parent-tag">${icon('child')}${p.parent.kind}</span>` : '';
+      const detail = `<span class="rail-task"><span>${name}${access}</span>
+            <span><small>${p.kind} · ${host.name}</small>${mode === 'inbox' ? via : badge}</span>
+            ${child ? `<small class="parent-task">From ${p.parent.name}</small>` : ''}</span>`;
+      return `<div class="agent" data-agent="${p.id}">
+        <button data-open="${p.id}" aria-current="${!focus && active === p}" aria-label="${label}" ${focus && !included && host.online ? 'draggable="true"' : ''}>
+          ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
+    }
 
-  function family(parent, children) {
-    if (!children) return state.needsOnly && !waiting(parent) ? '' : row(parent);
-    const requests = children.filter(waiting);
-    const showParent = !state.needsOnly || waiting(parent);
-    if (state.needsOnly && !requests.length) return showParent ? row(parent) : '';
-    const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}${parent.kind} · ${parent.name}</div>`;
-    const count = children.length;
-    const other = count - requests.length;
-    const saved = disclosures.get(parent.id);
-    const expanded = saved?.count === count ? saved.expanded : count <= 4;
-    // A disclosure can hide routine work, never a request for input.
-    const summary = `<span>${count} worker${count === 1 ? '' : 's'}</span>${requests.length ? `<span class="rail-waiting">${requests.length} waiting</span>` : ''}`;
-    const toggle = !other ? `<div class="rail-summary">${summary}</div>` :
-      `<button data-family="${parent.id}" data-count="${count}" aria-expanded="${expanded}" class="rail-summary">
-        ${icon('arrow')}${summary}<span class="rail-more">${expanded ? `Hide ${other}` : `Show ${other} more`}</span></button>`;
-    const rest = !state.needsOnly && expanded ? children.filter(p => !waiting(p)).map(row).join('') : '';
-    return `<div role="group" aria-label="${parent.kind} · ${parent.name}">${head}
-      <div class="rail-branches">${state.needsOnly ? '' : toggle}${requests.map(row).join('')}${rest}</div></div>`;
-  }
+    function family(parent, children) {
+      if (!children) return view.needsOnly && !waiting(parent) ? '' : row(parent);
+      const requests = children.filter(waiting);
+      const showParent = !view.needsOnly || waiting(parent);
+      if (view.needsOnly && !requests.length) return showParent ? row(parent) : '';
+      const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}${parent.kind} · ${parent.name}</div>`;
+      const count = children.length;
+      const other = count - requests.length;
+      const saved = folds?.get(parent.id);
+      const expanded = saved?.count === count ? saved.expanded : count <= 4;
+      // A disclosure can hide routine work, never a request for input.
+      const summary = `<span>${count} worker${count === 1 ? '' : 's'}</span>${requests.length ? `<span class="rail-waiting">${requests.length} waiting</span>` : ''}`;
+      const toggle = !other ? `<div class="rail-summary">${summary}</div>` :
+        `<button data-family="${parent.id}" data-count="${count}" aria-expanded="${expanded}" class="rail-summary">
+          ${icon('arrow')}${summary}<span class="rail-more">${expanded ? `Hide ${other}` : `Show ${other} more`}</span></button>`;
+      const rest = !view.needsOnly && expanded ? children.filter(p => !waiting(p)).map(row).join('') : '';
+      return `<div role="group" aria-label="${parent.kind} · ${parent.name}">${head}
+        <div class="rail-branches">${view.needsOnly ? '' : toggle}${requests.map(row).join('')}${rest}</div></div>`;
+    }
 
-  function tree() {
-    const groups = Map.groupBy(workers, p => p.parent ?? null);
-    return (groups.get(null) ?? []).map(p => family(p, groups.get(p))).join('');
-  }
+    function tree() {
+      const groups = Map.groupBy(list, p => p.parent ?? null);
+      return (groups.get(null) ?? []).map(p => family(p, groups.get(p))).join('');
+    }
 
-  function inbox(list) {
-    const groups = Map.groupBy(list, flag);
-    const rank = status => status === 'Needs you' ? -1 : status === 'Offline' ? 1 : 0;
-    return [...groups].sort(([a], [b]) => rank(a) - rank(b)).map(([status, group]) => {
-      return `<div role="group" aria-label="${status}"><div class="rail-inbox" data-status="${status}">${status} <span>${group.length}</span></div>
-        ${group.map(row).join('')}</div>`;
-    }).join('');
+    function inbox(items) {
+      const groups = Map.groupBy(items, flag);
+      const rank = status => status === 'Needs you' ? -1 : status === 'Offline' ? 1 : 0;
+      return [...groups].sort(([a], [b]) => rank(a) - rank(b)).map(([status, group]) => {
+        return `<div role="group" aria-label="${status}"><div class="rail-inbox" data-status="${status}">${status} <span>${group.length}</span></div>
+          ${group.map(row).join('')}</div>`;
+      }).join('');
+    }
+
+    return view.mode === 'delegates' ? tree() : inbox(view.needsOnly ? list.filter(waiting) : list);
   }
 
   function renderAgents() {
-    const { mode, needsOnly } = state;
-    agents.dataset.mode = mode;
-    const rows = mode === 'delegates' ? tree() : inbox(needsOnly ? workers.filter(waiting) : workers);
-    agents.innerHTML = rows || `<p class="rail-empty">${needsOnly ? 'No requests waiting.' : 'No agents.'}</p>`;
+    agents.dataset.mode = state.mode;
+    const rows = roster(workers, state, disclosures);
+    agents.innerHTML = rows || `<p class="rail-empty">${state.needsOnly ? 'No requests waiting.' : 'No agents.'}</p>`;
   }
 
   function render(next) {
@@ -132,5 +135,5 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
     renderAgents();
     agents.querySelector(`[data-family="${id}"]`).focus({ preventScroll: true });
   });
-  return { render, reveal };
+  return { render, reveal, sample: (list, mode) => roster(list, { mode, active: list[0] }) };
 }

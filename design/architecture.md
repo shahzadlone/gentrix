@@ -1,4 +1,4 @@
-# Runtime contract · Keel
+# Runtime contract · Gentrix
 
 Proposed engineering specification, not APIs claimed to exist upstream. [Source research, exact pins and seams](../research/source.md) · [Portable profiles](profiles.md) · [Validation](../PLAN.md).
 
@@ -49,6 +49,8 @@ Keep the home slot while parked. If an original actually disappears outside this
 Clear first checks **all** Focus writers. A known blocker leaves the set intact. A multi-host release is not an atomic network transaction: show confirmed returns, keep unresolved tiles disabled and reconcile each receipt before retrying. Read-only tiles require no ownership grant to remove. No close or release sends EOF. The offline study demonstrates same-session handoff, not network arbitration.
 
 ### Addressed messages and delegated work
+
+[Peer delivery and layout control](decisions-sessions.md#s04a--a-peer-is-not-a-child) are separate capabilities. Store the peer envelope independently of a delegation graph. Append per-recipient receipts and an optional adapter turn ID; an inbox insert cannot claim model acceptance. Bind layout changes to a viewer and checked tree revision, distinct from the execution epoch and input lease. A cross-space view transfer is not a migration.
 
 Resolve only within the caller's authorized places. A short ID must be unique in the selected scope. Never fall back to title, active tab or first pane. A space or tab address does not imply broadcast. For delivery, bind a message ID, authenticated sender, recipient run and epoch, reply address, expiry and payload digest. Recheck membership, occupant revision and grant at delivery; reject stale bindings, deduplicate retries and distinguish queued, delivered, replied, expired and unknown. Message text is untrusted data, never PTY input or an approval. Check discovery, read, message, terminal control and launch separately.
 

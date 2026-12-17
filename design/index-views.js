@@ -24,52 +24,24 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
     buttons[(next + buttons.length) % buttons.length].focus();
   }
 
-  function hidePreview() {
-    tabsNav.querySelector('#tabPreview')?.remove();
-  }
-
-  function showPreview(button, tab) {
-    hidePreview();
-    const box = button.getBoundingClientRect();
-    const tip = document.createElement('div');
-    tip.id = 'tabPreview';
-    tip.setAttribute('aria-hidden', 'true');
-    tip.innerHTML = `${map(tab.last)}<div><strong>${tab.name}</strong>${tab.panes.map(p =>
-      `<small class="${p === tab.last ? 'tab-home' : ''}">${mark(p)}${p.name}${waiting(p) ? '<span>Needs you</span>' : ''}</small>`
-    ).join('')}</div>`;
-    tabsNav.append(tip);
-    tip.style.left = `${Math.max(8, Math.min(box.left, innerWidth - tip.offsetWidth - 8))}px`;
-    tip.style.top = `${Math.max(8, Math.min(box.bottom + 6, innerHeight - tip.offsetHeight - 8))}px`;
-  }
-
   function renderTabs(style) {
     const tabs = active.tab.space.tabs;
     tabsNav.innerHTML = tabs.map(tab => {
       const pending = tab.panes.filter(waiting).length;
       const size = count(tab.panes.length, 'pane');
-      const preview = style === 'compact' ? '' : map(tab.last);
       const caption = style === 'gallery' ? `<small>${tab.panes.map(mark).join('')}${size}</small>` : '';
       const names = tab.panes.map(p => p === tab.last ? `Resume ${p.name}` : p.name).join(' · ');
       return `<button class="space-tab" data-style="${style}" data-open="${tab.last.id}" aria-current="${tab === active.tab}"
           aria-label="${tab.name} · ${size} · ${names}${pending ? ` · Needs you ${pending}` : ''}">
-        ${preview}<span><strong>${tab.name}</strong>${caption}</span>${pending ? `<b class="index-pending">${pending}</b>` : ''}
+        ${map(tab.last)}<span><strong>${tab.name}</strong>${caption}</span>${pending ? `<b class="index-pending">${pending}</b>` : ''}
       </button>`;
     }).join('');
     const buttons = [...tabsNav.children];
     buttons[tabs.indexOf(active.tab)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (style !== 'compact') return;
-    buttons.forEach((button, i) => {
-      button.onpointermove = e => {
-        if (e.pointerType !== 'touch' && !tabsNav.querySelector('#tabPreview')) showPreview(button, tabs[i]);
-      };
-      button.onpointerleave = button.onblur = hidePreview;
-      button.onfocus = () => { if (button.matches(':focus-visible')) showPreview(button, tabs[i]); };
-    });
   }
   tabsNav.addEventListener('keydown', e => {
     if (!e.target.matches('.space-tab')) return;
-    if (e.key === 'Escape') hidePreview();
-    else moveFocus(e, [...tabsNav.querySelectorAll('.space-tab')]);
+    moveFocus(e, [...tabsNav.querySelectorAll('.space-tab')]);
   });
 
   // Group originals only. A pane visible in Focus or Gather still has one home.
@@ -111,7 +83,6 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
   }
 
   function openProjects() {
-    hidePreview();
     const list = groups();
     const all = 'All projects';
     let selected = project(active.tab.space);

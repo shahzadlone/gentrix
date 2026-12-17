@@ -2,7 +2,7 @@ Object.assign(guides, {
   F01: {
     q: 'How do I turn a pane action into a command that always targets the right job?',
     tip: 'Inspect the commands this machine supports and copy an example with exact IDs but no access grant.',
-    how: 'Select the pane, open the palette and choose Show operation. Ask the running machine for its command version, required fields and JSON examples before copying a command. Use the pane ID rather than a title, and choose literal text or key presses explicitly. If the versions disagree, check the supported operations instead of substituting a similar command.',
+    how: 'Select the pane, open the palette and choose Show operation. Ask the running machine for its command version, required fields and JSON examples before copying a command. An authorized agent can inspect the split tree, move a tab between spaces, split a group or resize without taking focus. Preview the target window and layout revision. Use the pane ID rather than a title, and choose literal text or key presses explicitly. If the versions disagree, check the supported operations instead of substituting a similar command.',
     demo: 'Move the Trail build without restarting it',
     rows: [['Machine', 'studio · API v3'], ['Selection', 'Build · pane p17 · run r42'], ['Destination', 'Trail page redesign · tab t9']],
     actions: [

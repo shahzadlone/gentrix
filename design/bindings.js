@@ -118,7 +118,7 @@ focus_pane_up = "prefix+k"
 focus_pane_right = "prefix+l"
 resize_pane_left = "prefix+shift+h"
 resize_pane_right = "prefix+shift+l"`],
-    profile: ['Gentrix', 'keel.toml · review shortcuts, navigation, appearance and first pane independently', `schema = 1
+    profile: ['Gentrix', 'gentrix.toml · review shortcuts, navigation, appearance and first pane independently', `schema = 1
 preset = "daily-1"
 
 [workspace]
@@ -961,10 +961,10 @@ background = "Matrix"
     refresh();
   }
   function exportPage() {
-    page('Export keel.toml', `<div class="kb-tools"><select id="kbExportMode" aria-label="Export mode"><option value="new">New portable profile</option><option value="update">Update an existing profile</option></select>${file('kbProfileFile')}</div>
+    page('Export gentrix.toml', `<div class="kb-tools"><select id="kbExportMode" aria-label="Export mode"><option value="new">New portable profile</option><option value="update">Update an existing profile</option></select>${file('kbProfileFile')}</div>
       <small id="kbExportHint"></small><textarea id="kbBase" spellcheck="false" rows="5" placeholder="Paste existing schema = 1 TOML, or open a file…" aria-label="Existing profile"></textarea>
       <label for="kbOutput" id="kbDiff"></label><textarea id="kbOutput" readonly rows="9" spellcheck="false"></textarea>
-      ${status}<div class="kb-tools">${btn('kbBack', 'Back', 'ghost')}${btn('kbDownload', 'Download keel.toml', 'primary end')}</div>`);
+      ${status}<div class="kb-tools">${btn('kbBack', 'Back', 'ghost')}${btn('kbDownload', 'Download gentrix.toml', 'primary end')}</div>`);
     const base = $('kbBase'), select = $('kbExportMode'), output = $('kbOutput');
     let text;
     function update() {
@@ -989,7 +989,7 @@ background = "Matrix"
     $('kbDownload').onclick = () => {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([text], { type: 'application/toml;charset=utf-8' }));
-      link.download = 'keel.toml'; link.click();
+      link.download = 'gentrix.toml'; link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
     update();
