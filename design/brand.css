@@ -8,6 +8,17 @@
 .mark { width: 29px; height: 32px; flex: none; filter: brightness(0) invert(1); }
 html[data-palette='Source'] .mark { filter: none; }
 html[data-shade='light'] .mark { filter: brightness(0); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion=Expressive][data-mark=Weave] #brandMark { animation: weave-in .58s cubic-bezier(.22,.8,.3,1); }
+  [data-motion=Expressive] #reviewCaption[aria-busy=true] {
+    background: url('marks/orbit.svg') left center / 18px no-repeat;
+    padding: 4px 0 4px 25px;
+  }
+}
+@keyframes weave-in {
+  from { opacity: .25; transform: translateY(3px) scale(.84); clip-path: inset(75% 0 0); }
+  to { opacity: 1; transform: none; clip-path: inset(0); }
+}
 .brand { font: 400 26px/1 var(--display); letter-spacing: -.03em; gap: 10px; }
 .dialog-title h2, h1, h2, #guide h3 { font-family: var(--display); font-weight: 400; letter-spacing: -.03em; }
 .dialog-title h2 { font-size: 24px; line-height: 1.08; }

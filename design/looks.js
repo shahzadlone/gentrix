@@ -11,9 +11,10 @@ const appearance = (() => {
   const tabs = ['Workspace', 'Logos', 'Themes', 'Background', 'Panels'];
   const motions = ['Expressive', 'Subtle', 'Still'];
   const fields = ['design', 'theme', 'motion', 'finish', 'density', 'leading', 'mark'];
-  const defaults = ['Prism', 'Source', 'Expressive', 'Outline', 'Roomy', 'Work', 'None'];
+  const defaults = ['Prism', 'Source', 'Expressive', 'Outline', 'Roomy', 'Work', 'Weave'];
+  const markFile = name => name === 'Weave' ? 'marks/weave.svg' : name.toLowerCase() + '.svg';
   const allowed = [Object.keys(directions), [...Object.keys(palettes), 'Custom'], motions, ['Outline', 'Glass', 'Flush'],
-    ['Roomy', 'Compact'], ['Work', 'Shell'], ['None', 'Relay', 'Prompt', 'Trace', 'Pixel']];
+    ['Roomy', 'Compact'], ['Work', 'Shell'], ['Weave', 'None', 'Relay', 'Prompt', 'Trace', 'Pixel']];
   const storageKey = 'gentrix.appearance.1';
   const scenes = Object.keys(ambience.styles);
   const colorKeys = ['base', 'panel', 'accent', 'secondary'];
@@ -104,11 +105,13 @@ const appearance = (() => {
     root.dataset.density = density;
     root.dataset.leading = leading;
     root.dataset.mark = mark;
-    const asset = mark === 'None' ? '' : mark.toLowerCase() + '.svg';
+    const asset = mark === 'None' ? '' : markFile(mark);
     for (const img of document.querySelectorAll('#brandMark, .lab-label .mark, .show-rail .mark, .identity-sample .mark')) {
-      img.hidden = !asset;
-      if (!asset) img.removeAttribute('src');
-      else if (img.getAttribute('src') !== asset) img.src = asset;
+      const preview = mark === 'Weave' && img.closest('.identity-sample') && motion() && movement === 'Expressive';
+      const src = preview ? 'marks/signal.svg' : asset;
+      img.hidden = !src;
+      if (!src) img.removeAttribute('src');
+      else if (img.getAttribute('src') !== src) img.src = src;
     }
     const favicon = document.querySelector('link[rel="icon"]');
     const href = asset || 'data:,';
@@ -240,7 +243,7 @@ const appearance = (() => {
   }
   function choices(label, index, detail = '') {
     const study = (name) => name === 'None' ? '<span class="word-study" aria-hidden="true">Aa</span>' :
-      `<img class="mark" alt="" src="${name.toLowerCase()}.svg">`;
+      `<img class="mark" alt="" src="${markFile(name)}">`;
     const controls = allowed[index].map((name) =>
       `<button data-pick="${name}" data-index="${index}">${index === 6 ? study(name) : ''}${name}</button>`).join('');
     return `<h3>${label}</h3><div class="row options">${controls}</div>${detail ? `<p>${detail}</p>` : ''}`;
@@ -379,10 +382,10 @@ const appearance = (() => {
        ${choices('Task rows', 4, 'Compact keeps the status icon and time but hides the subtitle.')}
        ${choices('Split order', 5, 'Choose which pane leads in Studio, Pair and Stack. Set the opening tab separately in Workspace.')}
        ${choices('Motion', 2)}<p id="effect"></p>` :
-      `<a class="accent row mark-studies" href="marks.html" target="_blank" rel="noopener">Explore the new G studies ${icon('arrow')}</a>
-       ${choices('Earlier logo studies', 6, 'No mark is final. Choose None for the wordmark alone.')}
+      `${choices('Workspace logo', 6, 'Weave is the Gentrix mark. Choose None for just the name.')}
        <div class="identity-sample"><img class="mark" hidden alt="">Gentrix</div>
        <a class="accent row" id="markFile" hidden download>Download selected SVG ${icon('arrow')}</a>
+       <a class="accent row mark-studies" href="marks.html" target="_blank" rel="noopener">Weave motion kit · SVG, GIF & PNG ${icon('arrow')}</a>
        <h3>Choose a workspace design</h3>
        <div class="design-options">${allowed[0].map((name) =>
          `<button data-look="${name}"><span class="design-sketch" aria-hidden="true"><i></i><i></i><i></i></span>

@@ -4,7 +4,7 @@
 // No task, prompt, microphone or storage access is delegated to the example.
 const presentation = (() => {
   const stops = [
-    ['Logos', 'What reads at a glance?', 'Start with the wordmark. Compare earlier studies at small sizes or explore the new G candidates separately. No product mark is final.'],
+    ['Logos', 'What reads at a glance?', 'Weave identifies Gentrix. Compare it with the name alone by choosing None. Can you distinguish the workspace from the terminal and agent tabs?'],
     ['Workspace', 'Start with less.', 'Try Focus, then Studio. These are optional starting points. Which tools deserve a permanent spot?'],
     ['Splits', 'Build your own layout.', 'Choose Right, then Terminal → Gents in the new pane. Split below it and choose Browser. Drag a divider. Ctrl+C in a prompt returns to its shell.'],
     ['Themes', 'Find a comfortable contrast.', 'Compare Source with the Vim collection, then try a light palette. Look at the small text as well as the accent.'],
@@ -92,7 +92,7 @@ const presentation = (() => {
           <div class="row stage-bar">${icon('Preview')}<select aria-label="Presentation topic" id="stopSelect">${stops.map(([name], i) => `<option value="${i}">${i+1} / ${stops.length} · ${name}</option>`).join('')}</select>
           ${control('previous',icon('left'),'icon end')}${control('next','Next '+icon('right'),'btn row')}</div>
           <iframe id="reviewBrowser" title="Interactive Gentrix example" allow="microphone 'none'; camera 'none'"></iframe>
-          <div class="row stage-caption"><span class="clip" id="reviewCaption"></span>${control('keep','Keep choice','btn end')}</div>
+          <div class="row stage-caption"><span class="clip" id="reviewCaption" role="status"></span>${control('keep','Keep choice','btn end')}</div>
         </section>
       </div>
       <section id="reviewSummary" hidden>
@@ -112,7 +112,7 @@ const presentation = (() => {
     $('thought').oninput = () => pause(true);
     $('minutes').oninput = updateSave;
     dialog.showModal();
-    $('reviewBrowser').src = 'studio.html?present#Prism-Source-Expressive-Outline-Roomy-Work-None-Matrix';
+    $('reviewBrowser').src = 'studio.html?present#Prism-Source-Expressive-Outline-Roomy-Work-Weave-Matrix';
     showStep();
   }
   const action = (name) => dialog.querySelector(`[data-review="${name}"]`);
@@ -124,6 +124,7 @@ const presentation = (() => {
     $('script').textContent = script;
     $('reviewBrowser').title = `Interactive demo · ${name}`;
     $('reviewCaption').textContent = 'Opening example…';
+    $('reviewCaption').setAttribute('aria-busy', 'true');
     action('keep').disabled = true;
     action('previous').disabled = !step;
     action('next').innerHTML = step === stops.length - 1 ? 'Finish' : 'Next ' + icon('right');
@@ -135,6 +136,7 @@ const presentation = (() => {
     if (!session || !from(e, $('reviewBrowser').contentWindow) ||
         e.data?.stop !== session.step || typeof e.data.caption !== 'string') return;
     $('reviewCaption').textContent = e.data.caption;
+    $('reviewCaption').setAttribute('aria-busy', 'false');
     action('keep').disabled = false;
     if (e.data.interrupted) pause(true);
   });

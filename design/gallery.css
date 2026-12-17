@@ -104,6 +104,7 @@
 .word-study { font: 400 27px/1 var(--display); letter-spacing: -.055em; }
 #looks button[data-index='6'] { min-width: 0; padding-inline: 2px; }
 @media (max-width: 380px) {
+  #looks .options:has([data-index='6']) { display: grid; grid-template-columns: repeat(3, 1fr); }
   #looks button[data-index='6'] { font-size: 11px; }
   #looks [data-index='6'] :is(img,.word-study) { width: 33px; height: 37px; }
 }

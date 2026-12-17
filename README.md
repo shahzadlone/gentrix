@@ -1,33 +1,76 @@
-# Gentrix · research and product specification
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="design/marks/gentrix.png">
+    <img src="design/marks/gentrix.gif" width="100%" alt="Gentrix">
+  </picture>
+</p>
 
-**Make the work persistent, not the arrangement of windows.** A build, agent conversation, preview and review can all belong to the same task. Close the interface and the host keeps working. Come back on a phone without shrinking the editor. A new machine can inherit the same setup without inheriting permission to run anything.
+<h3 align="center">One workspace for your shells, agents and browsers.</h3>
 
-Gentrix was called Keel in the original research, plans and example profile. This is a research dossier, implementation plan and interactive design study, **not a functioning multiplexer**.
+<p align="center">
+  <a href="#try-the-design-lab">Try the lab</a> &nbsp; / &nbsp;
+  <a href="FEATURES.md">Features</a> &nbsp; / &nbsp;
+  <a href="design/architecture.md">Architecture</a> &nbsp; / &nbsp;
+  <a href="PLAN.md">Roadmap</a> &nbsp; / &nbsp;
+  <a href="#research-ledger">Research</a>
+</p>
 
-## Start here
+Imagine starting a build on your workstation, asking four agents to review a change, then closing your laptop. On your phone, you see the one question that needs an answer. Back at your desk, the build, browser and reviews are still together.
 
-1. **[Open Gentrix](design/studio.html)** alongside its local assets. The lab starts with a single study terminal. No build, account or network needed.
-   - **[Guided design review](design/presentation.html)** — open a temporary browser beside the discussion. Press Play tour or step manually. Interrupt with Discuss, type or dictate a note, then review the recap and return to Work. This is a scripted guide; speech needs compatible on-device voices and dictation.
-   - **[Three Source-family studies](design/marks.html)** — shortlist and compare candidates at different sizes. No product mark is selected.
-   - **[Visual handbook](design/handbook.html)** — illustrated walkthroughs and direct demos for panes, agents, browsers, keyboard shortcuts, appearance, navigation and guided reviews.
-   - **[Mixed workspace](design/mixed.html)** — try Gents beside two independent browser panes. Type a draft, press Ctrl+C to return to that pane’s study shell, then Resume. Select a browser and choose Split → Float to move it without navigating away.
-   - **[New tab](design/new-tab.html)** — + or Alt T opens the chooser. Choose Terminal → Plain shell or a [harness](design/sessions.html), or search directly. [All tabs](design/all-tabs.html) (Alt O) searches by name or target ID. Reload clears study tabs and notes.
-   - **[Split & arrange](design/splits.html)** — hover a position to preview it, then select it and choose a tool there. Alt Shift + arrow or W skips straight to the new pane or floating window. Imported shortcuts appear on the cards. Drag edges to resize or double-click to balance. [Workspace](design/workspace.html) sets the opening tab, optional layouts and pinned tools.
-   - **[Linked agents and apps](design/targets.html)** — follow a Gents → Codex handoff, delegate another note or share one design selection. These are local notebooks, not running agents or external apps.
-   - **[One prompt, four harnesses](design/delegates.html)** — send the editable example once. Open any child, write a report or tile the group. The local study parses a bulleted roster; real model interpretation and dispatch are [production requirements](design/feature-map.html#C14).
-   - **[Import shortcuts](design/bindings.html)** — translate tmux, Rex, T3, Orca or Herdr directly or ask your own signed-in agent for a draft. Review each section before applying. Download a [TOML profile](design/profiles.md) with shortcuts, appearance and opening tab. No imported command runs.
-   - **[Themes](design/themes.html)** — hover or focus to preview 34 palettes, or edit four swatches. Colors preserve the [background](design/background.html), speed and intensity. [Panels](design/panels.html) controls surfaces, density and motion. [Logos](design/logos.html) includes earlier studies and three workspace designs.
-   - **[Guides & demos](design/guides.html)** — hover a section’s question mark and follow a topic link, click the mark to open its FAQ directly, or press F1 on a focused control. Browse all 83 proposed workflows. The choices are illustrative; no host operation runs.
-   - **[Browser walkthrough](design/browser.html)** — choose + → Browser to try navigation, a temporary profile, scripted agent control and element measurements on a local sample. Appearance and the remembered trail, viewport and units use browser storage when available. Extra browser tabs start fresh. No external browser or agent is connected.
-2. **[Product and interaction design](design/product.md)** — everyday workflow, alternatives, visual system, keyboard, mobile, review and uncommon cases.
-3. **[Feature map](design/feature-map.html)** — search by control, surface, inspiration, delivery stage or ID. Each of 83 groups has a landing surface, interaction, prerequisites and acceptance scenarios. Each research record has a specific design decision: 325 Include, 224 Adapt, 138 Gate, 19 Avoid. These counts are evidence decisions, not distinct features. **Export plan CSV** includes all group-to-decision links, so a record can appear under more than one group. [Read the landing ledger](design/landing.md) or [master requirements](FEATURES.md). The [source CSV](inventory.csv) includes reference URLs and version limits.
-4. **[Implementation and acceptance plan](PLAN.md)** — staged build, 49 release scenarios and proposed performance gates. [Architecture](design/architecture.md) describes PTY authority, replication, identity, failure recovery and operation semantics. [Portable profile](design/profiles.md) explains the [example dotfile](examples/keel.toml).
+**Gentrix is a multiplexer designed around the task.** A tab is a view of the work. Closing that view shouldn't stop the process, lose the conversation or make you reconstruct your layout.
 
-For example, [R79](design/feature-map.html#R79) takes a remote localhost click into a visible Services route instead of changing the meaning of Copy. [H123](design/feature-map.html#H123) rejects implicitly staging the entire repository from one selected diff. [K04](design/feature-map.html#K04) separates profile equality from permission to launch. The plan is a design target, not an implementation claim.
+> **Today: an interactive design lab and a product specification.** The lab runs locally in your browser. It doesn't start shells, connect to machines or send prompts to models. The persistence and orchestration described above are design goals.
 
-To update the offline map, edit `design/landing.md` or the corresponding `design/decisions/*.json`, then run `python3 lab/build_map.py`. `python3 lab/build_map.py --check` verifies coverage, dependency order, scenario IDs and generated data freshness.
+## Try the design lab
+
+[Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/studio.html`** in your browser. Keep the folder together. No install, build or account required.
+
+Or serve it locally:
+
+```sh
+git clone https://github.com/shahzadlone/gentrix.git
+cd gentrix
+python3 -m http.server 8080 --bind 127.0.0.1 --directory design
+```
+
+Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The shortcuts below use this local server. If you opened the ZIP directly, open the matching file in `design/` instead.
+
+| Start here | Try this |
+| :--- | :--- |
+| [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
+| [One prompt, four harnesses](http://localhost:8080/delegates.html) | Press `Enter` once, then **Tile open tabs**. Write a finding in any child and watch it return to the parent. The lab reads the bullet list; you supply the reports. |
+| [Guided review](http://localhost:8080/presentation.html) | Start **Play tour**, interrupt with **Discuss**, take notes and return to the original thread. Voice depends on local browser support. |
+| [Bring your shortcuts](http://localhost:8080/bindings.html) | Preview a tmux, Rex, T3, Orca or Herdr mapping. Review conflicts and export a [TOML profile](design/profiles.md). Imported commands never run. |
+| [Appearance](http://localhost:8080/themes.html) | Hover to preview a palette. Switch themes without resetting the background. Choose **Panels → Still** to turn off motion. |
+| [Visual handbook](http://localhost:8080/handbook.html) | Follow illustrated walkthroughs, or press `F1` on a control in the workspace for its guide. |
+
+**Start small.** `Alt T` opens a new tab. `Alt Shift` + an arrow chooses where to split before you pick a tool. `Alt O` searches open tabs by name or ID. Reloading clears study tabs and notes; appearance can persist in browser storage.
+
+## Inside Gentrix
+
+- **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
+- **[Master requirements](FEATURES.md)** — 83 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
+- **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.
+- **[Implementation plan](PLAN.md)** — eight stages, 49 acceptance scenarios and proposed performance gates.
+- **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
+
+## Weave
+
+The three strokes of the Gentrix **G** double as a motion system. The workspace mark rests after entry. Tool tabs keep their own identities.
+
+| Stitch · opening | Signal · activity | Orbit · waiting |
+| :---: | :---: | :---: |
+| <img src="design/marks/stitch.svg" width="76" alt="Three strokes draw the G"> | <img src="design/marks/signal.svg" width="76" alt="A pulse follows the strokes"> | <img src="design/marks/orbit.svg" width="76" alt="Two arcs orbit the G"> |
+| [SVG](design/marks/stitch.svg) · [GIF](design/marks/stitch.gif) | [SVG](design/marks/signal.svg) · [GIF](design/marks/signal.gif) | [SVG](design/marks/orbit.svg) · [GIF](design/marks/orbit.gif) |
+
+[Motion kit](http://localhost:8080/marks.html) · [Weave SVG](design/marks/weave.svg) · [512 px icon](design/marks/weave.png) · [Static banner](design/marks/gentrix.png)
 
 ## Research ledger
+
+The [interactive feature map](http://localhost:8080/feature-map.html) connects **706 evidence records** to design decisions: 325 Include, 224 Adapt, 138 Gate and 19 Avoid. These are not counts of shipped features. Each [inventory row](inventory.csv) links back to its source. An exported plan may list the same record under multiple workflows.
+
+<details>
+<summary>Sources, video coverage and limits</summary>
 
 | Evidence | Numbered feature / constraint records | YouTube reviews | What to read first |
 |---|---:|---:|---|
@@ -39,11 +82,14 @@ To update the offline map, edit `design/landing.md` or the corresponding `design
 
 **Method and limits.** The 52 distinct reviewed videos were examined through time-distributed decoded frames and available captions/transcripts, chapters and selected detail frames. Not 52 uninterrupted audiovisual watches. OV08, OV10 and HV15 lacked usable captions. RV14 is a separate inaccessible livestream, not counted. [Rex RV01–RV06](research/rex.md#video-evidence) are six Mitchell Hashimoto uploads, including the earlier Superlogical name; RV07 is an interview featuring him, not a seventh upload by him. Each dossier has video IDs, evidence levels, links and observations. Public docs, changelogs, releases, published protocols and available code anchor the claims. No commercial product was installed or independently benchmarked here. Source revisions can be ahead of releases; comparisons can lag current features. This is a broad, dated inventory, not proof that every undocumented option or future behavior has been discovered.
 
-## The Source decision
+</details>
 
-[Source stack review](research/source.md) covers the existing Bay plan, Session Map, Gents, DefraDB.rs, Regolith, PINC, Vera, Orbis, Backbone, Lens, Afterburner and related projects. Keep a small Rust node and versioned operations like Gents. Defra owns durable catalog documents, **not** terminal byte transport or distributed keyboard ownership. Bay owns isolation and transfers, Gents owns its agent lifecycle. Portable profiles describe intent, not credentials or host trust. Do not bundle Afterburner without resolving the license for the intended distribution.
+<details>
+<summary>Rebuild the map, render the artwork and run the small experiments</summary>
 
-## Reproduce the small experiments
+Edit `design/landing.md` or `design/decisions/*.json`, then run `python3 lab/build_map.py`. The `--check` option verifies coverage, dependency order, scenario IDs and freshness. To regenerate the artwork from Weave and the bundled fonts, install `rsvg-convert` and run `uv run lab/weave.py`.
+
+The original research and [example profile](examples/keel.toml) use the working name Keel.
 
 ```sh
 python3 lab/probes.py
@@ -51,3 +97,5 @@ python3 lab/interleavings.py
 ```
 
 Six checks cover actual Linux PTY descriptor lifetime, Git worktree file/registry behavior, loopback port collision and profile comparison/validation. The finite model covers 12 competing decision orderings and 1,024 snapshot cut/chunk split pairs. The ID-only model accepted conflicting or stale effects in all 12 cases; the serialized revision check admitted none of those invalid outcomes. The replay model preserved the original bytes and refused a gap. These are bounded design results, not measurements of a production terminal, real peer consensus or two physical machines. See [experiment limits](PLAN.md#experiments-supplied-in-this-project).
+
+</details>

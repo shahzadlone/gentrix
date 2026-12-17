@@ -75,7 +75,7 @@ h1 span { color: var(--green); }
 .switch label:hover span, .switch button:enabled:hover { color: #fff; }
 .switch :checked + span, .switch [aria-pressed=true] { color: white; background: #303030; }
 #total { color: var(--bright); font: 13px/1 var(--mono); }
-#board {
+#loops, #board {
   --card: #141414;
   --line: #303030;
   --muted: #bcbcbc;
@@ -123,6 +123,22 @@ article img { display: block; filter: var(--ink, none); }
 .signature { gap: 9px; font: 400 25px/1 var(--display); letter-spacing: -.03em; }
 .sizes { gap: clamp(9px, 1.2vw, 17px); }
 .sizes span { display: grid; grid-template-rows: 32px auto; gap: 3px; place-items: center; color: var(--muted); font: 11px var(--mono); }
+.kit-title, .exports { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.kit-title { justify-content: space-between; margin-bottom: 22px; }
+.kit-title h1 { margin: 0; }
+#banner { width: 100%; height: auto; display: block; border-radius: 18px; border: 1px solid #203027; }
+.exports { margin: 12px 0 26px; }
+.exports a, #motion { font: 13px var(--mono); color: #e1e7e2; border: 1px solid #333; padding: 9px 12px; }
+.exports a::after { content: '↓'; color: var(--bright); }
+.exports a:hover, #motion:hover { border-color: var(--green); color: var(--bright); }
+#loops { margin-bottom: 16px; }
+#loops article { background: radial-gradient(ellipse at center, #0c2016, #101010 68%); }
+#loops img { margin: 26px auto; }
+#loops .exports { margin-bottom: 0; }
+#loops a { flex: 1; }
+#archive { border-top: 1px solid #343434; margin-top: 30px; padding: 18px 0; }
+#archive summary { cursor: pointer; font: 22px var(--display); margin-bottom: 12px; }
+#archive .intro a { color: var(--bright); }
 @media (max-width: 640px) {
   header { padding: 12px 0 22px; }
   .controls { padding: 10px 0; gap: 6px; }

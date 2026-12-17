@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gentrix · G studies</title>
+  <title>Gentrix · Weave motion kit</title>
+  <link rel="icon" href="marks/weave.svg">
   <link rel="stylesheet" href="brand.css">
   <link rel="stylesheet" href="marks.css">
 </head>
@@ -22,12 +23,27 @@
   </svg>
   <header>
     <a href="studio.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Design lab</a>
-    <a href="marks/sheet.svg" download="gentrix-g-studies.svg"><svg aria-hidden="true"><use href="#download"/></svg>Download sheet</a>
+    <a href="marks/weave.svg" download="gentrix-weave.svg"><svg aria-hidden="true"><use href="#download"/></svg>Weave SVG</a>
   </header>
   <main>
-    <h1>Gentrix <span>symbol studies</span></h1>
-    <p class="intro">Three takes on the G, drawn on a 14 × 8 grid and inspired by the Source product symbols.</p>
-    <p class="intro">Use <svg aria-label="the bookmark" role="img"><use href="#bookmark"/></svg> to shortlist studies in this link. The studio stays unchanged.</p>
+    <section id="kit">
+      <div class="kit-title">
+        <h1>Weave <span>motion kit</span></h1>
+        <button id="motion" type="button">Pause motion</button>
+      </div>
+      <img id="banner" data-still="marks/gentrix.png" data-motion="marks/gentrix.gif" alt="Gentrix in the Matrix" width="1280" height="338">
+      <div class="exports">
+        <a href="marks/gentrix.gif" download>Banner GIF</a>
+        <a href="marks/gentrix.png" download>Banner PNG</a>
+        <a href="marks/weave.png" download>Icon · 512 PNG</a>
+      </div>
+      <div id="loops"></div>
+      <p class="intro">Use SVG in the app for crisp edges and reduced motion. Use GIF where animated SVG isn't supported. Pair loading marks with a status in words.</p>
+    </section>
+    <details id="archive">
+    <summary>Original symbol studies</summary>
+    <p class="intro">01 Weave is the Gentrix mark. Fold and Riser are earlier studies on the same 14 × 8 grid.</p>
+    <p class="intro">Use <svg aria-label="the bookmark" role="img"><use href="#bookmark"/></svg> to save a comparison in this link. <a href="marks/sheet.svg" download="gentrix-g-studies.svg">Download sheet</a></p>
     <div class="controls">
       <div class="switch" role="group" aria-label="Proof settings">
         <label><input type="radio" name="proof" value="source" checked><span>Source</span></label>
@@ -41,6 +57,7 @@
       </div>
     </div>
     <section id="board" aria-label="Logo studies"></section>
+    </details>
   </main>
 
   <template id="study">
@@ -66,6 +83,37 @@
     </article>
   </template>
   <script>
+    const loops = [
+      ['Stitch', 'Opening a workspace', '2.8'],
+      ['Signal', 'Activity in a session', '2.0'],
+      ['Orbit', 'Waiting for a connection', '1.6'],
+    ];
+    document.querySelector('#loops').innerHTML = loops.map(([name, use, seconds]) => {
+      const slug = name.toLowerCase();
+      return `<article>
+        <div class="heading"><h2>${name}</h2><span class="number">${seconds} s</span></div>
+        <p class="note">${use}</p>
+        <img width="112" height="112" alt="" data-still="marks/weave.svg" data-motion="marks/${slug}.svg">
+        <div class="exports">
+          <a href="marks/${slug}.svg" download aria-label="Download ${name} SVG">SVG</a>
+          <a href="marks/${slug}.gif" download aria-label="Download ${name} GIF">GIF</a>
+        </div>
+      </article>`;
+    }).join('');
+    const motion = document.querySelector('#motion');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const previews = document.querySelectorAll('#kit [data-motion]');
+    function play(on) {
+      for (const image of previews) {
+        const src = image.dataset.motion;
+        image.src = on ? (reduced.matches ? src.replace(/\.svg$/, '.gif') : src) : image.dataset.still;
+      }
+      motion.textContent = on ? 'Stop motion' : 'Play motion';
+      motion.onclick = () => play(!on);
+    }
+    reduced.onchange = () => play(!reduced.matches);
+    play(!reduced.matches);
+
     const studies = [
       ['Weave', 'Three parallel strokes curl into an inner G.'],
       ['Fold', 'A folded lower edge forms the crossbar.'],
@@ -77,6 +125,7 @@
     const compare = document.querySelector('#compare');
     const total = document.querySelector('#total');
     const initial = location.hash.slice(1).split(',');
+    if (location.hash) document.querySelector('#archive').open = true;
     const cards = studies.map(([name, note], index) => {
       const slug = name.toLowerCase();
       const number = String(index + 1).padStart(2, '0');
