@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gentrix · G studies</title>
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="marks.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="download" viewBox="0 0 24 24">
+      <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+    </symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24">
+      <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5-7 5Z"/>
+    </symbol>
+    <pattern id="lattice" patternUnits="userSpaceOnUse" width="14" height="8" x="6" y="-3">
+      <path d="M0 0 14 8M0 8 14 0M0 4 7 0 14 4 7 8ZM7 0V8" fill="none" stroke="currentColor" stroke-width=".25"/>
+      <circle cx="7" cy="4" r=".7" fill="currentColor" stroke="none"/>
+    </pattern>
+  </svg>
+  <header>
+    <a href="studio.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Design lab</a>
+    <a href="marks/sheet.svg" download="gentrix-g-studies.svg"><svg aria-hidden="true"><use href="#download"/></svg>Download sheet</a>
+  </header>
+  <main>
+    <h1>Gentrix <span>symbol studies</span></h1>
+    <p class="intro">Three takes on the G, drawn on a 14 × 8 grid and inspired by the Source product symbols.</p>
+    <p class="intro">Use <svg aria-label="the bookmark" role="img"><use href="#bookmark"/></svg> to shortlist studies in this link. The studio stays unchanged.</p>
+    <div class="controls">
+      <div class="switch" role="group" aria-label="Proof settings">
+        <label><input type="radio" name="proof" value="source" checked><span>Source</span></label>
+        <label><input type="radio" name="proof" value="dark"><span>Dark</span></label>
+        <label><input type="radio" name="proof" value="light"><span>Light</span></label>
+        <label><input type="checkbox" id="grid"><span>Grid</span></label>
+      </div>
+      <div class="switch" role="group" aria-label="Marks to show">
+        <button id="all" aria-pressed="true">All three</button>
+        <button id="compare" aria-pressed="false" disabled>Compare <span id="total" aria-live="polite">0</span></button>
+      </div>
+    </div>
+    <section id="board" aria-label="Logo studies"></section>
+  </main>
+
+  <template id="study">
+    <article>
+      <div class="heading">
+        <h2><span class="number"></span> <span class="name"></span></h2>
+        <a class="download"><svg aria-hidden="true"><use href="#download"/></svg>SVG</a>
+        <button class="pin"><svg aria-hidden="true"><use href="#bookmark"/></svg></button>
+      </div>
+      <p class="note"></p>
+      <div class="stage">
+        <svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="url(#lattice)" stroke="none"/></svg>
+        <img alt="" width="192" height="192">
+      </div>
+      <div class="tests">
+        <div class="signature"><img alt="" width="30" height="30">Gentrix</div>
+        <div class="sizes" aria-label="Icon sizes in pixels">
+          <span><img alt="" width="16" height="16">16</span>
+          <span><img alt="" width="24" height="24">24</span>
+          <span><img alt="" width="32" height="32">32</span>
+        </div>
+      </div>
+    </article>
+  </template>
+  <script>
+    const studies = [
+      ['Weave', 'Three parallel strokes curl into an inner G.'],
+      ['Fold', 'A folded lower edge forms the crossbar.'],
+      ['Riser', 'Two open corners flank a central step.']
+    ];
+    const board = document.querySelector('#board');
+    const template = document.querySelector('#study');
+    const all = document.querySelector('#all');
+    const compare = document.querySelector('#compare');
+    const total = document.querySelector('#total');
+    const initial = location.hash.slice(1).split(',');
+    const cards = studies.map(([name, note], index) => {
+      const slug = name.toLowerCase();
+      const number = String(index + 1).padStart(2, '0');
+      const card = template.content.firstElementChild.cloneNode(true);
+      card.querySelector('.number').textContent = number;
+      card.querySelector('.name').textContent = name;
+      card.querySelector('.note').textContent = note;
+      card.querySelector('.stage img').alt = `Gentrix ${name} symbol`;
+      const download = card.querySelector('.download');
+      download.href = `marks/${slug}.svg`;
+      download.download = `gentrix-${number}-${slug}.svg`;
+      download.title = `Download ${name} in Source green`;
+      download.setAttribute('aria-label', download.title + ' (SVG)');
+      for (const image of card.querySelectorAll('img')) image.src = download.href;
+      const pin = card.querySelector('.pin');
+      pin.setAttribute('aria-label', `Shortlist ${number} ${name}`);
+      pin.setAttribute('aria-pressed', initial.includes(slug));
+      pin.addEventListener('click', () => {
+        pin.setAttribute('aria-pressed', !pinned(pin));
+        const selected = show(compare.getAttribute('aria-pressed') === 'true');
+        location.replace('#' + (selected.map(item => item.slug).join(',') || 'all'));
+        if (card.hidden) {
+          const next = selected.find(item => item.index > index) || selected.at(-1);
+          next.pin.focus();
+        }
+      });
+      board.append(card);
+      return { card, pin, name, slug, index };
+    });
+
+    function pinned(pin) {
+      return pin.getAttribute('aria-pressed') === 'true';
+    }
+
+    function show(shortlist) {
+      const selected = cards.filter(item => pinned(item.pin));
+      const count = selected.length;
+      const comparing = shortlist && count > 0;
+      all.setAttribute('aria-pressed', !comparing);
+      compare.setAttribute('aria-pressed', comparing);
+      compare.disabled = !count;
+      total.textContent = count;
+      board.dataset.count = comparing ? count : cards.length;
+      for (const { card, pin, name } of cards) {
+        card.hidden = comparing && !pinned(pin);
+        pin.title = pinned(pin) ? `Remove ${name} from shortlist` : `Shortlist ${name}`;
+      }
+      return selected;
+    }
+
+    all.addEventListener('click', () => show(false));
+    compare.addEventListener('click', () => {
+      show(true);
+      board.scrollIntoView({ block: 'nearest' });
+    });
+    show(false);
+  </script>
+</body>
+</html>

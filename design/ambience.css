@@ -1,0 +1,50 @@
+/* One continuous field behind the UI, never a wash over text or preview pixels. */
+#ambience {
+  position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%;
+  pointer-events: none; user-select: none; opacity: calc(.19 * var(--scene-intensity));
+}
+[data-shade='light'] #ambience { opacity: calc(.14 * var(--scene-intensity)); }
+:root[data-ambience] #app {
+  background-color: transparent;
+  --pane-tint: color-mix(in srgb, var(--panel) 56%, transparent);
+}
+:root[data-ambience][data-finish='Glass'] #app {
+  --pane-tint: color-mix(in srgb, var(--panel) 70%, transparent);
+}
+:root[data-ambience] #app :is(main, #tiles) { background-color: transparent; }
+:root[data-ambience] #app #tiles :is(.work-pane, .term-pane) { background: var(--pane-tint); }
+:root[data-ambience] #app #tiles .term-pane .terminal { background: color-mix(in srgb, var(--base) 25%, transparent); }
+:root[data-ambience] #app #tiles .preview-pane { background: var(--panel); }
+:root[data-ambience][data-look='Grid'] #app #tiles .pane { border-color: var(--line); }
+@media (min-width: 901px) {
+  :root[data-ambience] #app #rail { background: transparent; }
+}
+
+/* Larger, higher-contrast prints make the options legible even on a phone. */
+#looks #sceneMotion { margin: 6px 0 12px; font-size: 12px; }
+.scene-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 0 2px 9px; }
+.scene-controls label { min-width: 0; color: var(--ink); font-weight: 550; }
+.scene-controls output { font: 12px var(--mono); color: var(--sub); }
+.scene-controls input { display: block; padding: 0; margin: 0; height: 32px; cursor: pointer; accent-color: var(--accent); }
+.scene-controls input:focus-visible { outline-offset: 1px; }
+.scene-gallery canvas { opacity: calc(.5 * var(--scene-intensity)); }
+.scene-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+#looks [data-background] {
+  display: flex; flex-direction: column; min-width: 0; text-align: left; padding: 5px 5px 9px;
+  border: 1px solid var(--line); border-radius: 10px;
+}
+#looks [data-background]:hover, #looks [data-background][aria-pressed='true'] { border-color: var(--accent); }
+#looks [data-background][aria-pressed='true'] { background: var(--wash); }
+.scene-print { display: block; width: 100%; aspect-ratio: 2 / 1; border-radius: 6px; background: var(--base); overflow: hidden; }
+.scene-print canvas { display: block; width: 100%; height: 100%; }
+.scene-grid .row { align-self: stretch; gap: 4px; margin: 8px 5px 1px; color: var(--ink); }
+.scene-grid small { margin-inline: 5px; font-size: 12px; }
+.scene-grid .glyph { flex: none; margin-left: auto; color: var(--accent); }
+.scene-grid strong { min-width: 0; overflow-wrap: anywhere; }
+.scene-grid [aria-pressed='false'] .glyph { visibility: hidden; }
+@media (max-width: 380px) {
+  .scene-grid { gap: 6px; }
+  .scene-grid .row { margin-inline: 1px; font-size: 12px; gap: 2px; }
+  .scene-grid small { margin-inline: 1px; font-size: 11px; }
+  .scene-grid .glyph { width: 13px; height: 13px; }
+}

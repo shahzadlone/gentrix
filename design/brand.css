@@ -1,0 +1,21 @@
+@font-face { font-family: 'Inter'; src: url('fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Funnel Display'; src: url('fonts/funnel-display.woff2') format('woff2'); font-weight: 300 800; font-display: swap; }
+@font-face { font-family: 'CommitMono'; src: url('fonts/commit-mono.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+:root {
+  --mono: 'CommitMono', 'SFMono-Regular', 'Adwaita Mono', Consolas, monospace;
+  --display: 'Funnel Display', 'Inter', sans-serif;
+}
+.mark { width: 29px; height: 32px; flex: none; filter: brightness(0) invert(1); }
+html[data-palette='Source'] .mark { filter: none; }
+html[data-shade='light'] .mark { filter: brightness(0); }
+.brand { font: 400 26px/1 var(--display); letter-spacing: -.03em; gap: 10px; }
+.dialog-title h2, h1, h2, #guide h3 { font-family: var(--display); font-weight: 400; letter-spacing: -.03em; }
+.dialog-title h2 { font-size: 24px; line-height: 1.08; }
+[data-look='Prism'] #app #crumb strong { font: 400 clamp(16px, 1.5vw, 22px)/1.15 var(--display); letter-spacing: -.03em; }
+[data-look='Prism'] .flow h2 { font: 400 24px/1.1 var(--display); letter-spacing: -.03em; }
+#looks .identity-sample, #looks .type-sample { font-weight: 400; letter-spacing: -.03em; }
+#article .guide-hero h1, .display-title {
+  font: 400 clamp(34px, 4.2vw, 60px)/.94 var(--display);
+  color: var(--ink); letter-spacing: -.03em;
+}
+.display-title span, .guide-hero h1 span { color: var(--accent); }

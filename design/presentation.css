@@ -1,0 +1,78 @@
+#presentation {
+  width: min(1340px, 96vw); height: min(910px, 94dvh); max-width: 100%; max-height: 100dvh;
+  margin: auto; padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+}
+#presentation[open] { display: flex; flex-direction: column; }
+#presentation::backdrop { background: rgb(0 0 0 / 64%); }
+.review-head { padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.review-head strong { color: var(--ink); font: 400 21px var(--display); letter-spacing: -.03em; white-space: nowrap; }
+.review-head .glyph, .review-byline .glyph { color: var(--accent); }
+#presentation .btn { padding: 8px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+#presentation .btn:not(.primary) { border: 1px solid var(--line); color: var(--ink); }
+#presentation .btn:not(.primary):hover { background: var(--wash); border-color: var(--accent); }
+#presentation .btn:disabled { opacity: .45; }
+.review-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(335px, 36%) 1fr; }
+.review-chat { overflow: auto; padding: clamp(18px, 2.5vw, 36px); display: flex; flex-direction: column; gap: 14px; }
+.review-chat > * { flex: none; }
+.review-byline, #reviewReceipt, #voiceState, .review-hint, .stage-caption { font-size: 12px; color: var(--sub); line-height: 1.5; }
+#tourState { color: var(--accent); }
+#presentation h2 { margin: 10px 0 14px; color: var(--ink); font: 400 clamp(30px, 3vw, 46px)/1.04 var(--display); letter-spacing: -.035em; }
+#presentation p { margin: 0; }
+#script { font-size: 15px; line-height: 1.65; }
+.review-controls { flex-wrap: wrap; gap: 5px; }
+#presentation [data-review=play] { color: var(--accent); background: var(--wash); }
+#presentation [data-review=play]:before { content: '▶'; font-size: 10px; margin-right: 7px; }
+.review-composer { margin-top: auto; }
+.review-composer label { font: 400 19px var(--display); letter-spacing: -.025em; }
+#presentation textarea { display: block; width: 100%; resize: vertical; margin-block: 9px; background: var(--base); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; font: 14px/1.5 var(--sans); padding: 12px; }
+#voiceState { display: block; margin-top: 9px; }
+#reviewReceipt { max-height: 78px; overflow: auto; overflow-wrap: anywhere; }
+.review-stage { min-width: 0; min-height: 0; margin: 12px 12px 12px 0; background: var(--base); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.stage-bar, .stage-caption { padding: 10px 14px; flex-shrink: 0; }
+.stage-bar { border-bottom: 1px solid var(--line); }
+.stage-bar select { width: auto; min-width: 0; font: 500 13px var(--sans); background: var(--panel); color: var(--ink); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.stage-caption { border-top: 1px solid var(--line); }
+#reviewBrowser { width: 100%; min-height: 0; flex: 1; border: 0; }
+#reviewSummary { width: min(100%, 680px); margin: auto; padding: 24px; overflow: auto; }
+#reviewSummary .row { flex-wrap: wrap; }
+#reviewSummary label { color: var(--sub); line-height: 1.6; }
+#presentation #minutes { margin: 20px 0; min-height: 150px; }
+@keyframes show-demo { from { opacity: 0; transform: translateX(18px); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion=Expressive] .review-stage { animation: show-demo .24s ease-out; }
+}
+@media (max-width: 740px) {
+  #presentation { width: 100%; height: 100dvh; border-radius: 0; border: 0; }
+  .review-head { padding: 8px 12px; }
+  .review-head .clip { display: none; }
+  .review-head strong { font-size: 18px; }
+  .review-body { grid-template-columns: minmax(0,1fr); grid-template-rows: 53% 47%; }
+  .review-stage { grid-row: 1; margin: 0; border-radius: 0; border-inline: none; }
+  .review-chat { padding: 12px 15px; gap: 9px; }
+  #presentation h2 { font-size: 25px; margin-block: 4px; }
+  #script { font-size: 13px; line-height: 1.5; }
+  .stage-bar, .stage-caption { padding: 5px 10px; gap: 5px; }
+  #presentation .btn { padding: 7px 9px; font-size: 12px; }
+  .review-controls { order: -1; position: sticky; top: -12px; padding-block: 5px; background: var(--panel); }
+  #presentation textarea { font-size: 16px; }
+}
+/* A presentation uses the real interactive settings and tools, without another lab toolbar. */
+.presenting #modal:has(#looks), .presenting #modal:has(#tabMenu) {
+  margin: 0; height: 100dvh; max-height: 100dvh; width: 100%; max-width: 100%; padding: clamp(10px, 3vw, 32px); border: 0; border-radius: 0;
+}
+.presenting #modal:has(#looks) #dialogContent { height: 100%; }
+.presenting #modal:has(#looks) .dialog-title, .presenting #looks :is(.tabs,.gallery-foot),
+.presenting #looks a[target], .presenting #workspaceSetup > button, .presenting #workspaceSetup > p:last-of-type,
+.presenting [data-act=present], .presenting #bar .tools, .presenting #app footer, .presenting #lab { display: none; }
+.presenting #looks .gallery-body { padding: 3px; }
+.presenting #looks .gallery-body > h3:first-child { margin-top: 0; }
+.presenting .identity-sample { padding-block: clamp(14px, 3vw, 32px); }
+.presenting .identity-sample .mark { width: clamp(50px, 12vw, 88px); height: auto; }
+.presenting #looks [data-index='6'] img { width: clamp(32px, 10vw, 66px); height: auto; aspect-ratio: 40/44; }
+.presenting #looks .paint-grid { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.presenting #looks .paint-grid .mini { height: 60px; }
+@media (max-height: 540px) {
+  .presenting #looks { overflow-y: auto; }
+  .presenting #looks > * { flex: none; }
+  .presenting #looks .gallery-body { overflow: visible; }
+}

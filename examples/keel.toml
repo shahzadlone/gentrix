@@ -1,0 +1,58 @@
+# Portable, declarative design specimen. No paths, credentials or executable hooks.
+schema = 1
+preset = "daily-1"
+
+[appearance]
+theme = "soundings-dark-1"
+font = "bundled-mono-1"
+size = 14
+density = "comfortable"
+motion = "system"
+
+[navigation]
+group_by = ["project", "host"]
+sort = "manual"
+pinned = ["atlas", "beacon"]
+show_empty = false
+
+[attention]
+notify = ["approval", "question", "failure"]
+coalesce_ms = 800
+quiet_hours = "22:00-07:00"
+
+[bindings]
+"primary+k" = "palette"
+"primary+shift+n" = "attention.next"
+"leader z" = "pane.zoom"
+"leader r" = "review.open"
+"leader leader" = "leader.send"
+
+[layout.build]
+axis = "columns"
+weights = [62, 38]
+panes = ["work", "terminal"]
+compact = "tabs"
+
+[layout.inspect]
+axis = "rows"
+weights = [70, 30]
+panes = ["changes", "terminal"]
+compact = "tabs"
+
+[[route]]
+id = "atlas"
+label = "Atlas"
+place = "studio"
+workspace = "atlas-checkout"
+entry = "gents"
+layout = "build"
+tags = ["current", "team"]
+
+[[route]]
+id = "beacon"
+label = "Beacon"
+place = "lab"
+workspace = "beacon-draft"
+entry = "omp"
+layout = "inspect"
+tags = ["team"]

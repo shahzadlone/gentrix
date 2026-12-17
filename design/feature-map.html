@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gentrix · Feature map</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="brand.css" />
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      .top {
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--line);
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+      .top a {
+        color: var(--accent);
+        font-weight: 580;
+      }
+      .top h1 {
+        font-size: 17px;
+        letter-spacing: -0.5px;
+        color: var(--ink);
+      }
+      .top small {
+        margin-left: auto;
+      }
+      .top .btn {
+        white-space: nowrap;
+      }
+      .filters {
+        display: grid;
+        grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(125px, 1fr));
+        gap: 9px;
+        padding: 13px 24px;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+      }
+      .filters > * {
+        background: var(--panel);
+        padding: 9px 11px;
+      }
+      .body {
+        flex: 1;
+        display: grid;
+        grid-template-columns: clamp(270px, 26vw, 390px) minmax(0, 1fr);
+        min-height: 0;
+      }
+      .index {
+        padding: 16px 12px;
+        overflow: auto;
+      }
+      .index h3 {
+        font-size: 12px;
+        color: var(--sub);
+        font-weight: 550;
+        padding: 14px 10px 7px;
+      }
+      .index .choice {
+        padding: 9px 10px;
+        font-size: 13px;
+        gap: 9px;
+      }
+      .index .choice code,
+      .link code {
+        color: var(--accent);
+        font-size: 11px;
+      }
+      .index .choice .end {
+        color: var(--sub);
+        font-size: 11px;
+      }
+      .index .choice.current {
+        color: var(--ink);
+      }
+      #summary {
+        font-size: 12px;
+        padding: 0 10px 7px;
+        color: var(--sub);
+      }
+      article {
+        background: var(--panel);
+        border-left: 1px solid var(--line);
+        overflow: auto;
+      }
+      .inner {
+        max-width: 940px;
+        margin: auto;
+        padding: clamp(20px, 3.7vw, 58px);
+      }
+      h2 {
+        font-size: clamp(25px, 3vw, 38px);
+        letter-spacing: -1px;
+        color: var(--ink);
+        line-height: 1.18;
+        margin: 13px 0 18px;
+      }
+      h3 {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink);
+        line-height: 1.5;
+      }
+      p {
+        margin: 9px 0 16px;
+        line-height: 1.7;
+      }
+      .id {
+        font: 12px var(--mono);
+        color: var(--accent);
+      }
+      .eyebrow {
+        flex-wrap: wrap;
+      }
+      .lead {
+        font-size: 16px;
+        color: var(--ink);
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 112px 1fr;
+        gap: 9px 12px;
+        align-items: baseline;
+        font-size: 13px;
+        margin: 20px 0 24px;
+      }
+      .kv > dt {
+        color: var(--sub);
+      }
+      dd {
+        margin: 0;
+      }
+      .link {
+        display: inline-block;
+        background: #ffffff08;
+        border-radius: 5px;
+        padding: 3px 7px;
+        margin: 0 5px 4px 0;
+        font-size: 12px;
+      }
+      .link:hover {
+        background: var(--wash);
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding: 12px 0;
+        font-size: 13px;
+      }
+      summary {
+        color: var(--ink);
+        font-weight: 540;
+      }
+      details p:last-child {
+        margin-bottom: 2px;
+      }
+      .record {
+        padding: 18px 0;
+        border-top: 1px solid var(--line);
+        scroll-margin-top: 12px;
+      }
+      .record:target {
+        border-color: var(--accent);
+        background: var(--wash);
+        padding: 16px;
+        border-radius: 10px;
+      }
+      .record p {
+        margin-bottom: 8px;
+      }
+      .record h3 a:hover {
+        text-decoration: underline;
+      }
+      .record .row {
+        flex-wrap: wrap;
+      }
+      .record .trail {
+        font-size: 13px;
+        color: var(--accent);
+        display: block;
+        margin: 7px 0;
+      }
+      .record span.badge {
+        margin-left: auto;
+      }
+      .record .small {
+        font-size: 11px;
+      }
+      .Include {
+        color: var(--green);
+      }
+      .Adapt {
+        color: var(--blue);
+      }
+      .Avoid {
+        color: var(--red);
+      }
+      .Gate {
+        color: var(--amber);
+      }
+      .small a,
+      a.small {
+        color: var(--accent);
+      }
+      .count-label {
+        margin: 28px 0 15px;
+      }
+      .mobile-index {
+        display: none;
+      }
+      .legend {
+        padding: 12px 14px;
+        background: var(--top);
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .case {
+        padding: 10px 0;
+      }
+      .case strong {
+        display: block;
+        font-weight: 550;
+        color: var(--ink);
+      }
+      .case p {
+        margin: 3px 0 6px;
+      }
+      .case code {
+        color: var(--accent);
+      }
+      @media (max-width: 760px) {
+        .top {
+          padding: 10px 13px;
+          gap: 9px;
+          font-size: 13px;
+        }
+        .top h1 {
+          font-size: 15px;
+        }
+        .top small {
+          display: none;
+        }
+        .top .btn {
+          margin-left: auto;
+        }
+        .filters {
+          grid-template-columns: 1fr 1fr;
+          padding: 8px 12px;
+          gap: 5px;
+        }
+        .filters > * {
+          padding: 8px;
+          font-size: 12px;
+        }
+        .body {
+          display: flex;
+          flex-direction: column;
+        }
+        .mobile-index {
+          display: flex;
+          width: 100%;
+          padding: 9px 15px;
+          justify-content: space-between;
+        }
+        .index {
+          display: none;
+        }
+        .browse .index {
+          display: block;
+        }
+        .browse article {
+          display: none;
+        }
+        article {
+          border: 0;
+        }
+        .inner {
+          padding: 20px 16px;
+        }
+        .kv {
+          display: block;
+        }
+        .kv dt {
+          margin-top: 10px;
+        }
+        .lead {
+          font-size: 14px;
+        }
+        .record h3 {
+          font-size: 14px;
+        }
+        .record .row {
+          gap: 6px;
+        }
+        .record span.badge {
+          margin-left: 0;
+        }
+      }
+    </style>
+    <script defer src="feature-data.js"></script>
+    <script defer src="feature-map.js"></script>
+  </head>
+  <body>
+    <header class="row top">
+      <a href="studio.html">← Gentrix</a>
+      <h1>Feature map</h1>
+      <small>Product plan · not a list of shipped features</small>
+      <button id="export" class="btn">Export plan CSV</button>
+    </header>
+    <div class="filters">
+      <input
+        type="search"
+        id="q"
+        aria-label="Search features, IDs and surfaces"
+        placeholder="Search features, IDs, or UI paths…"
+      />
+      <select id="stage" aria-label="Delivery stage">
+        <option value="">All stages</option>
+      </select>
+      <select id="source" aria-label="Inspiration">
+        <option value="">All sources</option>
+        <option value="t3">T3 Code</option>
+        <option value="orca">Orca</option>
+        <option value="herdr">Herdr</option>
+        <option value="rex">Rex</option>
+        <option value="gentrix">Gentrix originals</option>
+      </select>
+      <select id="decision" aria-label="Design decision">
+        <option value="">All decisions</option>
+        <option>Include</option>
+        <option>Adapt</option>
+        <option>Gate</option>
+        <option>Avoid</option>
+      </select>
+    </div>
+    <div class="body" id="body">
+      <button class="mobile-index row" id="browse"></button>
+      <nav class="index" aria-label="Feature groups">
+        <div id="summary" role="status"></div>
+        <div id="index"></div>
+      </nav>
+      <article id="detail" aria-label="Feature design"></article>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,204 @@
+/* The toolbar belongs to the design lab, not the proposed desktop app. */
+#lab { padding-block: 7px; gap: 9px; font-size: 12px; }
+#lab .lab-label { align-items: center; gap: 8px; font: 500 16px var(--display); color: var(--ink); }
+#lab .mark { width: 20px; height: 23px; }
+#lab :is(#tune,#logos,#scenes,.guide-launch) { min-height: 32px; gap: 6px; padding: 5px 8px; }
+#lab :is(#tune,#logos) { color: var(--ink); background: var(--raised); }
+#lab :is(#tune,#logos):hover { color: var(--accent); }
+#tone { color: var(--accent); }
+#scenes svg { width: 15px; }
+.guide-launch b { font: 600 12px/16px var(--sans); border: 1px solid currentColor; width: 18px; border-radius: 50%; text-align: center; }
+#modal:has(#looks) { width: min(448px, 96vw); margin: auto 12px auto auto; height: min(840px, 96dvh); max-height: 96dvh; padding: 16px; }
+#modal:has(#looks)::backdrop { background: transparent; backdrop-filter: none; }
+#modal:has(#looks) #dialogContent { height: calc(100% - 48px); }
+#looks { height: 100%; display: flex; flex-direction: column; }
+#looks .gallery-body { overflow: auto; min-height: 0; flex: 1; padding: 0 5px 7px 0; }
+#looks .tabs { margin-bottom: 8px; }
+#looks .options button[aria-pressed='true'], #looks .filter-bar button[aria-pressed='true'] {
+  color: var(--ink); background: var(--panel); outline: 1px solid var(--accent); outline-offset: -1px;
+}
+#looks .options button:focus-visible { outline-width: 2px; outline-offset: 1px; }
+#looks .filter-bar { gap: 3px; margin-block: 6px 9px; flex-wrap: wrap; }
+#looks .filter-bar button { padding-inline: clamp(6px, 2vw, 11px); font-size: 12px; }
+#looks .filter-bar [data-paint] { border: 1px solid var(--line); }
+#looks .tabs .options { flex: 1; }
+#looks .tabs .options button { flex: 1 1 auto; }
+.gallery-foot { padding-top: 12px; border-top: 1px solid var(--line); }
+.gallery-foot small { flex: 1; font-size: 11px; }
+.paint-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
+#looks .paint-card { position: relative; min-width: 0; padding: 4px; border: 1px solid var(--line); font-size: 11px; color: var(--text); }
+#looks .paint-card:hover, #looks .paint-card[aria-pressed='true'] { border-color: var(--accent); }
+.paint-card .mini { background: var(--bg); padding: 5px 5px 5px 26%; height: 39px; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; border-radius: 4px; position: relative; }
+.paint-card .mini::before { content: ''; position: absolute; top: 30%; left: 6%; width: 12%; height: 3px; background: var(--a); }
+.paint-card i { display: block; background: var(--fg); border-radius: 2px; }
+.paint-card .mini i::before { content: ''; display: block; margin: 4px; height: 2px; background: var(--b); width: 46%; }
+.paint-card .mini i:first-child { grid-row: span 2; }
+.paint-card .mini i:last-child::before { background: var(--a); width: 24%; }
+.paint-card .row { margin-top: 4px; gap: 4px; justify-content: center; overflow-wrap: anywhere; }
+.paint-card .row i { flex: none; width: 7px; height: 7px; background: var(--a); border-radius: 50%; }
+.paint-card .end {
+  position: absolute; top: 7px; right: 7px; display: grid; place-items: center;
+  width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--on-accent);
+}
+.paint-card .glyph { width: 12px; height: 12px; }
+.paint-card[aria-pressed='false'] .end { visibility: hidden; }
+/* Reserve a slot outside the scroller so comparing colors never moves or covers a card. */
+.tone-demo {
+  position: relative; isolation: isolate; flex: none; display: grid; grid-template-columns: 34% 1fr;
+  gap: 12px; padding: 12px; background: var(--base); border-radius: 10px; overflow: hidden;
+  color: var(--ink); font: 500 12px/1.4 var(--sans); pointer-events: none;
+  --edge: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.tone-demo canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+.tone-info, .tone-shell { min-width: 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 7px; }
+.tone-info { padding: 7px 10px; display: grid; align-content: center; gap: 6px; }
+.tone-name, .tone-info small { display: block; }
+.tone-info small { color: var(--ink); font-size: 11px; font-weight: 400; }
+.tone-swatches { display: flex; gap: 3px; }
+.tone-swatches i { flex: 1; height: 11px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--edge); }
+.tone-shell { border-color: var(--accent); display: grid; grid-template-rows: auto 1fr; }
+.tone-shell .row { padding: 5px 9px; gap: 6px; border-bottom: 1px solid var(--edge); }
+.tone-shell .glyph { width: 14px; height: 14px; }
+.tone-shell .end { color: var(--command); font: 11px var(--mono); }
+.tone-shell code { align-self: center; padding: 7px 9px; font: 12px/1.4 var(--mono); white-space: nowrap; }
+.tone-shell b { color: var(--prompt); }
+.tone-shell em { color: var(--command); font-style: normal; }
+.tone-shell i { display: inline-block; width: .55em; height: 1em; margin-left: .3em; vertical-align: -.15em; background: var(--accent); }
+#paints { position: relative; }
+#quickTone { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 12px); width: 340px; z-index: 10; box-shadow: 0 8px 30px #0004; border: 1px solid var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='Expressive'] #quickTone { animation: appear 100ms ease-out; }
+}
+@media (max-height: 560px), (max-width: 410px) {
+  .tone-demo { gap: 6px; padding: 6px; grid-template-columns: 38% 1fr; }
+  .tone-info, .tone-shell .row, .tone-shell code { padding: 4px 6px; }
+  .tone-info { gap: 4px; }
+  .tone-swatches i { height: 8px; }
+  .presenting #looks:has(#toneDemo) .gallery-body { overflow: auto; flex: 1; }
+}
+@media (max-height: 400px) {
+  #modal:has(#toneDemo) { padding-block: 6px; }
+  #modal:has(#toneDemo) .dialog-title { margin-bottom: 4px; }
+  #modal:has(#toneDemo) #dialogContent { height: calc(100% - 36px); }
+  #looks:has(#toneDemo) { overflow-y: auto; }
+  #looks:has(#toneDemo) .gallery-body { min-height: 76px; }
+  #looks:has(#toneDemo) .gallery-foot { padding-top: 4px; }
+  #looks:has(#toneDemo) .tabs { margin-bottom: 4px; }
+  .tone-info small, .tone-shell .row { display: none; }
+  .tone-shell { grid-template-rows: 1fr; }
+}
+#looks .metrics { margin-top: 13px; border-top: 1px solid var(--line); }
+#looks .metrics p { margin-bottom: 6px; }
+#looks .color-tip { font-size: 12px; margin: 0 0 10px; }
+#colors { margin: 8px 0 4px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+#colors label { display: block; color: var(--text); }
+#colors input { display: block; padding: 2px; height: 30px; color: var(--ink); background: var(--panel); border-radius: 5px; }
+#colors input[type=color] { margin: 3px 0; cursor: pointer; }
+#colors input[type=text] { font: 11px var(--mono); text-align: center; }
+#colors input[aria-invalid=true] { border-color: var(--red); }
+#colors input:focus-visible { outline-color: var(--ink); outline-offset: 0; }
+#looks details { margin-top: 6px; font-size: 12px; }
+#looks .mark-studies { margin-top: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--wash); font-weight: 600; }
+#looks .mark-studies .glyph { margin-left: auto; }
+#looks [data-index='6'] :is(img,.word-study) { display: grid; place-items: center; margin: 6px auto 9px; width: 44px; height: 48px; }
+.word-study { font: 400 27px/1 var(--display); letter-spacing: -.055em; }
+#looks button[data-index='6'] { min-width: 0; padding-inline: 2px; }
+@media (max-width: 380px) {
+  #looks button[data-index='6'] { font-size: 11px; }
+  #looks [data-index='6'] :is(img,.word-study) { width: 33px; height: 37px; }
+}
+.identity-sample { background: var(--base); border: 1px solid var(--line); margin: 12px 0; padding: 18px 12px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--ink); font: 450 clamp(32px, 10vw, 50px)/1 var(--display); letter-spacing: -.05em; }
+#looks .gallery-body > h3:first-child { margin-top: 6px; }
+.design-options { display: grid; gap: 6px; }
+#looks .design-options button { display: flex; align-items: center; gap: 12px; padding: 10px; text-align: left; border: 1px solid var(--line); }
+#looks .design-options button[aria-pressed='true'] { border-color: var(--accent); background: var(--wash); }
+.design-options strong, .design-options small { display: block; }
+.design-options strong { color: var(--ink); }
+.design-options small { margin-top: 2px; font-size: 12px; line-height: 1.4; }
+.design-options .glyph { color: var(--accent); margin-left: auto; flex: none; }
+.design-options [aria-pressed='false'] .glyph { visibility: hidden; }
+.design-sketch { display: grid; grid-template: 1fr 1fr / 1fr 1fr; flex: none; gap: 3px; width: 66px; height: 46px; }
+.design-sketch i { border-radius: 4px; background: var(--raised); border: 1px solid var(--sub); }
+.design-sketch i:first-child { grid-row: span 2; border-color: var(--accent); }
+.design-sketch i:first-child::before { content: ''; display: block; height: 2px; margin: 6px 5px; background: var(--accent); box-shadow: 0 6px var(--sub), 0 12px var(--sub); }
+[data-look='Grid'] > .design-sketch { gap: 1px; }
+[data-look='Grid'] > .design-sketch i { border-radius: 0; }
+[data-look='Grid'] > .design-sketch i:first-child { grid-row: auto; }
+[data-look='Grid'] > .design-sketch i:nth-child(2) { grid-column: 2; grid-row: 1 / 3; }
+[data-look='Folio'] > .design-sketch { grid-template-columns: 2fr 1fr; gap: 0; }
+[data-look='Folio'] > .design-sketch i { border-width: 0 0 1px; border-radius: 0; background: transparent; }
+.identity-sample .mark { width: 55px; height: 61px; }
+.type-sample { font: 400 28px var(--display); letter-spacing: -.04em; }
+[data-look='Prism'] .pane { border-radius: 12px; }
+[data-look='Prism'] .btn { border-radius: 8px; }
+[data-look='Prism'] .pane-title { padding-left: 11px; }
+[data-look='Prism'] .compose { border-radius: 12px; }
+[data-look='Prism'] .task[aria-current='true'] { border-radius: 8px; }
+[data-look='Prism'] #tree { padding-left: 2px; }
+[data-look='Prism'] .group-title { font-size: 13px; }
+[data-look='Prism'] .task { padding-left: 12px; }
+[data-look='Prism'] .request h3 { font-size: 13.5px; }
+[data-look='Prism'] .avatar { background: var(--raised); color: var(--text); border: 1px solid var(--line); }
+[data-look='Prism'] .avatar.agent { background: var(--accent); color: var(--on-accent); border: none; }
+[data-look='Prism'] .terminal { font-size: 13px; }
+[data-look='Prism'] .agent { box-shadow: none; }
+[data-finish]:not([data-finish='Glass']) #app, [data-finish]:not([data-finish='Glass']) #app #rail { background: var(--base); }
+[data-finish]:not([data-finish='Glass']) #app .pane { background: var(--panel); box-shadow: none; }
+[data-finish]:not([data-finish='Glass']) #app .task[aria-current='true'] { background: var(--wash); box-shadow: inset 2px 0 var(--accent); }
+[data-finish]:not([data-finish='Glass']) #app :is(.request,.compose) { background: var(--top); box-shadow: none; }
+[data-finish]:not([data-finish='Glass']) :is(dialog, #directions button), [data-finish]:not([data-finish='Glass']) .echo::after { box-shadow: none; }
+[data-finish]:not([data-finish='Glass']) dialog::backdrop { backdrop-filter: none; }
+[data-finish='Glass'] #app .pane { box-shadow: 0 5px 20px #0001; }
+[data-finish='Flush'] #app .pane { border-radius: 0; }
+[data-finish='Flush'] #tiles:not([data-layout='Focus']) { background: var(--line); }
+[data-finish='Flush'] #app #tiles .drag-x { margin-inline: -4px; background: var(--panel); }
+[data-finish='Flush'] #app #tiles .drag-y { margin-block: -4px; background: var(--panel); }
+[data-finish='Flush'] #app #tiles .pane { border-width: 0; }
+[data-finish='Flush'] #app #tiles .pane:focus-within { outline: 1px solid var(--accent); outline-offset: -1px; }
+[data-density='Compact'] #app .task { padding-block: 5px; min-height: 32px; }
+[data-density='Compact'] #app .task small { display: none; }
+[data-density='Roomy'] #app .task small { display: block; }
+[data-density='Compact'] #app .group { margin-bottom: 5px; }
+/* Custom base and panel can have opposite brightness. Keep the controls on the panel. */
+[data-palette='Custom'] #looks .options { background: var(--top); }
+:root[data-palette='Custom'][data-shade='light'] { --ink: #000000; }
+:root[data-palette='Custom'][data-shade='dark'] { --ink: #ffffff; }
+[data-palette='Source'] { --ink: #fafafa; --text: #e5e5e5; --sub: #aeaeae; --green: #70d898; --blue: #bdcad4; }
+[data-palette='Source'] .task[aria-current='true'] small, [data-palette='Source'] #directions [aria-pressed='true'] { color: var(--secondary); }
+#lab .lab-label { display: flex; }
+@media (max-width: 1050px) {
+  #lab .lab-label { display: none; }
+  #lab { gap: 4px; }
+  #directions button { padding-inline: 10px; }
+  #lab #paints { gap: 0; }
+}
+@media (max-width: 845px) {
+  #lab #paints, #lab #tone { display: none; }
+  #lab #tune { margin-left: auto; min-width: 0; }
+}
+@media (max-width: 565px) {
+  #lab { gap: 2px; padding: 6px; }
+  #lab :is(#tune,#logos,#scenes,.guide-launch) { padding-inline: 5px; }
+  #lab #scenes svg, #lab .guide-launch span, #lab #tune svg { display: none; }
+  #lab #directions button { padding-inline: clamp(5px, 2vw, 10px); }
+  #modal:has(#looks) { margin: auto; padding: 12px; }
+  #looks .paint-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #looks .options button { font-size: 12px; }
+}
+@media (max-width: 410px) {
+  #looks .tabs .options { flex-wrap: wrap; }
+  #looks .tabs .options button { flex-basis: 25%; }
+  #looks .tabs .options button:first-child { flex-basis: 39%; }
+  #looks .tabs .options button:nth-child(n+4) { flex-basis: 40%; }
+  #looks .gallery-foot { gap: 6px; padding-top: 8px; }
+  #looks .gallery-foot button { padding-inline: 8px; }
+}
+@media (max-width: 380px) {
+  #looks .paint-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #colors { gap: 4px; }
+  #colors input[type=text] { font-size: 10px; }
+  #lab #directions button { padding-inline: 4px; }
+  #lab { padding-inline: 2px; font-size: 11px; }
+  #lab :is(#tune,#logos,#scenes,.guide-launch) { padding-inline: 3px; }
+}
+@media (max-height: 820px) { [data-look='Prism'] .terminal { font-size: 12px; } }

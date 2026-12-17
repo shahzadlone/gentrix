@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gentrix · Design lab</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="looks.css" />
+    <link rel="stylesheet" href="brand.css" />
+    <link rel="stylesheet" href="gallery.css" />
+    <link rel="stylesheet" href="ambience.css" />
+    <link rel="stylesheet" href="browser-lab.css" />
+    <link rel="stylesheet" href="guide.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="presentation.css" />
+    <link rel="stylesheet" href="panes.css" />
+    <link rel="stylesheet" href="bindings.css" />
+    <link rel="stylesheet" href="launcher.css" />
+    <link rel="icon" href="data:," />
+    <script defer src="feature-data.js"></script>
+    <script defer src="guide.js"></script>
+    <script defer src="guide-local.js"></script>
+    <script defer src="guide-agents.js"></script>
+    <script defer src="guide-code.js"></script>
+    <script defer src="guide-remote.js"></script>
+    <script defer src="guide-system.js"></script>
+    <script defer src="palettes.js"></script>
+    <script defer src="ambience.js"></script>
+    <script defer src="workspace-settings.js"></script>
+    <script defer src="looks.js"></script>
+    <script defer src="browser-lab.js"></script>
+    <script defer src="ridge.js"></script>
+    <script defer src="tabs.js"></script>
+    <script defer src="windows.js"></script>
+    <script defer src="panes.js"></script>
+    <script defer src="launcher.js"></script>
+    <script defer src="targets.js"></script>
+    <script defer src="delegation.js"></script>
+    <script defer src="studio.js"></script>
+    <script defer src="migration.js"></script>
+    <script defer src="bindings.js"></script>
+    <script defer src="presentation.js"></script>
+  </head>
+  <body>
+    <nav id="lab" class="row" aria-label="Design lab" hidden>
+      <span class="lab-label"><img class="mark" hidden alt="">Design lab</span>
+      <div id="directions" class="row" role="group" aria-label="Design presets"></div>
+      <div id="paints" class="row" role="group" aria-label="Color palettes"></div>
+      <button id="tune" class="row" aria-label="Themes and appearance">
+        <span data-icon="tune"></span><span id="tone"></span>Themes
+      </button>
+      <button id="logos" class="row" aria-haspopup="dialog">Logos</button>
+      <button id="scenes" class="row" title="Explore workspace views"><span data-icon="layers"></span>Views</button>
+      <button class="row guide-launch" aria-label="Open FAQ and demos" data-help="home"><b>?</b><span>Help</span></button>
+      <button id="hideLab" class="icon" data-icon="close" aria-label="Hide design lab"></button>
+    </nav>
+    <div id="app">
+      <button id="scrim" data-act="nav" aria-label="Dismiss navigation"></button>
+      <aside id="rail" aria-label="Task navigation">
+        <header class="row brand">
+          <img id="brandMark" class="mark" hidden alt="" />
+          Gentrix
+          <button data-act="nav" class="icon end" data-icon="panel" aria-label="Hide sidebar"></button>
+        </header>
+        <div class="primary-nav">
+          <button data-act="new" class="nav-item">
+            <span data-icon="plus"></span>
+            New task
+            <kbd>Alt N</kbd>
+          </button>
+          <button data-act="find" class="nav-item">
+            <span data-icon="search"></span>
+            Search
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button data-act="inbox" class="nav-item">
+            <span data-icon="inbox"></span>
+            Inbox
+            <span id="total" class="badge end"></span>
+          </button>
+        </div>
+        <div class="row section-label">
+          <span id="groupLabel">Projects</span>
+          <button class="help-dot" data-help="A04" aria-label="Help: Grouping tasks">?</button>
+          <button data-act="group" class="icon end" data-icon="tune" aria-label="Group tasks"></button>
+        </div>
+        <nav id="tree" aria-label="Tasks"></nav>
+        <div class="rail-bottom">
+          <button class="nav-item" data-help="home">
+            <span data-icon="map"></span>
+            Guides &amp; demos
+            <kbd>F1</kbd>
+          </button>
+          <button data-act="machines" class="nav-item">
+            <span data-icon="server"></span>
+            Machines
+            <span id="hosts" class="end"></span>
+          </button>
+          <button data-act="settings" class="nav-item">
+            <span data-icon="gear"></span>
+            Settings
+            <span class="end" data-icon="right"></span>
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header id="bar" class="row">
+          <button data-act="nav" class="row show-rail" aria-label="Show tasks and sidebar"><img class="mark" hidden alt=""><span data-icon="panel"></span></button>
+          <button data-act="back" id="back" class="icon" data-icon="left" aria-label="Previous view"></button>
+          <button data-act="find" id="crumb" class="row"></button>
+          <nav id="views" class="row" aria-label="Task tabs">
+            <div id="tabStrip" class="row"></div>
+            <button class="icon" data-act="newTab" data-icon="plus" aria-label="New tab · Alt T"></button>
+            <button class="icon" data-act="split" data-icon="Pair" aria-label="Split &amp; arrange panes"></button>
+            <button class="row" data-act="tabs" id="tabList" aria-label="All tabs · Alt O" title="All tabs · Alt O"><span data-icon="layers"></span><span>All tabs</span><span id="tabCount"></span></button>
+          </nav>
+          <div class="row end tools">
+            <button id="machine" class="row" data-act="machines"></button>
+            <button class="row" id="customize" data-act="customize" aria-label="Customize workspace" title="Customize workspace"><span data-icon="tune"></span><span>Customize</span></button>
+            <button data-act="more" class="icon" data-icon="more" aria-label="Task menu"></button>
+          </div>
+        </header>
+        <nav id="quickTools" class="row" aria-label="Pinned tools" hidden></nav>
+        <div id="deck">
+          <div id="tiles"></div>
+          <section id="inspector" class="pane" aria-label="Inspector" hidden></section>
+        </div>
+        <footer class="row">
+          <button id="branch" data-act="changes" class="row"></button>
+          <span class="boundary" id="boundary"></span>
+          <span class="end" id="notice" role="status"></span>
+          <button id="showLab" class="row" title="Show design toolbar" aria-label="Show design toolbar">
+            <span data-icon="tune"></span>Design lab
+          </button>
+          <button data-act="help" class="row study">
+            <span class="dot"></span>
+            Design study
+          </button>
+          <button class="icon" data-act="reset" data-icon="undo" aria-label="Reset study"></button>
+        </footer>
+      </main>
+    </div>
+    <dialog id="presentation" aria-label="Guided design review"></dialog>
+    <dialog id="guide" aria-label="Gentrix field guide"></dialog>
+    <nav id="helpTip" popover="manual" aria-label="Related FAQ topics"></nav>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="row dialog-title">
+        <h2 id="modalTitle"></h2>
+        <button class="icon end" data-icon="close" data-act="close" aria-label="Dismiss"></button>
+      </div>
+      <div id="dialogContent"></div>
+    </dialog>
+  </body>
+</html>

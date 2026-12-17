@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Gentrix · Workspace handbook</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="handbook.css">
+</head>
+<body>
+  <a class="skip" href="#navigation">Skip to walkthroughs</a>
+  <header id="top">
+    <a class="brand" href="#top">Gentrix</a>
+    <a href="studio.html" target="_blank" rel="noopener">Open design lab</a>
+  </header>
+  <div class="book">
+    <nav id="contents" aria-label="Handbook contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#navigation">Tasks &amp; tabs</a></li>
+        <li><a href="#panes">Panes &amp; windows</a></li>
+        <li><a href="#agents">Agents &amp; shell</a></li>
+        <li><a href="#browsers">Browser profiles</a></li>
+        <li><a href="#shortcuts">Shortcuts</a></li>
+        <li><a href="#appearance">Appearance</a></li>
+        <li><a href="#review">Design review</a></li>
+      </ol>
+      <a href="guides.html" target="_blank" rel="noopener">FAQ &amp; demos</a>
+      <a href="feature-map.html" target="_blank" rel="noopener">Feature map</a>
+    </nav>
+    <main>
+      <div class="intro">
+        <div class="matrix" aria-hidden="true">0A1&lt;/&gt;1E10<br>1&gt;A100[0]7<br>410B{0/}11<br>+00F&lt;&gt;1A21<br>1B/0[]1101<br>.C010E{00}<br>011E0/1F10</div>
+        <p class="tag">Gentrix / Offline reference</p>
+        <h1>Workspace <span>handbook</span></h1>
+        <p>Follow one change to Ridgeline’s trail page, from a first terminal to a design review. Each walkthrough works on its own.</p>
+        <p class="scope">Links marked ↗ open a new tab. Keep working in the same lab tab to carry notes between steps. Reload clears tabs and notes. This study uses sample output, not a live shell, model or remote host.</p>
+      </div>
+
+      <section id="navigation" tabindex="-1" aria-labelledby="nav-title">
+        <div class="chapter"><span>01 / Tasks &amp; tabs</span><a href="#contents">Contents</a></div>
+        <h2 id="nav-title">Find a change, then find it again</h2>
+        <p>A task holds the project, branch and host. Tabs are different views of that task. Give a review its own name without renaming the task.</p>
+        <div class="links">
+          <a href="new-tab.html" target="_blank" rel="noopener">Try New tab</a>
+          <a href="all-tabs.html" target="_blank" rel="noopener">All tabs</a>
+          <a href="guides.html" target="_blank" rel="noopener">Guides &amp; demos</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>New tab / Tab</small><div class="entry">diff<span class="cursor"></span></div><div class="pick">± &nbsp; Diff</div></div>
+            <h3>Open the diff</h3>
+            <p>In <strong>New tab</strong> (<kbd>Alt</kbd> + <kbd>T</kbd>), search for <code>diff</code> and press <kbd>Enter</kbd>. Look for <code>feat/trail-hero</code> above the change.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Rename tab</small><div class="entry">Mobile hero<span class="cursor"></span></div><b>Save name</b></div>
+            <h3>Name this view</h3>
+            <p>Press <kbd>Alt</kbd> + <kbd>O</kbd> for <strong>All tabs</strong>. Use the pencil beside Diff, type <code>Mobile hero</code> and choose <strong>Save name</strong>. The tab strip now uses your label.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Ridgeline / Trail page redesign</small><div>Terminal</div><div class="pick">↶ &nbsp; Reopen Mobile hero</div></div>
+            <h3>Recover a closed tab</h3>
+            <p>Close Mobile hero from the list. Clear the search, then select <strong>Reopen Mobile hero</strong> under its task. Only the last closed tab per task is available; the last open tab stays put.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Change focus</dt><dd>With focus on the tab strip, use <kbd>←</kbd> <kbd>→</kbd> to cycle, or <kbd>Home</kbd> / <kbd>End</kbd> for the first or last tab. In the launcher, <kbd>↓</kbd> focuses the first result without opening it.</dd></div>
+          <div><dt>Change task</dt><dd><kbd>Ctrl</kbd> + <kbd>K</kbd> (or <kbd>⌘</kbd> + <kbd>K</kbd>) opens Find or run. Search for <strong>Route filters</strong>. To return, search All tabs for <code>Mobile hero</code> across tasks. <kbd>Alt</kbd> + <kbd>N</kbd> starts a new task, not a tab.</dd></div>
+          <div><dt>Find help</dt><dd>Focus a control and press <kbd>F1</kbd>, or use its <strong>?</strong> for a related FAQ. If the browser takes a shortcut, use the buttons beside the tabs or the task menu.</dd></div>
+          <div><dt>Target by ID</dt><dd>Open All tabs and select a link icon. Copy the reference, for example <code>S1/T3/P2</code>. Paste the full reference or just one ID in All tabs. S identifies a task space, T a tab and P a pane. A hidden tab has no pane. A replacement tab can fill the same pane; an old combined reference must not silently address it. IDs are labels for this study session, not permissions.</dd></div>
+          <div><dt>After a reboot</dt><dd>The production design restores the saved tree and history first, then checks each host. A remote program might still be alive. A rebooted local process is not. Offer an exact supported session resume or a fresh shell, never automatic replay. The offline study does not persist processes or notebooks.</dd></div>
+        </dl>
+      </section>
+
+      <section id="panes" tabindex="-1" aria-labelledby="pane-title">
+        <div class="chapter"><span>02 / Panes &amp; windows</span><a href="#contents">Contents</a></div>
+        <h2 id="pane-title">Keep a shell beside the preview</h2>
+        <p>Start with one terminal. Build a right column for the page and its patch, then move a notebook over the work without opening a separate desktop window.</p>
+        <div class="links">
+          <a href="splits.html" target="_blank" rel="noopener">Try Split &amp; arrange</a>
+          <a href="mixed.html" target="_blank" rel="noopener">Gents + two browsers</a>
+          <a href="workspace.html" target="_blank" rel="noopener">Starting layouts</a>
+          <a href="new-tab.html" target="_blank" rel="noopener">New tab</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen tiles" aria-hidden="true"><span>Terminal</span><span class="new">Browser</span></div>
+            <h3>Split right</h3>
+            <p>Point to <strong>Right</strong> to preview the position. Choose it or press the indicated keys from the workspace. In the space that opens, choose <strong>Browser</strong>. The terminal stays on the left. Esc cancels without creating a tab.</p>
+          </li>
+          <li>
+            <div class="screen tiles nested" aria-hidden="true"><span>Terminal</span><span>Browser</span><span class="new">Diff</span></div>
+            <h3>Split just the browser</h3>
+            <p>Select the browser pane. Open <strong>Split</strong> beside <strong>+</strong>, pick <strong>Below</strong> and choose <strong>Diff</strong> there. Only the right side divides. You can repeat in any pane, including left or above.</p>
+          </li>
+          <li>
+            <div class="screen tiles nested" aria-hidden="true"><span>Terminal</span><span>Browser</span><span>Diff</span><span class="new float">Gents <em>Dock</em></span></div>
+            <h3>Float a notebook</h3>
+            <p>Choose <strong>Split → Window → Terminal → Gents</strong>. Drag its title bar to uncover the diff. Resize from the corner. <strong>Dock</strong> puts the notebook back in the tiled layout.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Resize</dt><dd>Drag a divider, or focus it and press <kbd>←</kbd> <kbd>→</kbd> between columns or <kbd>↑</kbd> <kbd>↓</kbd> between rows. Double-click to equalize that pair. On a window’s title grip, arrows move; <kbd>Shift</kbd> + arrows resize.</dd></div>
+          <div><dt>Rearrange</dt><dd><strong>+</strong> opens a tab. Split uses the same tools, plus hidden tabs. By default press Alt + Shift + an arrow in the workspace for that direction, or Alt + Shift + W for a window. The menu shows your active bindings. Rotate changes pane order; Balance evens the splits.</dd></div>
+          <div><dt>Get space back</dt><dd>Zoom the active pane and press <kbd>Esc</kbd> to restore it. Closing a pane removes its tab; use <a href="#navigation">All tabs</a> to reopen it. On phones, switch tabs instead of dragging seams. Widen the view to see the layout again.</dd></div>
+        </dl>
+      </section>
+
+      <section id="agents" tabindex="-1" aria-labelledby="agent-title">
+        <div class="chapter"><span>03 / Agents &amp; shell</span><a href="#contents">Contents</a></div>
+        <h2 id="agent-title">Check a file without losing a prompt</h2>
+        <p>Use a harness notebook for your own draft. <strong>Work</strong> is the task’s original thread and requests, separate from a new notebook with the same agent mark.</p>
+        <div class="links">
+          <a href="delegates.html" target="_blank" rel="noopener">One prompt, four harnesses</a>
+          <a href="targets.html" target="_blank" rel="noopener">Try linked sessions and an app</a>
+          <a href="sessions.html" target="_blank" rel="noopener">Compare harnesses</a>
+          <a href="mixed.html" target="_blank" rel="noopener">Try a prompt beside two browsers</a>
+          <a href="new-tab.html" target="_blank" rel="noopener">Choose a harness</a>
+          <a href="studio.html#/help/C06" target="_blank" rel="noopener">Context FAQ</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small><img src="harnesses/gents.png" alt=""> Gents / Prompt notebook</small><div class="entry">Check the title in<br><b>`src/hero.css`</b><span class="cursor"></span></div></div>
+            <h3>Start a draft</h3>
+            <p>Select the <strong>Gents</strong> notebook. Type “Check the title in ” and use <strong>+</strong> in the composer to insert the captured change. Leave the prompt unsaved.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small><img src="trace.svg" alt=""> Study shell</small><div><b>›</b> git status</div><div>modified: src/hero.css</div></div>
+            <h3>Return to the shell</h3>
+            <p>With no text selected, press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the agent or choose <strong>Return to shell</strong>. In that same tab, enter <code>git status</code>. The sample lists <code>src/hero.css</code>.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small><img src="harnesses/gents.png" alt=""> Gents / Local note</small><div class="pick">Check the title in<br>`src/hero.css`</div></div>
+            <h3>Resume and save</h3>
+            <p>Choose <strong>Resume</strong>. Your draft is back. <kbd>Shift</kbd> + <kbd>Enter</kbd> adds a line; <kbd>Enter</kbd> saves a local note to this notebook. No request goes to a provider.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Start a parallel review</dt><dd>Open <a href="delegates.html">the editable prompt</a> or choose <strong>Delegate → One prompt · multiple harnesses</strong> in an empty notebook. Keep the task above <code>Delegate for:</code> and use one bullet per route, for example <code>- Sonnet 5.5 in Claude</code>. Press Enter once to open all four notebooks. The offline parser accepts up to eight bullets. It does not run an agent or validate model availability.</dd></div>
+          <div><dt>Compare results</dt><dd>Choose <strong>Tile open tabs</strong> or open one row. Write a finding in that child and press Enter. The parent shows the report under its exact source, even if another reviewer reports first. Ctrl+C takes a child to its shell without reporting success. Closed tabs without a report stay marked missing.</dd></div>
+          <div><dt>Choose a label</dt><dd>Under Terminal choose Plain shell, a named harness or Custom harness. A custom label is not a command. Split two notebooks to compare drafts.</dd></div>
+          <div><dt>Delegate</dt><dd>Choose Delegate in Gents or Pi, select a child such as Codex, Cowork or Grok, and write a specific instruction. Open beside or in a new tab. Follow the Parent or Child link to switch. The handoff is a local note, not a model call. No subscription or tool grant is inherited.</dd></div>
+          <div><dt>Share one selection</dt><dd>Open Task tools → Design board. Switch style, choose Share selection and check the exact text before choosing the receiving notebook by ID. Only that note is added. Cancel sends nothing. This is an app-surface study, not desktop capture or unrestricted control.</dd></div>
+          <div><dt>When stuck</dt><dd>Leave selected text intact and use the onscreen shell action instead of interrupting. Type <code>help</code> for study commands such as <code>pwd</code> and <code>git diff</code>. Other commands do not execute. Copy important notes before reloading.</dd></div>
+        </dl>
+      </section>
+
+      <section id="browsers" tabindex="-1" aria-labelledby="browser-title">
+        <div class="chapter"><span>04 / Browser profiles</span><a href="#contents">Contents</a></div>
+        <h2 id="browser-title">Measure a mobile button in isolation</h2>
+        <p>Keep a familiar trail in the first browser and use a temporary profile for the experiment. In the browser walkthrough, choose <strong>Open workspace example</strong> below the exercise.</p>
+        <div class="links">
+          <a href="browser.html" target="_blank" rel="noopener">Browser walkthrough</a>
+          <a href="mixed.html" target="_blank" rel="noopener">Compare two browsers</a>
+          <a href="new-tab.html" target="_blank" rel="noopener">Add a Browser tab</a>
+          <a href="studio.html#/help/K11" target="_blank" rel="noopener">Evidence FAQ</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>Ridgeline / Profile</small><div class="entry">/mist#guide</div><b>Mist Trail · Yosemite</b></div>
+            <h3>Set a baseline</h3>
+            <p>Open <strong>Browser</strong> in the pane header. Enter <code>/mist#guide</code> in its address field and press <kbd>Enter</kbd>. Mist Trail opens with its description. Under <strong>Profile</strong>, select <strong>Use kilometres</strong> if needed.</p>
+          </li>
+          <li>
+            <div class="screen compare" aria-hidden="true"><div><small>Profile</small>Mist Trail<b>8.7 km</b></div><div class="pick"><small>Temp</small>Hidden Lake<b>2.7 mi</b></div></div>
+            <h3>Try a fresh page</h3>
+            <p>Select <strong>New temporary instance</strong>, then <strong>Mobile width</strong>. Navigate to <code>/hidden-lake</code>. You should see miles again. A second Browser in a split also starts fresh, independent of the first pane.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Inspect / Next button</small><div class="measure"><span>→</span><b>44 × 44</b></div><div>Attach to Work</div></div>
+            <h3>Capture a measurement</h3>
+            <p>In <strong>Inspect</strong>, select <strong>Next button</strong> or use <strong>Pick on page</strong>. Compare the size and tap warnings before and after <strong>Try 44px targets</strong>. Add feedback and choose <strong>Attach to Work</strong>.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Compare in place</dt><dd>In <strong>Compare two browsers</strong>, two previews stack beside Gents on a wide screen. Open the same trail in both, then change only the lower pane to Mobile width. Draft a comparison in Gents. Return to the shell with <kbd>Ctrl</kbd> + <kbd>C</kbd> and no selection; <strong>Resume</strong> restores the draft alongside the previews.</dd></div>
+          <div><dt>Check evidence</dt><dd>The receipt includes the route, selector, dimensions and viewport, not a screenshot. Choose <strong>View Work</strong> or <strong>Undo attachment</strong>. Reload the sample, not the whole lab, to remove the size override.</dd></div>
+          <div><dt>Test control</dt><dd>In a temporary page, choose <strong>Agent → Gents → Find shortest trail → Allow Gents once</strong>. Watch the scripted comparison open Hidden Lake. <strong>Take back</strong> interrupts or ends control; <strong>Review</strong> shows the steps. Hiding the sample stops the run.</dd></div>
+          <div><dt>Restore</dt><dd>Use <strong>Temp → Return to Ridgeline</strong> in the original pane to recover Mist Trail. With local storage, only that profile remembers the trail, width and units. Temporary history is lost on closing the tab or leaving the task. No sign-ins or external URLs work here; choose <strong>Sample pages</strong> for valid routes.</dd></div>
+        </dl>
+      </section>
+
+      <section id="shortcuts" tabindex="-1" aria-labelledby="key-title">
+        <div class="chapter"><span>05 / Shortcuts</span><a href="#contents">Contents</a></div>
+        <h2 id="key-title">Bring over a familiar prefix</h2>
+        <p>Try one tmux sequence before importing a whole keymap. A leader is a first shortcut that waits for a second key. These are imported shortcuts, not lab defaults.</p>
+        <div class="links">
+          <a href="bindings.html" target="_blank" rel="noopener">Try Import shortcuts</a>
+          <a href="profiles.md" target="_blank" rel="noopener">Profile reference</a>
+          <a href="../examples/keel.toml" target="_blank" rel="noopener">Example TOML</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>.tmux.conf</small><div>set -g prefix <b>C-b</b></div><div>bind <b>c</b> new-window</div></div>
+            <h3>Load a source</h3>
+            <p>Select <strong>tmux → Load starter → Review mappings</strong>. Choose <strong>Clear selection</strong> so the example adds only the keys you explicitly pick.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Merge with active</small><div><b>ctrl+b</b> → Start leader</div><div><b>leader c</b> → New terminal tab</div></div>
+            <h3>Review both rows</h3>
+            <p>Check <code>ctrl+b</code> for <strong>Start leader</strong> and <code>leader c</code> for <strong>New terminal tab</strong>. Review any replacements, then apply. A tmux window translates to a tab here, not a floating window.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Release between chords</small><div><kbd>Ctrl</kbd> + <kbd>B</kbd> &nbsp;→&nbsp; <kbd>C</kbd></div><div class="pick">Terminal &nbsp;│&nbsp; Terminal 2</div></div>
+            <h3>Try the sequence</h3>
+            <p>Choose <strong>Try shortcuts</strong>. In the workspace, press <kbd>Ctrl</kbd> + <kbd>B</kbd>, release both, then press <kbd>C</kbd> within 2.2 seconds. Another terminal opens. <kbd>Esc</kbd> cancels a waiting leader.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Ask an agent</dt><dd>Choose the assisted path. Sign in only at the provider or through its official CLI. Pick your agent and the settings to translate. Copy the request and share only a sanitized excerpt yourself. Paste its TOML reply for review. Gentrix does not see your account, read your files automatically or contact the agent.</dd></div>
+          <div><dt>Bring a file</dt><dd>Choose tmux, Rex (literal Lua bindings), T3 or Orca (JSON), Herdr (TOML or JSON), or Gentrix (<code>[bindings]</code>). Paste or open UTF-8 text, up to 256 KiB and 512 rules. Commands and scripts never run. Leave unsupported rows unchecked or choose a listed action.</dd></div>
+          <div><dt>Resolve conflicts</dt><dd>Keep one checked action per key. Merge retains unrelated custom keys; Replace drops the previous custom set. Prefixed rows need an active leader. If a browser takes a key, use <strong>Edit active</strong> to reassign it. Test outside dialogs and note fields; shell editing keys are protected.</dd></div>
+          <div><dt>Save or undo</dt><dd>In Customize → Workspace → Import shortcuts, <strong>Reset shortcuts</strong> clears custom keys only. Export before replacing them if you need a backup. Local storage may be unavailable for files.</dd></div>
+        </dl>
+        <details>
+          <summary>What goes into keel.toml?</summary>
+          <p><strong>Export profile → New portable profile</strong> includes active shortcuts, appearance and the current split if present. For the example above, look for these rows:</p>
+          <pre><code>[bindings]
+"ctrl+b" = "leader"
+"leader c" = "tab.new"</code></pre>
+          <p><strong>Update an existing profile</strong> patches shortcuts in a copy, preserving unrelated settings. New exports include appearance and the opening tab. To restore them, choose Gentrix and review each section separately. Appearance applies immediately; the opening tab applies to the next launch. Neither starts a live session.</p>
+        </details>
+      </section>
+
+      <section id="appearance" tabindex="-1" aria-labelledby="look-title">
+        <div class="chapter"><span>06 / Appearance</span><a href="#contents">Contents</a></div>
+        <h2 id="look-title">Change color without losing motion settings</h2>
+        <p>Compare two palettes against the same Matrix background. Switch gallery tabs in one lab so <strong>Revert</strong> can take you back to the setup you opened.</p>
+        <div class="links">
+          <a href="background.html" target="_blank" rel="noopener">Try Background</a>
+          <a href="themes.html" target="_blank" rel="noopener">Themes</a>
+          <a href="panels.html" target="_blank" rel="noopener">Panels</a>
+          <a href="logos.html" target="_blank" rel="noopener">Logos</a>
+          <a href="marks.html" target="_blank" rel="noopener">Compare new G candidates</a>
+          <a href="workspace.html" target="_blank" rel="noopener">Workspace</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen sample source" aria-hidden="true"><small>Source / Matrix</small><div><b>›</b> git status</div><small>Intensity 70 · Speed 50</small></div>
+            <h3>Set the scene</h3>
+            <p>Start in <strong>Themes → Source</strong>. In <strong>Background</strong>, choose Matrix. Try 70 for intensity and 50 for speed. Focus either slider and use the arrow keys for small adjustments.</p>
+          </li>
+          <li>
+            <div class="screen sample tide" aria-hidden="true"><small>Tide / Matrix</small><div><b>›</b> git status</div><small>Intensity 70 · Speed 50</small></div>
+            <h3>Change only color</h3>
+            <p>In <strong>Themes</strong>, hover or focus Tide to preview it without changing your settings. Select it to recolor the whole workspace; Matrix and both sliders stay put. Compare Light or Vim palettes against that same scene.</p>
+          </li>
+          <li>
+            <div class="screen sample tide" aria-hidden="true"><small>Tide / Matrix</small><div><b>›</b> git status</div><small>Motion · Still</small></div>
+            <h3>Freeze, don’t remove</h3>
+            <p>In <strong>Panels → Motion</strong>, choose <strong>Still</strong>. The scene stays visible without animation. For plain surfaces use <strong>Background → Off</strong>. System reduced motion takes priority over Expressive or Subtle.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Tune contrast</dt><dd>Edit base, panel, accent or secondary with a picker or six hex digits, such as <code>#06b250</code>. This creates a Custom palette. Check the ratios below the swatches; aim for 4.5:1 for regular text. The two readings do not cover every surface. The sample website keeps its own colors.</dd></div>
+          <div><dt>Choose the first pane</dt><dd><strong>Workspace → Opening tab</strong> sets the next launch and new tasks. Default: Plain shell, Source and Matrix. Under <strong>Panels</strong>, split order separately controls which side leads in Pair, Stack or Studio.</dd></div>
+          <div><dt>Keep or revert</dt><dd>Changes preview immediately. <strong>Done</strong> keeps them; <strong>Revert</strong> restores gallery-entry settings, not factory defaults. Check the save message before relying on storage. A bookmarked appearance is not a backup of open tabs.</dd></div>
+        </dl>
+      </section>
+
+      <section id="review" tabindex="-1" aria-labelledby="review-title">
+        <div class="chapter"><span>07 / Design review</span><a href="#contents">Contents</a></div>
+        <h2 id="review-title">Turn a comparison into a review note</h2>
+        <p>Decide whether a taller hero helps the mobile title. The guided review pairs a temporary interactive workspace with a discussion, leaving your actual lab settings alone.</p>
+        <div class="links">
+          <a href="presentation.html" target="_blank" rel="noopener">Start guided review</a>
+          <a href="studio.html#/help/D08" target="_blank" rel="noopener">Diff walkthrough</a>
+          <a href="browser.html" target="_blank" rel="noopener">Browser walkthrough</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>Logos / Wordmark</small><div class="identity">Gentrix</div><b>Play tour →</b></div>
+            <h3>Choose a question</h3>
+            <p>Start at Logos. Use <strong>Play tour</strong> or choose <strong>Diff</strong> in the topic menu. Switch the change to <strong>Side by side</strong> and compare the fixed height with the new minimum height.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Diff / src/hero.css</small><div>− height: 420px;</div><b>+ min-height: 100svh;</b><b>+ align-items: end;</b></div>
+            <h3>Interrupt and inspect</h3>
+            <p>Choose <strong>Discuss</strong> and type “Check the title at mobile width.” Press <strong>Add note</strong>. Advance to Browser and try Mobile width. <strong>Keep choice</strong> records the example’s caption, not a change to your workspace.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Recap / Work</small><div class="entry">Diff · Discussion:<br>Check the title…</div><b>Save &amp; return</b></div>
+            <h3>Return with a decision</h3>
+            <p>Choose <strong>Review notes</strong>, edit the recap and select <strong>Save &amp; return</strong>. The linked tour adds a local note to Work. Starting <strong>Present</strong> inside a notebook or Diff saves it there instead.</p>
+          </li>
+        </ol>
+        <dl>
+          <div><dt>Pause or leave</dt><dd>Trying a control or typing pauses playback. In the discussion, <kbd>Esc</kbd> opens the recap. <strong>Continue review</strong> returns to the tour; <strong>Discard</strong> exits without a note. A blank recap cannot be saved.</dd></div>
+          <div><dt>Without speech</dt><dd>Read aloud needs a local voice. Dictate needs on-device English recognition and microphone permission. If either is unavailable, read the script, step with <strong>Next</strong> and type into Discussion. This is a scripted guide, not a live call.</dd></div>
+          <div><dt>Verify separately</dt><dd>For a measured result, leave the tour and <a href="#browsers">attach browser evidence</a> from the task itself. The diff is a study hunk: saving a recap neither edits files nor stages a change.</dd></div>
+        </dl>
+      </section>
+      <footer><a href="#top">Back to top</a><a href="product.md" target="_blank" rel="noopener">Product design notes</a><a href="../README.md" target="_blank" rel="noopener">Research index</a></footer>
+    </main>
+  </div>
+</body>
+</html>

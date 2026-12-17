@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="864" height="332" viewBox="0 0 864 332" fill="#F6F6F2" font-family="Inter, Arial, sans-serif">
+  <title>Gentrix · G studies</title>
+  <desc>01 Weave, 02 Fold, 03 Riser. Each is shown in Source green, reversed beside the name, and in black at 16, 24 and 32 pixels.</desc>
+  <defs>
+    <path id="weave" d="M83 21L58.5 7Q51.5 3 44.5 7L27 17Q13 25 13 41V73L44.5 91L69 77Q83 69 83 53V37L55 53M27 81V53Q27 37 41 29L69 13M83 21L48 41Q41 45 41 53V73L62 61Q69 57 69 49V45"/>
+    <path id="fold" d="M83 15L41 39Q27 47 27 63V81C27 89 34 93 41 89L69 73Q83 65 83 49V33L55 49L69 57M83 15L69 7L27 31Q13 39 13 55V73C13 77 14.75 80 17.375 81.5L31.375 89.5M27 65C27 73 34 77 41 73L83 49"/>
+    <path id="riser" d="M13 63V41Q13 25 27 17L44.5 7Q51.5 3 58.5 7L69 13L41 29Q27 37 27 53V73L13 81L23.5 87Q34 93 44.5 87L69 73Q83 65 83 49V37L55 53V65L41 73V53Q41 45 48 41L83 21"/>
+    <g id="proof">
+      <text x="62" y="300" font-size="24" letter-spacing="-.7">Gentrix</text>
+      <rect x="164" y="268" width="108" height="48" rx="8"/>
+    </g>
+  </defs>
+  <rect width="864" height="332" fill="#0B0B0B"/>
+  <path stroke="#303030" d="M288 0V332M576 0V332M0 252H864"/>
+  <g font-size="22" text-anchor="middle">
+    <text x="144" y="34"><tspan fill="#39E265" font-family="monospace" font-size="16">01</tspan>  Weave</text>
+    <text x="432" y="34"><tspan fill="#39E265" font-family="monospace" font-size="16">02</tspan>  Fold</text>
+    <text x="720" y="34"><tspan fill="#39E265" font-family="monospace" font-size="16">03</tspan>  Riser</text>
+  </g>
+  <use xlink:href="#proof"/>
+  <use xlink:href="#proof" x="288"/>
+  <use xlink:href="#proof" x="576"/>
+  <g fill="none" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#06B250" transform="translate(48 50) scale(2)">
+      <use xlink:href="#weave"/>
+      <use xlink:href="#fold" x="144"/>
+      <use xlink:href="#riser" x="288"/>
+    </g>
+    <g stroke="white" transform="translate(16 274) scale(.375)">
+      <use xlink:href="#weave"/>
+      <use xlink:href="#fold" x="768"/>
+      <use xlink:href="#riser" x="1536"/>
+    </g>
+    <g stroke="black">
+      <use xlink:href="#weave" transform="translate(172 284) scale(.166667)"/>
+      <use xlink:href="#weave" transform="translate(198 280) scale(.25)"/>
+      <use xlink:href="#weave" transform="translate(232 276) scale(.333333)"/>
+      <use xlink:href="#fold" transform="translate(460 284) scale(.166667)"/>
+      <use xlink:href="#fold" transform="translate(486 280) scale(.25)"/>
+      <use xlink:href="#fold" transform="translate(520 276) scale(.333333)"/>
+      <use xlink:href="#riser" transform="translate(748 284) scale(.166667)"/>
+      <use xlink:href="#riser" transform="translate(774 280) scale(.25)"/>
+      <use xlink:href="#riser" transform="translate(808 276) scale(.333333)"/>
+    </g>
+  </g>
+</svg>
