@@ -13,9 +13,9 @@ The master IDs are the scope of the product. Under them the 706 **source decisio
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Sidebar → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
 | A03 | 2 | Task creation | New task | Start with intent; disclose host, agent and isolation inline. Return to the draft on conflict instead of making another checkout. | A02 C04 | W01 A05 |
-| A04 | 2 | Personal task tree | Sidebar → Group by | Regroup or drag a task, pin a lens, undo. Same task, same count; a reordered feed cannot move the clicked target. | A08 | A02 R08 |
+| A04 | 2 | Personal task tree | Sidebar → Spaces and Agents | Browse spaces by machine or jump through the agent list. Regroup tasks, pin an index, undo. Same task, same count; a reordered feed cannot move the clicked target. | A08 | A02 A09 R08 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
-| A06 | 1 | Search and return | Search / Back | Filter even closed groups and peek without read receipts. Enter focuses the exact ID; missing target opens retained evidence. | A08 | A09 |
+| A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 |
 | A07 | 4 | Quick terminal | Global shortcut → edge overlay | Choose display, host and hide behavior. Dismiss without closing, warn before sharing an excluded window on unsupported OSs. | B02 E01 | T03 R07 |
 | A08 | 1 | Stable addressing | Task menu → Copy address | Resolve a ref to machine, task, pane and run; refuse ambiguous names. Moving a view preserves the program identity. | G01 | A08 T10 |
 

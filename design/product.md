@@ -43,6 +43,18 @@ A tab-first tool makes every return trip a search for the right tab. An agent in
 | A primitive plus an empty plugin store | Small composable API, replaceable surfaces | Asking a new user to assemble search, recovery, keymaps and attention management |
 | A synchronized desktop | Portable intent, optional shared stages | A phone reshaping the desktop or stealing keyboard control on attach |
 
+## Spaces above, agents below · navigation proposal
+
+[Try the spaces-first study](spaces.html) · [Compare the earlier indexes](navigation.html) · [Walkthrough and tradeoffs](handbook.html#navigation)
+
+**Find a place.** The upper list is stable: machine → space. Local comes first. With one machine, omit the grouping row until another machine is connected. A space is a named desk, not necessarily a repository. Its tabs each remember a split layout and last focused pane. Pick a space to resume where you left off. Ordinary new terminals inherit the space's machine unless explicitly changed.
+
+**Find a person or process.** The lower list is a set of shortcuts, not another owner. Prefer a short purpose and machine over a stack of names. Show the path and a miniature split map on hover or keyboard focus, without selecting, sending input or clearing attention. An explicit jump resolves the original pane by ID, unfolds its machine, selects the containing space and tab and focuses that pane. Back returns to the exact prior pane and draft. An unavailable target must not open another identically named agent.
+
+**Bring a view, not a process.** A split action beside an agent adds a labeled read-only view to the current tab. No new space type, clone, launch, replicated draft or implicit input authority. More than one machine can be visible at once. The linked view shows its real origin and a way to go there. Removing it never stops the run. If a source disconnects, retain its slot with an offline message and leave other work interactive. Revalidate the original occupant and permissions before showing new output. A changed occupant requires a fresh choice.
+
+The standalone study models these interactions locally. It does not connect hosts. It tests a different tab model from the existing lab, where an individual tool occupies a tab. Keep A–E as optional ways to index work, not a required onboarding decision. The comparison lab's saved preference is not changed by this proposal.
+
 ## One vocabulary
 
 - **Place**: where code runs. Local is ready without an account. Remote, WSL, container, Bay and approved cloud destinations disclose their real host and boundary. A project may span places.

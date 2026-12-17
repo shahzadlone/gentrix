@@ -37,6 +37,7 @@ Open **[localhost:8080/studio.html](http://localhost:8080/studio.html)**. The sh
 
 | Start here | Try this |
 | :--- | :--- |
+| [Spaces + Agents](http://localhost:8080/spaces.html) | Click **Codex · Linux checks** to jump to its exact split. Go **Back**, then use the split icon beside Codex to see the same agent here. This study uses sample machines. |
 | [Compare navigation](http://localhost:8080/navigation.html) | Switch between Projects, Sessions, Tasks, Agents and Custom without changing the workspace. **Tune E** adjusts grouping and detail. **Make default** saves the sidebar view in this browser. |
 | [Mixed workspace](http://localhost:8080/mixed.html) | Put Gents beside two browsers. Drag a divider, press `Ctrl C` in the agent pane to return to its shell, then resume. |
 | [One prompt, four harnesses](http://localhost:8080/delegates.html) | Press `Enter` once, then **Tile open tabs**. Write a finding in any child and watch it return to the parent. The lab reads the bullet list; you supply the reports. |

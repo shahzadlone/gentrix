@@ -32,7 +32,7 @@ const perspectives = (() => {
     $('compareNav').hidden = false;
     $('compareNav').innerHTML = `<div class="row mode-strip" role="group" aria-label="Compare navigation">${Object.entries(views).map(([key, [name, glyph]], i) =>
       `<button class="row" data-mode="${key}"><span>${'ABCDE'[i]}</span>${icon(glyph)}${name}</button>`).join('')}</div>
-      <div class="row mode-commands"><button class="row" id="tuneNav">${icon('tune')}Tune E</button><button class="btn primary" id="saveNav"></button></div>
+      <div class="row mode-commands"><a class="accent" href="spaces.html" target="_blank" rel="noopener">Spaces ↗</a><button class="row" id="tuneNav">${icon('tune')}Tune E</button><button class="btn primary" id="saveNav"></button></div>
       <div class="mode-caption" role="status"></div>`;
     $('compareNav').onclick = event => {
       const el = event.target.closest('button');
