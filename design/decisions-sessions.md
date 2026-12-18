@@ -141,7 +141,7 @@ A declarative panel, executable hook and external tool have different permission
 
 ### Replicate a machine
 
-**Proposed · E03a · R17.** Machines → Add → **Replicate Gentrix setup** should recreate a working environment on a new machine without impersonating the old device. This is not a disk image, an OS migration or a second writer to the same live work. Default to **Copy**, not cutover.
+**Selected for production · E03a · R17.** Machines → Add → **Replicate Gentrix setup** guides the user through copying selected settings, projects, spaces and Bays to a new machine without transferring credentials or impersonating the old device. This is not a disk image, an OS migration or a second writer to the same live work. Default to **Copy**, not cutover.
 
 1. Pair and authenticate the new machine independently. Show source and destination identity, architecture, platform, available disk, required tools and unsupported Bay features. Preserve independent device keys, trust and approvals.
 2. Inventory the whole machine once: spaces, relative tab and pane geometry, projects, checkouts, linked worktrees, dirty and untracked data, external mounts, Bay groups, shared services, agent history and parked tabs. Show bytes and dependencies per selection. Choose settings and layout only, selected spaces or all eligible work. Deduplicate shared roots within the authorized scope. Report exclusions before copying.
