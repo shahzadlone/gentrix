@@ -6,6 +6,28 @@ const harnessMarks = new Map([
   ['Muse', 'muse.svg'], ['Antigravity', 'antigravity.svg'], ['Cowork', 'claudecode.svg'], ['Grok', 'grok.svg'],
 ]);
 
+// Portable names are the same as the picker. Only Studio uses legacy tab kinds internally.
+const firstPane = (() => {
+  const choices = [
+    {key:'Plain shell', glyph:'Terminal', kind:'Shell', tool:'Terminal'},
+    {key:'Work', glyph:'Work', kind:'Gents', tool:'Work'},
+    {key:'Browser', glyph:'Preview', kind:'Browser', tool:'Preview'},
+    {key:'Changes', glyph:'Changes', kind:'Shell', tool:'Changes'},
+    ...Array.from(harnessMarks.keys(), name => ({key:'agent:'+name, glyph:'harness:'+name, kind:name, tool:'agent:'+name, label:name})),
+  ];
+  for (const choice of choices) choice.label ??= choice.key;
+  const storageKey = 'gentrix.workspace.1';
+  function stored(value) {
+    if (value === 'Terminal') value = 'Plain shell';
+    if (value === 'Preview') value = 'Browser';
+    return choices.find(c => c.key === value) || choices[0];
+  }
+  function saved() {
+    try { return stored(JSON.parse(localStorage.getItem(storageKey))?.startup); }
+    catch { return choices[0]; }
+  }
+  return {choices, storageKey, stored, saved};
+})();
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value).replace(
@@ -106,12 +128,14 @@ function runLine(command, t) {
     case 'help':
       return 'Study commands: ' + terminalCommands.join(' · ');
     case 'pwd':
+      if (t.branch === '~') return '/home/demo';
       return t.branch?.startsWith('~/') ? t.branch : '/work/' + (t.project || t.name).toLowerCase();
     case 'whoami':
       return 'demo';
     case 'ls':
       return t.path ? t.path.split('/')[0] : 'No directory listing captured.';
     case 'git status':
+      if (t.branch?.startsWith('~')) return 'Not a Git repository.';
       return (
         `On branch ${t.branch}\n` + (t.path ? 'modified: ' + t.path : 'No captured working tree status.')
       );

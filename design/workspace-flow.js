@@ -1,6 +1,6 @@
 'use strict';
 
-function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addTask, openTrail, openBook, deskTabs }) {
+function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs }) {
   const root = document.documentElement;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const storage = 'gentrix.appearance.1';
@@ -39,7 +39,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       <div id="flowOptions">${options.map(key => {
         const tone = palettes[key];
         return `<button data-look="${key}">${tone ? `<span class="swatches">${['base','panel','accent','secondary'].map(k=>`<i style="background:${tone[k]}"></i>`).join('')}</span>${tone.label}` : key === 'Off' ? '<span class="swatches"></span>Off' : `<canvas data-scene="${key}" width="180" height="82"></canvas>${key}`}</button>`;
-      }).join('')}</div><div class="advanced"><a href="studio.html#/appearance/Workspace">Opening tool &amp; layouts →</a><a href="bindings.html">Import shortcuts →</a><a href="studio.html#/appearance/Panels">Panels &amp; motion →</a><a href="studio.html#/appearance/Logos">Logos →</a></div></div>`, 'appearance');
+      }).join('')}</div><div class="advanced"><a href="studio.html#/appearance/Workspace">First pane &amp; layouts →</a><a href="bindings.html">Import shortcuts →</a><a href="studio.html#/appearance/Panels">Panels &amp; motion →</a><a href="studio.html#/appearance/Logos">Logos →</a></div></div>`, 'appearance');
     const at = section === 'Themes' ? 1 : 7;
     const buttons = $('flowOptions');
     if (at === 7) buttons.classList.add('scene-gallery');
@@ -181,30 +181,71 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     }
     paint();
   }
-  $('newTask').onclick = () => {
-    dialog('New task', `<form id="flowTask"><label>Task name<input required maxlength="42" placeholder="Review the release" autofocus></label><button>Open task</button></form><p>A new local space with the configured opening tool. No command runs.</p>`, 'spaces');
-    $('flowTask').onsubmit = e => {
-      e.preventDefault();
-      const name = $('flowTask').querySelector('input').value.trim();
-      if (!name) return;
-      $('modal').close();
-      addTask(name);
+  function newSpace() {
+    const activeHost = current()?.tab.space.host;
+    let host = machineBook.next(activeHost);
+    if (host && machineBook.blocked(host)) host = null;
+    const starter = firstPane.saved();
+    const choices = hosts.map((machine,i) => {
+      const reason = machineBook.blocked(machine);
+      return `<button type="button" data-destination="${i}" ${reason ? 'disabled' : ''}>
+        ${machineBook.icon(machine)}<strong>${machine.name}</strong>
+        <small>${reason || (machine.local ? 'Local' : 'Remote')} · ${machine.spaces.length} ${machine.spaces.length === 1 ? 'space' : 'spaces'}</small></button>`;
+    });
+    dialog('New space', `<form id="spaceForm">
+      <label for="spaceName">Space name</label>
+      <input id="spaceName" maxlength="42" required autofocus autocomplete="off" placeholder="Release review" aria-describedby="spaceHint">
+      <span id="destinationLabel">Machine</span>
+      <div role="group" aria-labelledby="destinationLabel" id="spaceMachines">${choices.join('')}</div>
+      <div class="spaceArrival">${icon(starter.glyph)}<div><strong>${starter.label}</strong><small id="spaceHint" role="status"></small></div></div>
+      <div class="spaceActions"><small>Study only · No files copied</small><button type="button" data-close>Cancel</button><button id="createSpace">Create space</button></div>
+    </form>`, 'spaces');
+    const input = $('spaceName'), submit = $('createSpace'), hint = $('spaceHint');
+    function preview() {
+      for (const b of $('spaceMachines').children) b.setAttribute('aria-pressed', hosts[b.dataset.destination] === host);
+      const name = input.value.trim();
+      const key = esc(name).toLowerCase();
+      const duplicate = host?.spaces.some(s => s.name.toLowerCase() === key);
+      const unavailable = !host || machineBook.blocked(host);
+      const reason = unavailable ? hosts.some(m => !machineBook.blocked(m)) ? 'Choose an available machine.' : 'No eligible machines. Reconnect or enable Local environment in Machines.' :
+        duplicate ? `That name is already in use on ${host.name}.` : '';
+      hint.textContent = reason || `${host.name} / Home · No project`;
+      hint.classList.toggle('unavailable', !!reason);
+      submit.disabled = !!reason || !name;
+      return !submit.disabled;
+    }
+    $('spaceMachines').onclick = e => {
+      const choice = e.target.closest('[data-destination]');
+      if (!choice) return;
+      host = hosts[choice.dataset.destination];
+      preview();
     };
-  };
+    input.oninput = preview;
+    preview();
+    $('spaceForm').onsubmit = e => {
+      e.preventDefault();
+      if (!preview()) return;
+      $('modal').close();
+      machineBook.clearTarget();
+      addSpace(input.value.trim(),host,starter);
+    };
+  }
+  $('newSpace').onclick = newSpace;
   $('newTool').onclick = () => launch();
   $('splitTool').onclick = () => launch('right');
   $('customize').onclick = () => customize();
   $('allTabs').onclick = () => allTabs();
-  $('findTask').onclick = () => allTabs(true);
+  $('findSpace').onclick = () => allTabs(true);
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase();
     if (key === 'f1') openBook();
     else if (e.ctrlKey && key === 'k') allTabs(true);
+    else if (e.altKey && key === 'n') newSpace();
     else if (e.altKey && key === 'o') allTabs();
     else if (e.altKey && key === 't' && !$('tabTools').hidden) launch();
     else return;
     e.preventDefault();
   });
-  return { customize, apply, allTabs, launch };
+  return { customize, apply, allTabs, launch, newSpace };
 }

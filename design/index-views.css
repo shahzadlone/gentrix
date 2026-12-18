@@ -7,12 +7,12 @@
 #tabs .space-tab:hover { color: white; background: #ffffff10; }
 #tabs .space-tab[aria-current=true] { color: var(--accent); border-color: #42df824d; background: var(--wash); }
 #tabs .space-tab .map { width: 25px; height: 18px; }
-#tabs .space-tab[data-style=gallery] { gap: 13px; min-width: 178px; padding: 10px 13px; border-radius: 12px; }
-#tabs .space-tab[data-style=gallery]:not([aria-current=true]) { border-color: var(--line); }
-#tabs .space-tab[data-style=gallery] .map { width: 66px; height: 44px; }
-#tabs .space-tab[data-style=gallery] .map i { border-radius: 4px; }
-#tabs .space-tab[data-style=gallery] .map .target { background: color-mix(in srgb, currentColor 46%, transparent); }
-#tabs .space-tab[data-style=gallery] strong { font-size: 14px; }
+#tabs .space-tab[data-style=detailed_maps] { gap: 13px; min-width: 178px; padding: 10px 13px; border-radius: 12px; }
+#tabs .space-tab[data-style=detailed_maps]:not([aria-current=true]) { border-color: var(--line); }
+#tabs .space-tab[data-style=detailed_maps] .map { width: 66px; height: 44px; }
+#tabs .space-tab[data-style=detailed_maps] .map i { border-radius: 4px; }
+#tabs .space-tab[data-style=detailed_maps] .map .target { background: color-mix(in srgb, currentColor 46%, transparent); }
+#tabs .space-tab[data-style=detailed_maps] strong { font-size: 14px; }
 #tabs .space-tab small { display: flex; gap: 3px; align-items: center; margin-top: 5px; font-size: 11px; }
 #tabs .space-tab .tool { width: 14px; height: 14px; }
 #tabs .space-tab .tool:last-of-type { margin-right: 4px; }
@@ -79,8 +79,8 @@
 #projectDetail .index-state { white-space: nowrap; margin-left: auto; }
 @media (max-width: 760px) {
   #tabs .space-tab { padding-inline: 10px; gap: 7px; }
-  #tabs .space-tab[data-style=gallery] { padding: 8px 11px; min-width: 0; gap: 10px; }
-  #tabs .space-tab[data-style=gallery] .map { width: 52px; height: 38px; }
+  #tabs .space-tab[data-style=detailed_maps] { padding: 8px 11px; min-width: 0; gap: 10px; }
+  #tabs .space-tab[data-style=detailed_maps] .map { width: 52px; height: 38px; }
   #modal:has(#projectExplorer) > header { padding: 2px 8px 2px 14px; min-height: 52px; }
   #projectExplorer .index-tools { padding: 0 12px; gap: 6px; }
   #projectNeeds { padding-inline: 8px; font-size: 12px; }

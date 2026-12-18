@@ -746,7 +746,7 @@ function act(action) {
     case 'help':
       return modal(
         'Gentrix · design study',
-        '<p>Fictional tasks, local notes and illustrative command output. Nothing is sent or executed. Reload or reset to clear the study.</p><p><kbd>Ctrl K</kbd> Search &nbsp; <kbd>Alt N</kbd> New task &nbsp; <kbd>Esc</kbd> Dismiss</p><p>Expand a pane or drag the seams. Open Inbox to review a request, then use Back to return. Select the forwarded URL to inspect a port conflict.</p><a class="choice" href="feature-map.html">' +
+        '<p>Fictional tasks, local notes and illustrative command output. Nothing is sent or executed. Reload or reset to clear the study.</p><p><kbd>Ctrl K</kbd> Search &nbsp; <kbd>Alt N</kbd> New study task &nbsp; <kbd>Esc</kbd> Dismiss</p><p>Expand a pane or drag the seams. Open Inbox to review a request, then use Back to return. Select the forwarded URL to inspect a port conflict.</p><a class="choice" href="feature-map.html">' +
           icon('map') +
           'Explore the full feature plan</a>' +
           option('reset', 'undo', 'Reset study'),

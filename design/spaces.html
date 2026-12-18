@@ -57,7 +57,7 @@
     <symbol id="aim" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="4"/></symbol>
     <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="pen" viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4"/></symbol>
-    <symbol id="delegates" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><path d="M6.5 9v7q0 2 2 2H13"/><rect x="13" y="15" width="8" height="6" rx="1.5"/><path d="M6.5 12H17V9"/><rect x="13" y="3" width="8" height="6" rx="1.5"/></symbol>
+    <symbol id="nested_sub_agents" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><path d="M6.5 9v7q0 2 2 2H13"/><rect x="13" y="15" width="8" height="6" rx="1.5"/><path d="M6.5 12H17V9"/><rect x="13" y="3" width="8" height="6" rx="1.5"/></symbol>
     <symbol id="inbox" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h5l2 3h4l2-3h5M10 9h4"/></symbol>
     <symbol id="child" viewBox="0 0 24 24"><path d="M5 4v7a5 5 0 0 0 5 5h10m-5-5 5 5-5 5"/></symbol>
     <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5q0-1 1-1h6l3 3h7q1 0 1 1v10q0 2-2 2H5q-2 0-2-2zM3 10h18"/></symbol>
@@ -66,7 +66,7 @@
   <button id="veil" aria-label="Dismiss sidebar"></button>
   <aside aria-label="Workspace navigation" id="sidebar">
     <header><img src="marks/weave.svg" width="28" height="28" alt=""><span class="brand">Gentrix</span><button class="collapse" aria-label="Hide sidebar"><svg><use href="#side"/></svg></button></header>
-    <div id="railTools"><button id="newTask">＋ New task</button><button id="findTask">Search <kbd>Ctrl K</kbd></button></div>
+    <div id="railTools"><button id="newSpace" aria-haspopup="dialog" aria-keyshortcuts="Alt+N" title="New space · Alt+N"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>New space</button><button id="findSpace">Search <kbd>Ctrl K</kbd></button></div>
     <div id="sections">
       <section class="places">
         <div class="label"><button aria-controls="spaces" aria-expanded="true"><svg><use href="#arrow"/></svg>Spaces</button>
@@ -79,7 +79,7 @@
       <section class="people">
         <div class="label"><button aria-controls="agents" aria-expanded="true"><svg><use href="#arrow"/></svg>Agents</button>
           <div id="agentViews" role="group" aria-label="Agent view">
-            <button data-mode="delegates" title="Nested sub-agents · group by parent" aria-label="Nested sub-agents" aria-pressed="true"><svg><use href="#delegates"/></svg></button>
+            <button data-mode="nested_sub_agents" title="Nested sub-agents · group by parent" aria-label="Nested sub-agents" aria-pressed="true"><svg><use href="#nested_sub_agents"/></svg></button>
             <button data-mode="inbox" title="Inbox · group by status" aria-label="Inbox" aria-pressed="false"><svg><use href="#inbox"/></svg></button>
           </div>
           <button class="help-dot" data-guide="agent-views" aria-label="About agent views">?</button>

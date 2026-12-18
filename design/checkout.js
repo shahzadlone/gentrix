@@ -6,6 +6,7 @@ function createCheckout({root, icon}) {
   const change = (side, before, after) => ({side, before, after});
   const file = (path, ...parts) => ({path, parts});
   function examples(space) {
+    if (space.branch === '~') return [];
     if (space.project === 'Ridgeline') return [
       file('src/hero.css', '.trail-hero {', change('unstaged','  height: 420px;', '  min-height: 100svh;\n  align-items: end;'), '}'),
       file('src/trails.ts', 'export const trails = ["Skyline Trail", "Mist Trail", "Hidden Lake"];'),
@@ -110,12 +111,12 @@ test('identifies the host', () => {
     const files = examples(space);
     const first = files[0];
     const expanded = new Set();
-    for (let dir = folder(first.path); dir; dir = folder(dir)) expanded.add(dir);
+    if (first) for (let dir = folder(first.path); dir; dir = folder(dir)) expanded.add(dir);
     return {
       open: false, mode: 'files', files, expanded, kept: new Set(), selected: new Set(), draft: '',
       views: {
-        files: {width: 392, path: first.path, query: '', scroll: 0, positions: new Map()},
-        changes: {width: 432, path: first.path, side: sides(first)[0], query: '', scroll: 0, positions: new Map()},
+        files: {width: 392, path: first?.path, query: '', scroll: 0, positions: new Map()},
+        changes: {width: 432, path: first?.path, side: first && sides(first)[0], query: '', scroll: 0, positions: new Map()},
       },
     };
   }
@@ -160,7 +161,7 @@ test('identifies the host', () => {
   const isChanges = () => state.mode === 'changes';
   const positionKey = () => `${view.side || ''}:${view.path}`;
   const tab = () => $(`[data-inspect="${state.mode}"]`);
-  const available = () => online && !(isChanges() && space.name === 'Notes');
+  const available = () => online && !(isChanges() && !space.project);
   const active = () => list.querySelector('[aria-current="true"]');
   const matches = (f, query) => f.path.toLowerCase().includes(query) || (!isChanges() && !f.binary && text(f).toLowerCase().includes(query));
   function remember() {
@@ -255,7 +256,7 @@ test('identifies the host', () => {
     const query = view.query.trim().toLowerCase();
     const files = state.files.filter(f => (!isChanges() || sides(f).length) && matches(f, query));
     list.innerHTML = files.length ? (isChanges() ? changeRows(files) : tree(files)) :
-      `<div class="co-empty">${query ? 'No matches. <button data-clear-search>Clear search</button>' : 'No changes in this sample.'}</div>`;
+      `<div class="co-empty">${query ? 'No matches. <button data-clear-search>Clear search</button>' : isChanges() ? 'No changes in this sample.' : 'No files captured in this home folder.'}</div>`;
     list.scrollTop = view.scroll;
   }
 
@@ -377,7 +378,7 @@ test('identifies the host', () => {
     }
     view = state.views[state.mode];
     fit();
-    $('#checkoutRoot').textContent = `${space.host.name} / ${space.name === 'Notes' ? space.branch : `${space.name} · ${space.branch}`}`;
+    $('#checkoutRoot').textContent = `${space.host.name} / ${space.project ? `${space.name} · ${space.branch}` : space.branch}`;
     const count = state.files.filter(f => sides(f).length).length;
     $('#checkoutCount').textContent = count && online ? count : '';
     drawBody();

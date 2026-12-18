@@ -39,8 +39,8 @@
 .parkHeading, #customHold:not([hidden]) { display:flex; gap:8px; align-items:center; justify-content:space-between; }
 .parkTime .navSwitch { width:100%; background:var(--base); flex-wrap:wrap; }
 .parkTime .navSwitch button { flex:1 0 auto; justify-content:center; padding:8px; font-size:13px; }
-#parkAmount { font:14px var(--mono); min-width:0; width:42%; border-radius:8px; color:inherit; background:var(--panel); border:1px solid var(--line); padding:9px; }
-#parkAmount:focus { outline:1px solid var(--accent); }
+#customHold { flex-wrap:wrap; }
+#customHold .durationStepper, #customHold .navSwitch { flex:1 1 190px; }
 .parkTime:has(input:invalid) #parkOutcome { color:var(--amber); }
 .parkTime ~ .resolution { margin-top:4px; }
 .parkTime ~ .resolution #resolve { color:var(--base); background:var(--accent); font-weight:550; }
@@ -56,7 +56,7 @@
 @media(max-width:760px) {
   #tabs .deskTab .space-tab { min-width:0; padding-inline:6px 2px; }
   #tabs .deskTab .space-tab strong { max-width:clamp(38px, 100vw - 278px, 18ch); }
-  #tabs .deskTab .space-tab[data-style=gallery] .map { width:32px; height:28px; }
+  #tabs .deskTab .space-tab[data-style=detailed_maps] .map { width:32px; height:28px; }
   #tabTools #showShelf { padding:4px; }
   #tabShelf > small { display:none; }
   #machineBook .book-note { flex-wrap:wrap; gap:4px; }

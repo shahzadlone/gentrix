@@ -32,12 +32,9 @@ const appearance = (() => {
   function fromProfile(raw = {}) {
     const table = (value) => value && typeof value === 'object' && !Array.isArray(value);
     if (!table(raw)) throw Error('Expected an [appearance] table.');
-    // The portable specimen predates the studio's picker names.
-    const aliases = { theme: ['soundings-dark-1', 'Source'], motion: ['system', 'Expressive'], density: ['comfortable', 'Roomy'] };
     const named = (key, values, fallback) => {
       if (raw[key] === undefined) return fallback;
       const value = typeof raw[key] === 'string' && raw[key].trim().toLowerCase();
-      if (aliases[key]?.[0] === value) return aliases[key][1];
       const name = values.find(option => option.toLowerCase() === value);
       if (!name) throw Error(`Unknown appearance.${key}. Choose ${values.join(', ')}.`);
       return name;
@@ -380,7 +377,7 @@ const appearance = (() => {
       page === 'Background' ? backgroundGallery() : page === 'Themes' ? themes() : page === 'Panels' ?
       `${choices('Surface', 3, 'Outline uses Source’s flat borders. Glass introduces soft light. Flush removes gaps between panes.')}
        ${choices('Task rows', 4, 'Compact keeps the status icon and time but hides the subtitle.')}
-       ${choices('Split order', 5, 'Choose which pane leads in Studio, Pair and Stack. Set the opening tab separately in Workspace.')}
+       ${choices('Split order', 5, 'Choose which pane leads in Studio, Pair and Stack. Set the first pane separately in Workspace.')}
        ${choices('Motion', 2)}<p id="effect"></p>` :
       `${choices('Workspace logo', 6, 'Weave is the Gentrix mark. Choose None for just the name.')}
        <div class="identity-sample"><img class="mark" hidden alt="">Gentrix</div>

@@ -44,7 +44,7 @@ const taskTabs = (() => {
       t.tabs = [];
       t.slots = {};
       workTargets.identify(t);
-      const start = current === 0 || t.newSpace ? workspaceSettings.startup() : 'Work';
+      const start = current === 0 || t.newSpace ? firstPane.stored(workspaceSettings.startup()).tool : 'Work';
       select(t, start.startsWith('agent:') ? create(t, 'Agent', start.slice(6)) : first(t, start));
       if (start === 'Preview' && ['Stack','Pair'].includes(layout)) layout = 'Studio';
     }

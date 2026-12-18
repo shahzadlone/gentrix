@@ -28,12 +28,12 @@ Choose **Gentrix** for a full profile or just the sections you want. For example
 schema = 1
 
 [workspace]
-startup = "Terminal"
+startup = "Plain shell"
 
 [navigation]
-tabs = "splits"
-agents = "delegates"
-close_seconds = 600
+tabs = "mini_maps"
+agents = "nested_sub_agents"
+park_seconds = 600
 bay_empty_seconds = 600
 
 [appearance]
@@ -42,17 +42,18 @@ background = "Matrix"
 ```
 
 - **Appearance** and **First pane** are separate, initially unchecked options. Review changes before selecting them. For settings only, clear the shortcut selection; even in Replace mode this leaves custom keys alone. Invalid settings are unavailable, not silently substituted. Other sections, including layouts and routes, don’t take effect.
-- Appearance replaces the current look immediately. Missing fields take study defaults. `Source` and `Matrix` are the default theme and background. A fresh export shows `design`, `theme`, `motion`, `finish`, `density`, `leading`, `mark`, `background`, `intensity`, `speed` and `[appearance.custom]` with `base`, `panel`, `accent`, `secondary` hex colors. Use the exact names from an export. The proposed specimen below has a different appearance vocabulary.
-- `startup` selects the first pane on the next load, without replacing any open tab or draft. `Terminal` is the default plain shell; examples include `Work`, `Preview`, `Changes` and `agent:Gents`. This is a study view, not a startup command.
-- **Navigation** controls [Spaces + Agents](spaces.html). `tabs` takes `splits` (default) or `gallery`; `agents` takes `delegates` (default) or `inbox`. A missing choice keeps its prior value. Unknown view names or invalid types block that section. No Projects mode is needed: open the explorer on demand. The two controls in the Agents header switch only the current view.
-- [Customize navigation](spaces.html#settings) previews the choices. **Profile · gentrix.toml → Open file** stages only navigation from a schema 1 study profile. **Try now** applies until reload. **Save defaults** remembers the displayed pair locally. **Use built-ins** stages Mini maps and Nested sub-agents. **Download gentrix.toml** writes a new navigation-only file; copy the two keys into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
+- Appearance replaces the current look immediately. Missing fields take study defaults. `Source` and `Matrix` are the default theme and background. A fresh export shows `design`, `theme`, `motion`, `finish`, `density`, `leading`, `mark`, `background`, `intensity`, `speed` and `[appearance.custom]` with `base`, `panel`, `accent`, `secondary` hex colors. Use the exact names from an export.
+- `[workspace]` → `startup` selects **First pane** for [New space](spaces.html#new-space) and the next Studio launch. Use `"Plain shell"` (default), `"Browser"`, `"Work"` (Gents), `"Changes"` or a harness such as `"agent:OMP"`. Switching does not replace open tabs or drafts. When updating older files change `"Terminal"` to `"Plain shell"` and `"Preview"` to `"Browser"`. This is a view, not a startup command.
+- **Navigation** controls [Spaces + Agents](spaces.html). Set `tabs` to `"mini_maps"` (Mini maps, the default) or `"detailed_maps"` (Detailed maps). Set `agents` to `"nested_sub_agents"` (Nested sub-agents, the default) or `"inbox"` (Inbox). The two controls in the Agents header switch only the current view. Open Projects on demand.
+- [Customize navigation](spaces.html#settings) previews the choices. **Profile · gentrix.toml → Open file** stages only navigation from a schema 1 study profile. Missing keys keep their prior values. Unknown view names or invalid types block that section. Browser preferences upgrade automatically; for older files, use the names above or download a fresh copy.
+- **Try now** applies until reload. **Save defaults** remembers both views and recovery timers locally. **Use built-ins** stages Mini maps, Nested sub-agents and both 10-minute timers. **Download gentrix.toml** writes a new navigation-only file; copy the keys you want into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
 - **New portable profile** exports current settings, custom bindings and the current split when present. **Update an existing profile** merges only active `[bindings]` entries, retaining other entries, comments and sections in the downloaded copy. Check private data before sharing. Neither mode overwrites the original file. Browser storage can be unavailable, especially on `file:` URLs; download a copy to keep your changes.
 
 ### Recovery timers
 
 **Park for** on the [tab review](spaces.html#shelf) uses your configured duration. Pick **Unlimited** (like detaching without a deadline) or **Custom** in seconds, minutes or hours for this one parking operation. Neither edits the profile. If Unlimited is already your default, it appears only once. Recovering cancels the deadline; parking again uses your default.
 
-[Customize navigation → Recovery](spaces.html#settings/recovery) previews both deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. `close_seconds` applies to newly parked tabs, never an individual pane, Space or disconnection. `bay_empty_seconds` requests a grace period **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
+[Customize navigation → Recovery](spaces.html#settings/recovery) previews both deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. **Keep parked tabs** (`park_seconds`) applies to newly parked tabs, never an individual pane, Space or disconnection. **Stop an empty Bay** (`bay_empty_seconds`) requests a grace period **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
 
 [Rehearse with Aurora](spaces.html#settings/recovery): set both values to 5, choose **Try in a new sample Bay**, then the tray on Pulse → **Park tab**. Recover before zero to cancel, or watch termination followed by the independent empty countdown. During that countdown use **＋ → Terminal → Bay → Aurora → Plain shell** to cancel shutdown. A Host shell does not count. The Bay preference resolves once per run. This page models occupancy and checkpoint results locally. A real host must prove them.
 

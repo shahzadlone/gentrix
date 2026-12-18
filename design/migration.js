@@ -69,8 +69,12 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
     if (scopes.has('appearance')) lines.push(
       `[appearance] may contain theme (${Object.keys(palettes).join(', ')}, Custom), background (${Object.keys(ambience.styles).join(', ')}) and motion (Still, Subtle, Expressive) as quoted strings. Missing fields use defaults. For Custom include [appearance.custom] with base, panel, accent, secondary as quoted #RRGGBB.`,
     );
-    if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: Terminal for a plain shell, Work, Preview, Changes or agent: followed by one of ' + taskTabs.harnesses.join(', ') + '.');
-    if (scopes.has('navigation')) lines.push('[navigation] with tabs (splits or gallery) and agents (delegates or inbox) as quoted strings. Only if explicitly specified, include close_seconds and bay_empty_seconds as positive whole seconds or "unlimited". Never infer a termination policy. Omit unknown fields.');
+    if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: ' + firstPane.choices.map(c => c.key).join(', ') + '.');
+    if (scopes.has('navigation')) {
+      const { options, timers } = navigationSettings;
+      const clocks = Object.entries(timers).map(([key, label]) => `${key} (${label})`).join(' and ');
+      lines.push(`[navigation] with tabs set to ${options('tabs')} and agents set to ${options('agents')}. Only if explicitly specified, include ${clocks} as positive whole seconds or "unlimited". Never infer a termination policy. Omit unknown fields.`);
+    }
     return lines.join('\n\n');
   }
 

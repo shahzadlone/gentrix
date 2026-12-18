@@ -14,7 +14,10 @@ const machineBook = (() => {
     remote: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h1m-1 11h1',
   };
   const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
-  let view = 'list', selected = 0, local = true, target = '';
+  // undefined follows the active space. A lost explicit target requires a fresh choice.
+  let view = 'list', selected = 0, local = true, target;
+  const blocked = host => !host.online ? 'Offline' : host.local && !local ? 'Local disabled' : '';
+  function clearTarget() { target = undefined; }
 
   function connection(host, i) {
     const action = host.online ? 'Disconnect' : 'Reconnect';
@@ -60,16 +63,16 @@ const machineBook = (() => {
 
     function destinations() {
       toggle.setAttribute('aria-checked', local);
-      root.querySelector('#machineMode').textContent = local ? 'New runs can use this device or a remote.' : 'Remote only. Existing local views stay open.';
-      // Losing eligibility must never silently move the next run to another host.
+      root.querySelector('#machineMode').textContent = local ? 'New spaces can use this device or a remote.' : 'Remote only. Existing local views stay open.';
+      // Losing eligibility must never silently move the next space to another host.
       let available = false;
       const options = hosts.map((host, i) => {
-        const blocked = !host.online ? 'Offline' : host.local && !local ? 'Local disabled' : '';
-        if (!blocked) available = true;
-        else if (String(i) === target) target = '';
-        return `<button data-target="${i}" aria-pressed="${String(i) === target}" ${blocked ? 'disabled' : ''}>${host.name}</button>`;
+        const reason = blocked(host);
+        if (!reason) available = true;
+        else if (host === target) target = null;
+        return `<button data-target="${i}" aria-pressed="${host === target}" ${reason ? `disabled title="${reason}"` : ''}>${host.name}</button>`;
       });
-      root.querySelector('#nextLabel').textContent = available ? 'Next run · Preview' : 'No eligible machines';
+      root.querySelector('#nextLabel').textContent = available ? 'Next space · Preselect machine' : 'No eligible machines';
       next.innerHTML = options.join('');
     }
 
@@ -121,8 +124,9 @@ const machineBook = (() => {
     search.oninput = render;
     next.onclick = e => {
       if (!e.target.matches('[data-target]')) return;
-      target = e.target.dataset.target;
-      for (const choice of next.children) choice.setAttribute('aria-pressed', choice.dataset.target === target);
+      const choice = hosts[e.target.dataset.target];
+      target = choice === target ? undefined : choice;
+      for (const button of next.children) button.setAttribute('aria-pressed', hosts[button.dataset.target] === target);
     };
     toggle.onclick = () => { local = !local; destinations(); };
     root.onclick = event => {
@@ -142,11 +146,11 @@ const machineBook = (() => {
       } else if ('device' in data) {
         selected = Number(data.device);
         callback(selected);
-        if (String(selected) === target) target = '';
+        if (hosts[selected] === target) target = null;
       }
     };
     destinations();
     render();
   }
-  return { open };
+  return { open, blocked, clearTarget, next: current => target === undefined ? current : target, icon: host => icon(host.local ? 'local' : 'remote') };
 })();

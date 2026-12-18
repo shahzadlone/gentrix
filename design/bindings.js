@@ -15,7 +15,7 @@ const keyBindings = (() => {
     'pane.rotate': 'Rotate panes', 'pane.equalize': 'Balance panes',
     'tab.new': 'New terminal tab', 'tab.picker': 'Choose new tab', 'tab.list': 'All tabs', 'tab.close': 'Close tab',
     'tab.next': 'Next tab', 'tab.previous': 'Previous tab', 'tab.rename': 'Rename tab',
-    'task.next': 'Next task', 'task.previous': 'Previous task', 'task.new': 'New task',
+    'task.next': 'Next task', 'task.previous': 'Previous task', 'task.new': 'New study task',
     palette: 'Search & commands', 'sidebar.toggle': 'Toggle sidebar', 'review.open': 'Review changes',
     'attention.next': 'Next waiting task', 'terminal.open': 'Show terminal', 'preview.open': 'Show preview',
     'files.open': 'Show files', 'settings.open': 'Settings', 'navigation.back': 'Go back',
@@ -122,11 +122,13 @@ resize_pane_right = "prefix+shift+l"`],
 preset = "daily-1"
 
 [workspace]
-startup = "Terminal"
+startup = "Plain shell"
 
 [navigation]
-tabs = "splits"
-agents = "delegates"
+tabs = "mini_maps"
+agents = "nested_sub_agents"
+park_seconds = 600
+bay_empty_seconds = 600
 
 [appearance]
 theme = "Source"
@@ -445,6 +447,7 @@ background = "Matrix"
   function mergeProfile(text) {
     const doc = toml(text, 'profile');
     if (!doc.schema) throw Error('Use an existing schema = 1 profile, or create a new profile.');
+    if (doc.navigation) navigationSettings.validate(doc.navigation);
     const extra = [];
     const existing = new Map([...doc.entries.keys()].map(key => [physical(key), key]));
     let changed = 0;

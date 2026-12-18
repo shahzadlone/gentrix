@@ -22,13 +22,13 @@ Object.assign(guides, {
     ]
   },
   A03: {
-    q: 'How do I start a task without creating a second checkout by mistake?',
-    tip: 'Review the machine, agent, base and workspace before starting; fix a branch conflict without losing your draft.',
-    how: 'Choose New task, describe the work and optionally attach a ticket or pick a preset. Expand the target to check the machine, agent, isolation, base and suggested branch. If the branch is in use, inspect its task or edit the draft before choosing Create. For queued starts or model comparisons, check each destination separately.',
-    demo: 'New task · Trail page redesign',
+    q: 'Where does a new space open?',
+    tip: 'Choose a machine and check your first pane. Creating a space does not copy the current project.',
+    how: 'In Spaces + Agents, choose New space (Alt+N), enter a name and choose the machine. Create space starts at home. In the separate Studio study, New study task adds a sample task. The walkthrough below previews future project setup: check the branch before creating a worktree.',
+    demo: 'Project setup · Trail page redesign',
     rows: [['Intent', 'Tighten the hero spacing · RID-42'], ['Target', 'studio · Gents · new worktree'], ['From main', 'feat/trail-hero · in use']],
     actions: [
-      ['Inspect existing task', 'Trail hero already owns this branch', 'Task T42 has feat/trail-hero checked out at ~/work/trail-hero. Its preview is running; nothing new has started.', 'Open T42', 'The existing workspace comes forward. Return to New task to edit the saved intent if this needs separate work.'],
+      ['Inspect existing task', 'Trail hero already owns this branch', 'Task T42 has feat/trail-hero checked out at ~/work/trail-hero. Its preview is running; nothing new has started.', 'Open T42', 'The existing workspace comes forward. Return to New space to edit the saved intent if this needs separate work.'],
       ['Edit suggested branch', 'feat/trail-spacing is available', 'The draft still includes RID-42, Gents and main. Creating it will use a separate worktree on studio, not the edits in T42.', 'Create spacing task', 'One start is queued for feat/trail-spacing. If setup fails, reopen this request to correct the target rather than queueing another start.']
     ]
   },
@@ -115,7 +115,7 @@ Object.assign(guides, {
   B03: {
     q: 'How do I get a plain terminal without losing track of the machine or pending requests?',
     tip: 'Hide the rail, name tabs and prioritize status items while keeping the execution machine and requests in reach.',
-    how: 'Open Settings, then Appearance, and collapse the rail or choose Mini maps for smaller tab labels. Pick a fixed name and icon for a tab, or let it follow the program title. Order status items by priority and preview a narrow window. Lower-priority items move to overflow first; the execution machine and unresolved requests remain accessible.',
+    how: 'Collapse the rail or choose Customize navigation → Tabs → Mini maps for smaller tab labels. Pick a fixed name and icon for a tab, or let it follow the program title. Order status items by priority and preview a narrow window. Lower-priority items move to overflow first; the execution machine and unresolved requests remain accessible.',
     demo: 'Fit Trail into a narrow window',
     rows: [['Width', '72 columns · rail open'], ['Live title', 'vite · localhost:5173'], ['Status', 'studio · 1 request · branch · clock']],
     actions: [
@@ -190,8 +190,8 @@ Object.assign(guides, {
     rows: [['Scope', 'Pane 7 · last in session'], ['Running', 'Preview · localhost:5173 · 1 child'], ['Live hold', '600 seconds · retain output']],
     actions: [
       ['Park tab', 'Preview still running · 600 s to recover', 'The hidden job and its child still serve port 5173 during the countdown. The Bay is occupied.', 'Recover', 'The tab reopens at its former position, attached to the same preview and any output received during the hold.'],
-      ['Review Stop now', 'No live undo for two processes', 'Confirming will stop the preview and its child immediately. The retained output will remain readable, but the page will stop responding.', 'Confirm stop', 'The server and child have ended. Open history to inspect their last output or deliberately start a new preview.'],
-      ['Let hold expire', 'The 600-second hold has ended', 'The held job has stopped and the live Undo control is gone. The last request and exit record remain available.', 'Open retained output', 'A read-only log opens at the last request. Returning to the empty session does not restart the preview.']
+      ['Review End now', 'No live undo for two processes', 'Confirming will stop the preview and its child immediately. The retained output will remain readable, but the page will stop responding.', 'End now', 'The server and child have ended. Open history to inspect their last output or deliberately start a new preview.'],
+      ['Let hold expire', 'The 600-second hold has ended', 'The held job has stopped and the Recover action is gone. The last request and exit record remain available.', 'Open retained output', 'A read-only log opens at the last request. Returning to the empty session does not restart the preview.']
     ]
   },
   B10: {

@@ -33,7 +33,7 @@
 .trailPatch ins { background:#38ca7422; color:var(--accent); }
 #layout .flowShell pre { flex:1; padding:16px 20px; line-height:1.62; }
 .flowShell form { margin:0; padding:10px 18px; border:none; border-top:1px solid var(--line); align-items:center; background:transparent; }
-.flowShell input, #findPane, #flowTask input { min-width:0; flex:1; padding:4px; background:none; border:none; color:inherit; font:13px var(--mono); }
+.flowShell input, #findPane, #spaceName { min-width:0; flex:1; padding:4px; background:none; border:none; color:inherit; font:13px var(--mono); }
 .trailBrowser > div { flex:1; display:flex; min-height:0; }
 .trailBrowser .bl-root { flex:1; min-width:0; color:inherit; }
 .trailBrowser .row { display:flex; align-items:center; gap:6px; }
@@ -69,8 +69,34 @@
 .swatches i { flex:1; }
 .advanced { flex-wrap:wrap; border-radius:8px; background:none; font-size:12px; gap:6px; }
 #flowSettings .navSwitch, #launchTools .navSwitch { flex-wrap:wrap; max-width:100%; }
-#findPane, #flowTask input { width:100%; border:1px solid var(--line); padding:12px; border-radius:9px; }
-#flowTask label { flex:1; min-width:0; }
+#findPane, #spaceName { width:100%; border:1px solid var(--line); padding:12px; border-radius:9px; }
+#newSpace { gap:6px; }
+#newSpace svg, #spaceMachines [aria-pressed=true] svg { color:var(--accent); }
+#modal:has(#spaceForm) { width:min(548px,95vw); }
+#spaceForm { display:grid; align-items:center; gap:9px; padding:0; margin:5px 0 0; border:none; background:none; }
+#spaceForm label, #destinationLabel { color:var(--sub); font-size:13px; }
+#spaceName { background:var(--base); font:15px Inter,sans-serif; }
+#spaceName:focus { outline:1px solid var(--accent); box-shadow:0 0 0 4px var(--wash); }
+#destinationLabel { margin-top:10px; }
+#spaceMachines { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; }
+#spaceMachines button { display:grid; grid-template-columns:auto 1fr; gap:6px 8px; border:1px solid var(--line); background:var(--base); padding:13px; border-radius:11px; }
+#spaceMachines small { grid-column:1/-1; }
+#spaceMachines button:not(:disabled):hover { border-color:var(--accent); }
+#spaceMachines [aria-pressed=true] { border-color:var(--accent); background:var(--wash); }
+.spaceArrival,.spaceActions { display:flex; align-items:center; gap:10px; }
+.spaceArrival { padding:10px 0 16px; border-bottom:1px solid var(--line); }
+.spaceArrival .glyph { width:24px; height:24px; object-fit:contain; }
+.spaceArrival small { margin-top:2px; }
+#spaceHint.unavailable { color:var(--amber); }
+.spaceActions { margin-top:6px; flex-wrap:wrap; justify-content:flex-end; }
+.spaceActions small { margin-right:auto; }
+#createSpace { background:var(--accent); color:var(--base); padding:9px 14px; font-weight:550; }
+@media(max-width:520px) {
+  #spaceMachines { grid-template-columns:1fr; }
+  #spaceMachines button { grid-template-columns:auto 1fr auto; }
+  #spaceMachines small { grid-column:auto; }
+  .spaceActions small { width:100%; }
+}
 #paneResults { max-height:55vh; overflow:auto; }
 #tabScope { margin-bottom:12px; }
 #tabScope b { font:12px var(--mono); color:var(--accent); }

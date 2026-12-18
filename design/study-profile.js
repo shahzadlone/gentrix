@@ -84,7 +84,8 @@ const studyProfile = (() => {
           if (!table && ['bindings', 'appearance', 'workspace', 'navigation'].includes(key)) throw Error(`Use a [${key}] table, not an inline map`);
           if (table === 'workspace' && key === 'startup') doc.startup = item;
           else if (table === 'navigation') {
-            if (Object.hasOwn(navigationSettings.defaults, key)) (doc.navigation ??= {})[key] = item;
+            // Keep the retired timer visible to review so it cannot silently disappear from a partial import.
+            if (Object.hasOwn(navigationSettings.defaults, key) || key === 'close_seconds') (doc.navigation ??= {})[key] = item;
             else if (scopes) throw Error('Unsupported navigation setting: ' + key);
           } else if (table === 'appearance' || table === 'appearance.custom') {
             const look = doc.appearance ??= Object.create(null);
@@ -111,55 +112,66 @@ const studyProfile = (() => {
 })();
 
 const navigationSettings = (() => {
-  const key = 'gentrix.navigation.1';
-  const timers = { close_seconds:'Keep parked tabs', bay_empty_seconds:'Stop an empty Bay' };
-  const defaults = { tabs:'splits', agents:'delegates', close_seconds:600, bay_empty_seconds:600 };
+  const key = 'gentrix.navigation.2';
+  const timers = { park_seconds:'Keep parked tabs', bay_empty_seconds:'Stop an empty Bay' };
+  const defaults = { tabs:'mini_maps', agents:'nested_sub_agents', park_seconds:600, bay_empty_seconds:600 };
   function duration(value) {
     if (value === 'unlimited') return 'Unlimited';
     if (value % 3600 === 0) return value / 3600 + ' h';
     return value % 60 === 0 ? value / 60 + ' min' : value + ' s';
   }
   const choices = {
-    tabs: { splits: 'Mini maps', gallery: 'Detailed maps' },
-    agents: { delegates: 'Nested sub-agents', inbox: 'Inbox' },
+    tabs: { mini_maps: 'Mini maps', detailed_maps: 'Detailed maps' },
+    agents: { nested_sub_agents: 'Nested sub-agents', inbox: 'Inbox' },
   };
   const privateView = window !== window.parent && new URLSearchParams(location.search).has('present');
   let session;
-  function resolve(input, base) {
-    const result = { ...base };
-    for (const field of Object.keys(defaults)) {
-      if (!Object.hasOwn(input, field)) continue;
-      const value = input[field];
-      if (Object.hasOwn(timers, field)) {
-        if (value !== 'unlimited' && !(Number.isSafeInteger(value) && value > 0 && value <= 2147483647))
-          throw Error(`${timers[field]}: use 1–2147483647 whole seconds or "unlimited".`);
-        result[field] = value;
-        continue;
-      }
-      if (typeof value !== 'string' || !Object.hasOwn(choices[field], value)) {
-        throw Error('Choose ' + Object.keys(choices[field]).join(' or ') + ' for navigation.' + field + '.');
-      }
-      result[field] = value;
+  function options(field) {
+    return Object.entries(choices[field]).map(([id, label]) => `"${id}" (${label})`).join(' or ');
+  }
+  function check(field, value) {
+    if (Object.hasOwn(timers, field)) {
+      if (value !== 'unlimited' && !(Number.isSafeInteger(value) && value > 0 && value <= 2147483647))
+        throw Error(`${timers[field]}: use 1–2147483647 whole seconds or "unlimited".`);
+    } else if (typeof value !== 'string' || !Object.hasOwn(choices[field], value)) {
+      throw Error(`For navigation.${field}, use ${options(field)}.`);
     }
-    return result;
+  }
+  function validate(input) {
+    if (Object.hasOwn(input, 'close_seconds')) throw Error('Rename navigation.close_seconds to park_seconds (Keep parked tabs).');
+    for (const field of Object.keys(input)) check(field, input[field]);
+  }
+  function resolve(input, base) {
+    validate(input);
+    return { ...base, ...input };
   }
   function read() {
     if (session || privateView) return { ...session || defaults };
-    // A retired saved choice must not invalidate a sibling preference. Imports stay strict.
+    const result = { ...defaults };
+    let text, saved;
     try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      const result = { ...defaults };
-      for (const field of Object.keys(defaults)) {
-        if (saved && Object.hasOwn(saved,field)) {
-          try { Object.assign(result, resolve({[field]:saved[field]},result)); } catch { /* Ignore this field only. */ }
-        }
-      }
-      return result;
+      text = localStorage.getItem(key);
+      saved = JSON.parse(text ?? localStorage.getItem('gentrix.navigation.1'));
+    } catch { return result; }
+    if (!saved) return result;
+    // Only browser preferences migrate. Studio's separate sidebar experiment also used the old key.
+    if (text === null) {
+      if (saved.tabs === 'splits') saved.tabs = 'mini_maps';
+      else if (saved.tabs === 'gallery') saved.tabs = 'detailed_maps';
+      if (saved.agents === 'delegates') saved.agents = 'nested_sub_agents';
+      if (Object.hasOwn(saved, 'close_seconds') && !Object.hasOwn(saved, 'park_seconds')) saved.park_seconds = saved.close_seconds;
     }
-    catch { return { ...defaults }; }
+    let found = false;
+    for (const field of Object.keys(defaults)) {
+      if (!Object.hasOwn(saved, field)) continue;
+      try { check(field, saved[field]); } catch { continue; } // Keep valid sibling preferences.
+      result[field] = saved[field];
+      found = true;
+    }
+    if (text === null && found) store(result);
+    return result;
   }
-  function save(values) {
-    const next = resolve(values, read());
+  function store(next) {
     if (!privateView) {
       try {
         localStorage.setItem(key, JSON.stringify(next));
@@ -167,8 +179,11 @@ const navigationSettings = (() => {
         return true;
       } catch { /* Keep the selection available for export. */ }
     }
-    session = next;
+    session = { ...next };
     return false;
   }
-  return { choices, timers, duration, defaults, read, save, resolve };
+  function save(values) {
+    return store(resolve(values, read()));
+  }
+  return { choices, options, timers, duration, defaults, read, save, resolve, validate };
 })();

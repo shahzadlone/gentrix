@@ -20,14 +20,28 @@ button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-
 .navSwitch { width: max-content; background: #0004; }
 #navSetup .navSwitch { max-width:100%; flex-wrap:wrap; }
 #recoverySettings { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr)); }
-#recoverySettings section { border:1px solid var(--line); background:var(--base); padding:16px; border-radius:14px; display:grid; gap:9px; }
+#recoverySettings section { border:1px solid var(--line); background:var(--base); padding:16px; border-radius:14px; display:grid; grid-template-rows:auto 1fr auto auto; gap:9px; min-width:0; }
 #recoverySettings strong { font:18px var(--display); }
 #recoverySettings p { margin:0; }
-#recoverySettings section div, #recoverySettings label { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
-#recoverySettings button, #recoverySettings label { border:1px solid var(--line); background:var(--panel); padding:6px; border-radius:8px; }
+#recoverySettings section div { display:flex; gap:4px; flex-wrap:wrap; }
+#recoverySettings [data-seconds], #tryAurora { border:1px solid var(--line); background:var(--panel); padding:6px; border-radius:8px; }
+#recoverySettings [data-seconds] { flex:1 0 auto; justify-content:center; }
 #recoverySettings [aria-pressed=true], #lifeLine { color:var(--accent); background:var(--wash); }
-#recoverySettings input { background:transparent; border:none; color:inherit; font:12px var(--mono); width:8ch; }
-#recoverySettings input:invalid { outline:1px solid var(--amber); }
+.durationStepper { display:flex; align-items:center; gap:4px; min-width:0; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+.durationStepper:focus-within { border-color:var(--accent); box-shadow:0 0 0 2px var(--wash); }
+.durationStepper:has(input:invalid) { border-color:var(--amber); }
+.durationStepper:has(input:disabled) { background:transparent; color:var(--sub); }
+.durationStepper input { appearance:textfield; flex:1; min-width:0; padding:6px 0; border:0; background:transparent; color:inherit; text-align:center; font:14px var(--mono); }
+.durationStepper input::-webkit-inner-spin-button, .durationStepper input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+.durationStepper input:focus { outline:none; }
+.durationStepper label { color:var(--sub); font:12px var(--mono); padding-right:6px; }
+.durationStepper button { flex:none; width:34px; height:34px; justify-content:center; padding:0; border-radius:7px; font:20px/1 var(--mono); color:var(--accent); background:var(--wash); touch-action:manipulation; }
+.durationStepper button:enabled:hover { background:var(--accent); color:var(--base); }
+.durationStepper button:disabled { background:transparent; color:var(--sub); }
+@media (pointer:coarse) {
+  .durationStepper button { width:44px; height:44px; }
+  .durationStepper input { font-size:16px; }
+}
 #lifeLine { grid-column:1/-1; padding:14px; border-radius:12px; line-height:1.6; }
 .navSwitch button { padding: 7px 14px; color: var(--sub); }
 #navCards { margin: 16px 0 10px; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; }
@@ -62,7 +76,7 @@ button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-
 .sampleDesk i:last-child { color: var(--sub); }
 .navCard .navSample:not(.sampleAgents) { min-height: 138px; }
 .navCard > button:not(:disabled):hover { background: none; }
-.navCard:has([data-choice=gallery]) .sampleStrip > * { padding: 7px; gap: 7px; border: 1px solid #ffffff18; border-radius: 8px; font-size: 13px; }
+.navCard:has([data-choice=detailed_maps]) .sampleStrip > * { padding: 7px; gap: 7px; border: 1px solid #ffffff18; border-radius: 8px; font-size: 13px; }
 .sampleStrip :is(.sampleGrid, .samplePair):has(+ span) { width: 44px; height: 32px; gap: 3px; }
 .sampleStrip small { font-size: 10px; gap: 3px; margin-top: 4px; }
 #navDetail, #navFile p { font-size: 12px; margin: 7px 0 12px; }

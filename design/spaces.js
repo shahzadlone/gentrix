@@ -285,19 +285,13 @@
     }
     visit(p);
   }
-  function addTask(name) {
-    const host = hostOf(active);
-    if (!host.online) return devices();
-    let startup;
-    try { startup = JSON.parse(localStorage.getItem('gentrix.workspace.1'))?.startup; } catch {}
-    const agent = typeof startup === 'string' && startup.startsWith('agent:') && startup.slice(6);
-    const kind = startup === 'Preview' ? 'Browser' : startup === 'Work' ? 'Gents' : harnessMarks.has(agent) ? agent : 'Shell';
-    const space = {name:esc(name),project:active.tab.space.project,branch:active.tab.space.branch,host,tabs:[]};
-    const first = fixture(kind,space);
+  function addSpace(name,host,starter) {
+    const space = {name:esc(name),host,branch:'~',tabs:[]};
+    const first = fixture(starter.kind,space);
     space.last = newTab(space,first[1],[first]);
     host.spaces.push(space);
     visit(space.last.last);
-    if (startup === 'Changes') checkout.show('changes');
+    if (starter.key === 'Changes') checkout.show('changes');
   }
   const current = () => inFocus ? focus.tab.last : active;
   function position(p) {
@@ -814,12 +808,13 @@
     if (data.hideOriginal) focus.hideOriginal(panes.get(+data.hideOriginal));
     if (data.restore) { const p = panes.get(+data.restore); p.hiddenOriginal = false; render(p); }
   });
-  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addTask,openTrail,openBook,deskTabs});
+  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs});
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
     if (kind === 'workspace') openTrail();
+    if (kind === 'new-space') flow.newSpace();
     if (kind === 'crew') {
       openTrail();
       visit(trailAgent);

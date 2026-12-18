@@ -143,7 +143,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
         <button data-hold="custom" aria-pressed="false">Custom</button>
       </div>
       <div id="customHold" hidden>
-        <input id="parkAmount" type="number" required min="1" step="1" aria-label="Parking duration" value="30">
+        ${durationStepper('parkAmount', 'Parking duration', 30)}
         <div class="navSwitch" role="group" aria-label="Time unit">
           <button data-unit="1" aria-pressed="false">Sec</button>
           <button data-unit="60" aria-pressed="true">Min</button>
@@ -161,6 +161,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
       $('customHold').hidden = !custom;
       amount.disabled = !custom;
       amount.max = Math.floor(2147483647 / unit);
+      syncDurationStepper(amount);
       const seconds = custom ? amount.valueAsNumber * unit : selection === 'default' ? value : 'unlimited';
       const invalid = custom && !amount.validity.valid;
       $('resolve').disabled = invalid;
@@ -172,6 +173,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     controls.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
+      if (button.dataset.step) return stepDuration(button);
       for (const item of button.parentElement.children) item.setAttribute('aria-pressed', item === button);
       if (button.dataset.hold) selection = button.dataset.hold;
       else unit = Number(button.dataset.unit);
@@ -187,7 +189,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     if (!space.host.online) return dialog('Machine offline','<p>Reconnect to verify the session before closing this view.</p>','machines');
     const group = pane ? [pane] : tab.panes;
     const issues = checkout.inspect(tab.checkout);
-    const defaultTime = preferences.close_seconds;
+    const defaultTime = preferences.park_seconds;
     const parking = !pane && !ending;
     const hasBrowser = group.some(p => p.kind === 'Browser');
     const hasTerminal = group.some(p => p.state || p.kind === 'Shell');

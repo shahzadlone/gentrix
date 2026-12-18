@@ -2,7 +2,7 @@ Object.assign(guides, {
   D01: {
     q: 'How do I start the Trail redesign without taking my unfinished edits along?',
     tip: 'Compare what each checkout shares, where it starts and which files a new task can change.',
-    how: 'In New task → Workspace, name the task and choose a folder, shared checkout, worktree, independent clone or protected copy. Check the starting commit separately from the branch you’ll compare against, then review dirty files and the isolation barrier. A branch alone doesn’t confine a Gent. Create once and wait for preparation to finish before sending the first prompt.',
+    how: 'In the planned New space → Workspace step, name the space and choose a folder, shared checkout, worktree, independent clone or protected copy. Check the starting commit separately from the branch you’ll compare against, then review dirty files and the isolation barrier. A branch alone doesn’t confine a Gent. Create once and wait for preparation to finish before sending the first prompt.',
     demo: 'Trail page redesign · Choose a workspace',
     rows: [['Start / compare', 'release/2.4 / main'], ['Original', '2 modified files · 1 staged hunk'], ['Branch', 'feat/trail-hero already exists']],
     actions: [
@@ -140,7 +140,7 @@ Object.assign(guides, {
   K06: {
     q: 'How do I bring a Bay draft back to my project without overwriting newer work?',
     tip: 'Choose Draft or Live separately from isolation, then check the transfer direction and exact versions before approving.',
-    how: 'In New task → Bay, choose Draft for a persistent copy or Live to edit originals, then select a supported barrier separately. If a barrier is unavailable, choose a capable host; a stopped-only batch action is not a live terminal. Checkpoint the draft and compare it in Changes → Apply: Apply sends changes out to the host, while Absorb brings host changes in. If either version changes, refresh the comparison and approve the new plan; check Bay’s receipt before repeating an interrupted transfer.',
+    how: 'In the planned New space → Bay setup, choose Draft for a persistent copy or Live to edit originals, then select a supported barrier separately. If a barrier is unavailable, choose a capable host; a stopped-only batch action is not a live terminal. Checkpoint the draft and compare it in Changes → Apply: Apply sends changes out to the host, while Absorb brings host changes in. If either version changes, refresh the comparison and approve the new plan; check Bay’s receipt before repeating an interrupted transfer.',
     demo: 'Beacon · Compare Bay Draft with lab originals',
     rows: [['Mode / barrier', 'Draft · Container · lab'], ['Saved plan', 'Draft 12 → host 31 · retention.yml'], ['Current host', '32 · retention changed from 14 to 21 days']],
     actions: [

@@ -3,7 +3,7 @@
 // The temporary presentation browser runs a private copy of the study, never the viewer's preferences.
 const inPresentation = window !== window.parent && new URLSearchParams(location.search).has('present');
 const workspaceSettings = (() => {
-  const storageKey = 'gentrix.workspace.1';
+  const {storageKey, choices} = firstPane;
   const layouts = {
     Focus: 'One active tab fills the window.',
     Pair: 'Keep work beside a terminal.',
@@ -16,38 +16,33 @@ const workspaceSettings = (() => {
     status: ['branch', 'Status bar', 'Show the branch, workspace and machine below your panes.'],
     toolbar: ['tune', 'Design toolbar', 'Keep palettes, logos and example views one click away.'],
   };
-  const defaults = { layout: 'Focus', startup: 'Terminal', sidebar: false, labels: true, status: true, toolbar: false };
+  const defaults = { layout: 'Focus', startup: choices[0].key, sidebar: false, labels: true, status: true, toolbar: false };
   let config = { ...defaults, pins: [] }, previous, saved = true;
   try {
     const stored = inPresentation ? null : JSON.parse(localStorage.getItem(storageKey));
     if (Object.hasOwn(layouts, stored?.layout)) config.layout = stored.layout;
-    if (typeof stored?.startup === 'string') config.startup = stored.startup;
+    config.startup = firstPane.stored(stored?.startup).key;
     if (Array.isArray(stored?.pins)) config.pins = stored.pins;
     for (const key of Object.keys(switches)) if (typeof stored?.[key] === 'boolean') config[key] = stored[key];
   } catch { saved = false; }
 
-  function startupChoices() {
-    return [['Terminal', 'Terminal', 'Plain shell'], ['Work','Work','Work'], ['Preview','Preview','Browser'], ['Changes','Changes','Diff'],
-      ...taskTabs.harnesses.map(agent => ['agent:' + agent, 'harness:' + agent, agent])];
-  }
   function validateStartup(value) {
-    const found = startupChoices().find(([key]) => key.toLowerCase() === String(value).toLowerCase());
-    if (!found) throw Error('Unknown workspace.startup. Choose Terminal, Preview, Work, Changes or a named agent: harness.');
-    return found[0];
+    const found = choices.find(c => c.key.toLowerCase() === String(value).toLowerCase());
+    if (!found) throw Error('Unknown workspace.startup. Choose Plain shell, Browser, Work, Changes or agent: followed by a harness name.');
+    return found.key;
   }
   function startup() {
-    return startupChoices().some(([key]) => key === config.startup) ? config.startup : defaults.startup;
+    return config.startup;
   }
   function installStartup(value) {
     config.startup = validateStartup(value);
     save();
   }
   function startContent() {
-    const items = startupChoices();
-    const [,symbol,label] = items.find(([key]) => key === startup());
-    return `<summary class="row">Opening tab <span class="row end">${icon(symbol)} ${esc(label)} ${icon('down')}</span></summary>
-      <p>For the next launch and new tasks. Your current tabs stay open.</p>
-      <div class="start-grid">${items.map(([value,glyph,name],i) => `${i === 4 ? '<small>Terminal · harnesses</small>' : ''}<button class="row" data-start="${value}" aria-pressed="${config.startup === value}">${icon(glyph)}${esc(name)}</button>`).join('')}</div>`;
+    const selected = choices.find(c => c.key === startup());
+    return `<summary class="row">First pane <span class="row end">${icon(selected.glyph)} ${esc(selected.label)} ${icon('down')}</span></summary>
+      <p>For new spaces and the next Studio launch. Your current tabs stay open.</p>
+      <div class="start-grid">${choices.map(({key,glyph,label},i) => `${i === 4 ? '<small>Terminal · harnesses</small>' : ''}<button class="row" data-start="${key}" aria-pressed="${config.startup === key}">${icon(glyph)}${esc(label)}</button>`).join('')}</div>`;
   }
   function quickTools() {
     const pinned = taskTabs.shortcuts.filter(([key]) => config.pins.includes(key));
