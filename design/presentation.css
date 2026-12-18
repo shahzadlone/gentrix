@@ -62,11 +62,9 @@
 .presenting #modal:has(#looks) #dialogContent { height: 100%; }
 .presenting #modal:has(#looks) .dialog-title, .presenting #looks :is(.tabs,.gallery-foot),
 .presenting #looks a[target], .presenting #workspaceSetup > button, .presenting #workspaceSetup > p:last-of-type,
-.presenting [data-act=present], .presenting #bar .tools, .presenting #app footer, .presenting #lab { display: none; }
+.presenting [data-act=present], .presenting #bar .tools, .presenting #app footer { display: none; }
 .presenting #looks .gallery-body { padding: 3px; }
 .presenting #looks .gallery-body > h3:first-child { margin-top: 0; }
-.presenting .identity-sample { padding-block: clamp(14px, 3vw, 32px); }
-.presenting .identity-sample .mark { width: clamp(50px, 12vw, 88px); height: auto; }
 .presenting #looks [data-index='6'] img { width: clamp(32px, 10vw, 66px); height: auto; aspect-ratio: 40/44; }
 .presenting #looks .paint-grid { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 .presenting #looks .paint-grid .mini { height: 60px; }

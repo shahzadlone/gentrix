@@ -5,16 +5,11 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const { storage, preferences } = deskTheme;
   function apply(fields = preferences()) {
-    const [design,, movement, finish, density,, logo, effect, intensity, speed] = fields;
+    const [,, movement, finish, density,,, effect, intensity, speed] = fields;
     const colors = deskTheme.apply(fields);
     root.dataset.motion = motion.matches ? 'Still' : movement || 'Expressive';
-    root.dataset.design = design || 'Prism';
     root.dataset.finish = finish || 'Outline';
     root.dataset.density = density || 'Roomy';
-    const brand = document.querySelector('#sidebar .brand').previousElementSibling;
-    brand.hidden = logo === 'None';
-    brand.src = ['Trace','Pixel','Relay','Prompt'].includes(logo) ? logo.toLowerCase() + '.svg' : 'marks/weave.svg';
-    brand.style.setProperty('--logo', `url("${brand.getAttribute('src')}")`);
     root.style.setProperty('--scene-intensity', (Number(intensity) || 100)/100);
     ambience.show(Object.hasOwn(ambience.styles, effect) ? effect : 'Matrix', colors, root.dataset.motion, Number(speed) || 100);
   }
@@ -30,7 +25,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       <div id="flowOptions">${options.map(key => {
         const tone = palettes[key];
         return `<button data-look="${key}">${tone ? `<span class="swatches">${['base','panel','accent','secondary'].map(k=>`<i style="background:${tone[k]}"></i>`).join('')}</span>${tone.label}` : key === 'Off' ? '<span class="swatches"></span>Off' : `<canvas data-scene="${key}" width="180" height="82"></canvas>${key}`}</button>`;
-      }).join('')}</div><div class="advanced"><a href="studio.html#/appearance/Workspace">First pane &amp; layouts →</a><a href="bindings.html">Import shortcuts →</a><a href="studio.html#/appearance/Panels">Panels &amp; motion →</a><a href="studio.html#/appearance/Logos">Logos →</a></div></div>`, 'appearance');
+      }).join('')}</div><div class="advanced"><a href="studio.html#/appearance/Workspace">Startup &amp; layouts →</a><a href="bindings.html">Import shortcuts →</a><a href="studio.html#/appearance/Panels">Panels &amp; motion →</a></div></div>`, 'appearance');
     const at = section === 'Themes' ? 1 : 7;
     const buttons = $('flowOptions');
     if (at === 7) buttons.classList.add('scene-gallery');
@@ -116,8 +111,24 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     // Undefined follows the profile; null explicitly selects Host. A Bay is bound to its checkout.
     const pinned = space.defaultRuntime;
     let useBay = showBay || (pinned === undefined ? profile === 'Bay' : !!pinned);
-    let selected, policy = 'once';
-    let creating = false, draft;
+    let selected, policy, draft, creating = false;
+    const savedLabel = pinned === undefined ? profile : pinned ? `Bay · ${esc(pinned.name)}` : 'Host';
+    function policyControls(matchesSpace) {
+      if (policy === 'profile') return `<small>Switch to profile · ${profile} on launch</small><button data-policy="undo">Undo</button>`;
+      if (matchesSpace) return `<strong>${icon('check')}Space default · ${savedLabel}</strong>
+        <button data-policy="profile">Follow profile · ${profile}</button>`;
+      if (pinned === undefined && !useBay && profile === 'Host') {
+        return policy === 'space'
+          ? `<small>Save Host as the space default on launch</small><button data-policy="once">Undo</button>`
+          : `<small>Profile default · Host</small><button data-policy="space">Set for space</button>`;
+      }
+      return `<small>${pinned === undefined ? 'Profile' : 'Space'} default · ${savedLabel}</small>
+        <div class="navSwitch" role="group" aria-label="Apply environment choice">
+          <button data-policy="once" aria-pressed="${policy !== 'space'}">Just once</button>
+          <button data-policy="space" aria-pressed="${policy === 'space'}">Set for space</button>
+        </div>
+        ${policy === 'space' ? '<small>Opening a shell or agent saves this choice for future tabs and splits.</small>' : ''}`;
+    }
     function paint() {
       const binding = side === 'tab' ? space : checkout;
       const bays = terminal && useBay ? deskTabs.environments(binding) : [];
@@ -126,7 +137,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
         selected = [pinned, pane.bay, space.lastBay].find(bay => bays.includes(bay)) || bays[0];
       }
       const canPin = binding === space;
-      const defaultLabel = pinned === undefined ? 'Profile · ' + profile : pinned ? 'Space · Bay · ' + esc(pinned.name) : 'Space · Host';
+      const matchesSpace = useBay ? !needsName && selected === pinned : pinned === null;
       const target = pane.tab.empty ? 'First tab' : side === 'tab' ? 'New tab' : `${positions[side]} of ${esc(pane.name)}`;
       const disabled = !space.host.online;
       dialog(terminal ? 'Open in terminal' : 'Open a tool', `<div id="launchTools">
@@ -141,15 +152,8 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
             ${needsName ? '<input id="bayName" maxlength="34" aria-label="New Bay name" placeholder="Name your Bay" autocomplete="off" autofocus>' : ''}
             <small id="runtimeHint">${needsName ? 'Choose a shell or agent below to create this Bay' : selected.stopped ? 'Start this Bay from saved files' : 'Join this Bay with a separate session'}. Isolated from the host · No inherited credentials.</small></div>` :
             `<small class="hostHint">Run directly on ${space.host.name} · ${binding.name} / ${binding.branch}</small>`}
-          ${canPin ? `<div class="runtimePolicy">
-            <small>Default: ${defaultLabel}</small>
-            <div class="navSwitch" role="group" aria-label="Apply environment choice">
-              <button data-policy="once" aria-pressed="${policy === 'once'}">Just once</button>
-              <button data-policy="space" aria-pressed="${policy === 'space'}">Set for space</button>
-              ${pinned !== undefined ? `<button data-policy="profile" aria-pressed="${policy === 'profile'}">Follow profile</button>` : ''}
-            </div>
-            ${policy !== 'once' ? `<small>${policy === 'profile' ? 'Return to the ' + profile + ' profile default' : 'Remember this selection for future terminals here'} when you open a shell or agent.</small>` : ''}
-          </div>` : '<small class="hostHint">This tab kept its original checkout. Choose the environment for this split only.</small>'}
+          ${canPin ? `<div class="runtimePolicy">${policyControls(matchesSpace)}</div>` :
+            '<small class="hostHint">This tab kept its original checkout. Choose the environment for this split only.</small>'}
           <div class="launchChoices">${['Shell', ...harnessMarks.keys()].map(kind => `<button data-kind="${kind}" ${disabled ? 'disabled' : ''}>${mark({kind,state:kind !== 'Shell'})}${kind === 'Shell' ? 'Plain shell' : kind}</button>`).join('')}</div>` :
           `<div class="launchChoices">
           <button data-group="terminal">${icon('Terminal')}<span>Terminal<small>Shell or agent · Host or Bay</small></span>${icon('right')}</button>
@@ -171,24 +175,30 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
         if (!b) return;
         if (b.dataset.side) {
           side = b.dataset.side;
-          if (space !== checkout) policy = 'once';
+          if (space !== checkout) policy = undefined;
         } else if (b.dataset.policy) {
           policy = b.dataset.policy;
-          if (policy === 'profile') {
-            useBay = profile === 'Bay';
+          if (policy === 'profile' || policy === 'undo') {
+            useBay = policy === 'profile' ? profile === 'Bay' : !!pinned;
             creating = false;
             selected = null;
+            if (policy === 'undo') policy = undefined;
           }
-        }
-        else if (b.dataset.group) terminal = b.dataset.group === 'terminal';
-        else if (b.dataset.runtime) {
-          useBay = b.dataset.runtime === 'bay';
-          if (policy === 'profile') policy = 'once';
-        }
-        else if ('newBay' in b.dataset) creating = true;
-        else if ('runtimeId' in b.dataset) {
-          selected = bays[b.dataset.runtimeId];
-          creating = false;
+        } else if (b.dataset.group) terminal = b.dataset.group === 'terminal';
+        else if (b.dataset.runtime || 'newBay' in b.dataset || 'runtimeId' in b.dataset) {
+          // Consent is specific to the selected environment, never the next one tried.
+          if (b.dataset.runtime) {
+            if (useBay === (b.dataset.runtime === 'bay')) return;
+            useBay = b.dataset.runtime === 'bay';
+          } else if ('newBay' in b.dataset) {
+            if (creating) return;
+            creating = true;
+          } else {
+            if (!creating && selected === bays[b.dataset.runtimeId]) return;
+            selected = bays[b.dataset.runtimeId];
+            creating = false;
+          }
+          policy = undefined;
         } else {
           if (input && !input.reportValidity()) return;
           $('modal').close();

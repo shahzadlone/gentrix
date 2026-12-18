@@ -4,7 +4,6 @@
 // No task, prompt, microphone or storage access is delegated to the example.
 const presentation = (() => {
   const stops = [
-    ['Logos', 'What reads at a glance?', 'Weave identifies Gentrix. Compare it with the name alone by choosing None. Can you distinguish the workspace from the terminal and agent tabs?'],
     ['Workspace', 'Start with less.', 'Try Focus, then Studio. These are optional starting points. Which tools deserve a permanent spot?'],
     ['Splits', 'Build your own layout.', 'Choose Right, then Terminal → Gents in the new pane. Split below it and choose Browser. Drag a divider. Ctrl+C in a prompt returns to its shell.'],
     ['Themes', 'Find a comfortable contrast.', 'Compare Source with the Vim collection, then try a light palette. Look at the small text as well as the accent.'],
@@ -23,10 +22,8 @@ const presentation = (() => {
     let stop;
     function report(interrupted = false) {
       const root = document.documentElement.dataset;
-      const pick = (index) => document.querySelector(`#looks [data-index="${index}"][aria-pressed=true]`)?.dataset.pick;
       const workspace = () => [layout, ...Array.from(document.querySelectorAll('[data-workspace][aria-pressed=true], [data-pin][aria-pressed=true]'), el => el.dataset.workspace || el.textContent)].join(', ');
       const captions = {
-        Logos: () => `${pick(6)} · ${root.look}`,
         Workspace: workspace,
         Splits: () => `${taskTabs.title(currentTask().active)} · ${layout}`,
         Themes: () => root.palette,

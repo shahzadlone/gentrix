@@ -27,11 +27,11 @@
 @keyframes identity-breathe { 0%, 75%, 100% { transform: none; } 87% { transform: translateY(-1px) scale(1.08); } }
 @keyframes identity-lift { 50% { transform: translateY(-2px) rotate(-6deg); } }
 @media (prefers-reduced-motion: no-preference) {
-  [data-motion=Expressive] :is(.strip-tab[aria-pressed=true],.identity-sample,.command-search,.pane-title) :is(.identity,.mark) { animation: identity-in .28s ease-out; }
-  [data-motion=Expressive] :is(.shell-line, .show-rail, .identity-sample) :is(.trace,.mark),
+  [data-motion=Expressive] :is(.strip-tab[aria-pressed=true],.command-search,.pane-title) :is(.identity,.mark) { animation: identity-in .28s ease-out; }
+  [data-motion=Expressive] :is(.shell-line, .show-rail) :is(.trace,.mark),
   [data-motion=Expressive] #views .strip-tab[aria-pressed=true] .identity { animation: identity-breathe 5s ease-in-out infinite; }
   [data-motion=Expressive] button:is(:hover,:focus-visible) :is(.identity,.mark) { animation: identity-lift .44s ease-in-out; }
-  [data-motion=Subtle] :is(.strip-tab[aria-pressed=true],.pane-title,.identity-sample) :is(.identity,.mark) { animation: appear .095s ease-out; }
+  [data-motion=Subtle] :is(.strip-tab[aria-pressed=true],.pane-title) :is(.identity,.mark) { animation: appear .095s ease-out; }
 }
 #views [data-act=newTab] { width: 32px; color: var(--ink); background: var(--raised); }
 #tabList { font-variant-numeric: tabular-nums; white-space: nowrap; }

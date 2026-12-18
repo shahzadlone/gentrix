@@ -15,7 +15,6 @@
 :root[data-ambience] #app #tiles :is(.work-pane, .term-pane) { background: var(--pane-tint); }
 :root[data-ambience] #app #tiles .term-pane .terminal { background: color-mix(in srgb, var(--base) 25%, transparent); }
 :root[data-ambience] #app #tiles .preview-pane { background: var(--panel); }
-:root[data-ambience][data-look='Grid'] #app #tiles .pane { border-color: var(--line); }
 @media (min-width: 901px) {
   :root[data-ambience] #app #rail { background: transparent; }
 }

@@ -24,7 +24,7 @@ html[data-shade='light'] .mark { filter: brightness(0); }
 .dialog-title h2 { font-size: 24px; line-height: 1.08; }
 [data-look='Prism'] #app #crumb strong { font: 400 clamp(16px, 1.5vw, 22px)/1.15 var(--display); letter-spacing: -.03em; }
 [data-look='Prism'] .flow h2 { font: 400 24px/1.1 var(--display); letter-spacing: -.03em; }
-#looks .identity-sample, #looks .type-sample { font-weight: 400; letter-spacing: -.03em; }
+
 #article .guide-hero h1, .display-title {
   font: 400 clamp(34px, 4.2vw, 60px)/.94 var(--display);
   color: var(--ink); letter-spacing: -.03em;

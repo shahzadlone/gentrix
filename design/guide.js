@@ -13,7 +13,7 @@ const fieldGuide = (() => {
   const views = { Work:'C08', Terminal:'B01', Preview:'D06', Changes:'D08', Activity:'C01', Files:'D04', Services:'E08', Recovery:'K02' };
   const scenesByFeature = { B01:'shell', B02:'pair', D06:'browser', D07:'browser', D08:'changes', K06:'apply', K02:'recovery', G02:'recovery', C09:'work', C08:'work' };
   const labNotes = {
-    B03: ['Make the workspace yours', 'Customize → Workspace → First pane sets the next Studio tool. Enable Auto-start first pane to also open that tool when creating a space. Layouts are optional. Logos lets you change Weave or download the motion kit. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
+    B03: ['Make the workspace yours', 'Customize → Workspace → First pane sets the next Studio tool. Enable Auto-start first pane to also open that tool when creating a space. Layouts are optional. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
     B07: ['Try a theme or the cursor', 'Choose an effect under Customize → Background, then visit Themes to recolor it. Your effect stays selected as you compare colors. Under Panels, choose Expressive for a trailing cursor, Subtle for fades or Still for no animation. System reduced motion wins. Try cursor in Terminal never submits a command.'],
     B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review each shortcut, first pane, navigation and appearance section before applying. No imported commands run.'],
     A04: ['Find the right workspace', 'In Spaces + Agents use the two icons beside Agents to switch between Nested sub-agents and Inbox. The Sub-agent badge marks a child. Hover or focus its row to see the parent. Customize navigation → Tabs previews Mini maps and Detailed maps. Projects opens the explorer and Gather. The Studio sliders show an earlier grouping experiment.'],
@@ -43,7 +43,7 @@ const fieldGuide = (() => {
     if (action === 'scene') return scenes.find(([key]) => key === argument)?.[4];
     if (d.pick) return ['','','B07','B03','A04','B02','B03'][d.index];
     if (el.id === 'scenes') return 'B02';
-    if (el.id === 'hideLab' || el.id === 'revert' || el.id === 'logos') return 'B03';
+    if (el.id === 'revert') return 'B03';
     if (d.tab === 'Background' || d.tab === 'Themes') return 'B07';
     if (action === 'bindings' || el.closest('#kb')) return 'B08';
     if (action === 'target') return 'A08';
@@ -61,10 +61,9 @@ const fieldGuide = (() => {
     if (d.bl === 'device' || d.bl === 'width') return 'D07';
     if (d.bl === 'attach' || d.bl === 'undo') return 'K11';
     if (d.bl === 'pages' || d.bl === 'visit') return 'E08';
-    if (d.look) return 'B03';
-    if (d.paint || el.closest('#looks,#lab')) return 'B07';
+    if (d.paint || el.closest('#looks')) return 'B07';
     if (el.closest('.preview-pane') && !targets[action]) return 'D06';
-    return targets[action] || ({ title:'A03', project:'A02', filter:'A06', showLab:'B07' })[el.id];
+    return targets[action] || ({ title:'A03', project:'A02', filter:'A06' })[el.id];
   };
   function clearHint() {
     clearTimeout(timeout);

@@ -19,7 +19,8 @@
 #sidebar .views :is(a,button) { color:var(--text); font-size:11px; gap:4px; padding:8px 3px; }
 #sidebar .views svg { width:15px; color:var(--sub); }
 /* Use the original silhouettes, tinted like the other app controls. */
-#sidebar header img, img[src='trace.svg'] { object-position:1000px 0; background:var(--accent); mask:var(--logo,url('trace.svg')) center/contain no-repeat; }
+#sidebar header img, img[src='trace.svg'] { object-position:1000px 0; background:var(--accent); mask:url('trace.svg') center/contain no-repeat; }
+#sidebar header img { mask-image:url('marks/weave.svg'); }
 #path, #path strong { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #path strong { font-size:19px; }
 
@@ -118,7 +119,10 @@
   #emptyFocus .startTiles :is(svg,img) { grid-row:1 / 3; justify-self:center; margin:0; }
 }
 .runtimePolicy { display:flex; margin:12px 0; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
-.runtimePolicy small { overflow-wrap:anywhere; }
+.runtimePolicy :is(small,strong) { overflow-wrap:anywhere; }
+.runtimePolicy strong { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:550; color:var(--accent); }
+.runtimePolicy > button { font-size:12px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; color:var(--sub); }
+.runtimePolicy > button:hover { background:var(--wash); color:var(--accent); border-color:var(--selected-edge); }
 .runtimePolicy .navSwitch button { padding:6px 8px; font-size:12px; }
 #spaceHint.unavailable { color:var(--amber); }
 .spaceActions { margin-top:6px; padding-top:16px; border-top:1px solid var(--line); flex-wrap:wrap; justify-content:flex-end; }
@@ -168,9 +172,8 @@
 .resultGroup button { width:100%; overflow-wrap:anywhere; }
 .resultGroup button:hover { background:var(--wash); color:var(--accent); }
 .resultGroup button small { margin-left:auto; }
-:root[data-design=Grid] #layout article, :root[data-finish=Flush] #layout article { border-radius:3px; }
+:root[data-finish=Flush] #layout article { border-radius:3px; }
 :root[data-finish=Glass] #layout article { background:color-mix(in srgb,var(--panel) 72%,transparent); backdrop-filter:blur(5px); }
-:root[data-design=Folio] { --display: Georgia,serif; }
 :root[data-density=Compact] #layout article header { min-height:32px; padding-block:1px; }
 @media(max-width:1080px) {
   #customize span, .actions button:not(#focus,#customize) svg, #allTabs span { display:none; }

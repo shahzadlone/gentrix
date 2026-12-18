@@ -3,30 +3,23 @@ const appearance = (() => {
   const root = document.documentElement;
   const byId = (id) => document.getElementById(id);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const directions = {
-    Prism: ['Iris', 'Floating panes, soft light and a conversational thread.'],
-    Grid: ['Signal', 'Terminal first, tight rows and squared, numbered splits.'],
-    Folio: ['Clay', 'A reading desk with serif headings, wide margins and fine rules.'],
-  };
-  const tabs = ['Workspace', 'Logos', 'Themes', 'Background', 'Panels'];
-  const motions = ['Expressive', 'Subtle', 'Still'];
-  const fields = ['design', 'theme', 'motion', 'finish', 'density', 'leading', 'mark'];
-  const defaults = ['Prism', 'Source', 'Expressive', 'Outline', 'Roomy', 'Work', 'Weave'];
-  const markFile = name => name === 'Weave' ? 'marks/weave.svg' : name.toLowerCase() + '.svg';
-  const allowed = [Object.keys(directions), [...Object.keys(palettes), 'Custom'], motions, ['Outline', 'Glass', 'Flush'],
-    ['Roomy', 'Compact'], ['Work', 'Shell'], ['Weave', 'None', 'Relay', 'Prompt', 'Trace', 'Pixel']];
+  const tabs = ['Workspace', 'Themes', 'Background', 'Panels'];
+  const fields = ['theme', 'motion', 'finish', 'density', 'leading'];
+  const defaults = ['Source', 'Expressive', 'Outline', 'Roomy', 'Work'];
+  const allowed = [[...Object.keys(palettes), 'Custom'], ['Expressive', 'Subtle', 'Still'],
+    ['Outline', 'Glass', 'Flush'], ['Roomy', 'Compact'], ['Work', 'Shell']];
   const storageKey = deskTheme.storage;
   const scenes = Object.keys(ambience.styles);
   const colorKeys = ['base', 'panel', 'accent', 'secondary'];
   const colorsOf = ({ base, panel, accent, secondary }) => ({ base, panel, accent, secondary });
   const palette = (name = tone) => name === 'Custom' ? custom : palettes[name];
   const label = (name) => name === 'Custom' ? name : palettes[name].label;
-  let [direction, tone, movement, finish, density, leading, mark] = defaults;
+  let [tone, movement, finish, density, leading] = defaults;
   let previous, page = 'Themes', filter = 'All', saved = true;
   let scene, intensity, speed, custom;
-  const state = () => [direction, tone, movement, finish, density, leading, mark];
+  const state = () => [tone, movement, finish, density, leading];
   function profile() {
-    return { design: direction, theme: tone, motion: movement, finish, density, leading, mark,
+    return { theme: tone, motion: movement, finish, density, leading,
       background: scene, intensity, speed, custom: { ...custom } };
   }
   function fromProfile(raw = {}) {
@@ -59,13 +52,13 @@ const appearance = (() => {
     return next;
   }
   function install(snapshot) {
-    ({ design: direction, theme: tone, motion: movement, finish, density, leading, mark, background: scene, intensity, speed } = snapshot);
+    ({ theme: tone, motion: movement, finish, density, leading, background: scene, intensity, speed } = snapshot);
     custom = colorsOf(snapshot.custom);
     apply();
   }
   function bookmark() {
     // Preserve the original eight fields. A custom swatch stays available even on a built-in theme.
-    const parts = [...state(), scene];
+    const parts = ['Prism', ...state(), 'Weave', scene];
     const hasCustom = tone === 'Custom' || colorKeys.some((key) => custom[key] !== palettes.Source[key]);
     if (intensity !== 100 || speed !== 100 || hasCustom) parts.push(intensity, speed);
     if (hasCustom) parts.push(colorKeys.map((key) => custom[key].slice(1)).join(''));
@@ -73,14 +66,6 @@ const appearance = (() => {
   }
   let replay;
   const motion = () => !reduced.matches && movement !== 'Still';
-  const preset = (name) => `<button data-look="${name}" title="${directions[name][1]}">${name}</button>`;
-  function swatch(name) {
-    const p = palettes[name];
-    return `<button class="row" data-paint="${name}" aria-label="${name}" aria-description="${p.note}"><i style="--a:${p.accent};--b:${p.secondary};--surface:${p.base}"></i></button>`;
-  }
-  byId('directions').innerHTML = Object.keys(directions).map(preset).join('');
-  byId('paints').innerHTML = ['Source', 'Iris', 'Tide', 'Ember', 'Signal', 'Clay'].map(swatch).join('');
-
   function refreshScene() {
     root.style.setProperty('--scene-intensity', intensity / 100);
     ambience.show(scene, palette(), root.dataset.motion, speed);
@@ -96,42 +81,22 @@ const appearance = (() => {
   }
   function refresh() {
     const p = palette();
-    root.dataset.look = direction;
     deskTheme.setPalette(tone, p);
     root.dataset.finish = finish;
     root.dataset.density = density;
     root.dataset.leading = leading;
-    root.dataset.mark = mark;
-    const asset = mark === 'None' ? '' : markFile(mark);
-    for (const img of document.querySelectorAll('#brandMark, .lab-label .mark, .show-rail .mark, .identity-sample .mark')) {
-      const preview = mark === 'Weave' && img.closest('.identity-sample') && motion() && movement === 'Expressive';
-      const src = preview ? 'marks/signal.svg' : asset;
-      img.hidden = !src;
-      if (!src) img.removeAttribute('src');
-      else if (img.getAttribute('src') !== src) img.src = src;
-    }
-    const favicon = document.querySelector('link[rel="icon"]');
-    const href = asset || 'data:,';
-    if (favicon.getAttribute('href') !== href) favicon.href = href;
     root.dataset.motion = motion() ? movement : 'Still';
-    byId('tone').textContent = label(tone);
     refreshScene();
     const selected = state();
-    for (const button of document.querySelectorAll('button[data-look],[data-paint],[data-pick],[data-background]')) {
-      const { look, paint, pick, background } = button.dataset;
-      button.setAttribute('aria-pressed', look === direction || paint === tone || background === scene || selected.includes(pick));
+    for (const button of document.querySelectorAll('[data-paint],[data-pick],[data-background]')) {
+      const { paint, pick, background } = button.dataset;
+      button.setAttribute('aria-pressed', paint === tone || background === scene || selected.includes(pick));
     }
     workspaceSettings.refresh();
     if (!motion()) clearTimeout(replay);
     if (!byId('looks') || !byId('modal').open) return;
     byId('saveState').textContent = inPresentation ? 'Preview only' :
       saved && workspaceSettings.saved() ? 'Saved on this device' : 'Storage unavailable · this session only';
-    const download = byId('markFile');
-    if (download) {
-      download.hidden = !asset;
-      if (asset) download.href = asset;
-      else download.removeAttribute('href');
-    }
     if (byId('effect')) byId('effect').textContent = reduced.matches ? 'Reduced motion is on. Animations are off.' : {
       Expressive: 'Try cursor in Terminal. The caret moves immediately; its echo catches up in 245 ms.',
       Subtle: 'Panels fade in over 95 ms. No cursor trail.',
@@ -171,14 +136,10 @@ const appearance = (() => {
       try { stored = (localStorage.getItem(storageKey) || '').split('-'); } catch { saved = false; }
     }
     const parts = code ? code.split('-') : stored;
-    const next = allowed.map((list, i) => list.includes(parts[i]) ? parts[i] : defaults[i]);
-    if (parts.length === 1 && allowed[0].includes(parts[0])) {
-      next[1] = directions[next[0]][0];
-      next[3] = next[0] === 'Prism' ? 'Glass' : 'Outline';
-      next[5] = next[0] === 'Grid' ? 'Shell' : 'Work';
-    }
-    [direction, tone, movement, finish, density, leading, mark] = next;
-    const offset = allowed.length;
+    // The first and seventh slots in shared bookmarks are fixed branding, not settings.
+    [tone, movement, finish, density, leading] = allowed.map((list, i) =>
+      list.includes(parts[i + 1]) ? parts[i + 1] : defaults[i]);
+    const offset = 7;
     scene = [parts[offset], stored[offset]].find((name) => scenes.includes(name));
     // Migrate the active entry only when neither the bookmark nor preferences specify a scene.
     if (!scene && !inPresentation) {
@@ -203,7 +164,7 @@ const appearance = (() => {
   function pick(event) {
     const button = event.target.closest('button');
     if (!button) return;
-    const { look, paint, pick, tab, scope, background } = button.dataset;
+    const { paint, pick, tab, scope, background } = button.dataset;
     if (tab || scope) {
       page = tab || page;
       filter = scope || filter;
@@ -211,10 +172,7 @@ const appearance = (() => {
       byId('looks').querySelector(tab ? `[data-tab="${tab}"]` : `[data-scope="${scope}"]`).focus();
       return;
     }
-    if (look) {
-      direction = look;
-      leading = look === 'Grid' ? 'Shell' : 'Work';
-    } else if (paint) {
+    if (paint) {
       dismissPreview();
       tone = paint;
     } else if (background) {
@@ -222,9 +180,9 @@ const appearance = (() => {
     } else if (pick) {
       const next = state();
       next[Number(button.dataset.index)] = pick;
-      [direction, tone, movement, finish, density, leading, mark] = next;
+      [tone, movement, finish, density, leading] = next;
     } else if (button.id === 'revert') {
-      [direction, tone, movement, finish, density, leading, mark] = previous.state;
+      [tone, movement, finish, density, leading] = previous.state;
       ({ scene, intensity, speed, custom } = previous);
       workspaceSettings.revert();
       apply();
@@ -234,19 +192,17 @@ const appearance = (() => {
     apply();
   }
   function choices(label, index, detail = '') {
-    const study = (name) => name === 'None' ? '<span class="word-study" aria-hidden="true">Aa</span>' :
-      `<img class="mark" alt="" src="${markFile(name)}">`;
     const controls = allowed[index].map((name) =>
-      `<button data-pick="${name}" data-index="${index}">${index === 6 ? study(name) : ''}${name}</button>`).join('');
+      `<button data-pick="${name}" data-index="${index}">${name}</button>`).join('');
     return `<h3>${label}</h3><div class="row options" role="group" aria-label="${label}">${controls}</div>${detail ? `<p>${detail}</p>` : ''}`;
   }
   function print(name, wide = false) {
     return ambience.styles[name].create ?
       `<canvas data-scene="${name}"${wide ? ' data-width="384"' : ''} aria-hidden="true"></canvas>` : '';
   }
-  function toneDemo(toolbar = false) {
-    return `<div class="tone-demo${toolbar ? '' : ' scene-gallery'}" ${toolbar ? 'id="quickTone" hidden' : 'id="toneDemo"'}>
-      ${toolbar ? '' : print(scene, true)}
+  function toneDemo() {
+    return `<div class="tone-demo scene-gallery" id="toneDemo">
+      ${print(scene, true)}
       <div class="tone-info"><span role="status"><strong class="tone-name"></strong><small></small></span>
         <span class="tone-swatches" aria-hidden="true">${colorKeys.map(key => `<i style="background:var(--${key})"></i>`).join('')}</span>
       </div>
@@ -273,23 +229,14 @@ const appearance = (() => {
     const button = event.currentTarget;
     if (previewButton === button) return;
     const name = button.dataset.paint;
-    const toolbar = byId('paints').contains(button);
-    if (!toolbar && name === tone) return dismissPreview();
+    if (name === tone) return dismissPreview();
     previewButton = button;
-    if (toolbar) {
-      if (!byId('quickTone')) byId('paints').insertAdjacentHTML('beforeend', toneDemo(true));
-      byId('quickTone').hidden = false;
-      showTone(byId('quickTone'), name);
-    } else {
-      showTone(byId('toneDemo'), name);
-      ambience.preview(palette(name));
-    }
+    showTone(byId('toneDemo'), name);
+    ambience.preview(palette(name));
   }
   function dismissPreview(event) {
     if (!previewButton || (event && event.currentTarget !== previewButton)) return;
     previewButton = null;
-    const quick = byId('quickTone');
-    if (quick) quick.hidden = true;
     const demo = byId('toneDemo');
     if (demo && byId('modal').open) {
       showTone(demo, tone);
@@ -302,7 +249,6 @@ const appearance = (() => {
       button.onpointerleave = button.onpointercancel = button.onblur = dismissPreview;
     }
   }
-  bindPreviews(byId('paints'));
   window.addEventListener('blur', () => dismissPreview());
   byId('modal').addEventListener('close', () => dismissPreview());
   window.addEventListener('keydown', event => {
@@ -338,7 +284,7 @@ const appearance = (() => {
       <input type="range" id="scene${name}" min="10" max="200" aria-describedby="sceneMotion"></div>`;
     return `<div class="scene-controls">${slider('Intensity', 'intensity')}${slider('Speed', 'speed')}</div>
       <div class="scene-grid scene-gallery" role="group" aria-label="Workspace background">${cards}</div>
-      ${choices('Motion', 2)}<p id="sceneMotion"></p>`;
+      ${choices('Motion', 1)}<p id="sceneMotion"></p>`;
   }
   function editColor(event) {
     const input = event.target;
@@ -369,23 +315,11 @@ const appearance = (() => {
     const help = page === 'Themes' || page === 'Background' ? helpButton('B07') : page === 'Panels' ?
       helpButton('B03', ['A04', 'B02', 'B07']) : helpButton('B03');
     const content = page === 'Workspace' ? workspaceSettings.content() :
-      page === 'Background' ? backgroundGallery() : page === 'Themes' ? themes() : page === 'Panels' ?
-      `${choices('Surface', 3, 'Outline uses Source’s flat borders. Glass introduces soft light. Flush removes gaps between panes.')}
-       ${choices('Task rows', 4, 'Compact keeps the status icon and time but hides the subtitle.')}
-       ${choices('Split order', 5, 'Choose which pane leads in Studio, Pair and Stack. Set the first pane separately in Workspace.')}
-       ${choices('Motion', 2)}<p id="effect"></p>` :
-      `${choices('Workspace logo', 6, 'Weave is the Gentrix mark. Choose None for just the name.')}
-       <div class="identity-sample"><img class="mark" hidden alt="">Gentrix</div>
-       <a class="accent row" id="markFile" hidden download>Download selected SVG ${icon('arrow')}</a>
-       <a class="accent row mark-studies" href="marks.html" target="_blank" rel="noopener">Weave motion kit · SVG, GIF & PNG ${icon('arrow')}</a>
-       <h3>Choose a workspace design</h3>
-       <div class="design-options">${allowed[0].map((name) =>
-         `<button data-look="${name}"><span class="design-sketch" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span><strong>${name}</strong><small>${directions[name][1]}</small></span>${icon('check')}</button>`).join('')}</div>
-       <p>Pick any combination. Themes changes colors; Panels changes spacing, surfaces and motion.</p>
-       <h3>Typography</h3><div class="type-sample">Work, uninterrupted.</div><p>Funnel Display · Brand and titles</p>
-       <strong>Review changes in studio</strong><p>Inter · Controls and labels</p><code>${promptSign} git diff --stat</code><p>CommitMono · Terminal and code</p>
-       <a class="accent row" href="https://david-1.brand-kit-4zt.pages.dev/" target="_blank" rel="noopener noreferrer">Source brand kit ${icon('arrow')}</a>`;
+      page === 'Background' ? backgroundGallery() : page === 'Themes' ? themes() :
+      `${choices('Surface', 2, 'Outline uses Source’s flat borders. Glass introduces soft light. Flush removes gaps between panes.')}
+       ${choices('Task rows', 3, 'Compact keeps the status icon and time but hides the subtitle.')}
+       ${choices('Split order', 4, 'Choose which pane leads in Studio, Pair and Stack. Set the first pane separately in Workspace.')}
+       ${choices('Motion', 1)}<p id="effect"></p>`;
     byId('looks').innerHTML = `<div class="row tabs"><div class="row options" role="group" aria-label="Customize section">${tabs.map((tab) => `<button data-tab="${tab}" aria-pressed="${tab === page}">${tab}</button>`).join('')}</div>${help}</div>
       ${['Workspace', 'Panels'].includes(page) ? '<div id="setupPreview" aria-label="Live desktop preview"></div>' : page === 'Themes' ? toneDemo() : ''}
       <div class="gallery-body">${content}</div>
@@ -425,14 +359,6 @@ const appearance = (() => {
     panel();
     byId('looks').querySelector('[data-tab][aria-pressed=true]').focus({preventScroll:true});
   }
-  function lab(visible = byId('lab').hidden) {
-    byId('lab').hidden = !visible;
-    byId('showLab').hidden = visible;
-  }
-  byId('lab').onclick = pick;
-  byId('hideLab').onclick = byId('showLab').onclick = () => workspaceSettings.toggle('toolbar');
-  byId('tune').onclick = () => open();
-  byId('logos').onclick = () => open('Logos');
   reduced.addEventListener('change', refresh);
   window.addEventListener('hashchange', load);
 
@@ -465,5 +391,5 @@ const appearance = (() => {
       replay = setTimeout(() => jump(original), 550);
     }, 350);
   }
-  return { motion, open, lab, bindCursor, tryCursor, profile, fromProfile, install, reset() { lab(false); load(); } };
+  return { motion, open, bindCursor, tryCursor, profile, fromProfile, install, reset: load };
 })();

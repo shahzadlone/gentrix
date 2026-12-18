@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="Prism" data-mark="Weave">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -49,24 +49,12 @@
     <script defer src="presentation.js"></script>
   </head>
   <body>
-    <nav id="lab" class="row" aria-label="Design lab" hidden>
-      <span class="lab-label"><img class="mark" hidden alt="">Design lab</span>
-      <div id="directions" class="row" role="group" aria-label="Design presets"></div>
-      <div id="paints" class="row" role="group" aria-label="Color palettes"></div>
-      <button id="tune" class="row" aria-label="Themes and appearance">
-        <span data-icon="tune"></span><span id="tone"></span>Themes
-      </button>
-      <button id="logos" class="row" aria-haspopup="dialog">Logos</button>
-      <button id="scenes" class="row" title="Explore workspace views"><span data-icon="layers"></span>Views</button>
-      <button class="row guide-launch" aria-label="Open FAQ and demos" data-help="home"><b>?</b><span>Help</span></button>
-      <button id="hideLab" class="icon" data-icon="close" aria-label="Hide design lab"></button>
-    </nav>
     <nav id="compareNav" aria-label="Navigation study" hidden></nav>
     <div id="app">
       <button id="scrim" data-act="nav" aria-label="Dismiss navigation"></button>
       <aside id="rail" aria-label="Task navigation">
         <header class="row brand">
-          <img id="brandMark" class="mark" hidden alt="" />
+          <img id="brandMark" class="mark" src="marks/weave.svg" alt="" />
           Gentrix
           <button data-act="nav" class="icon end" data-icon="panel" aria-label="Hide sidebar"></button>
         </header>
@@ -113,7 +101,7 @@
       </aside>
       <main>
         <header id="bar" class="row">
-          <button data-act="nav" class="row show-rail" aria-label="Show tasks and sidebar"><img class="mark" hidden alt=""><span data-icon="panel"></span></button>
+          <button data-act="nav" class="row show-rail" aria-label="Show tasks and sidebar"><img class="mark" src="marks/weave.svg" alt=""><span data-icon="panel"></span></button>
           <button data-act="back" id="back" class="icon" data-icon="left" aria-label="Previous view"></button>
           <button data-act="find" id="crumb" class="row"></button>
           <nav id="views" class="row" aria-label="Task tabs">
@@ -137,9 +125,7 @@
           <button id="branch" data-act="changes" class="row"></button>
           <span class="boundary" id="boundary"></span>
           <span class="end" id="notice" role="status"></span>
-          <button id="showLab" class="row" title="Show design toolbar" aria-label="Show design toolbar">
-            <span data-icon="tune"></span>Design lab
-          </button>
+          <button id="scenes" class="row" aria-label="Explore workspace views"><span data-icon="layers"></span>Views</button>
           <button data-act="help" class="row study">
             <span class="dot"></span>
             Design study

@@ -14,9 +14,8 @@ const workspaceSettings = (() => {
     sidebar: ['panel', 'Task sidebar', 'Keep projects in sight on desktop. On phones, use the drawer.'],
     labels: ['layers', 'Tab names', 'Show names beside icons instead of icons only.'],
     status: ['branch', 'Status bar', 'Show the branch, workspace and machine below your panes.'],
-    toolbar: ['tune', 'Design toolbar', 'Keep palettes, logos and example views one click away.'],
   };
-  const defaults = { layout: 'Focus', startup: choices[0].key, autoStart: false, environment: 'Host', sidebar: false, labels: true, status: true, toolbar: false };
+  const defaults = { layout: 'Focus', startup: choices[0].key, autoStart: false, environment: 'Host', sidebar: false, labels: true, status: true };
   let config = { ...defaults, pins: [] }, previous, saved = true;
   try {
     const stored = inPresentation ? null : JSON.parse(localStorage.getItem(storageKey));
@@ -63,7 +62,6 @@ const workspaceSettings = (() => {
     $('app').classList.toggle('collapsed', !config.sidebar);
     $('app').classList.toggle('icon-tabs', !config.labels);
     document.querySelector('main footer').hidden = !config.status;
-    appearance.lab(config.toolbar);
     quickTools();
   }
   function save() {
@@ -103,8 +101,6 @@ const workspaceSettings = (() => {
   }
   function content() {
     return `<div id="workspaceSetup">
-      <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
-      <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Navigation · preview tabs and agents ↗</a>
       <div class="setup-options"><button class="row" data-workspace="autoStart">${icon('panel')}<span>Auto-start first pane<small>Off: new spaces wait at the launcher. On: open your first pane immediately.</small></span><i></i></button></div>
       <details id="startupChoices">${startContent()}</details>
       <div class="launch-environment"><strong>Terminal environment</strong>
@@ -114,6 +110,8 @@ const workspaceSettings = (() => {
         </div>
         <small>For new shells and agents in Spaces. Browsers stay separate. Existing panes keep running where they are.</small>
       </div>
+      <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
+      <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Tabs &amp; agents ↗</a>
       <h3>Optional starting layouts</h3>
       <div class="layout-cards" role="group" aria-label="Starting layout">${Object.keys(layouts).map((name) => `<button data-layout-choice="${name}">${icon(name)}${name}</button>`).join('')}</div>
       <p id="layoutNote" role="status"></p>
@@ -132,7 +130,6 @@ const workspaceSettings = (() => {
     const focus = paneFor(active.kind);
     const label = panels ? 'Terminal' : esc(taskTabs.title(active));
     return `<div class="setup-demo" data-mini-layout="${layoutName}" aria-hidden="true">
-      ${state.toolbar && !panels ? '<div class="mini-tools">Prism　 Grid　 Folio <span>● ● ●</span></div>' : ''}
       <div class="mini-head">${icon('panel')} Ridgeline <span class="clip">${icon(panels ? 'Terminal' : taskTabs.symbol(active))}${state.labels || panels ? label : ''}</span>${icon('plus')}</div>
       ${state.pins.length && !panels ? `<div class="mini-tools">${taskTabs.shortcuts.filter(([key]) => state.pins.includes(key)).map(([,name,glyph]) => `<span>${icon(glyph)} ${name}</span>`).join('')}</div>` : ''}
       <div class="mini-desk">${sidebar ? '<div class="mini-sidebar">Tasks<b>Trail page<small>Gents · studio</small></b><b>Routes<small>OMP · local</small></b><b>Map tiles<small>Shell · local</small></b></div>' : ''}

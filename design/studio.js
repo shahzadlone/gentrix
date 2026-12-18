@@ -744,7 +744,7 @@ function act(action) {
     case 'settings':
       return modal(
         'Settings',
-        option('looks', 'tune', 'Appearance', 'Design, palette and motion') +
+        option('looks', 'tune', 'Appearance', 'Themes, backgrounds and panels') +
           '<p>Workspace</p>' +
           option('guides', 'map', 'Guides & demos', 'Find a feature or try a workflow') +
           option('group', 'tune', 'Sidebar view', perspectives.label()) +

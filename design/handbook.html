@@ -164,7 +164,7 @@
       <section id="panes" tabindex="-1" aria-labelledby="pane-title">
         <div class="chapter"><span>02 / Panes &amp; windows</span><a href="#contents">Contents</a></div>
         <h2 id="pane-title">Keep a shell beside the preview</h2>
-        <p><a href="spaces.html#terminal">Try a Bay terminal</a> or <a href="spaces.html#terminal/split">add a split</a>. Choose Terminal, then Host for direct execution or Bay for an isolated workspace. Pick an existing Bay or name a new one. Select OMP. Now split right → Terminal → Bay → Plain shell. Select the same Bay for two sessions with shared files. New terminal pickers follow the space default, then the profile, not the last used Bay. Choose <strong>Set for space</strong> before opening a shell or agent to remember a particular Bay or Host. <strong>Just once</strong> keeps the default. <strong>Follow profile</strong> clears the override on launch. Change the default under <a href="studio.html#/appearance/Workspace">Workspace → Terminal environment</a> or set <code>environment = "Bay"</code> under <code>[workspace]</code> in gentrix.toml. A separate Bay gives you separate files. Ctrl+C in OMP returns to the guest shell, not the host. Check the Bay badge before typing.</p>
+        <p><a href="spaces.html#terminal">Try a Bay terminal</a> or <a href="spaces.html#terminal/split">add a split</a>. Choose Terminal, then Host for direct execution or Bay for an isolated workspace. Pick an existing Bay or name a new one. Select OMP. Now split right → Terminal → Bay → Plain shell. Select the same Bay for two sessions with shared files. New terminal pickers follow the space default, then the profile, not the last used Bay. Choose <strong>Set for space</strong> before opening a shell or agent to remember a particular Bay or Host. Open another tab or split. The check beside <strong>Space default</strong> confirms the saved choice. Choose a different environment for <strong>Just once</strong>, or use <strong>Set for space</strong> to replace the default. <strong>Follow profile</strong> shows the profile target; opening a shell or agent confirms the reset. Undo or dismiss to keep your space default. Change the default under <a href="studio.html#/appearance/Workspace">Workspace → Terminal environment</a> or set <code>environment = "Bay"</code> under <code>[workspace]</code> in gentrix.toml. A separate Bay gives you separate files. Ctrl+C in OMP returns to the guest shell, not the host. Check the Bay badge before typing.</p>
         <p>Start with one terminal. Build a right column for the page and its patch, then move a notebook over the work without opening a separate desktop window.</p>
         <div class="links">
           <a href="splits.html" target="_blank" rel="noopener">Try Split &amp; arrange</a>
@@ -320,7 +320,6 @@
           <a href="background.html" target="_blank" rel="noopener">Try Background</a>
           <a href="themes.html" target="_blank" rel="noopener">Themes</a>
           <a href="panels.html" target="_blank" rel="noopener">Panels</a>
-          <a href="logos.html" target="_blank" rel="noopener">Logos</a>
           <a href="marks.html" target="_blank" rel="noopener">Weave motion kit</a>
           <a href="workspace.html" target="_blank" rel="noopener">Workspace</a>
         </div>
@@ -359,9 +358,9 @@
         </div>
         <ol class="steps">
           <li>
-            <div class="screen" aria-hidden="true"><small>Logos / Weave</small><div class="identity"><img src="marks/weave.svg" width="28" height="28" alt=""> Gentrix</div><b>Play tour →</b></div>
+            <div class="screen" aria-hidden="true"><small>Workspace / Startup</small><div class="identity"><img src="marks/weave.svg" width="28" height="28" alt=""> Gentrix</div><b>Play tour →</b></div>
             <h3>Choose a question</h3>
-            <p>Start at Logos. Use <strong>Play tour</strong> or choose <strong>Diff</strong> in the topic menu. Switch the change to <strong>Side by side</strong> and compare the fixed height with the new minimum height.</p>
+            <p>Start at Workspace. Use <strong>Play tour</strong> or choose <strong>Diff</strong> in the topic menu. Switch the change to <strong>Side by side</strong> and compare the fixed height with the new minimum height.</p>
           </li>
           <li>
             <div class="screen" aria-hidden="true"><small>Diff / src/hero.css</small><div>− height: 420px;</div><b>+ min-height: 100svh;</b><b>+ align-items: end;</b></div>

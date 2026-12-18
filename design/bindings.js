@@ -614,7 +614,8 @@ background = "Matrix"
     if (doc.appearance) section('kbAppearance', 'Appearance', () => {
       const current = appearance.profile();
       const raw = doc.appearance;
-      const unknown = Object.keys(raw).filter(key => !Object.hasOwn(current, key));
+      // Previously exported branding choices cannot override Gentrix's identity.
+      const unknown = Object.keys(raw).filter(key => key !== 'design' && key !== 'mark' && !Object.hasOwn(current, key));
       if (unknown.length) throw Error('Unsupported appearance fields: ' + unknown.join(', '));
       const next = appearance.fromProfile(raw);
       const differences = [];
