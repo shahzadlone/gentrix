@@ -17,7 +17,7 @@
 
 Imagine starting a build on your workstation, asking four agents to review a change, then closing your laptop. On your phone, you see the one question that needs an answer. Back at your desk, the build, browser and reviews are still together.
 
-**Gentrix is a multiplexer designed around the task.** A tab is a view of the work. Closing that view shouldn't stop the process, lose the conversation or make you reconstruct your layout.
+**Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Detach to keep a session running, or close it with time to change your mind.
 
 > **Today: an interactive design lab and a product specification.** The lab runs locally in your browser. It doesn't start shells, connect to machines or send prompts to models. The persistence and orchestration described above are design goals.
 
@@ -56,12 +56,13 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
 | [Combined tabs](http://localhost:8080/design/spaces.html#shelf) | Review the active panes, park the layout and restore it. Drag a tab to another Studio space for a move preview, or to Laptop to see why the process stays on Studio. |
-| [One prompt, four harnesses](http://localhost:8080/design/spaces.html#crew) | Delegate a review from Gents to Codex, Pi, Claude Code and OMP. Compare their individual tabs in Gather or keep them together in Focus. |
-| [Machine map](http://localhost:8080/design/spaces.html#machines) · [Bay handoff](http://localhost:8080/design/spaces.html#bay) | Inspect a route, then rehearse moving an entire sample sandbox. Save a draft, confirm shutdown and ownership transfer separately, interrupt and recover, then reopen on Lab. [What actually travels](research/source.md#a-tab-is-not-a-migration-unit). |
+| [Recovery](http://localhost:8080/design/spaces.html#settings/recovery) | Set both timers to 5 seconds and try a new sample Bay. Park the last shell. Restore before zero, or watch the independent empty-Bay countdown start. The defaults are 600 seconds each. |
+| [One prompt, four harnesses](http://localhost:8080/design/spaces.html#crew) | Press Enter once in Gents. Compare Codex, Pi, Claude Code and OMP in Gather or keep their tabs together in Focus. |
+| [Machine map](http://localhost:8080/design/spaces.html#machines) · [Bay handoff](http://localhost:8080/design/spaces.html#bay) | Try a shared tab or move a whole Space. Protect the checkout and non-Git data, resume an interrupted copy and verify the destination layout before hiding the source. [Three ways to cross machines](research/source.md#three-ways-to-cross-machines). |
 | Compare tab lifecycles: [A · Close + Undo](http://localhost:8080/design/tabs-undo.html) · [B · Visible shelf](http://localhost:8080/design/tabs-shelf.html) · [C · Working set](http://localhost:8080/design/tabs-working.html) | Write a draft, put Preview away and bring it back. Try pinning, moving, detaching and ending a session separately. These are proposals, not defaults. |
 | [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Jump to a chapter: Gents at 0:11, Parked at 0:40, moving a tab at 0:50, peer messages at 1:02, Files at 1:26, machine links at 1:45 or Bay at 1:51. |
 | [Files](http://localhost:8080/design/files.html) · [Changes](http://localhost:8080/design/changes.html) · [Walkthrough](http://localhost:8080/design/file-guide.html) | Keep a preview, compare both sides of sidebar.ts and review a simulated commit. Return from a handbook tab without closing it. |
-| [Peer messages](http://localhost:8080/design/messages.html) | Send Gents’ question to Pi, expand it on Studio and reply to Laptop. Try a recipient with a draft before choosing delivery. |
+| [Ask a peer](http://localhost:8080/design/messages.html) | Press Enter in Gents to ask Index rebuild on Studio. Follow the receipt and reply from Pi. Also try “Open a browser on the right” from a normal agent prompt. |
 | [Spaces + Agents](http://localhost:8080/design/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
 | [Gather and Release](http://localhost:8080/design/spaces.html#gather) | Open **Projects → Gather** or use the direct link. Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
 | [Focus](http://localhost:8080/design/spaces.html#focus) | Three agents, three machines, initially read-only. **Edit here** takes control if the other view is clean. Leave a draft and try **Clear Focus**. |

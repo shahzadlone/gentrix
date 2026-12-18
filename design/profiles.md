@@ -33,6 +33,8 @@ startup = "Terminal"
 [navigation]
 tabs = "splits"
 agents = "delegates"
+close_seconds = 600
+bay_empty_seconds = 600
 
 [appearance]
 theme = "Source"
@@ -45,6 +47,12 @@ background = "Matrix"
 - **Navigation** controls [Spaces + Agents](spaces.html). `tabs` takes `splits` (default) or `gallery`; `agents` takes `delegates` (default) or `inbox`. A missing choice keeps its prior value. Unknown view names or invalid types block that section. No Projects mode is needed: open the explorer on demand. The two controls in the Agents header switch only the current view.
 - [Customize navigation](spaces.html#settings) previews the choices. **Profile · gentrix.toml → Open file** stages only navigation from a schema 1 study profile. **Try now** applies until reload. **Save defaults** remembers the displayed pair locally. **Use built-ins** stages Mini maps and Nested sub-agents. **Download gentrix.toml** writes a new navigation-only file; copy the two keys into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.
 - **New portable profile** exports current settings, custom bindings and the current split when present. **Update an existing profile** merges only active `[bindings]` entries, retaining other entries, comments and sections in the downloaded copy. Check private data before sharing. Neither mode overwrites the original file. Browser storage can be unavailable, especially on `file:` URLs; download a copy to keep your changes.
+
+### Recovery timers
+
+[Customize navigation → Recovery](spaces.html#settings/recovery) previews the two deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. Changes apply only to future holds. `close_seconds` covers confirmed recoverable closes, not disconnection or explicit detach. `bay_empty_seconds` is the requested grace **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
+
+[Rehearse with Aurora](spaces.html#settings/recovery): set both values to 5, choose **Try in a new sample Bay**, close the shell and choose **Park pane**. Restore before zero to cancel, or watch termination followed by the independent empty countdown. Launch another shell during the latter to cancel shutdown. The Bay preference resolves once per run. This page models occupancy and checkpoint results locally. A real host must prove them.
 
 ## Three artifacts, only one required to share
 

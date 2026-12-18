@@ -1,14 +1,75 @@
 'use strict';
 
-// One in-memory envelope shared by both ends, independent of notes and Focus views.
-function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dialog}) {
-  const $ = id => document.getElementById(id);
-  const messages = [];
-  const drafts = new Map();
-  const example = {};
+// Both sides see the same local receipt. There is no second editor or network send.
+function createPeerMail({workers, hostOf, source, mark, icon, visit, render}) {
+  const messages = new Map();
+  let serial = 0;
   const address = p => `${source(p)} · #${p.id}`;
-  const label = p => `${p.kind} · ${p.name}`;
-  const preview = text => text.trim().split('\n', 1)[0];
+  const words = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const generic = /^(?:a|an|the|my|our|agent|session|task|pane|tab|worker|harness|machine|space|project|workspace)$/;
+
+  // A short name can be a prefix or one typo away. Never fuzz a machine or ID.
+  function near(word, token) {
+    if (Math.min(word.length, token.length) < 4) return false;
+    if (token.startsWith(word) || word.startsWith(token)) return true;
+    if (Math.abs(word.length - token.length) > 1) return false;
+    let i = 0;
+    while (word[i] === token[i]) i++;
+    if (word.length > token.length) return word.slice(i + 1) === token.slice(i);
+    if (token.length > word.length) return word.slice(i) === token.slice(i + 1);
+    return word.slice(i + 1) === token.slice(i + 1) ||
+      (word[i] === token[i+1] && word[i+1] === token[i] && word.slice(i + 2) === token.slice(i + 2));
+  }
+
+  function resolve(from, target) {
+    const numbered = target.match(/^(?:session\s*)?#(\d+)$/i);
+    if (numbered) return workers.filter(p => p !== from && p.id === +numbered[1]);
+    const [task, ...places] = target.replace(/^(?:(?:the|my|our|agent|session|one|who is|that's|who's)\s+)*(?:working on|handling|in charge of)\s+/i, '')
+      .split(/\s+(?:over on|on|in|at|from)\s+/i);
+    const terms = words(task).filter(word => !generic.test(word));
+    const qualifiers = places.map(place => words(place).filter(word => !generic.test(word)).join(' '));
+    if ((!terms.length && !qualifiers.length) || qualifiers.includes('')) return [];
+    const phrase = terms.join(' ');
+    const exact = [], partial = [], approximate = [];
+    for (const p of workers) {
+      const locations = [hostOf(p).name, p.tab.space.name, p.tab.name].map(s => words(s).join(' '));
+      if (!qualifiers.every(place => locations.includes(place))) continue;
+      const names = [p.name, p.kind, p.tab.name].map(s => words(s).join(' '));
+      if (p.kind === 'Claude Code') names.push('claude');
+      if (p.kind === 'Gemini CLI') names.push('gemini');
+      if (names.includes(phrase)) { exact.push(p); continue; }
+      const tokens = names.join(' ').split(' ');
+      const remaining = terms.filter(word => !tokens.includes(word) && !locations.includes(word));
+      if (!remaining.length) partial.push(p);
+      else if (remaining.length === 1 && tokens.some(token => near(remaining[0], token))) approximate.push(p);
+    }
+    // Include the sender in ranking: a request for this very session must not
+    // fall through to a different session with a less precise name.
+    return (exact.length ? exact : partial.length ? partial : approximate).filter(p => p !== from);
+  }
+
+  function parse(text) {
+    const request = text.replace(/^(?:(?:can|could|would) you\s+|i(?: want| need|’d like|'d like) you to\s+)?(?:please\s+)?/i, '');
+    const reply = request.match(/^reply(?: to)?\s+M(\d+)\b[\s:—,-]*(.*)$/is);
+    if (reply) return {reply:+reply[1], body:reply[2].trim()};
+    const command = request.match(/^(ask|tell|message|ping|notify|contact|reach out to|check with|reply to|send|queue|steer)\s+(.+)$/is);
+    if (!command) return;
+    const verb = command[1].toLowerCase();
+    let rest = command[2].trim();
+    if (/^(?:me|us|yourself|what|when|where|how|why|if|whether|about|for|to)\b/i.test(rest) && !['send','queue'].includes(verb)) return;
+    if (verb === 'send' || verb === 'queue') {
+      const addressed = rest.match(/^(?:(?:a |the )?(?:message|note|question|report|handoff) )?(?:to|for)\s+(.+)$/is);
+      if (addressed) rest = addressed[1];
+      else {
+        const trailing = rest.match(/^["“](.+)["”]\s+(?:to|for)\s+([^:,.!?\n]+)[.!?]?$/is);
+        if (trailing) return {verb, target:trailing[2].trim(), body:trailing[1].trim()};
+        if (verb === 'send' && !rest.includes(':')) return;
+      }
+    }
+    const split = rest.match(/^(.+?)(?:\s*[,;:—–\n]\s*|\s+(?:to|that|saying|-)\s+|\s+(?=(?:if|whether|about|for|can|could|would|will|please|what|how|why|when|where|is|are|has|have|we|i|it|you)\b))(.+)$/is);
+    if (!split) return {verb, target:rest, body:''};
+    return {verb, target:split[1].trim(), body:split[2].trim()};
+  }
 
   function hold(p) {
     if (!hostOf(p).online) return 'offline';
@@ -18,52 +79,43 @@ function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dia
     return '';
   }
 
+  // Delivery is one-way. A later draft or disconnect cannot undo it. A normal
+  // message never interrupts a working turn, even when a hold just cleared.
   function status(m) {
-    if (m.steer) return 'Steer accepted';
-    if (m.accepted) return 'Accepted into context';
+    if (m.delivery) return m.delivery;
     const reason = hold(m.to);
-    return reason ? `Held · ${reason}` : 'Queued';
+    if (reason) return `Held · ${reason}`;
+    return m.delivery = m.steer ? 'Steer accepted' : m.to.state === 'Working' ? 'Delivered · Next turn' : 'Delivered';
   }
 
   function update(card, m) {
-    const badge = card.querySelector('.peer-status');
     const state = status(m);
+    const badge = card.querySelector('.peer-status');
     if (badge.textContent !== state) badge.textContent = state;
-    card.classList.toggle('peer-held', !m.steer && !m.accepted && !!hold(m.to));
-    const accept = card.querySelector('[data-peer-accept]');
-    if (accept) accept.disabled = !!hold(m.to);
+    card.classList.toggle('peer-held', !m.delivery || !!m.cancelled);
     const receipt = card.querySelector('.peer-read');
     const text = (m.read ? 'Read' : 'Unread') + (m.replied ? ' · Replied' : '');
     if (receipt.textContent !== text) receipt.textContent = text;
+    const reply = card.querySelector('[data-peer-reply]');
+    if (reply) {
+      reply.disabled = !!m.to.draft || !workers.includes(m.from);
+      reply.title = m.to.draft ? 'Finish your draft before replying' : 'Reply in this composer';
+    }
   }
 
-  // Typing must never replace the textarea, move the caret or unfold a card.
   function refresh() {
-    if (!messages.length) return;
+    if (!messages.size) return;
     for (const card of $('layout').querySelectorAll('[data-peer-mail]')) {
-      update(card, messages[card.dataset.peerMail - 1]);
+      const m = messages.get(+card.dataset.peerMail);
+      if (m) update(card, m);
     }
   }
 
   function locate(p, m) {
-    return $('layout').querySelector(`[data-pane="${p.id}"] [data-peer-mail="${m.id}"] summary`);
+    return $('layout').querySelector(`[data-pane="${p.id}"] [data-peer-mail="${m.id}"]`);
   }
 
-  function jump(p, m) {
-    $('modal').close();
-    visit(p);
-    const summary = locate(p, m);
-    if (summary) {
-      summary.focus({preventScroll:true});
-      summary.scrollIntoView({block:'nearest', inline:'nearest'});
-    }
-  }
-
-  function visitLabel(p) {
-    return hostOf(p).online ? `Open ${p.kind} ↗` : `Machines · ${hostOf(p).name} offline`;
-  }
-
-  function envelope(m, p, view, canType) {
+  function envelope(m, p, canType) {
     const incoming = p === m.to;
     const peer = incoming ? m.from : m.to;
     const card = document.createElement('details');
@@ -76,23 +128,36 @@ function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dia
     card.innerHTML = `<summary>
         <span class="peer-by">${mark(peer)}<strong></strong><time></time>${icon('arrow')}</span>
         <span class="peer-preview"></span>
-        <span class="peer-facts"><span class="peer-status"></span><span class="peer-read"></span></span>
+        <span class="peer-facts"><span class="peer-status" role="status"></span><span class="peer-read"></span></span>
       </summary>
       <div class="peer-full">
         <div class="peer-meta"></div>
         <div class="peer-text" dir="auto"></div>
-        <div class="peer-actions"><button data-peer-visit></button></div>
+        <div class="peer-actions"></div>
       </div>`;
-    card.querySelector('strong').textContent = `${incoming ? 'From' : 'To'} ${peer.kind} · ${hostOf(peer).name}`;
+    card.querySelector('strong').textContent = `${incoming ? 'From' : 'To'} ${peer.name} · ${peer.machine || hostOf(peer).name}`;
     card.querySelector('time').textContent = m.time;
-    card.querySelector('.peer-preview').textContent = preview(m.text);
-    card.querySelector('.peer-meta').textContent = `${peer.name} · ${address(peer)}\n${m.kind} M${m.id}${m.reply ? ` to M${m.reply.id}` : ''} · ${m.steer ? 'Sample turn' : 'Queue'} · Simulation`;
+    card.querySelector('.peer-preview').textContent = m.text.split('\n', 1)[0];
+    card.querySelector('.peer-meta').textContent = `${peer.kind} · ${peer.route || address(peer)}\nM${m.id}${m.reply ? ` · Reply to M${m.reply}` : ''} · ${m.steer ? 'Steer' : 'Queue'} · Local simulation`;
     card.querySelector('.peer-text').textContent = m.text;
-    const link = card.querySelector('[data-peer-visit]');
-    link.textContent = visitLabel(peer);
-    link.onclick = () => jump(peer, m);
+    const actions = card.querySelector('.peer-actions');
+    if (peer.route) {
+      actions.textContent = 'Session closed';
+    } else {
+      const link = document.createElement('button');
+      link.dataset.peerVisit = peer.id;
+      link.textContent = hostOf(peer).online ? `Open ${peer.kind} ↗` : `Machines · ${hostOf(peer).name} offline`;
+      link.onclick = () => {
+        if (!workers.includes(peer)) return;
+        m[incoming ? 'outOpen' : 'inOpen'] = true;
+        visit(peer);
+        const summary = locate(peer, m)?.querySelector('summary');
+        summary?.focus({preventScroll:true});
+        summary?.scrollIntoView({block:'nearest', inline:'nearest'});
+      };
+      actions.append(link);
+    }
     if (incoming && canType) {
-      const actions = card.querySelector('.peer-actions');
       if (!m.read) {
         actions.insertAdjacentHTML('beforeend', '<button data-peer-read>Mark read</button>');
         actions.lastChild.onclick = e => {
@@ -102,18 +167,12 @@ function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dia
           card.querySelector('summary').focus({preventScroll:true});
         };
       }
-      if (!m.steer && !m.accepted) {
-        actions.insertAdjacentHTML('beforeend', '<button data-peer-accept title="Simulate adding this message to context">Accept into context</button>');
-        actions.lastChild.onclick = e => {
-          if (hold(p)) return;
-          m.accepted = true;
-          e.currentTarget.remove();
-          refresh();
-          card.querySelector('summary').focus({preventScroll:true});
+      if (!peer.route) {
+        actions.insertAdjacentHTML('beforeend', `<button data-peer-reply>${icon('back')}Reply</button>`);
+        actions.lastChild.onclick = () => {
+          if (!p.draft && workers.includes(peer) && studyComposer(p)) prefillStudyPrompt(p, `Reply to M${m.id}: `);
         };
       }
-      actions.insertAdjacentHTML('beforeend', `<button data-peer-reply aria-haspopup="dialog">${icon('back')}Reply</button>`);
-      actions.lastChild.onclick = () => compose(p, view, m);
     }
     update(card, m);
     return card;
@@ -121,162 +180,105 @@ function createPeerMail({workers, hostOf, source, mark, icon, visit, render, dia
 
   function mount(p, node, canType) {
     const thread = node.querySelector('.thread');
-    const view = node.dataset.view;
-    if (!thread || view === 'review') return;
-    if (canType) {
+    if (!thread || node.dataset.view === 'review') return;
+    for (const m of messages.values()) {
+      if (m.from === p || m.to === p) thread.append(envelope(m, p, canType));
+    }
+  }
+
+  // Only unresolved routes need a choice. Editing the original prompt cancels it.
+  function explain(from, text, reason, matches = []) {
+    const input = studyComposer(from);
+    const thread = input.closest('article').querySelector('.thread');
+    thread.querySelector('.peer-choice')?.remove();
+    const choice = document.createElement('div');
+    choice.className = 'peer-choice';
+    choice.innerHTML = '<strong role="status"></strong>';
+    choice.firstChild.textContent = reason;
+    for (const peer of matches) {
       const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.peerCompose = p.id;
-      button.setAttribute('aria-haspopup', 'dialog');
-      button.title = `Message another agent from ${p.name}`;
-      button.innerHTML = `${icon('inbox')}Message`;
-      button.onclick = () => compose(p, view);
-      node.querySelector('header small').after(button);
+      button.dataset.peerChoose = peer.id;
+      button.innerHTML = `${mark(peer)}<span><strong></strong><small></small></span>${icon('right')}`;
+      button.querySelector('strong').textContent = `${peer.name} · ${peer.kind}`;
+      button.querySelector('small').textContent = `${address(peer)} · ${hold(peer) || peer.state}`;
+      button.onclick = () => {
+        if (from.draft.trim() === text) submit(from, text, peer);
+      };
+      choice.append(button);
     }
-    for (const m of messages) {
-      if (m.from === p || m.to === p) thread.append(envelope(m, p, view, canType));
-    }
+    thread.append(choice);
+    choice.scrollIntoView({block:'nearest'});
+    choice.querySelector('button')?.focus({preventScroll:true});
+    return true;
   }
 
-  function showReceipt(m) {
-    render();
-    const own = locate(m.from, m);
-    own.scrollIntoView({block:'nearest', inline:'nearest'});
-    dialog('Message receipt', `<div id="peerReceipt" class="peer-panel">
-      <div class="peer-person">${mark(m.to)}<div><strong></strong><small></small></div></div>
-      <div class="peer-preview" dir="auto"></div>
-      <div class="peer-result" role="status"></div>
-      <small>Local simulation · No model call, terminal input or change of control.</small>
-      <div class="peer-end"><button data-close>Done</button><button class="peer-primary" data-peer-visit></button></div>
-    </div>`, 'peer-messages');
-    const receipt = $('peerReceipt');
-    receipt.querySelector('strong').textContent = `${m.from.kind} → ${label(m.to)}`;
-    receipt.querySelector('.peer-person small').textContent = address(m.to);
-    receipt.querySelector('.peer-preview').textContent = preview(m.text);
-    receipt.querySelector('.peer-result').textContent = `M${m.id} · ${status(m)} · ${m.steer ? 'Sample turn, not queued' : 'Unread'}`;
-    receipt.classList.toggle('peer-held', !!hold(m.to));
-    const open = receipt.querySelector('[data-peer-visit]');
-    open.textContent = visitLabel(m.to);
-    open.onclick = () => jump(m.to, m);
-    open.focus();
-    $('modal').addEventListener('close', () => {
-      if (own.isConnected && !$('modal').open) own.focus({preventScroll:true});
-    }, {once:true});
-  }
-
-  function compose(from, view, reply = null, sample = null) {
-    const key = reply || (sample ? example : from);
-    const draft = drafts.get(key) || {
-      to: reply ? reply.from : sample,
-      text: sample ? 'Could you check whether the cold run includes the index rebuild?\nPlease reply here before we compare the two timings.' : '',
-      kind: sample ? 'Question' : 'Note'
-    };
-    dialog(reply ? `Reply to M${reply.id}` : 'Message an agent', `<div id="peerCompose" class="peer-panel">
-      <div class="peer-person">${mark(from)}<div><strong></strong><small></small></div><span>Simulation</span></div>
-      <div class="peer-destination">
-        <label for="peerTo">To</label><select id="peerTo"></select>
-        <small id="peerRoute"></small>
-      </div>
-      ${reply ? '<div class="peer-preview" dir="auto"></div>' : ''}
-      <div class="peer-body">
-        <div><label for="peerText">${reply ? 'Your reply' : 'Message'}</label>
-        ${reply ? '' : '<select id="peerKind" aria-label="Message type"><option>Note</option><option>Question</option><option>Report</option><option>Handoff</option></select>'}</div>
-        <textarea id="peerText" rows="4" dir="auto" placeholder="Write to this agent…"></textarea>
-      </div>
-      <fieldset aria-describedby="peerReason"><legend>Delivery</legend>
-        <label><input id="peerQueue" type="radio" name="peerMode" checked>Queue</label>
-        <label><input id="peerSteer" type="radio" name="peerMode">Steer now</label>
-      </fieldset>
-      <div id="peerReason" role="status"></div>
-      <div class="peer-end"><small>Only this text · Stays on this page</small><button id="peerSend" class="peer-primary"></button></div>
-    </div>`, 'peer-messages');
-    const panel = $('peerCompose');
-    const picker = $('peerTo'), text = $('peerText'), send = $('peerSend'), steer = $('peerSteer');
-    panel.querySelector('strong').textContent = `From ${label(from)}`;
-    panel.querySelector('small').textContent = address(from);
-    if (reply) {
-      picker.disabled = true;
-      panel.querySelector('.peer-preview').textContent = preview(reply.text);
+  function submit(from, text, selected) {
+    const route = parse(text);
+    if (!route) return false;
+    if (!workers.includes(from) || !hostOf(from).online || from.atShell || $('review').open || !studyComposer(from)) return true;
+    if (!route.body) return explain(from, text, 'Nothing sent. Add the message after a colon or “to”.');
+    const reply = messages.get(route.reply);
+    let to;
+    if (route.reply !== undefined) {
+      if (reply?.to !== from || !workers.includes(reply.from)) return explain(from, text, 'That reply address is no longer available. Nothing sent.');
+      to = reply.from;
     } else {
-      picker.add(new Option('Choose an agent…', ''));
-      $('peerKind').value = draft.kind;
-      $('peerKind').onchange = e => { draft.kind = e.target.value; drafts.set(key, draft); };
+      const matches = resolve(from, route.target);
+      if (!matches.length) return explain(from, text, 'No matching agent. Check the task name or machine. Nothing sent.');
+      if (selected && !matches.includes(selected)) return explain(from, text, 'The route changed. Nothing sent.');
+      if (!selected && matches.length > 1) return explain(from, text, 'Which session should receive this?', matches);
+      to = selected || matches[0];
     }
-    for (const p of workers) {
-      if (p === from || (reply && p !== reply.from)) continue;
-      const state = hostOf(p).online ? p.state : 'Offline';
-      picker.add(new Option(`${label(p)} · ${hostOf(p).name} · ${state}`, p.id));
+    const steer = route.verb === 'steer';
+    if (steer && (hold(to) || to.state !== 'Working')) {
+      return explain(from, text, `Can’t steer ${to.name} · ${hold(to) || 'no active turn'}. Nothing sent. Use “Ask” to queue instead.`);
     }
-    picker.value = draft.to?.id ?? '';
-    text.value = draft.text;
-
-    function validate() {
-      send.disabled = !draft.to || !draft.text.trim();
-    }
-    function explain() {
-      const p = draft.to;
-      const reason = p && hold(p);
-      $('peerRoute').textContent = p ? address(p) : 'Select one existing session. No new agent will start.';
-      steer.disabled = !p || !!reason || p.state !== 'Working';
-      const hint = $('peerReason');
-      hint.classList.toggle('peer-held', !!reason);
-      if (!p) hint.textContent = 'Queue for review, or steer an active sample turn.';
-      else if (reason === 'offline') hint.textContent = `Held · ${hostOf(p).name} offline. Reconnect in Machines to release the queue.`;
-      else if (reason === 'at shell') hint.textContent = 'Held · harness paused. Resume the session to receive mail. Nothing will be typed into the shell.';
-      else if (reason === 'draft') hint.textContent = 'Held · draft in progress. Record or clear the recipient’s note to release the queue.';
-      else if (reason) hint.textContent = 'Held · needs you. A message cannot answer the open question.';
-      else if (steer.disabled) hint.textContent = 'Queue only · No active sample turn to steer.';
-      else if (steer.checked) hint.textContent = 'Add to the current sample turn now. No second copy in the queue.';
-      else hint.textContent = 'Wait for review. The current sample turn stays unchanged.';
-      send.textContent = steer.checked ? 'Send steer' : reply ? 'Send reply' : 'Send message';
-      validate();
-    }
-    picker.onchange = () => {
-      draft.to = workers.find(p => p.id === +picker.value);
-      drafts.set(key, draft);
-      $('peerQueue').checked = true;
-      explain();
-    };
-    text.oninput = () => { draft.text = text.value; drafts.set(key, draft); validate(); };
-    $('peerQueue').onchange = steer.onchange = explain;
-    send.onclick = () => {
-      const to = draft.to;
-      if (from.writer !== view || !hostOf(from).online || !workers.includes(to) || (reply && to !== reply.from)) {
-        $('peerReason').textContent = 'The route changed. Nothing sent. Reopen from the editing view.';
-        return;
-      }
-      if (steer.checked && (hold(to) || to.state !== 'Working')) {
-        explain();
-        $('peerReason').textContent = 'Steering unavailable. Select Queue or close without sending.';
-        return;
-      }
-      send.disabled = true;
-      const m = {id:messages.length + 1, from, to, reply, text:draft.text, kind:reply ? 'Reply' : draft.kind,
-        steer:steer.checked, time:new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})};
-      messages.push(m);
-      if (reply) reply.replied = true;
-      drafts.delete(key);
-      showReceipt(m);
-    };
-    explain();
-    (draft.to ? text : picker).focus();
+    const m = {id:++serial, from, to, reply:route.reply, text:route.body, steer, outOpen:true,
+      time:new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})};
+    messages.set(m.id, m);
+    if (reply) reply.read = reply.replied = true;
+    from.draft = '';
+    render(from);
+    locate(from, m)?.scrollIntoView({block:'nearest', inline:'nearest'});
+    return true;
   }
 
   function demo() {
-    const from = workers[0];
+    const from = workers.find(p => !p.parent && p.kind === 'Gents') || workers[0];
+    if (!from) return;
     $('modal').close();
     visit(from);
-    if (!hostOf(from).online || from.atShell) return;
-    // Follow an existing writer, never take its control for the walkthrough.
-    if (from.writer === 'focus') $('layout').querySelector(`[data-focus-pane="${from.id}"]`).click();
-    compose(from, from.writer, null, workers.find(p => p.kind === 'Pi' && !p.parent));
+    if (hostOf(from).online && !from.atShell) prefillStudyPrompt(from, 'Ask Index rebuild on Studio to check the cold run');
   }
 
-  function hasDraft(p) {
-    for (const [key, draft] of drafts) {
-      if (draft.text && (!p || key === p || key.to === p || (key === example && p === workers[0]))) return true;
+  function pending(p) {
+    for (const m of messages.values()) {
+      if (m.to.route || (m.to !== p && m.from !== p)) continue;
+      if (!m.delivery) status(m);
+      if (!m.delivery || !m.read || (m.from === p && m.to.draft && parse(m.to.draft)?.reply === m.id)) return true;
     }
     return false;
   }
-  return {mount, refresh, demo, hasDraft};
+
+  function retire(p) {
+    const closed = {id:p.id, kind:p.kind, name:p.name, state:p.state, machine:hostOf(p).name, route:address(p)};
+    for (const m of messages.values()) {
+      if (m.from !== p && m.to !== p) continue;
+      const peer = m.from === p ? m.to : m.from;
+      if (!m.delivery) {
+        m.cancelled = true;
+        m.delivery = 'Not delivered · Session closed';
+      }
+      if (m.from === p) m.from = closed;
+      else m.to = closed;
+      if (peer.route) messages.delete(m.id);
+      else locate(peer, m)?.replaceWith(envelope(m, peer, !!studyComposer(peer)));
+    }
+    for (const button of $('layout').querySelectorAll(`[data-peer-choose="${p.id}"]`)) button.closest('.peer-choice').remove();
+  }
+
+  $('layout').addEventListener('input', e => {
+    if (e.target.matches('textarea')) e.target.closest('article')?.querySelector('.peer-choice')?.remove();
+  });
+  return {submit, mount, refresh, demo, pending, retire, hasDraft: p => p ? !!p.draft : workers.some(w => w.draft)};
 }

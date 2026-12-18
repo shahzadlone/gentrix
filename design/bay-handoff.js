@@ -12,10 +12,14 @@ window.openBayHandoff = (() => {
     OMP: ['53c9a8b2', 'Can we keep the chart steady between samples?', 'I pinned the scale to 80 ms and saved the last minute as pulse.svg.'],
     Pi: ['aa9061ed', 'What happens when a sample is missing?', 'The line breaks at the gap. I staged a regression test in test/pulse.ts.'],
   };
+  const scopes = {
+    tab: { title: 'Pulse tab', tabs: 'Pulse + Checks', size: 384, delta: 64, bays: 1, reserve: 448, ram: 8 },
+    space: { title: 'Aurora Space', tabs: 'Pulse + Checks + Captures', size: 896, delta: 160, bays: 2, reserve: 1024, ram: 16 },
+  };
   const initial = () => ({
-    phase: 'source', file: 2, adapter: 'OMP', saved: false,
+    phase: 'source', scope: 'tab', file: 2, adapter: 'OMP', saved: false,
     draft: 'Keep the 80 ms scale. Check the night run before merging.',
-    archive: 'aurora-08.bay',
+    attempt: 1, backups: [], task: null, sourceJobs: true, hidden: false, inspectSource: false,
   });
   let sample = initial();
   let edited = false;
@@ -44,12 +48,20 @@ window.openBayHandoff = (() => {
     }
   }
 
-  function workspace({ source, target, live, jobs, editing }) {
+  function workspace({ source, healthy, editing }) {
+    const { phase, scope, hidden, inspectSource } = sample;
     const [id, prompt, answer] = history[sample.adapter];
-    const runtime = target ? 'Lab · msb-f032' : source ? 'Studio · msb-a719' : 'Cold disk · read only';
+    const target = healthy && !inspectSource;
+    const live = source || (target && (phase === 'open' || phase === 'running'));
+    const jobs = source ? sample.sourceJobs : target && phase === 'running';
+    const runtime = target ? 'Lab · msb-f032' : source ? 'Studio · msb-a719' : 'Studio · read only';
     const [, name, kind] = files[sample.file];
     return `<div class="bay-desk">
-      <div class="bay-bar">${icon('cube')}<strong>aurora</strong><code>${icon('branch')}feat/pulse</code><small>${runtime}</small></div>
+      <div class="bay-bar">${icon('cube')}<strong>Aurora</strong><code>${icon('branch')}feat/pulse</code><small>${runtime}</small></div>
+      <div class="bay-tabs">
+        <span>${icon('link')}Pulse + Checks <small>384 GiB</small></span>
+        <span class="${scope === 'tab' ? 'bay-excluded' : ''}">${icon('layers')}Captures <small>${scope === 'tab' ? 'stays on Studio' : '512 GiB'}</small></span>
+      </div>
       <div class="bay-files">
         <div class="bay-tree"><small>Changes · ${sample.saved ? '4' : '3 + draft'}</small>
           ${files.map(([flag, path], i) => `<button data-bay-file="${i}" aria-pressed="${i === sample.file}"><span>${i === 3 && !sample.saved ? '●' : flag}</span>${path}</button>`).join('')}
@@ -63,114 +75,257 @@ window.openBayHandoff = (() => {
         ${Object.keys(history).map(adapter => `<button data-bay-history="${adapter}" aria-pressed="${sample.adapter === adapter}">${icon('harness:' + adapter)}${adapter}</button>`).join('')}
         <small>${sample.adapter === 'OMP' && live ? target ? 'Reopened' : 'Active' : 'History'} · ${id}</small>
       </div><div class="bay-turn"><b>You</b><span>${prompt}</span><b>${sample.adapter}</b><span>${answer}</span></div></div>
+      ${healthy ? `<div class="bay-source">${hidden ? action('show', 'Show old Studio listing') :
+        `<small>Studio · ${scope === 'space' ? 'Aurora' : 'Pulse + Checks'} · read only</small>` +
+        action('inspect', inspectSource ? 'View Lab' : 'View Studio') + (sample.layoutVerified ? action('hide', 'Hide source…') : '')}</div>` : ''}
     </div>`;
   }
 
   const action = (key, label, style = '') => `<button data-bay-action="${key}" class="${style}">${label}</button>`;
   const item = (glyph, label, desc) => `<div class="bay-item">${icon(glyph)}<div><strong>${label}</strong><small>${desc}</small></div></div>`;
-  const moveTo = `<code>aurora · g8 → Lab</code><code>${owner}</code>`;
-  const manifest = `<details><summary>What’s in the archive?</summary>
-    <small>4 GiB guest disk, private home, Git checkout and index, untracked files, transcripts and attachments. Includes the pinned image and profile, guest settings, entry command, CPU and memory sizes, and both native session IDs and working directories.</small>
-    <small>Excludes RAM, processes, sockets, host environment, folder bindings, approvals and grants. Guest files can still contain secrets. Keep the key separate.</small></details>`;
+  const next = (key, text) => action(key, text, 'bay-next');
+  const confirm = (key, text) => action('cancel', 'Cancel') + action(key, text, 'bay-confirm');
+  const manifest = `<details><summary>What moves? What stays private?</summary>
+    <small>Workspace inventory · project, Git metadata and index, ignored and untracked files, deletions, private home, approved settings, retained history, pins, receipts and entry recipe. OMP 53c9a8b2 and Pi aa9061ed at /work/aurora.</small>
+    <small>No RAM, processes, sockets, temporary files, host paths, keys, grants or credentials. Check guest files for secrets. Keep recovery keys separate. Reapprove peers and services on Lab.</small></details>`;
+  const id = () => `AU-${sample.scope === 'space' ? 'S' : 'T'}${String(sample.attempt).padStart(2, '0')}`;
+  const backup = () => `Vault / ${id()}-g7.bay`;
+  const commitInfo = () => `<details><summary>Identity &amp; recovery receipts</summary>
+    <small>${id()} · Studio g7 → Lab g8<br>Lab owner · ${owner}<br>Workspace · 51ef074d-68b7-41ee-9d8c-bb6b59cacb4f${sample.scope === 'space' ? '<br>Captures · a9c7fdf2-539d-49eb-9574-ed26b8419c79' : ''}</small>
+    <small>${backup()} · verified · independent recovery under a fresh identity only. Keep the source fence, disk and receipts. Conflicting evidence blocks both writers.</small></details>`;
+
+  // A pass is a deterministic sequence of 64 MiB inventory objects. The clock
+  // advances the example, never a confirmation, registration or job launch.
+  const objectMiB = 64;
+  const units = 1024 / objectMiB;
+  function startTask(kind) {
+    const { size, delta } = scopes[sample.scope];
+    const pass = (label, gib, rate, speed) => ({ label, total: gib * units, rate, speed, seconds: gib * 1024 / rate });
+    const passes = kind === 'backup' ? [
+      pass('Encrypting cold backup', size, 2048, 128),
+      pass('Reading back from Vault', size, 4096, 128),
+    ] : [
+      pass('Sending missing objects', delta, 512, 24),
+      pass('Checking full inventory', size, 4096, 128),
+    ];
+    sample.phase = kind;
+    sample.task = { passes, index: 0, matched: 0, state: 'active' };
+  }
+
+  function sizes(plan) {
+    const reused = plan.size - plan.delta;
+    return `<div class="bay-sizes">
+      <div><strong>${plan.size} GiB</strong><small>In scope</small></div>
+      <div><strong>${reused} GiB</strong><small>Reuse on Lab</small></div>
+      <div><strong>${plan.delta} GiB</strong><small>To send</small></div>
+      <div class="bay-split" style="--reuse:${100 * reused / plan.size}%"></div>
+    </div>`;
+  }
+
+  function progress() {
+    const { task, phase } = sample;
+    const { state, index, passes } = task;
+    const { label, speed } = passes[index];
+    const waiting = state === 'paused' || state === 'failed';
+    const interrupted = state === 'failed';
+    const checking = state === 'checking';
+    const caption = interrupted ? 'Link interrupted' : checking ? 'Rechecking inventory' : waiting ? 'Paused' : label;
+    const detail = interrupted ? `${label} · partial objects don’t count. Reconnect to check the signed inventory before resuming.` :
+      checking ? 'Matching saved object digests against the sealed inventory, not a byte offset.' :
+      `${waiting ? label : 'Overall progress'} · pass ${index + 1} of 2 · ${speed}× demo clock`;
+    return `<div class="bay-progress" data-mode="${state}">
+      <div class="bay-metric"><strong id="bayPercent"></strong><div><b>${caption}</b><small id="bayAmount"></small></div></div>
+      <div class="bay-meter" role="progressbar" aria-label="${phase === 'backup' ? 'Backup and readback' : 'Transfer and verification'}" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <div class="bay-stats"><span id="bayRate"></span><span id="bayEta"></span></div>
+      <small>${detail}</small>
+      <div class="bay-controls">${waiting ? next('resume', interrupted ? 'Reconnect & resume' : 'Resume') :
+        checking ? action('pause', 'Pause') : action('pause', 'Pause') + action('interrupt', 'Interrupt link')}</div>
+    </div>${phase === 'transfer' ? sizes(scopes[sample.scope]) : ''}`;
+  }
 
   function panel(question, inbox) {
-    const { phase, saved, archive } = sample;
+    const { phase, saved, scope, sourceJobs } = sample;
+    const plan = scopes[scope];
+    const whole = scope === 'space';
+    const group = whole ? 'both Bays' : 'the shared Bay';
     const sheet = (step, title, copy, body, buttons) => `<div class="bay-step">${step}</div><h3 tabindex="-1">${title}</h3><p>${copy}</p><div class="bay-list">${body}</div><div class="bay-actions">${buttons}</div>`;
-    const next = (key, text) => action(key, text, 'bay-next');
-    const cancel = action('cancel', 'Cancel');
-    const yes = (key, text) => action(key, text, 'bay-confirm');
-    if (question === 'reset') return sheet('Sample only', 'Reset this handoff?', 'Discard this run, including its draft, job state, archives and any retirement or import receipt.',
-      item('undo', 'Back to Studio', 'This starts a new example. A real retired source cannot be reset or reopened.'), cancel + yes('confirm-reset', 'Reset sample'));
-    if (question === 'stop') return sheet('Confirm stop', 'Stop aurora on Studio?', 'All work inside this sandbox will stop. Other spaces and the Studio host stay up.',
-      item('Terminal', '2 jobs will end', 'pnpm dev and pnpm test --watch. The terminal, open sockets and RAM are lost.') +
-      item('agent', 'OMP will close', 'Record the active conversation and cwd. Pi history stays on disk.') +
-      item('Changes', '4 changes saved · 0 unsaved', 'Keep the index, working tree and untracked file. No commit or push.'), cancel + yes('confirm-stop', 'Stop on Studio'));
-    if (question === 'retire') return sheet('Confirm ownership change', 'Retire Studio permanently?', 'Studio keeps the cold disk, but can never reopen aurora or send it to a different owner.',
-      item('shield', 'One destination only', moveTo) + item('cube', 'No writer during transfer', 'Retire generation 7 before sealing the move. Only this Lab registry can accept generation 8.') +
-      item('inbox', 'Backup verified', 'A backup restores only as a new independent ID. It cannot undo retirement.'), cancel + yes('confirm-retire', 'Retire Studio'));
+    const stay = action('return', 'Stay on Studio…');
+    const runs = sourceJobs ? 'OMP + 2 jobs' : 'OMP · no jobs';
+    const dirty = saved ? '4 saved changes' : '3 changes + 1 draft';
+    const change = item('branch', 'Protect Git and non-Git work', 'Back up local branches and unpushed work. Save separate copies of notes, ignored files and raw captures. A push alone won’t protect them.');
+    const checks = item('shield', `Lab · ${plan.ram} GiB RAM · ${plan.reserve} GiB disk reserved`, '1.5 TiB free · x86_64 / KVM · helper, image, profile, tools and native adapters match. No new host service.');
+    const policy = item('Offline', 'Draft → Draft · private microVM', 'Source LAN → Lab offline. No host mounts or grants. Changed hooks and startup files stay quarantined.');
+    const boot = item('Recorded', 'Offline rehearsal passed', `Booted ${group} without grants or writer rights. Guest helper, storage, tools and session paths passed. Stopped again.`);
+    const safety = item('shield', 'Backup verified', `${backup()} · cold checkpoint · ${plan.size} GiB. Recovery creates a new ID, not another writer.`);
+    const active = item('agent', runs, sourceJobs ? 'OMP closes. pnpm dev and pnpm test --watch end. Terminals, sockets and memory cannot move.' : 'OMP and the terminal close. Native history stays on disk.');
+    if (question === 'reset') return sheet('Simulation only', 'Reset this handoff?', `Discard this example, including ${dirty}, progress, receipts and any simulated backups.`,
+      item('undo', 'Return to a fresh Studio sample', 'This cannot reset a real retired source or delete real data.'), confirm('confirm-reset', 'Reset sample'));
+    if (question === 'stop') return sheet('Confirm stop', 'Stop work on Studio?', `${plan.tabs} · ${group}. The original stays visible and read only. Other work is untouched.`,
+      active + item('Changes', '4 changes saved · no unsaved buffers', 'Keep staged, modified and untracked work. No automatic commit or push.') +
+      item('shield', 'Lock, flush and check every writer', 'Drain leases and stop workers, then recheck the reviewed state. A racing writer blocks capture.'),
+      confirm('confirm-stop', 'Stop on Studio'));
+    if (question === 'return') return sheet('Before cutover', 'Keep working on Studio?', 'Cancel this attempt only after checking Studio still owns generation 7. Lab never had a writer.',
+      item('undo', 'Reopen OMP on Studio', 'Start a fresh terminal. Jobs stay stopped. Keep any backup and leave Lab staging inactive. A new move needs a fresh review.'),
+      confirm('confirm-return', 'Reopen Studio'));
+    if (question === 'retire') return sheet('Irreversible · one writer', 'Retire Studio permanently?', `${plan.tabs} · ${group}. Accept Lab’s offline policy and fence the old generation first. No rollback or retargeting.`,
+      item('shield', 'Studio g7 → Lab g8 only', 'Persist the ownership receipt. Studio stays visible and read only. Its disk is never automatically deleted.') +
+      boot + safety + commitInfo(), confirm('confirm-retire', 'Retire Studio'));
+    if (question === 'hide') return sheet('After healthy start', 'Hide the old listing?', `${plan.tabs} · remove only the read-only ${whole ? 'Space' : 'tabs'} from Studio’s list.`,
+      item('Recorded', 'Lab is running and healthy', 'No data, backup or receipt is deleted. You can show the listing again, but never restart it.'),
+      confirm('confirm-hide', 'Hide listing'));
 
     switch (phase) {
-      case 'source': return sheet('01 / Prepare', 'Move the whole sandbox', 'Bring aurora to Lab with its files and native conversations. This is a cold move, not a live session transfer.',
-        item('agent', 'OMP active · Pi history', 'Inspect either conversation or select a changed file on the workspace.') +
-        item('Changes', saved ? '4 changes saved' : '3 changes · 1 unsaved draft', 'Changes stay private on the guest disk.') +
-        item('Terminal', '2 jobs running', 'Stop the sandbox before backing it up. Restart jobs separately on Lab.'), next('review', 'Review move →'));
-      case 'review': return sheet('02 / Preflight', 'Check Studio → Lab', 'One sandbox only. The active OMP session, terminal, preview server and test watcher will stop.',
-        item('shield', 'Lab owner matched · ID free', `<code>${owner}</code>No registration, tombstone or receipt.`) +
-        item('check', 'Compatible · 24 GiB free', 'Linux / KVM · x86_64 · image and profile present. Same private key delivered separately.') +
-        item(saved ? 'check' : 'edit', saved ? '4 changes · no unsaved drafts' : 'Save NOTES.md before stopping', saved ? 'Guest files saved. Git changes stay uncommitted.' : 'The editor buffer is not on the guest disk.') + manifest,
+      case 'source': return sheet('01 / Scope', 'What should move?', 'Bring files and native conversations to Lab. Running processes need a fresh start.',
+        `<div class="bay-scope" role="group" aria-label="Transfer scope">
+          ${Object.entries(scopes).map(([key, value]) => `<button data-bay-scope="${key}" aria-pressed="${key === scope}">${icon(key === 'tab' ? 'panel' : 'layers')}${value.title}</button>`).join('')}
+        </div>` +
+        item('link', whole ? '3 tabs · 2 Bays · one cutover' : 'Checks must move with Pulse', whole ? 'Pulse and Checks share a disk. Captures adds a second Bay with 512 GiB of non-Git recordings.' : 'Both tabs write to one Bay. Include Checks or cancel. Captures stays on Studio.') +
+        item('layers', 'Layout r12 · intended results', `Pulse: reopen OMP. Checks: new shell, retain Pi history.${whole?' Captures: verify storage and keep stopped.':''}`) +
+        item('Changes', `${dirty} · ${runs}`, whole ? 'Captures is stopped. All three tabs must pass every check together.' : 'Inspect edits and histories before stopping either tab.') +
+        sizes(plan) + (sample.backups.length ? `<details><summary>Earlier recovery copies · ${sample.backups.length}</summary><small>${sample.backups.join('<br>')}</small></details>` : ''),
+        next('review', whole ? 'Review whole Space →' : 'Include Checks & review →'));
+      case 'review': return sheet('02 / Preflight', 'Check Studio → Lab', `${plan.tabs} · owner matched · IDs free · ${plan.bays} ${whole ? 'Bays' : 'Bay'}. No destination started.`,
+        item(saved ? 'check' : 'edit', saved ? '4 changes saved · still uncommitted' : 'Save NOTES.md first', saved ? 'Index and working tree stay separate.' : 'The unsaved editor buffer isn’t on disk.') +
+        change + checks + `<details><summary>Permissions, identity &amp; capacity</summary>${policy}
+          <small>Lab owner · ${owner}<br>No conflicting registration or receipt. Vault has 2 TiB free for the independent backup. No image download. Only matching objects in this protection domain are reusable.</small></details>` + manifest,
         action('back', 'Back') + (saved ? next('stop', 'Review stop →') : next('save', 'Save draft')));
-      case 'stopped': return sheet('03 / Backup', 'Studio is stopped', 'The disk is cold. Studio still owns generation 7. Nothing has moved yet.',
-        item('Recorded', 'Conversations recorded', 'Native OMP and Pi history · /work/aurora') +
-        item('shield', 'Create aurora-backup.bay', 'Export to private storage, then authenticate the full encrypted stream and check every object.') +
-        item('layers', 'Independent recovery only', 'Restore a backup under a fresh ID, never as a second writer of aurora.') + manifest,
-        next('backup', 'Back up & verify'));
-      case 'backed': return sheet('04 / Ownership', 'Backup verified', 'aurora-backup.bay · 1.3 GiB · AES-256-GCM. Every object and the end of the stream checked. Not a boot test.',
-        item('Recorded', 'Studio still owns aurora · g7', 'Stopped · disk retained · 4 saved changes') +
-        item('server', 'Destination rechecked', moveTo) +
-        item('shield', 'A move is irreversible', 'The move archive can only go to Lab. It cannot be restored as a fork.'), next('retire', 'Review retirement →'));
-      case 'retired': return sheet('05 / Cold transfer', 'Studio retired', 'Generation 7 is fenced off. Neither machine can open aurora yet.',
-        item('shield', 'Retirement recorded', 'Source disk retained. No rollback or retargeting.') +
-        item('cube', 'Seal the move for Lab', moveTo) +
-        item('inbox', archive, 'Publish encrypted bytes, copy to Lab and verify there before importing.'),
-        action('interrupt', 'Interrupt output') + next('transfer', 'Transfer & verify'));
-      case 'failed': return sheet('Recovery / Publication', 'No move archive found', 'Output was interrupted after retirement. No automatic retry. The verified backup is not a move.',
-        item('Waiting', 'Studio remains retired', 'Keep the tombstone and cold disk. Do not start the source.') +
-        item('server', 'Repeat the same move', moveTo) +
-        item('file', 'New output · aurora-08-b.bay', 'The original output is absent. Use an unused name, then copy and verify on Lab.'), next('retry-move', 'Retry move to Lab'));
-      case 'verified': return sheet('06 / Import', 'Verified on Lab', 'The entire move archive arrived intact. Studio is retired. No guest is running.',
-        item('shield', archive, '1.3 GiB · authenticated end and SHA-256 object checks passed.') +
-        item('Recorded', 'Owner and generation matched', moveTo) +
-        item('Offline', 'Restore with networking off', 'Validate the pinned image and profile. Boot offline for native restore, then stop before registration.'),
-        action('interrupt-import', 'Interrupt import') + next('restore', 'Restore offline'));
-      case 'importing': return sheet('Recovery / Importing', 'Import interrupted', 'Lab reserved the disk but has not committed the project. Open is blocked. No automatic retry.',
-        item('shield', 'Studio retired · keep both records', 'Keep the tombstone and private Lab receipt.') +
-        item('file', archive, 'Use this exact verified archive again, not a fresh move or a backup.') +
-        item('cube', 'Disk verified and stopped', 'Finish the pending Lab registration against its receipt. No new VM is needed.'), next('retry-import', 'Retry same import'));
-      case 'restored': return sheet('07 / Ready', 'Restored · stopped', 'Lab owns aurora at generation 8. The offline restore boot finished and stopped. Open only when ready.',
-        item('server', 'Lab · msb-f032 · network off', 'New private runtime. No host bindings, services, sockets or grants.') +
-        item('Recorded', '4 changes · 2 native histories', 'feat/pulse · /work/aurora · OMP 53c9a8b2 selected. Pi aa9061ed retained.') +
-        item('Terminal', 'No jobs resumed', 'Open a new OMP process on its recorded conversation. The old terminal is gone.'), next('open', 'Open on Lab →'));
-      case 'open':
-      case 'running': return sheet('08 / On Lab', 'Back in aurora', 'Same branch, files and conversation. New running instance on Lab. Studio stays retired.',
-        item('Recorded', 'Lab · only writer · g8', 'msb-f032 · network off · 0 host grants') +
-        item('agent', 'OMP reopened · 53c9a8b2', 'Native history, not process memory. Select Pi to inspect its separate history.') +
-        item('Terminal', phase === 'open' ? 'Fresh terminal · 0 jobs' : '2 new jobs running', phase === 'open' ? 'Start the preview and test watcher manually inside the offline guest.' : 'Guest-only preview and test watcher. No process came from Studio.') +
-        `<details><summary>${inbox} Transfer receipt</summary><small>Studio g7 retired · disk retained<br>${archive} · verified and imported<br>Lab g8 · ${owner}<br>Backup: aurora-backup.bay · fork only</small></details>`,
-        phase === 'open' ? next('jobs', 'Start both jobs') : next('finish', 'Close handoff'));
+      case 'stopped': return sheet('03 / Protect', 'Studio is locked', 'All writers stopped. Leases drained, writes flushed and history checked. Studio still owns generation 7.',
+        item('Recorded', 'Protected checkpoint · required', 'Back up all retained history first. Only after readback, pin the migration point. No pruning to make space.') +
+        item('inbox', `${plan.size} GiB · independent encrypted backup`, `${backup()} · separate key. Authenticate the complete stream and read back every object before moving.`) +
+        item('agent', '2 native histories · 4 changes', 'No memory snapshot. OMP and Pi IDs recorded with their working directories.') + manifest, stay + next('backup', 'Back up & verify'));
+      case 'backup': return sheet('03 / Protect', 'Securing a recovery copy', 'Vault is separate from Studio and Lab. Staging waits for full verification.', progress(), stay);
+      case 'backed': return sheet('04 / Stage', 'Checkpoint protected', 'Backup authenticated to the end. All object hashes match. This is not a boot test.',
+        sizes(plan) + safety + item('layers', 'Encrypted delta · same private domain', 'Send only missing objects, then check the entire inventory on Lab, including reused content and deletions. No image download.') + commitInfo(),
+        stay + next('transfer', `Send ${plan.delta} GiB →`));
+      case 'transfer': return sheet('04 / Stage', 'Staging on Lab', 'No active writer. Studio stays read only and the verified backup is safe. Closing pauses the demo.', progress(), stay);
+      case 'verified': case 'boot-failed': return sheet('05 / Rehearse', phase === 'verified' ? 'Every object verified' : 'Offline boot blocked', phase === 'verified' ? `${plan.size} GiB checked on Lab. Rehearse a cold start before giving up Studio’s ownership.` : 'The guest helper missed its heartbeat. Lab stopped without a writer. Studio is still recoverable.',
+        item('Recorded', 'Full inventory matched', 'Paths, types, permissions, links, digests, deletions and retained history checked against the sealed manifest.') +
+        item('cube', 'Boot an isolated rehearsal', `Test ${group} with trusted probes only. No project startup code, network, active grants or live identity.`) + policy,
+        stay + (phase === 'verified' ? action('fail-boot', 'Test fault') : '') + next('rehearse', phase === 'verified' ? 'Rehearse boot' : 'Retry rehearsal'));
+      case 'ready': return sheet('06 / Cutover', 'Lab passed rehearsal', 'Ready for your decision. Studio still owns generation 7. Nothing has been retired.',
+        boot + policy + item('shield', 'One destination · no undo', 'Rechecked owner, inventory and backup. Accept the reduced permissions before retiring Studio.') + commitInfo(),
+        stay + next('retire', 'Review retirement →'));
+      case 'retired': return sheet('07 / Register', 'Studio retired', 'Generation 7 is permanently fenced. Neither side can write yet. Complete the same operation on Lab.',
+        item('Recorded', 'Signed readiness + ownership receipts', `${id()} · retained with both generation digests. Lab alone may accept g8.`) +
+        item('shield', 'Register once · keep stopped', `Verify the audience and publish ${group} together. No source restart or second import.`) + commitInfo(),
+        action('interrupt-import', 'Interrupt import') + next('restore', 'Register on Lab'));
+      case 'importing': return sheet('Recovery / Registration', 'Import interrupted', 'Lab has a pending receipt. Both writers are blocked. Retry forward, never rewind.',
+        item('shield', 'Studio remains retired', 'Keep the source disk and fence. Do not substitute a backup or create another VM.') +
+        item('file', `Resume ${id()} on Lab`, 'Match the same inventory, owner, generation and receipt. Conflicting evidence stops both sides.') + commitInfo(),
+        next('retry-import', 'Retry same import'));
+      case 'restored': case 'unhealthy': return sheet('08 / Start', phase === 'restored' ? 'Registered · stopped' : 'Lab needs a restart', phase === 'restored' ? 'Lab owns generation 8. Start the destination and check health before switching the listing.' : 'The start probe timed out. Lab stopped. Studio stays visible but cannot reopen. Retry Lab g8 only.',
+        item('server', 'Lab · network off · 0 grants', `Verify ${group} against the receipt. Require a running guest, helper heartbeat and writable private storage.`) +
+        item('shield', 'Studio retained · read only', 'No automatic cleanup or job launch. Changed startup code stays quarantined.') + commitInfo(),
+        (phase === 'restored' ? action('fail-start', 'Test failed start') : '') + next('start', phase === 'restored' ? 'Start & check health' : 'Retry Lab start'));
+      case 'healthy': case 'open': case 'running': return sheet('09 / On Lab', phase === 'healthy' ? 'Started and healthy' : 'Back in Aurora', `${plan.tabs} · Lab g8 is the only writer. Studio’s old disk and the independent backup are retained.`,
+        item('Recorded', 'Bay health verified', `Pulse: heartbeat, storage and session paths passed.${whole?' Captures: recoverable, deliberately stopped.':''} Offline · no inherited grants.`) +
+        item('agent', phase === 'healthy' ? 'Ready to open OMP · 53c9a8b2' : 'OMP reopened · 53c9a8b2', 'Native history at /work/aurora. Pi aa9061ed remains available for inspection.') +
+        item('Terminal', phase === 'running' ? '2 new jobs running' : 'No jobs resumed', phase === 'running' ? 'New preview server and test watcher · guest only.' : 'Start fresh processes inside the offline guest. Nothing came from Studio’s memory.') +
+        (phase === 'healthy' ? '' : item('layers', sample.layoutVerified ? 'Gentrix · layout r12 restored' : sample.layoutFailed ? 'Layout did not open · Studio retained' : 'Checks · new shell verified', sample.layoutVerified ? `${plan.tabs} reachable. Branch and working directory match. You can now hide the old listing.` : 'Verify the original selection and every tab on Lab. Repair the view without replaying the launch.')) +
+        `<details><summary>${inbox} Transfer receipt</summary><small>${plan.delta} GiB sent · ${plan.size - plan.delta} GiB reused · ${plan.size} GiB verified · Studio g7 retired · Lab g8 healthy</small></details>` + commitInfo(),
+        phase === 'healthy' ? next('open', 'Open on Lab →') : !sample.layoutVerified ?
+          (sample.layoutFailed ? '' : action('fail-layout','Test layout fault')) + next('layout',sample.layoutFailed?'Repair layout':'Verify layout') :
+          phase === 'open' ? next('jobs', 'Start both jobs') : next('finish', 'Close handoff'));
     }
   }
 
   return function openBayHandoff({ dialog, icon: panelIcon, devices }) {
-    dialog('Bay handoff · Sample sandbox', `<div id="bayHandoff">
-      <div class="bay-route"></div><div class="bay-grid"><section id="bayWorkspace" aria-label="Sample workspace"></section>
-      <section id="bayPanel" aria-label="Move review" aria-live="polite"></section></div>
-      <div class="bay-foot"><small>Simulation only · No VM, model or host access.</small>${action('machines', 'Machines')}${action('reset', 'Reset sample…')}</div>
+    dialog('Bay handoff · Simulation', `<div id="bayHandoff">
+      <div class="bay-route" role="status"></div><div class="bay-grid"><section id="bayWorkspace" aria-label="Sample workspace"></section>
+      <section id="bayPanel" aria-label="Move review"></section></div>
+      <div class="bay-foot"><small>Simulation · No host, VM or model access. Kept until reload.</small>${action('machines', 'Machines')}${action('reset', 'Reset sample…')}</div>
     </div>`);
+    const modal = $('modal');
     const root = $('bayHandoff');
     const desk = $('bayWorkspace');
     const review = $('bayPanel');
     const inbox = panelIcon('inbox');
     let question = '';
+    let frame, started, base;
+    // Never carry a running clock or unanswered confirmation across sheets.
+    function pause() {
+      cancelAnimationFrame(frame);
+      if (sample.task && sample.task.state !== 'failed') sample.task.state = 'paused';
+    }
+    pause();
+
+    function updateMeter() {
+      const { passes, index, matched, state } = sample.task;
+      const { total, rate } = passes[index];
+      // Weight both passes by their unaccelerated durations. Verification
+      // reads more than the delta; it must not rewind the progress bar.
+      const duration = passes[0].seconds + passes[1].seconds;
+      const elapsed = (index ? passes[0].seconds : 0) + matched * objectMiB / rate;
+      const percent = Math.floor(elapsed * 100 / duration);
+      const seconds = Math.ceil(duration - elapsed);
+      const meter = review.querySelector('.bay-meter');
+      meter.setAttribute('aria-valuenow', percent);
+      meter.firstElementChild.style.transform = `scaleX(${elapsed / duration})`;
+      $('bayPercent').textContent = `${percent}%`;
+      $('bayAmount').textContent = `${(matched / units).toFixed(1)} / ${total / units} GiB`;
+      $('bayRate').textContent = state === 'active' ? `${rate} MiB/s` : '0 MiB/s';
+      $('bayEta').textContent = state === 'active' ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left` : `${matched} objects matched`;
+    }
+
+    function tick(now) {
+      if (!root.isConnected || !modal.open) return;
+      const task = sample.task;
+      const pass = task.passes[task.index];
+      const elapsed = Math.max(0, now - started);
+      if (task.state === 'checking') {
+        if (elapsed >= 900) {
+          task.state = 'active';
+          return paint();
+        }
+      } else {
+        const matched = base + Math.floor(elapsed * pass.speed * pass.rate / (1000 * objectMiB));
+        if (matched >= pass.total) {
+          task.index++;
+          task.matched = 0;
+          if (task.index === task.passes.length) {
+            sample.task = null;
+            if (sample.phase === 'backup') sample.backups.push(backup());
+            sample.phase = sample.phase === 'backup' ? 'backed' : 'verified';
+          }
+          return paint();
+        }
+        if (matched !== task.matched) {
+          task.matched = matched;
+          updateMeter();
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    }
+
     function paint(focus) {
-      const { phase } = sample;
+      const { phase, task } = sample;
       const source = phase === 'source' || phase === 'review';
-      const jobs = phase === 'running' || source;
-      const live = jobs || phase === 'open';
-      const target = phase === 'restored' || (live && !source);
-      desk.innerHTML = workspace({ source, target, live, jobs, editing: source && !question });
+      const healthy = ['healthy', 'open', 'running'].includes(phase);
+      const registered = healthy || phase === 'restored' || phase === 'unhealthy';
+      const retired = registered || phase === 'retired' || phase === 'importing';
+      desk.innerHTML = workspace({ source, healthy, editing: source && !question });
       if (focus && focus !== '#bayPanel h3') return desk.querySelector(focus).focus();
-      const retired = !source && phase !== 'stopped' && phase !== 'backed';
-      const interrupted = phase === 'failed' || phase === 'importing';
-      const left = retired ? 'Retired · g7' : source ? 'Running · g7' : 'Stopped · g7';
-      const right = target ? live ? 'Running · g8' : 'Stopped · g8' : phase === 'importing' ? 'Importing' : phase === 'verified' ? 'Verified' : 'Not registered';
-      const bridge = interrupted ? 'Interrupted' : target ? 'Moved' : phase === 'verified' ? 'Verified' : retired ? 'No writer' : phase === 'backed' ? 'Backed up' : source ? 'Cold move' : 'Cold disk';
+      const failed = task?.state === 'failed' || ['boot-failed', 'importing', 'unhealthy'].includes(phase);
+      const left = retired ? 'Fenced · g7' : source ? 'Running · g7' : 'Read only · g7';
+      const right = healthy ? 'Healthy · g8' : registered ? 'Stopped · g8' : phase === 'importing' ? 'Pending' : retired || phase === 'ready' ? 'Rehearsed' : phase === 'verified' ? 'Verified' : phase === 'transfer' ? 'Staging' : 'Not registered';
+      const bridge = failed ? 'Interrupted' : healthy ? (sample.layoutVerified ? 'Moved' : 'Verify views') : task ? ({ active: phase === 'backup' ? 'Backup' : 'Transfer', checking: 'Checking', paused: 'Paused' })[task.state] : source ? 'Cold move' : 'No writer';
       const host = (name, status, writer) => `<div class="bay-host ${writer ? 'bay-owner' : ''}">${icon('server')}<div><strong>${name}</strong><small>${status}</small></div></div>`;
       root.dataset.phase = phase;
-      root.querySelector('.bay-route').innerHTML = host('Studio', left, !retired) +
-        `<div class="bay-bridge ${interrupted ? 'bay-fault' : ''}"><i></i><span>${icon(target ? 'Recorded' : interrupted ? 'Waiting' : 'cube')}${bridge}</span><i></i></div>` + host('Lab', right, target);
+      root.dataset.motion = task && !question ? task.state : '';
+      root.querySelector('.bay-route').innerHTML = host('Studio', left, source) +
+        `<div class="bay-bridge ${failed ? 'bay-fault' : ''}"><i></i><span>${icon(healthy ? 'Recorded' : failed ? 'Waiting' : 'cube')}${bridge}</span><i></i></div>` + host('Lab', right, healthy);
       review.innerHTML = panel(question, inbox);
-      if (focus) root.querySelector(focus).focus();
+      if (task && !question) {
+        updateMeter();
+        if (task.state === 'active' || task.state === 'checking') {
+          base = task.matched;
+          started = performance.now();
+          frame = requestAnimationFrame(tick);
+        }
+      }
+      if (focus) review.querySelector('h3').focus();
     }
+
     desk.oninput = e => {
       sample.draft = e.target.value;
       edited = true;
@@ -184,7 +339,7 @@ window.openBayHandoff = (() => {
     root.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
-      const { bayAction: key, bayFile, bayHistory } = button.dataset;
+      const { bayAction: key, bayFile, bayHistory, bayScope } = button.dataset;
       if (bayFile !== undefined) {
         sample.file = Number(bayFile);
         return paint(`[data-bay-file="${bayFile}"]`);
@@ -193,29 +348,50 @@ window.openBayHandoff = (() => {
         sample.adapter = bayHistory;
         return paint(`[data-bay-history="${bayHistory}"]`);
       }
-      if (key === 'finish') return $('modal').close();
+      if (bayScope) {
+        sample.scope = bayScope;
+        paint();
+        return review.querySelector(`[data-bay-scope="${bayScope}"]`).focus();
+      }
+      if (key === 'finish') return modal.close();
       if (key === 'machines') {
-        $('modal').close();
+        pause();
+        modal.close();
         return devices();
       }
+      pause();
       question = '';
       switch (key) {
-        case 'reset': case 'stop': case 'retire': question = key; break;
-        case 'cancel': break;
+        case 'reset': case 'stop': case 'retire': case 'return': case 'hide': question = key; break;
+        case 'cancel': case 'pause': break;
         case 'confirm-reset': sample = initial(); edited = false; break;
         case 'back': sample.phase = 'source'; break;
         case 'review': sample.phase = 'review'; if (!sample.saved) sample.file = 3; break;
         case 'save': sample.saved = true; sample.file = 2; break;
-        case 'confirm-stop': sample.phase = 'stopped'; break;
-        case 'backup': sample.phase = 'backed'; break;
+        case 'confirm-stop': sample.phase = 'stopped'; sample.sourceJobs = false; break;
+        case 'confirm-return':
+          sample.phase = 'source';
+          sample.task = null;
+          sample.attempt++;
+          sample.adapter = 'OMP';
+          break;
+        case 'backup': case 'transfer': startTask(key); break;
+        case 'interrupt': sample.task.state = 'failed'; break;
+        case 'resume': sample.task.state = 'checking'; break;
+        case 'fail-boot': sample.phase = 'boot-failed'; break;
+        case 'rehearse': sample.phase = 'ready'; break;
         case 'confirm-retire': sample.phase = 'retired'; break;
-        case 'interrupt': sample.phase = 'failed'; break;
-        case 'retry-move': sample.archive = 'aurora-08-b.bay'; sample.phase = 'verified'; break;
-        case 'transfer': sample.phase = 'verified'; break;
         case 'interrupt-import': sample.phase = 'importing'; break;
         case 'retry-import': case 'restore': sample.phase = 'restored'; break;
-        case 'open': sample.phase = 'open'; sample.adapter = 'OMP'; sample.file = 2; break;
-        case 'jobs': sample.phase = 'running'; break;
+        case 'fail-start': sample.phase = 'unhealthy'; break;
+        case 'start': sample.phase = 'healthy'; break;
+        case 'open': sample.phase = 'open'; sample.adapter = 'OMP'; sample.file = 2; sample.inspectSource = false; break;
+        case 'fail-layout': sample.layoutFailed = true; break;
+        case 'layout': sample.layoutVerified = true; sample.inspectSource = false; break;
+        case 'jobs': sample.phase = 'running'; sample.inspectSource = false; break;
+        case 'inspect': sample.inspectSource = !sample.inspectSource; break;
+        case 'confirm-hide': sample.hidden = true; sample.inspectSource = false; break;
+        case 'show': sample.hidden = false; break;
       }
       paint('#bayPanel h3');
     };

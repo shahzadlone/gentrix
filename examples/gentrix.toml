@@ -12,6 +12,8 @@ motion = "system"
 [navigation]
 tabs = "splits"
 agents = "delegates"
+close_seconds = 600 # or "unlimited" to end manually
+bay_empty_seconds = 600 # starts after verified empty, not client disconnect
 group_by = ["project", "host"]
 sort = "manual"
 pinned = ["atlas", "beacon"]

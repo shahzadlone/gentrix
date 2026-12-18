@@ -136,9 +136,9 @@ const fieldGuide = (() => {
       const related = [...new Set([...g.requires, ...ids.filter((key) => plan.groups[key].requires.includes(id))])].filter((key) => !links.includes(key)).slice(0,6);
       const details = Object.entries(plan.decisions).filter(([,d]) => d.groups.includes(id));
       const note = labNotes[id];
-      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',C04:'agents',C06:'agents',C10:'agents',C14:'agents',C15:'peer-messages',D04:'files',D08:'changes',D09:'changes',D06:'browsers',D07:'browsers',K11:'browsers',A04:'spaces',A06:'navigation',A08:'navigation',E14:'machines',K13:'focus',K14:'gather'})[id];
+      const chapter = ({B01:'agents',B02:'panes',B03:'appearance',B07:'appearance',B08:'shortcuts',B09:'tab-lifecycle',C04:'agents',C06:'agents',C10:'agents',C14:'crew-tour',C15:'peer-messages',D04:'files',D08:'changes',D09:'changes',D06:'browsers',D07:'browsers',K11:'browsers',A04:'spaces',A06:'navigation',A08:'navigation',E03:'bay-tour',E14:'machines',K13:'focus',K14:'gather'})[id];
       const docs = chapter ? 'handbook.html#' + chapter : 'feature-map.html#' + id;
-      const workspace = ({A04:'settings',B02:'workspace',C15:'messages',D04:'files',D08:'changes',D09:'changes',E14:'machines',K13:'focus',K14:'projects'})[id];
+      const workspace = ({A04:'settings',B02:'workspace',B09:'shelf',C14:'crew',C15:'messages',D04:'files',D08:'changes',D09:'changes',E03:'bay',E14:'machines',K13:'focus',K14:'projects'})[id];
       const local = note ? `<details open><summary>${note[0]}</summary><p>${note[1]}</p></details>` : '';
       const browser = id === 'D06' ? `<details open><summary>What can an agent do?</summary><p>Agent → choose Gents or OMP and one task. Allow once runs a local sequence of clicks on the visible trail site. Use Take back to interrupt or finish, then Review to check the steps. Use Temporary if changes should not affect your remembered page. The study does not connect to an agent, share sign-ins or visit arbitrary URLs.</p></details>
         <details><summary>How do I debug a page?</summary><p>Open Inspect → Pick on page. Select the title or a control to read its dimensions, font, color and viewport. Try 44px targets to compare tap areas. Attach to Work saves a dated measurement and your comments to the task, not the page or the agent.</p></details>` : '';

@@ -22,6 +22,8 @@
   <link rel="stylesheet" href="desk-tabs.css">
   <link rel="stylesheet" href="prompt-crew.css">
   <link rel="stylesheet" href="bay-handoff.css">
+  <script defer src="recovery.js"></script>
+  <script defer src="workspace-requests.js"></script>
   <script defer src="desk-tabs.js"></script>
   <script defer src="prompt-crew.js"></script>
   <script defer src="bay-handoff.js"></script>
@@ -111,6 +113,7 @@
       </div>
     </div>
     <nav id="tabShelf" hidden aria-label="Parked layouts"></nav>
+    <small id="bayState" hidden></small>
     <div id="tabNotice" role="status" hidden><span></span><button>Undo</button></div>
     <div id="dropHint" hidden></div>
     <div id="workArea">

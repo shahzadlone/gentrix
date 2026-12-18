@@ -8,10 +8,10 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
 
   function reveal(p) {
     hostOf(p).folded = false;
-    if (p.parent) {
+    for (let parent = p.parent; parent; parent = parent.parent) {
       let count = 0;
-      for (const worker of workers) if (worker.parent === p.parent) count++;
-      disclosures.set(p.parent.id, { count, expanded: true });
+      for (const worker of workers) if (worker.parent === parent) count++;
+      disclosures.set(parent.id, { count, expanded: true });
     }
     destination = p;
   }
@@ -64,9 +64,16 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
           ${mark(p)}${detail}</button>${focus ? addButton(p, included) : ''}</div>`;
     }
 
-    function family(parent, children) {
+    if (view.mode === 'inbox') return inbox(view.needsOnly ? list.filter(waiting) : list);
+    const groups = Map.groupBy(list, p => p.parent && !p.parent.ended ? p.parent : null);
+    const urgent = new Set();
+    for (const p of list) if (waiting(p)) {
+      for (let q=p; q && !urgent.has(q); q=q.parent) urgent.add(q);
+    }
+    function family(parent) {
+      const children = groups.get(parent);
       if (!children) return view.needsOnly && !waiting(parent) ? '' : row(parent);
-      const requests = children.filter(waiting);
+      const requests = children.filter(p=>urgent.has(p));
       const showParent = !view.needsOnly || waiting(parent);
       if (view.needsOnly && !requests.length) return showParent ? row(parent) : '';
       const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}${parent.kind} · ${parent.name}</div>`;
@@ -79,14 +86,13 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
       const toggle = !other ? `<div class="rail-summary">${summary}</div>` :
         `<button data-family="${parent.id}" data-count="${count}" aria-expanded="${expanded}" class="rail-summary">
           ${icon('arrow')}${summary}<span class="rail-more">${expanded ? `Hide ${other}` : `Show ${other} more`}</span></button>`;
-      const rest = !view.needsOnly && expanded ? children.filter(p => !waiting(p)).map(row).join('') : '';
+      const rest = !view.needsOnly && expanded ? children.filter(p => !urgent.has(p)).map(family).join('') : '';
       return `<div role="group" aria-label="${parent.kind} · ${parent.name}">${head}
-        <div class="rail-branches">${view.needsOnly ? '' : toggle}${requests.map(row).join('')}${rest}</div></div>`;
+        <div class="rail-branches">${view.needsOnly ? '' : toggle}${requests.map(family).join('')}${rest}</div></div>`;
     }
 
     function tree() {
-      const groups = Map.groupBy(list, p => p.parent ?? null);
-      return (groups.get(null) ?? []).map(p => family(p, groups.get(p))).join('');
+      return (groups.get(null) ?? []).map(family).join('');
     }
 
     function inbox(items) {
@@ -98,7 +104,7 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
       }).join('');
     }
 
-    return view.mode === 'delegates' ? tree() : inbox(view.needsOnly ? list.filter(waiting) : list);
+    return tree();
   }
 
   function renderAgents() {

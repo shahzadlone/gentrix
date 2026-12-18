@@ -31,7 +31,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | B06 | 1 | Read and capture | Terminal → Find / Copy | Search logical lines, select by keyboard or mouse and preview captured range. Preserve position under output pressure and flag missing history. | B05 | T04 T09 |
 | B07 | 1 | Type and accessibility | Settings → Appearance | Preview colors, font metrics, IME and motion in a sample pane. Report unavailable assets and offer reversible fallback. | B05 | T09 R08 |
 | B08 | 1 | Key tables | Settings → Shortcuts | Record a chord, inspect the winning context and send literal keys. Reject unreachable exits; safe mode restores access. | B01 | T09 R09 |
-| B09 | 1 | Safe close and undo | Pane menu → Close | Preview jobs and grace interval. Undo reopens held work; after expiry offer history, not imaginary resurrection. | B01 | T10 |
+| B09 | 1 | Safe close and undo | Tab or pane × → Parked / Customize navigation → Recovery | Review scope, park for 600 s by default, restore in place, detach indefinitely or confirm End now. Show history, not live undo, after termination. | B01 | T10 T12 |
 | B10 | 1 | Fast join and cold panes | Terminal / Diagnostics | Paint a coherent viewport first. Show lag or a gap while paging history; slow viewers cannot block the writer. | B05 | T02 T04 T05 |
 
 ## Agents and attention
@@ -51,8 +51,8 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | C11 | 2 | Exact resume | Recovery → Conversation | Match native session ID and workspace, offer history or new attempt if unsupported. Never silently replay text. | G02 C04 | A08 T07 T11 |
 | C12 | 2 | Usage and limits | Activity → Usage | Show observed usage and reset time by account. Pause on unknown cost or limits; confirm a change of payer. | C04 | A07 |
 | C13 | 6 | Voice | Composer → Microphone | Pick route, show recording, preview editable transcript and stop on loss of authority. Playback and recording are separate. | C06 | R06 |
-| C14 | 2 | One prompt, many harnesses | Parent composer → Delegates | Resolve a named roster from one message. Show each requested and effective route, access and launch receipt. Follow live child tabs, tile them or return to a single parent summary. Repair only the missing assignment. | C10 C12 C09 | A10 A11 A18 W13 |
-| C15 | 2 | Peer messages | Agents → Message session / Work → Received | Find a running peer across spaces. Queue an attributed message or explicitly steer a supported turn. Expand the receipt, open the source and reply without granting keyboard access. Linked machines qualify in Stage 4. | A08 C04 C07 F01 F02 | A16 A17 P01 A20 A21 |
+| C14 | 2 | One prompt, many harnesses | Parent prompt → child tabs | Enter one request, including model and effort per reviewer. Launch eligible independent assignments automatically. Keep the parent, show actual routes, receipts and missing assignments. Retry individually. | C10 C12 C09 | A10 A11 A18 A22 W13 |
+| C15 | 2 | Peer messages | Normal agent prompt → inline receipt | Ask for a task or session by name. Send to a unique authorized peer without a separate form. Clarify collisions inline, expand the receipt, open the source and reply without keyboard access. Linked hosts qualify in Stage 4. | A08 C04 C07 F01 F02 | A16 A17 P01 A20 A21 A22 |
 
 ## Code and delivery
 
@@ -77,7 +77,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 |---|---|---|---|---|---|---|
 | E01 | 4 | Machine book | Machines → Add | Verify endpoint and version, then connect. Diagnose per-host unavailability without blocking other hosts. | G01 B04 | R07 T07 |
 | E02 | 5 | Pair and share | Machines → Share | Select viewer scope, audience and expiry, show route and revoke. New devices never acquire the keyboard by observation. | E01 C09 | R07 R10 P12 |
-| E03 | 5 | Place and relocate | New task → Place / Move work | Explain eligibility, weights and context constraints before sending. Compare attach, move and fork. Retire old writer before handoff. Interrupted moves resume from receipts. | E14 K09 | W08 P05 R12 R13 P12 |
+| E03 | 5 | Place and relocate | Move tab or Space → linked machine | View remotely, continue eligible history and edits, or hand off a complete Bay group. Preview dependencies. Verify recovery, stage deltas, rehearse offline and fence. Keep origin visible through confirmed destination health. | E14 K09 | W08 P05 R12 R13 P12 R14 R15 R16 |
 | E04 | 4 | Path picker | Terminal → Go to / Insert | Browse the emitting host, insert shell-safe text or open there. Reject controls; forget individual recents. | E01 B06 | R03 |
 | E05 | 4 | Remote drop | Composer or Terminal → Drop | Resolve original target, stage bytes or quote local path, show progress. A completed upload awaiting insertion cannot retarget itself. Distinguish model vision, staged bytes and publishable attachments. | E01 C06 | R04 R05 W09 |
 | E06 | 4 | Open on viewer | Link menu → Preview / Open | Pick a viewer, protect edited downloads and close short-lived callback routes. If ambiguous, ask rather than opening on another person's screen. | E05 E08 | R02 R06 |
@@ -118,7 +118,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K03 | 1 | Explain an action | Context menu → Explain | Inspect effective target, event, limits and operation without exposing a grant; show the applicable undo boundary. | F01 | P01 R01 |
 | K04 | 1 | Setup fingerprint | Settings → Compare setups | Compare portable intent independently of local readiness. Bind a missing slot without changing the shared layout. | G04 | R08 R09 |
 | K05 | 2 | Exact bookmarks | Search → Import map | Preview stable route IDs; focus existing without starting. If the pinned target is missing, request a local rebind. | A02 C11 | A08 R08 |
-| K06 | 3 | Bay bridge | New task → Bay / Changes → Apply | Pick mode and barrier separately. Preview exact transfer direction and generation; reject stale plans, never downgrade isolation. | D01 D08 | W07 W08 |
+| K06 | 3 | Bay bridge | New task → Bay / Changes → Apply / Recovery | Pick mode and barrier separately. Preview direction and generation; reject stale plans and isolation downgrades. Keep detached jobs. Checkpoint before stopping after verified-empty grace. Distributed ownership waits for E03. | D01 D08 | W07 W08 T13 |
 | K07 | 2 | Gents bridge | Work → Native request | Link agent session and decision issuer. Reconcile external decisions before rendering actionable controls. | C04 C09 | A03 A08 |
 | K08 | 1 | Local document catalog | Settings → Data health | Show saved state versus live keeper. If catalog is unavailable, typing and stopping survive; privileged mutations wait. | G01 | T07 T08 |
 | K09 | 5 | Selective replication | Machines → Shared data | Choose authorized records, inspect receipt per peer, expose rejected updates separately. Never promote an offline replica by timestamp. | K08 E02 | P05 R10 |

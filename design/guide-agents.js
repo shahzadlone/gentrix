@@ -90,7 +90,7 @@ Object.assign(guides, {
   C15: {
     q: 'Can I message an agent already working in a different space?',
     tip: 'Choose the existing session. A note, a queued turn and an accepted interruption have different receipts.',
-    how: 'In Agents choose Message session. Check the machine, space, task and live recipient. Queue is the default. Steer now needs an active turn, adapter support and permission. The recipient sees an expandable sender card. Open its source and use Back to return, or reply to that exact conversation. No new delegate or terminal keystrokes are involved.',
+    how: 'In the normal prompt, type “Ask Index rebuild on Studio to check the cold run” and press Enter. A unique authorized match needs no form. If several match, choose in the thread. The recipient sees an attributed card. Follow its source, return with Back or reply to that exact conversation. Steering requires permission and an eligible active turn. This never types into a shell.',
     demo: 'Two spaces · one question',
     rows: [['Sender', 'Laptop / Notes / Reviewer'], ['Recipient', 'Studio / Gentrix / Manager · turn 12'], ['Question', 'Does the fix include the empty header?']],
     actions: [

@@ -13,6 +13,17 @@
 #tabShelf button { flex:none; border:1px solid var(--line); background:var(--panel); padding:5px 10px; font-size:13px; }
 #tabShelf button:hover, .reviewTab button:hover, #spaces .receiving { border-color:var(--accent); background:var(--wash); color:var(--accent); }
 #tabShelf button small { font-size:11px; }
+#tabShelf .parkCard { display:flex; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:10px; flex:none; padding-right:5px; }
+#tabShelf .parkCard button { border:0; }
+#tabShelf .parkCard [data-end] { padding:7px; }
+#tabShelf .parkCard [data-end]:hover, .reviewTab [data-ending] { color:var(--amber); background:color-mix(in srgb,var(--amber) 12%,transparent); }
+#tabShelf .parkCard [data-end]:hover svg { color:inherit; }
+#tabShelf [data-left] { color:var(--accent); font:11px var(--mono); }
+#bayState { padding:5px 12px; margin-bottom:6px; background:var(--wash); color:var(--accent); font:12px var(--mono); }
+.reviewTab .resolution { flex-wrap:wrap; }
+#layout article [data-pane-close] { color:var(--sub); padding:4px; }
+#layout article [data-pane-close]:hover { color:var(--amber); }
+#layout article [data-pane-close] svg { height:14px; width:14px; }
 #tabShelf svg { width:14px; color:var(--sub); }
 #tabNotice, #dropHint { position:fixed; z-index:12; border:1px solid var(--line); background:var(--panel); box-shadow:0 8px 34px #0005; padding:10px 14px; border-radius:13px; font-size:13px; max-width:94vw; }
 #tabNotice { bottom:38px; left:50%; translate:-50%; width:max-content; padding-block:6px; }

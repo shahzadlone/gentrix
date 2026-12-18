@@ -1,7 +1,7 @@
 'use strict';
 
 function customizeNavigation({ dialog, icon, preferences, section, sample, apply }) {
-  const { choices, defaults, read, save, resolve } = navigationSettings;
+  const { choices, timers, duration, defaults, read, save, resolve } = navigationSettings;
   const saved = read();
   const draft = { ...preferences };
   const $ = id => document.getElementById(id);
@@ -20,6 +20,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   dialog('Customize navigation', `<div id="navSetup">
     <div class="navSwitch" role="group" aria-label="Navigation settings">
       <button data-section="tabs">${icon('side')}Tabs</button><button data-section="agents">${icon('delegates')}Agents</button>
+      <button data-section="recovery">Recovery</button>
     </div>
     <div id="navCards"></div>
     <p id="navDetail"></p>
@@ -34,30 +35,69 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   const root = $('navSetup');
   function update() {
     for (const button of $('navCards').querySelectorAll('[data-choice]')) button.setAttribute('aria-pressed', button.dataset.choice === draft[section]);
-    $('navCode').textContent = `schema = 1\n\n[navigation]\ntabs = "${draft.tabs}"\nagents = "${draft.agents}"`;
+    $('navCode').textContent = 'schema = 1\n\n[navigation]\n' + Object.keys(defaults).map(k => `${k} = ${JSON.stringify(draft[k])}`).join('\n');
     $('navDownload').href = 'data:application/toml;charset=utf-8,' + encodeURIComponent($('navCode').textContent + '\n');
-    $('navMessage').textContent = `Selection: ${choices.tabs[draft.tabs]} · ${choices.agents[draft.agents]}. Try now lasts until reload.`;
+    $('navMessage').textContent = `Selection: ${choices.tabs[draft.tabs]} · ${choices.agents[draft.agents]} · Recovery ${duration(draft.close_seconds)} · Empty Bay ${duration(draft.bay_empty_seconds)}`;
+    for (const btn of root.querySelectorAll('[data-seconds]')) btn.setAttribute('aria-pressed', String(draft[btn.dataset.field]) === btn.dataset.seconds);
+    const timeline = $('lifeLine');
+    if (timeline) timeline.textContent = draft.close_seconds === 'unlimited' ? 'Close → stays recoverable until you choose End now' :
+      `Close → ${duration(draft.close_seconds)} to restore → sessions end → ${draft.bay_empty_seconds === 'unlimited' ? 'keep empty Bay running' : `if empty for ${duration(draft.bay_empty_seconds)}, checkpoint & stop`}`;
+    $('navTry').disabled = $('navSave').disabled = !!root.querySelector('input:invalid');
   }
   function show(key) {
     section = key;
     for (const tab of root.querySelectorAll('[data-section]')) tab.setAttribute('aria-pressed', tab.dataset.section === key);
+    if (key === 'recovery') {
+      $('navCards').innerHTML = `<div id="recoverySettings">${Object.entries(timers).map(([field, label], i) =>
+        `<section><strong>0${i+1} · ${label}</strong><p>${i ? 'Only after the last job exits. Detached sessions still count. Explicit Bay policy wins.' : 'Closing a pane or tab keeps its session until the deadline. Restore cancels it. Detach has no deadline.'}</p>
+        <div>${[600,3600,'unlimited'].map(n=>`<button data-field="${field}" data-seconds="${n}">${duration(n)}</button>`).join('')}
+        <label><input type="number" required min="1" max="2147483647" step="1" aria-label="${label} in seconds" data-timer="${field}" ${draft[field] === 'unlimited' ? 'disabled' : `value="${draft[field]}"`}> sec</label></div></section>`).join('')}
+        <output id="lifeLine"></output><button id="tryAurora">Try in a new sample Bay →</button></div>`;
+      $('navDetail').textContent = 'Changes apply to new closes and new Bay runs. Unlimited means no automatic end. Try now lasts until reload. For a quick rehearsal enter 5 seconds in each field.';
+      update();
+      return;
+    }
     $('navCards').innerHTML = Object.entries(choices[key]).map(([id,label]) => `<div class="navCard">
       <div class="navSample${key === 'agents' ? ' sampleAgents' : ''}" inert>${samples[id] ?? sample(id)}</div>
       <button data-choice="${id}"><strong>${label}${id === saved[key] ? '<small>Default</small>' : ''}</strong><span>${captions[id]}</span></button></div>`).join('');
     $('navDetail').textContent = key === 'tabs' ? 'Both maps follow the active pane as you resize. Focus has its own layout.' : 'Same four agents, different order. Use the icons beside Agents to switch temporarily. Needs you filters either view.';
     update();
   }
+  root.oninput = e => {
+    const el = e.target;
+    if (!el.dataset.timer) return;
+    if (el.validity.valid) draft[el.dataset.timer] = el.valueAsNumber;
+    update();
+    if (!el.validity.valid) $('navMessage').textContent = 'Enter a positive whole number of seconds.';
+  };
   root.onclick = e => {
     const button = e.target.closest('button');
     if (!button) return;
     const { section: key, choice } = button.dataset;
-    if (key) return show(key);
+    if (key) {
+      const invalid = root.querySelector('input:invalid');
+      if (invalid) return invalid.reportValidity();
+      return show(key);
+    }
+    if (button.dataset.seconds) {
+      const {field, seconds} = button.dataset;
+      draft[field] = seconds === 'unlimited' ? seconds : Number(seconds);
+      const el = root.querySelector(`[data-timer="${field}"]`);
+      el.disabled = seconds === 'unlimited';
+      el.value = el.disabled ? '' : seconds;
+      return update();
+    }
     if (choice) {
       draft[section] = choice;
       update();
     } else if (button.id === 'navReset') {
       Object.assign(draft, defaults);
-      update();
+      show(section);
+    } else if (button.id === 'tryAurora') {
+      const invalid = root.querySelector('input:invalid');
+      if (invalid) return invalid.reportValidity();
+      $('modal').close();
+      apply(draft, '', true);
     } else if (button.id === 'navTry' || button.id === 'navSave') {
       const persist = button.id === 'navSave';
       const stored = persist && save(draft);
@@ -76,7 +116,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       const doc = studyProfile.parse(text);
       if (!doc.schema || !doc.navigation) throw Error('Include schema = 1 and [navigation] with tabs or agents.');
       Object.assign(draft, resolve(doc.navigation, draft));
-      show(Object.keys(doc.navigation)[0]);
+      show(Object.keys(doc.navigation).some(k => Object.hasOwn(timers,k)) ? 'recovery' : Object.keys(doc.navigation)[0]);
     } catch (error) {
       if (root.isConnected) $('navMessage').textContent = error.message;
     }
@@ -89,12 +129,12 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   const topics = {
     appearance: ['Customize workspace', 'Choose a palette or background independently. Navigation lets you preview and save your tab and agent views.'],
     checkout: ['Files & Changes', 'Browse the active checkout beside your work. The two buttons share one inspector. Switch between the tree and Git review without leaving the current tab.'],
-    'peer-messages': ['Message another agent', 'Pick an existing session. Queue a note, or steer a supported turn. Sending a message does not give anyone keyboard access.'],
+    'peer-messages': ['Ask from the prompt', 'Name an existing task to reach its agent, or request separate reviews from named harnesses. Ambiguous matches need your choice. No keyboard access is shared.'],
     browsers: ['Browser preview', 'Use the arrows to visit another trail, inspect a page element or attach a measurement to Work. This local study does not browse the public web.'],
     launcher: ['Open a tool', 'Choose a new tab or place a split beside the active pane. Terminal includes a plain shell and installed harness examples.'],
     spaces: ['Spaces & machines', 'Each miniature shows that space’s last tab and pane. Pick a space to resume it. Fold a machine without stopping work, or open Machines to inspect its route.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
-    'space-tabs': ['Tabs, Projects & Focus', '× parks the entire layout. Undo or open Parked to bring it back. Drag a tab to a space to preview a move. Drag a pane header to rearrange splits.'],
+    'space-tabs': ['Tabs, Projects & Focus', '× starts recoverable close after review. Undo or pick the miniature before expiry. × on the shelf ends work early after confirmation. Customize navigation → Recovery changes both timers.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both choices. Open Profile to review or download the same choices in gentrix.toml.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
     gather: ['Temporary review', 'This view never accepts input for an agent. Presets replace the selection across projects. Choose toggles individuals. Release returns to your desk; Add to Focus keeps the selection.'],
@@ -105,7 +145,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   const answers = {
     appearance: ['Does a theme reset my background?', 'No. The same animation takes the new colors immediately. Your system’s reduced-motion setting takes precedence.', 'Choose a default', 'Open Navigation to try Mini maps or Detailed maps and switch between Nested sub-agents and Inbox. Save defaults to keep them on this device.'],
     checkout: ['Where is this file?', 'Files follows the current space. Expand a directory and select a file to preview it. Keep preserves the preview while you explore other files.', 'Review changes', 'Switch to Changes and inspect the staged and unstaged groups separately. Review what you intend to commit. These examples never change your disk.'],
-    'peer-messages': ['Can two independent agents talk?', 'Choose another live session by task and machine. A message is not a new delegate, a shell command or permission to take over.', 'Follow delivery', 'Queue for later or explicitly steer a supported turn. A draft can hold delivery. Expand the attributed message at the recipient and reply to the original sender. This study uses local examples.'],
+    'peer-messages': ['Can two independent agents talk?', 'Try “Ask Index rebuild on Studio to check the cold run” from Gents. Use an existing task name, not a new delegate. Ambiguous names need clarification.', 'Follow delivery', 'A draft can hold delivery. Follow the receipt to the recipient and reply in the same composer. To start new reviewers, ask “Review the trail hero with Codex, Pi, Claude Code and OMP.” These are local examples.'],
     browsers: ['How do I review a browser?', 'Open Browser controls to navigate the trail sample. Choose Inspect and select an element, or use Agent to try a bounded walkthrough.', 'Bring evidence back', 'Attach your finding to Work. A documentation link opens its own browser tab; Return leaves it open. Close removes only that tab.'],
     launcher: ['New tab or split?', 'A tab gives the tool its own layout. A split keeps the active pane visible beside it. Place first, then choose a tool.', 'Find it again', 'Use All tabs to jump to the exact running pane. Hold a pane header to rearrange it. This study never launches programs on your machine.'],
     'spaces': [
@@ -124,13 +164,13 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       'What does the filled cell mean?',
       'Mini maps and Detailed maps both show the real layout and the last active pane. Detailed maps also show tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
       'What stays running?',
-      'Closing a view keeps its drafts and sessions on the shelf. Restore from Parked, All tabs or the agent row. The study retains work until reload. Moving a tab on the same host changes its location, not its checkout. Use Focus across hosts; Machines → Bay handoff shows a separate cold transfer.',
+      'Close keeps the work alive for 10 minutes by default. Undo, Parked, All tabs or the agent row restores it. Detach has no countdown. × on a parked item ends it early after review. A separate 10 minutes starts only after a Bay is verified empty. Customize navigation → Recovery changes future timers. Moving a tab on the same host keeps its checkout. Use Focus across hosts or explore Machines → Bay handoff.',
     ],
     'navigation-settings': [
       'When does my choice take effect?',
       'Pick Tabs and Agents separately. The green outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps and Nested sub-agents; close without saving to discard your changes.',
       'Try it before saving',
-      'Try now lasts until reload. Save defaults stores both on this device. Profile → Open file previews the navigation keys only. Download gentrix.toml to carry the pair to a different machine.',
+      'Try now lasts until reload. Save defaults stores navigation and recovery on this device. Open a profile to review those keys only. Existing deadlines do not change. Download gentrix.toml to carry the settings to a different machine.',
     ],
     'projects': [
       'How do I compare work without moving it?',

@@ -1,5 +1,5 @@
 #modal:has(#bayHandoff) {
-  width: min(1088px, 96vw);
+  width: min(1120px, 96vw);
   max-width: calc(100vw - 12px);
   max-height: calc(100dvh - 16px);
   padding: 0;
@@ -43,9 +43,9 @@
 #bayHandoff .bay-bridge i:last-child::after { content: ''; display: block; width: 7px; height: 7px; border: solid currentColor; border-width: 1px 1px 0 0; transform: translateY(-50%) rotate(45deg); margin-left: auto; }
 #bayHandoff .bay-bridge span { padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; font: 12px var(--mono); }
 #bayHandoff .bay-fault { color: var(--amber); }
-#bayHandoff:is([data-phase=restored], [data-phase=open], [data-phase=running]) .bay-route { background-position: center, right; background-image: radial-gradient(circle, #ffffff15 .75px, transparent 1px), linear-gradient(250deg, var(--wash), transparent 52%); }
+#bayHandoff:is([data-phase=healthy], [data-phase=open], [data-phase=running]) .bay-route { background-position: center, right; background-image: radial-gradient(circle, #ffffff15 .75px, transparent 1px), linear-gradient(250deg, var(--wash), transparent 52%); }
 
-#bayHandoff .bay-grid { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(346px, 1fr); gap: 14px; margin-top: 14px; }
+#bayHandoff .bay-grid { display: grid; grid-template-columns: minmax(0, 1.24fr) minmax(385px, 1fr); gap: 14px; margin-top: 14px; }
 #bayWorkspace, #bayPanel { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); min-width: 0; background: var(--bay-tone); }
 #bayHandoff .bay-desk { display: flex; flex-direction: column; flex: 1; }
 #bayHandoff .bay-bar { padding: 12px 16px; }
@@ -54,6 +54,15 @@
 #bayHandoff .bay-bar code { color: var(--sub); gap: 4px; margin-left: 5px; }
 #bayHandoff .bay-bar code svg { width: 14px; height: 14px; }
 #bayHandoff :is(.bay-bar, .bay-line) small { margin-left: auto; text-align: right; }
+#bayHandoff :is(.bay-tabs, .bay-tabs span, .bay-source) { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+#bayHandoff .bay-tabs { padding: 0 13px 12px; }
+#bayHandoff .bay-tabs span { font-size: 12px; border-radius: 6px; color: var(--accent); background: var(--wash); padding: 5px 9px; }
+#bayHandoff .bay-tabs small { font: 11px var(--mono); }
+#bayHandoff .bay-tabs .glyph { width: 14px; height: 14px; }
+#bayHandoff .bay-tabs .bay-excluded { color: var(--sub); background: var(--base); }
+#bayHandoff .bay-source { padding: 6px 12px; font-size: 12px; border-top: 1px solid var(--line); }
+#bayHandoff .bay-source small { margin-right: auto; }
+#bayHandoff .bay-source button { color: var(--accent); }
 #bayHandoff :is(.bay-files, .bay-console, .bay-history) { border-top: 1px solid var(--line); }
 #bayHandoff .bay-files { display: grid; grid-template-columns: 34% minmax(0, 1fr); }
 #bayHandoff .bay-tree { padding: 10px 9px; border-right: 1px solid var(--line); }
@@ -67,7 +76,7 @@
 #bayHandoff .bay-file code { white-space: pre-wrap; margin-top: 12px; max-height: 103px; overflow: auto; }
 #bayHandoff .bay-file del, #bayHandoff .bay-file ins { color: #f1a3a3; display: block; text-decoration: none; background: #ec626216; padding-left: 5px; }
 #bayHandoff .bay-file ins { background: var(--wash); color: var(--accent); }
-#bayHandoff textarea { width: 100%; margin-top: 9px; color: inherit; background: var(--base); border: 1px solid var(--line); border-radius: 7px; font: 12px/1.55 var(--mono); padding: 9px; }
+#bayHandoff textarea { width: 100%; min-height: 92px; resize: vertical; margin-top: 9px; color: inherit; background: var(--base); border: 1px solid var(--line); border-radius: 7px; font: 12px/1.55 var(--mono); padding: 9px; }
 #bayHandoff textarea:focus { border-color: var(--accent); }
 #bayHandoff .bay-plot { flex: 1; flex-wrap: wrap; align-content: center; gap: 4px; margin-top: 8px; color: var(--accent); font: 12px var(--mono); }
 #bayHandoff .bay-plot strong { margin-left: auto; font: 500 18px var(--display); }
@@ -86,6 +95,28 @@
 #bayPanel h3 { font: 500 27px/1.08 var(--display); letter-spacing: -.025em; margin: 8px 0; outline: none; }
 #bayPanel p { font-size: 13px; color: color-mix(in srgb, var(--ink) 78%, var(--sub)); line-height: 1.52; margin: 0; }
 #bayHandoff .bay-list { margin-block: 14px; }
+#bayHandoff .bay-scope { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 11px; background: var(--base); margin-bottom: 12px; }
+#bayHandoff .bay-scope button { color: var(--sub); border: 1px solid transparent; padding: 9px 6px; gap: 6px; }
+#bayHandoff .bay-scope [aria-pressed=true] { color: var(--accent); border-color: var(--bay-edge); background: var(--wash); }
+#bayHandoff .bay-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-block: 10px; border-top: 1px solid var(--line); }
+#bayHandoff .bay-sizes strong { font: 500 20px/1.3 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#bayHandoff .bay-sizes > :nth-child(2) { text-align: center; }
+#bayHandoff .bay-sizes > :nth-child(3) { text-align: right; color: var(--accent); }
+#bayHandoff .bay-split { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: linear-gradient(90deg, var(--sub) var(--reuse), transparent var(--reuse) calc(var(--reuse) + 3px), var(--accent) calc(var(--reuse) + 3px)); }
+#bayHandoff .bay-progress { --signal: var(--accent); padding: 16px; background: linear-gradient(135deg, var(--wash), transparent 70%), var(--base); border: 1px solid var(--bay-edge); border-radius: 12px; }
+#bayHandoff .bay-progress:is([data-mode=failed], [data-mode=paused]) { --signal: var(--amber); background: var(--base); border-color: var(--line); }
+#bayHandoff :is(.bay-metric, .bay-stats, .bay-controls) { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+#bayHandoff .bay-metric { text-align: right; }
+#bayHandoff .bay-metric strong { font: 500 44px/1 var(--display); letter-spacing: -.045em; color: var(--signal); font-variant-numeric: tabular-nums; }
+#bayHandoff .bay-metric b { font-weight: 550; }
+#bayHandoff :is(.bay-stats, .bay-metric small) { font: 12px/1.6 var(--mono); }
+#bayHandoff .bay-meter { height: 10px; margin: 14px 0 5px; overflow: hidden; border-radius: 6px; background: var(--line); }
+#bayHandoff .bay-meter i { display: block; height: 100%; background: var(--signal); transform-origin: left; border-radius: inherit; }
+#bayHandoff .bay-stats { color: var(--signal); margin-bottom: 8px; }
+#bayHandoff .bay-controls { margin-top: 14px; justify-content: flex-start; }
+#bayHandoff .bay-controls button { border: 1px solid var(--line); padding: 7px 11px; }
+#bayHandoff .bay-controls button:first-child { color: var(--accent); background: var(--wash); border-color: var(--bay-edge); }
+#bayHandoff .bay-progress + .bay-sizes { border: none; margin-top: 5px; }
 #bayHandoff .bay-item { display: flex; gap: 11px; border-top: 1px solid var(--line); padding-block: 9px; }
 #bayHandoff .bay-item .glyph { color: var(--accent); margin-top: 2px; }
 #bayHandoff .bay-item small { margin-top: 2px; }
@@ -104,7 +135,10 @@
 #bayHandoff .bay-foot { padding-top: 9px; color: var(--sub); font-size: 12px; flex-wrap: wrap; gap: 4px; }
 #bayHandoff .bay-foot small { margin-right: auto; }
 @media (prefers-reduced-motion: no-preference) {
-  #bayHandoff:is([data-phase=retired], [data-phase=verified], [data-phase=open]) .bay-bridge i { animation: bay-route .8s linear; }
+  #bayHandoff[data-motion=active] .bay-bridge i { animation: bay-route 1.4s linear infinite; }
+  #bayHandoff[data-motion=active] .bay-meter i { background-image: linear-gradient(100deg, transparent 35%, #ffffff80 50%, transparent 65%); background-size: 160px 100%; animation: bay-scan 1.7s linear infinite; }
+  #bayHandoff .bay-scope button { transition: color .16s, background .16s, border-color .16s; }
+  @keyframes bay-scan { to { background-position-x: 160px; } }
   #bayPanel h3 { animation: bay-arrive .18s ease-out; }
   @keyframes bay-route { to { background-position-x: 60px; } }
   @keyframes bay-arrive { from { transform: translateY(3px); opacity: .5; } }
@@ -112,7 +146,9 @@
 @media (max-width: 990px) {
   #bayHandoff { padding-inline: 12px; }
   #bayPanel { padding: 16px; }
-  #bayHandoff .bay-grid { gap: 10px; grid-template-columns: minmax(0, 1.25fr) minmax(326px, 1fr); }
+  #bayHandoff .bay-grid { gap: 10px; grid-template-columns: minmax(0, 1.12fr) minmax(350px, 1fr); }
+  #bayHandoff .bay-tabs { padding-inline: 9px; gap: 4px; }
+  #bayHandoff .bay-tabs span { gap: 5px; padding-inline: 6px; }
   #bayHandoff .bay-files { grid-template-columns: 150px minmax(0, 1fr); }
   #bayHandoff .bay-file { padding-inline: 11px; }
   #bayHandoff .bay-bar { flex-wrap: wrap; gap: 6px; }
@@ -127,6 +163,7 @@
   #bayHandoff .bay-host { min-width: 0; gap: 8px; }
   #bayHandoff .bay-host strong { font-size: 18px; }
   #bayHandoff .bay-host .glyph { width: 36px; height: 36px; padding: 7px; }
+  #bayPanel { grid-row: 1; }
   #bayPanel h3 { font-size: 24px; }
   #bayHandoff .bay-list { margin-block: 10px; }
   #bayHandoff .bay-item { padding-block: 7px; }
@@ -151,6 +188,15 @@
   #bayHandoff .bay-history button { padding-inline: 6px; }
   #bayHandoff .bay-turn { gap: 6px 10px; }
   #bayHandoff .bay-console span { margin-left: 2px; }
+  #bayHandoff .bay-scope button { font-size: 12px; gap: 4px; padding-inline: 3px; }
+  #bayHandoff .bay-sizes strong { font-size: 17px; }
+  #bayHandoff .bay-sizes small { font-size: 11px; }
+  #bayHandoff .bay-progress { padding: 11px; }
+  #bayHandoff .bay-metric strong { font-size: 34px; }
+  #bayHandoff .bay-metric b, #bayHandoff .bay-controls button { font-size: 12px; }
+  #bayHandoff .bay-controls button { padding: 8px; }
+  #bayHandoff .bay-source { gap: 3px; }
+  #bayHandoff .bay-source small { width: 100%; }
   #bayHandoff .bay-actions { gap: 5px; }
   #bayHandoff .bay-actions button { font-size: 12px; padding: 10px 8px; }
 }

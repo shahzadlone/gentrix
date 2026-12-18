@@ -84,8 +84,8 @@ const studyProfile = (() => {
           if (!table && ['bindings', 'appearance', 'workspace', 'navigation'].includes(key)) throw Error(`Use a [${key}] table, not an inline map`);
           if (table === 'workspace' && key === 'startup') doc.startup = item;
           else if (table === 'navigation') {
-            if (key === 'tabs' || key === 'agents') (doc.navigation ??= {})[key] = item;
-            else if (scopes) throw Error('Only tabs and agents are supported in [navigation]');
+            if (Object.hasOwn(navigationSettings.defaults, key)) (doc.navigation ??= {})[key] = item;
+            else if (scopes) throw Error('Unsupported navigation setting: ' + key);
           } else if (table === 'appearance' || table === 'appearance.custom') {
             const look = doc.appearance ??= Object.create(null);
             if (table === 'appearance.custom') (look.custom ??= Object.create(null))[key] = item;
@@ -112,7 +112,13 @@ const studyProfile = (() => {
 
 const navigationSettings = (() => {
   const key = 'gentrix.navigation.1';
-  const defaults = { tabs: 'splits', agents: 'delegates' };
+  const timers = { close_seconds:'Recover closed work', bay_empty_seconds:'Stop an empty Bay' };
+  const defaults = { tabs:'splits', agents:'delegates', close_seconds:600, bay_empty_seconds:600 };
+  function duration(value) {
+    if (value === 'unlimited') return 'Unlimited';
+    if (value % 3600 === 0) return value / 3600 + ' h';
+    return value % 60 === 0 ? value / 60 + ' min' : value + ' s';
+  }
   const choices = {
     tabs: { splits: 'Mini maps', gallery: 'Detailed maps' },
     agents: { delegates: 'Nested sub-agents', inbox: 'Inbox' },
@@ -121,9 +127,15 @@ const navigationSettings = (() => {
   let session;
   function resolve(input, base) {
     const result = { ...base };
-    for (const field of Object.keys(choices)) {
+    for (const field of Object.keys(defaults)) {
       if (!Object.hasOwn(input, field)) continue;
       const value = input[field];
+      if (Object.hasOwn(timers, field)) {
+        if (value !== 'unlimited' && !(Number.isSafeInteger(value) && value > 0 && value <= 2147483647))
+          throw Error(`${timers[field]}: use 1–2147483647 whole seconds or "unlimited".`);
+        result[field] = value;
+        continue;
+      }
       if (typeof value !== 'string' || !Object.hasOwn(choices[field], value)) {
         throw Error('Choose ' + Object.keys(choices[field]).join(' or ') + ' for navigation.' + field + '.');
       }
@@ -137,9 +149,10 @@ const navigationSettings = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem(key));
       const result = { ...defaults };
-      for (const [field, options] of Object.entries(choices)) {
-        const value = saved?.[field];
-        if (typeof value === 'string' && Object.hasOwn(options, value)) result[field] = value;
+      for (const field of Object.keys(defaults)) {
+        if (saved && Object.hasOwn(saved,field)) {
+          try { Object.assign(result, resolve({[field]:saved[field]},result)); } catch { /* Ignore this field only. */ }
+        }
       }
       return result;
     }
@@ -157,5 +170,5 @@ const navigationSettings = (() => {
     session = next;
     return false;
   }
-  return { choices, defaults, read, save, resolve };
+  return { choices, timers, duration, defaults, read, save, resolve };
 })();

@@ -1,160 +1,168 @@
 'use strict';
 
-function createPromptCrew({dialog, newTab, visit, render, mark, flag, hostOf, workers, focus, gather}) {
-  const team = [
-    ['Codex', 'Layout', 'Check the viewport height and CSS fallback.', 'Keep a 100vh fallback before 100svh for older browsers.'],
-    ['Pi', 'Mobile', 'Try a narrow screen and a long trail name.', 'Let long trail names wrap above the route details.'],
-    ['Claude Code', 'Accessibility', 'Check title contrast and keyboard focus.', 'Extend the gradient behind the title when it wraps.'],
-    ['OMP', 'Regression', 'Choose the most useful regression test.', 'Should we add a landscape snapshot with the browser bar visible?'],
-  ];
-  const trailPrompt = 'Review the full-bleed trail hero before we ship. Flag one risk and suggest a fix.';
-  const drafts = new WeakMap();
-  const runs = new WeakMap();
-  const pane = p => $('layout').querySelector(`[data-pane="${p.id}"]`);
+// Both walkthroughs use the live editor. Never replace a draft or take control.
+function studyComposer(p) {
+  return $('layout').querySelector(`[data-pane="${p.id}"][data-view="${p.writer}"] form textarea`);
+}
 
-  function editable(p) {
-    return p.kind === 'Gents' && hostOf(p).online && !p.atShell && !$('review').open &&
-      pane(p)?.dataset.view === p.writer && (p.writer !== 'focus' || focus.tab.panes.includes(p));
+function prefillStudyPrompt(p, text) {
+  if (p.writer === 'focus' && !studyComposer(p)) {
+    $('layout').querySelector(`[data-focus-pane="${p.id}"]`)?.click();
+  }
+  const input = studyComposer(p);
+  if (!input) return;
+  if (!p.draft) {
+    input.value = text;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+  input.focus();
+}
+
+function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, gather}) {
+  const example = 'Review the trail hero with Codex, Pi, Claude Code and OMP. Give each a separate review.';
+  const trail = new Map([
+    ['Codex', ['Layout', 'Check the viewport height and CSS fallback.', 'Keep a 100vh fallback before 100svh for older browsers.']],
+    ['Pi', ['Mobile', 'Try a narrow screen and a long trail name.', 'Let long trail names wrap above the route details.']],
+    ['Claude Code', ['Accessibility', 'Check title contrast and keyboard focus.', 'Extend the gradient behind the title when it wraps.']],
+    ['OMP', ['Regression', 'Choose the most useful regression test.', 'Should we add a landscape snapshot with the browser bar visible?']],
+  ]);
+  const runs = new WeakMap();
+  const key = name => name.toLowerCase().replace(/[- ]/g, '');
+  const aliases = new Map([...harnessMarks.keys()].map(kind => [key(kind), kind]));
+  aliases.set('claude', 'Claude Code').set('gemini', 'Gemini CLI').set('ohmypi', 'OMP');
+  const names = [...harnessMarks.keys(), 'Claude', 'Gemini', 'Oh My Pi', 'Open Code'].join('|').replaceAll(' ', '[ -]?');
+  const name = new RegExp(`^@?(${names})\\b`, 'i');
+  const roleLine = new RegExp(`^\\*{0,2}@?(${names})\\b\\**\\s*(?::|[-–—]|→|for\\b)\\**\\s*(.+)$`, 'i');
+  const provider = new RegExp(`\\b(?:in|via|using|through|on|with)\\s+(?:the\\s+)?@?(${names})\\b`, 'i');
+
+  // Read a contiguous list, not every harness mentioned anywhere in a task.
+  function roster(text) {
+    const kinds = new Set();
+    for (let match; (match = text.match(name));) {
+      kinds.add(aliases.get(key(match[1])));
+      text = text.slice(match[0].length);
+      const separator = text.match(/^\s*(?:[,/+&;]\s*(?:and\s+)?|(?:and|plus|as well as)\s+)\s*/i);
+      if (!separator) break;
+      text = text.slice(separator[0].length);
+    }
+    return kinds;
+  }
+
+  function parse(text) {
+    const request = text.replace(/^(?:(?:can|could|would) you\s+|i(?: want| need|’d like|'d like) you to\s+)?(?:please\s+)?/i, '');
+    if (/^(?:reply|send|steer|queue|message|ping|notify|contact|reach out to|check with|tell me|how|why|what|which|explain)\b/i.test(request) ||
+        /\b(?:don't|don’t|do not|instead of|rather than|except|without using)\b/i.test(request)) return;
+    const roles = new Map(), models = new Set(), shared = [];
+    const modelList = /\b(?:models?|reasoning|effort)\b/i.test(request);
+    for (const line of text.split('\n')) {
+      const raw = line.trim();
+      const item = raw.replace(/^(?:[-*•]|\d+[.)])\s+/, '');
+      // An explicit provider wins over a model name that is also a harness:
+      // “Gemini 4 Argon in Antigravity” belongs in Antigravity, not Gemini CLI.
+      const assignment = item.match(roleLine);
+      const via = !assignment && item !== raw && item.match(provider);
+      const role = assignment || via || (item !== raw && item.match(name));
+      if (!role) { shared.push(line); continue; }
+      const kind = aliases.get(key(role[1]));
+      const model = via || (!assignment && (modelList || /\b(?:xhigh|effort|reasoning)\b/i.test(item)));
+      if (model) models.add(kind);
+      const instruction = model ? item : role[2] || item.slice(role[0].length).trim();
+      roles.set(kind, [roles.get(kind), instruction].filter(Boolean).join('\n'));
+    }
+    const brief = shared.join('\n').trim();
+    const ask = /^(?:ask|tell)\s+(?:(?:both|the following|all four|agents?)\s+)?/i.exec(request);
+    const launch = /^(?:launch|start|spawn|delegate|spin up|dispatch|assign|run|use|have|get|let|bring in|fan out)\b/i.test(request);
+    const task = /^(?:review|check|test|audit|debug|fix|investigate|inspect|analy[sz]e|build|implement|write|design|plan|refactor|try|give|do|split|compare|get|request)\b/i.test(request);
+    const separate = /\b(?:independent(?:ly)?|separate(?:ly)?|in parallel|own tabs?|sub-?agents?|each (?:a |to )?review)\b/i.test(request);
+    let kinds = roster(request.slice(ask?.[0].length || 0));
+    if (ask && kinds.size < 2 && !/^(?:ask|tell) (?:a )?(?:new|fresh)\b/i.test(request)) return;
+    if (!kinds.size && (task || launch || separate || ask)) {
+      const start = /\b(?:with|using|via|from|by|across|in|to|for|ask|tell|have|get|let|use|launch|start|spawn|run|delegate|dispatch|spin up|assign|bring in|agents?|harnesses|tabs?)\b\s*[:—-]?\s*(?:(?:a|the|new|fresh|both|all|four|separate|independent)\s+)*/gi;
+      for (const marker of brief.matchAll(start)) {
+        kinds = roster(brief.slice(marker.index + marker[0].length));
+        if (kinds.size) break;
+      }
+    }
+    if (!launch && !task && !separate && !ask && !roles.size && !(kinds.size > 1 && /\b(?:review|check|test|audit|inspect|investigate)\b/i.test(request))) return;
+    if (roles.size === 1 && !kinds.size && !task && !launch && !separate) return;
+    for (const kind of roles.keys()) kinds.add(kind);
+    if (kinds.size) return {brief, kinds, roles, models};
   }
 
   function revealRun(p, id) {
-    pane(p).querySelector(`[data-crew-run="${id}"]`)?.scrollIntoView({block:'nearest'});
+    $('layout').querySelector(`[data-pane="${p.id}"] [data-crew-run="${id}"]`)?.scrollIntoView({block:'nearest'});
   }
 
-  function open(p) {
-    if (!editable(p)) return;
-    const draft = drafts.get(p) || {
-      prompt: p.draft.trim() ? p.draft : p.trail ? trailPrompt : 'Review this change before we ship. Flag one risk and suggest a fix.',
-      single: false, kind: 'Codex', instruction: '',
-      members: team.map(([, , instruction]) => ({selected: true, instruction})),
-    };
-    drafts.set(p, draft);
-    dialog('Delegate a review', `<div id="promptCrew">
-      <div class="crew-source">${mark(p)}Gents ${icon('right')} <span>${hostOf(p).name} / ${p.tab.space.name}</span></div>
-      <label for="crewPrompt">Shared prompt</label>
-      <textarea id="crewPrompt" rows="3" autofocus></textarea>
-      <div class="crew-modes" role="group" aria-label="Reviewers">
-        <button data-crew-team>Review team</button><button data-crew-single>Single agent</button>
-      </div>
-      <div class="crew-members">${team.map(([kind, role], i) => `<div class="crew-member">
-        <label><input type="checkbox" data-crew-member="${kind}">${mark({kind, state:true})}<strong>${kind}</strong></label>
-        <input type="text" data-crew-instruction="${kind}" aria-label="${kind} instructions" placeholder="${role} instructions (optional)" value="${esc(draft.members[i].instruction)}">
-      </div>`).join('')}</div>
-      <div class="crew-solo" hidden>
-        <div role="group" aria-label="Agent harness">${[...harnessMarks.keys()].filter(kind => kind !== 'Gents').map(kind => `<button data-solo="${kind}">${mark({kind,state:true})}${kind}</button>`).join('')}</div>
-        <input type="text" aria-label="Single agent instructions" placeholder="Additional instructions (optional)" value="${esc(draft.instruction)}">
-      </div>
-      <div class="crew-end"><small>Local simulation · No model calls</small><button data-close>Cancel</button><button data-crew-launch></button></div>
-    </div>`, 'agent-views');
-    const root = $('promptCrew');
-    const prompt = $('crewPrompt');
-    const group = root.querySelector('.crew-members');
-    const solo = root.querySelector('.crew-solo');
-    const teamButton = root.querySelector('[data-crew-team]');
-    const singleButton = root.querySelector('[data-crew-single]');
-    const launch = root.querySelector('[data-crew-launch]');
-    function update() {
-      group.hidden = draft.single;
-      solo.hidden = !draft.single;
-      teamButton.setAttribute('aria-pressed', !draft.single);
-      singleButton.setAttribute('aria-pressed', draft.single);
-      const count = draft.single ? 1 : draft.members.filter(m => m.selected).length;
-      launch.disabled = !count || !draft.prompt.trim();
-      launch.textContent = count ? `Launch ${count} tab${count === 1 ? '' : 's'} →` : 'Select agents';
+  function submit(p, text) {
+    const plan = parse(text);
+    if (!plan) return false;
+    if (!workers.includes(p) || !hostOf(p).online || p.atShell || $('review').open || !studyComposer(p)) return true;
+    const {brief, kinds, roles, models} = plan;
+    const review = /\breviews?\b/i.test(brief);
+    const demo = review && /\btrail\b/i.test(brief) && /\bhero\b/i.test(brief);
+    let id;
+    for (const kind of kinds) {
+      const [role, hint, sample] = (demo && !roles.has(kind) && trail.get(kind)) || [];
+      const instruction = roles.get(kind) || hint || '';
+      const title = `${role || kind} ${review ? 'review' : 'task'}`;
+      const model = models.has(kind);
+      const tab = newTab(p.tab.space, kind, [[kind, title, sample?.endsWith('?') ? 'Needs you' : 'Ready',
+        esc(brief || (model ? 'Model request' : instruction)), brief || model ? esc(instruction) : '']]);
+      tab.checkout = p.tab.checkout;
+      const child = tab.last;
+      id ??= child.id;
+      child.parent = p;
+      child.crew = {run:id, parentId:p.id, instruction, sample, model};
     }
-    prompt.value = draft.prompt;
-    prompt.oninput = () => { draft.prompt = prompt.value; update(); };
-    teamButton.onclick = () => { draft.single = false; update(); };
-    singleButton.onclick = () => { draft.single = true; update(); };
-    draft.members.forEach((member, i) => {
-      const [check, input] = group.children[i].querySelectorAll('input');
-      check.checked = member.selected;
-      input.disabled = !member.selected;
-      check.onchange = () => {
-        member.selected = check.checked;
-        input.disabled = !member.selected;
-        update();
-      };
-      input.oninput = () => { member.instruction = input.value; };
-    });
-    const choices = solo.querySelector('[role=group]');
-    function choose(kind) {
-      draft.kind = kind;
-      for (const button of choices.children) button.setAttribute('aria-pressed',button.dataset.solo === kind);
-    }
-    choose(draft.kind);
-    choices.onclick = e => {
-      const button = e.target.closest('[data-solo]');
-      if (button) choose(button.dataset.solo);
-    };
-    root.oninput = () => { draft.edited = true; };
-    solo.querySelector('input').oninput = e => { draft.instruction = e.target.value; };
-    update();
-    launch.onclick = () => {
-      if (!editable(p) || !$('modal').open) return;
-      const brief = draft.prompt.trim();
-      function launchChild(kind, role, instruction, sample) {
-        const state = sample?.endsWith('?') ? 'Needs you' : 'Ready';
-        const tab = newTab(p.tab.space, kind, [[kind, role + ' review', state, esc(brief), esc(instruction)]]);
-        tab.checkout = p.tab.checkout;
-        const child = tab.last;
-        child.parent = p;
-        child.crew = {instruction, sample};
-        return child;
-      }
-      const children = [];
-      if (draft.single) children.push(launchChild(draft.kind, 'Solo', draft.instruction.trim()));
-      else team.forEach(([kind, role, original, sample], i) => {
-        const member = draft.members[i];
-        if (!member.selected) return;
-        const instruction = member.instruction.trim();
-        const example = p.trail && brief === trailPrompt && instruction === original;
-        children.push(launchChild(kind, role, instruction, example ? sample : null));
-      });
-      for (const child of children) child.crew.run = children[0].id;
-      if (!runs.has(p)) runs.set(p, []);
-      runs.get(p).push({brief, children});
-      drafts.delete(p);
-      $('modal').close();
-      if (children.length === 1) return visit(children[0]);
-      render(p);
-      const family = $('agents').querySelector(`[data-family="${p.id}"]`);
-      if (family?.getAttribute('aria-expanded') === 'false') family.click();
-      $('agents').querySelector(`[data-agent="${p.id}"]`)?.scrollIntoView({block:'start'});
-      revealRun(p, children[0].id);
-    };
+    if (!runs.has(p)) runs.set(p, []);
+    runs.get(p).push({brief, id});
+    p.draft = '';
+    render(p);
+    const family = $('agents').querySelector(`[data-family="${p.id}"]`);
+    if (family?.getAttribute('aria-expanded') === 'false') family.click();
+    $('agents').querySelector(`[data-agent="${p.id}"]`)?.scrollIntoView({block:'start'});
+    revealRun(p, id);
+    return true;
   }
 
   function mount(p, thread, canType) {
     const reviewing = thread.closest('article').dataset.view === 'review';
     if (p.crew) {
       thread.classList.add('crew-child');
-      const sample = p.crew.sample;
+      const parent = p.parent?.id === p.crew.parentId && workers.includes(p.parent) && p.parent;
       const result = document.createElement('div');
       result.className = 'crew-result';
-      result.innerHTML = sample ? `<small>Sample review</small>${sample}` :
-        `<small>Local simulation · No model calls</small>${canType ? 'Record a note to share it with Gents.' : 'Notes appear in the Gents summary.'}`;
-      thread.querySelector('p').after(result);
-      if (!reviewing) {
+      const hint = parent ? (canType ? `Notes here also appear in ${parent.kind}’s summary.` : `Shared with ${parent.kind}.`) : 'The original session is closed.';
+      result.innerHTML = p.crew.sample ? `<small>Sample review · No model calls</small>${p.crew.sample}` : `<small>Local study · No model calls</small>${hint}`;
+      const assignment = thread.querySelector('p');
+      if (p.crew.model) {
+        const label = document.createElement('small');
+        label.textContent = 'Requested model & effort · Not run';
+        assignment.prepend(label);
+      }
+      assignment.after(result);
+      if (parent && !reviewing) {
         const back = document.createElement('button');
-        back.dataset.crewBack = p.parent.id;
-        back.innerHTML = `${icon('undo')} Back to Gents`;
+        back.dataset.crewBack = parent.id;
+        back.innerHTML = `${icon('undo')} Back to ${parent.kind}`;
         back.onclick = () => {
-          visit(p.parent);
-          revealRun(p.parent, p.crew.run);
+          if (!workers.includes(parent)) return;
+          visit(parent);
+          revealRun(parent, p.crew.run);
         };
         result.append(back);
       }
     }
     if (!runs.has(p)) return;
-    for (const {brief, children} of runs.get(p)) {
-      const group = children.filter(child => workers.includes(child));
-      if (!group.length) continue;
+    const children = Map.groupBy(workers.filter(child => child.parent === p && child.crew), child => child.crew.run);
+    for (const {brief, id} of runs.get(p)) {
+      const group = children.get(id);
+      if (!group) continue;
       const run = document.createElement('section');
       run.className = 'crew-run';
-      run.dataset.crewRun = children[0].id;
-      run.innerHTML = `<div class="crew-caption">${icon('branch')} Review · ${group.length} ${group.length === 1 ? 'tab' : 'tabs'} · Simulation</div>
-        <strong>${esc(brief)}</strong>`;
+      run.dataset.crewRun = id;
+      run.innerHTML = `<div class="crew-caption">${icon('branch')} ${group.length} ${group.length === 1 ? 'tab' : 'independent tabs'} · Simulation</div>
+        <strong>${esc(brief || 'Individual assignments')}</strong>`;
       for (const child of group) {
         const row = document.createElement(reviewing ? 'div' : 'button');
         row.className = 'crew-row';
@@ -164,20 +172,23 @@ function createPromptCrew({dialog, newTab, visit, render, mark, flag, hostOf, wo
           <span class="crew-summary">${esc(summary)}</span>`;
         if (!reviewing) {
           row.dataset.crewVisit = child.kind;
-          row.onclick = () => visit(child);
+          row.onclick = () => { if (workers.includes(child)) visit(child); };
         }
         run.append(row);
       }
       if (!reviewing) {
         const compare = document.createElement('button');
         compare.dataset.crewCompare = group.length;
-        compare.innerHTML = `${icon('Studio')} ${group.length === 1 ? 'Gather review' : `Compare ${group.length} in Gather`}`;
-        compare.onclick = () => gather(group);
+        compare.innerHTML = `${icon('Studio')} ${group.length === 1 ? 'Gather' : `Compare ${group.length} in Gather`}`;
+        compare.onclick = () => {
+          const live = group.filter(child => workers.includes(child));
+          if (live.length) gather(live);
+        };
         run.firstChild.append(compare);
       }
       thread.append(run);
     }
   }
 
-  return {open, mount, hasDraft: p => drafts.get(p)?.edited};
+  return {open: p => prefillStudyPrompt(p, example), submit, mount, hasDraft: p => !!p.draft};
 }

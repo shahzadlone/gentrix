@@ -631,7 +631,7 @@ background = "Matrix"
       const current = navigationSettings.read();
       const next = navigationSettings.resolve(doc.navigation, current);
       return {
-        summary: Object.keys(doc.navigation).map(k => navigationSettings.choices[k][next[k]]).join(' · '),
+        summary: Object.keys(doc.navigation).map(k => navigationSettings.choices[k]?.[next[k]] ?? `${navigationSettings.timers[k]}: ${navigationSettings.duration(next[k])}`).join(' · '),
         detail: 'On the next Spaces + Agents load. Other defaults stay unchanged.',
         differences: Object.keys(doc.navigation).filter(k => current[k] !== next[k]).map(k => k + ': ' + current[k] + ' → ' + next[k]),
         apply: () => navigationSettings.save(doc.navigation),

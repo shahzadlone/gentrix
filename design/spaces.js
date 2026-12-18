@@ -70,6 +70,8 @@
   const [gents, keyboard, linux] = workers;
   keyboard.parent = linux.parent = gents;
   const sidebarGroup = [gents, keyboard, linux];
+  const sampleAgents = [...sidebarGroup, workers.find(p=>p.kind==='Claude Code')].map(p=>({...p}));
+  sampleAgents[1].parent = sampleAgents[2].parent = sampleAgents[0];
   // Add the larger fixture once, keeping all references stable across comparison modes.
   function expandTeam() {
     if (workers.some(p => p.name === 'Touch targets')) return;
@@ -121,7 +123,19 @@
   const checkout = createCheckout({root:$('checkout'), icon});
   const crew = createPromptCrew({dialog,newTab,visit,render,mark,flag,hostOf,workers,focus,gather});
   const bay = () => openBayHandoff({dialog,icon,devices});
-  const deskTabs = createDeskTabs({hosts,panes,visit,dialog,icon,map,mark,flag,focus,checkout,mail,bay,landing,current:() => active,crew});
+  const deskTabs = createDeskTabs({hosts,panes,workers,preferences,engine,visit,dialog,icon,map,mark,flag,focus,checkout,mail,bay,landing,current:() => active,crew,
+    retire(p) {
+      p.web?.dispose();
+      if (p.kind === 'Browser') browserLab.close(p);
+      for (const q of panes.values()) if (q.work === p) delete q.work;
+      for (let i=previous.length-1;i>=0;i--) if (previous[i]===p) previous.splice(i,1);
+      if (review.open) review.close();
+    },
+    redraw() {
+      if (active.tab.empty) render();
+      else { sidebar(); updateNavigation(); }
+    }
+  });
   $('filesButton').onclick = () => checkout.toggle('files');
   $('changesButton').onclick = () => checkout.toggle('changes');
   const browserLab = createBrowserLab({privateView:true,
@@ -152,10 +166,11 @@
     browserLab.render(task,'',p);
     const bar = p.panel.querySelector('.bl-bar');
     bar.prepend(node.querySelector('.grip'));
+    bar.append(node.querySelector('[data-pane-close]'));
     node.firstChild.remove();
     node.addEventListener('click', e => {
       if (!e.target.closest('[data-act="view:Work"]')) return;
-      if (work !== p) visit(work);
+      if (work !== p && !work.ended) visit(work);
       else dialog('Browser notes', work.evidence.map(text => '<pre>'+esc(text)+'</pre>').join(''), 'browsers');
     });
     return node;
@@ -249,16 +264,16 @@
   function fixture(kind, binding) {
     if (kind === 'Browser') return ['Browser','Browser',''];
     if (kind === 'Shell') return ['Shell','Terminal','','$ pwd\n' + runLine('pwd', binding)];
-    return [kind,kind+' session','Ready','What should we work on?', 'Write a local note or message another session. No model is connected.'];
+    return [kind,kind+' session','Ready','What should we work on?', 'Try “Ask Index rebuild on Studio to check the cold run” or “Open a browser on the right”. Local study · no model calls.'];
   }
-  function create(kind, side) {
+  function create(kind, side, ratio, name) {
     if (!hostOf(active).online) return devices();
     const item = fixture(kind, side === 'tab' ? active.tab.space : active.tab.checkout);
-    if (side === 'tab') return visit(newTab(active.tab.space, item[1], [item]).last);
+    if (side === 'tab') return visit(newTab(active.tab.space, name || item[1], [item]).last);
     const tab = active.tab;
     const p = makePane(tab,item);
     tab.panes.push(p);
-    engine.insert(tab,p.id,active.id,side);
+    engine.insert(tab,p.id,active.id,side,ratio);
     visit(p);
   }
   function addTask(name) {
@@ -327,6 +342,7 @@
     const grip = `<button class="grip" aria-label="Arrange ${p.name}" title="Click to arrange · Hold to drag">${icon('move')}</button>`;
     const remove = original ? `<button data-park="${p.id}" aria-label="Close original ${p.name}">${icon('close')}</button>` : `<button data-remove="${p.id}" aria-label="Remove ${p.name} from Focus">${icon('close')}</button>`;
     node.innerHTML = `<header>${reviewing ? '' : grip}${mark(p)}<strong>${p.state ? p.kind : p.name}</strong><small class="${waiting(p) ? 'ask' : ''}">${p.state ? flag(p) : 'Shell'}</small>${!reviewing && (!original || (linked && !canType && !p.parked && online)) ? remove : ''}</header>`;
+    if (original && online && !linked) node.querySelector('header').insertAdjacentHTML('beforeend',`<button data-pane-close="${p.id}" title="Close or detach pane…" aria-label="Close pane · ${p.name}">${icon('close')}</button>`);
     if (!original) node.insertAdjacentHTML('beforeend', `<button class="origin" data-open="${p.id}">${source(p)} ↗</button>`);
     if (!online) {
       node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>${hostOf(p).name} offline</h2><p>Editing suspended. ${p.draft ? 'Draft retained in the editing view.' : 'No live output.'}</p><button data-devices>Machines</button></div>`);
@@ -364,7 +380,7 @@
       changes.disabled = reviewing;
       changes.onclick = () => checkout.show('changes');
     }
-    if (canType && p.kind === 'Gents') thread.insertAdjacentHTML('beforeend','<div class="advanced"><button data-delegate>＋ Delegate</button><a href="presentation.html">Present →</a></div>');
+    if (canType && p.kind === 'Gents') thread.insertAdjacentHTML('beforeend','<div class="advanced"><button data-delegate title="Try an editable example in your prompt">Try a team review</button><a href="presentation.html">Present →</a></div>');
     attachNotes(p,thread);
     for (const text of p.notes) {
       const note = document.createElement('p');
@@ -376,7 +392,7 @@
     if (reviewing) {
       node.insertAdjacentHTML('beforeend', `<button class="jump" data-open="${p.id}">Go to original · ${position(p)} ↗</button>`);
     } else if (canType) {
-      node.insertAdjacentHTML('beforeend', `<form><textarea rows="2" aria-label="Local note for ${p.name}" placeholder="Write a local note…"></textarea><button>Record</button></form>`);
+      node.insertAdjacentHTML('beforeend', `<form><textarea rows="2" aria-label="Prompt for ${p.name}" placeholder="Ask ${p.kind}, name an agent or open a pane…" title="Enter to send · Shift+Enter for a new line · Local simulation"></textarea><button type="submit">Send</button></form>`);
       const input = node.querySelector('textarea');
       if (original && !linked) {
         const shell = document.createElement('button');
@@ -398,10 +414,18 @@
         };
       }
       input.value = p.draft;
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.repeat) {
+          e.preventDefault();
+          input.form.requestSubmit();
+        }
+      });
       input.oninput = () => { p.draft = input.value; mail.refresh(); };
       node.querySelector('form').onsubmit = e => {
         e.preventDefault();
         if (!p.draft.trim()) return input.focus();
+        const text = p.draft.trim();
+        if (workspaceRequest(p,text,{create,dialog,deskTabs,render,hostOf,inFocus}) || crew.submit(p,text) || mail.submit(p,text)) return;
         p.notes.push(p.draft.trim());
         p.draft = '';
         if (waiting(p)) p.state = 'Noted';
@@ -420,7 +444,6 @@
     if (inFocus) focus.tab.last = p;
     else {
       active = p;
-      p.tab.shelved = false;
       p.tab.last = p;
       p.tab.space.last = p.tab;
     }
@@ -438,7 +461,7 @@
     for (const node of $('layout').querySelectorAll('article[data-pane]')) {
       const p = panes.get(+node.dataset.pane);
       const body = node.querySelector('.thread,pre');
-      if (!body) continue;
+      if (!body || !p) continue;
       const input = node.querySelector('textarea');
       p[node.dataset.view] = {scroll:body.scrollTop,start:input?.selectionStart,end:input?.selectionEnd};
     }
@@ -481,9 +504,11 @@
     if (target) aim(target);
   }
   function visit(p, remember = true) {
+    if (!p || p.ended) return;
     if (!hostOf(p).online) return devices();
+    if (p.tab.shelved && !deskTabs.restore(p)) return;
     if (p.tab.empty && p.tab.space.last !== p.tab) p = p.tab.space.last.last;
-    if (remember && active !== p && !active.tab.empty) previous.push(active);
+    if (remember && active !== p && !active.tab.empty && !active.tab.shelved) previous.push(active);
     sideOpen(false);
     inFocus = false;
     rail.reveal(p);
@@ -503,7 +528,7 @@
   // Gather never reparents a pane. The underlying desk keeps its DOM, scroll and selection.
   const review = $('review');
   function gather(group = sidebarGroup) {
-    const selected = new Set(group);
+    const selected = new Set(group.filter(p=>!p.ended));
     const board = $('board');
     const presets = { review: p => sidebarGroup.includes(p), waiting, all: () => true };
     function paint() {
@@ -624,10 +649,21 @@
     if (mobile.matches) sideOpen(true);
     setViews({agents:mode});
   }
+  let auroraId = 0;
+  function startAurora() {
+    const host = hosts[1];
+    if (!host.online) return devices();
+    const suffix = ++auroraId > 1 ? ` ${auroraId}` : '';
+    const space = {host,name:'Aurora · Bay'+suffix,project:'Aurora',branch:'feat/pulse',tabs:[]};
+    host.spaces.unshift(space);
+    space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\nOne terminal in this sample Bay.\nClose it to start recovery or detach to keep it running.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.']]);
+    deskTabs.track(space);
+    visit(space.last.last);
+  }
   function settings(section) {
-    const examples = [...sidebarGroup, workers.find(p => p.kind === 'Claude Code')];
-    customizeNavigation({dialog, icon, preferences, section, sample: mode => rail.sample(examples, mode), apply(next, message) {
+    customizeNavigation({dialog, icon, preferences, section, sample: mode => rail.sample(sampleAgents, mode), apply(next, message, sampleBay) {
       setViews(next);
+      if (sampleBay) startAurora();
       if (message) $('status').textContent = message;
     }});
   }
@@ -738,6 +774,7 @@
     if ('pickAgent' in data) focus.picker(workers);
     if ('clearFocus' in data) focus.clear();
     if ('delegate' in data) crew.open(current());
+    if (data.paneClose) deskTabs.closePane(panes.get(+data.paneClose));
     if ('startTab' in data) $('newTool').click();
     if ('reopen' in data) {
       active.tab.space.showShelf = true;
@@ -779,7 +816,8 @@
     if (kind === 'files' || kind === 'changes') checkout.show(kind);
     if (kind === 'messages') mail.demo();
     if (kind === 'projects') $('browseProjects').click();
-    if (kind === 'settings') settings(choice === 'agents' ? 'agents' : 'tabs');
+    if (kind === 'settings') settings(['agents','recovery'].includes(choice) ? choice : 'tabs');
+    if (kind === 'lifetime') startAurora();
     if (kind === 'tabs') {
       if (Object.hasOwn(navigationSettings.choices.tabs, choice)) setViews({tabs:choice});
       else settings('tabs');
@@ -789,7 +827,7 @@
       showAgents(Object.hasOwn(navigationSettings.choices.agents, choice) ? choice : preferences.agents);
     }
     if (kind === 'gather') gather();
-    if (kind === 'focus') focus.add([gents,linux,workers.find(p => p.kind === 'Claude Code')]);
+    if (kind === 'focus') focus.add([gents,linux,workers.find(p => p.kind === 'Claude Code')].filter(p=>p && !p.ended));
     if (kind === 'arrange') visit(linux);
     if (kind === 'machines') {
       devices();
