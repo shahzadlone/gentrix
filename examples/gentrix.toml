@@ -11,7 +11,7 @@ density = "Roomy"
 motion = "Expressive"
 
 [workspace]
-auto_start = false # true opens the first pane when a space is created
+auto_start = false # true opens the startup tool when a space is created
 startup = "Plain shell"
 environment = "Host" # or "Bay" for isolated terminal and agent launches in Spaces
 

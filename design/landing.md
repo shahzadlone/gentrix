@@ -12,7 +12,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 |---|---|---|---|---|---|---|
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Projects → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
-| A03 | 2 | Space creation | New space → Machine | Name the space and choose a machine. Keep the draft on conflict or target change. Open the launcher inside the space; automatic first pane is opt-in. | A02 C04 | W01 A05 R12 R13 |
+| A03 | 2 | Space creation | New space → Machine | Name the space and choose a machine. Keep the draft on conflict or target change. Open the launcher inside the space; opening a tool at creation is opt-in. | A02 C04 | W01 A05 R12 R13 |
 | A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Mini maps by default, Detailed maps for larger maps. Nested sub-agents by default, Inbox with Sub-agent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 P10 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 P12 |

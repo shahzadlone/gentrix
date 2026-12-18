@@ -4,11 +4,11 @@
 // No task, prompt, microphone or storage access is delegated to the example.
 const presentation = (() => {
   const stops = [
-    ['Workspace', 'Start with less.', 'Try Focus, then Studio. These are optional starting points. Which tools deserve a permanent spot?'],
+    ['Workspace', 'Start with less.', 'Open Layout & display. Compare Single and Studio, then choose which tools to pin.'],
     ['Splits', 'Build your own layout.', 'Choose Right, then Terminal → Gents in the new pane. Split below it and choose Browser. Drag a divider. Ctrl+C in a prompt returns to its shell.'],
     ['Themes', 'Find a comfortable contrast.', 'Compare Source with the Vim collection, then try a light palette. Look at the small text as well as the accent.'],
     ['Background', 'How much movement?', 'Choose an effect and tune its speed. Colors live in Themes. Would you keep this moving behind a long coding session?'],
-    ['Panels', 'Put the right pane first.', 'Try changing the first pane and row density. Watch the desktop preview while you change the controls.'],
+    ['Panels', 'Put the right pane first.', 'Try changing the split order and row density. Watch the desktop preview while you change the controls.'],
     ['Tools', 'What do you reach for?', 'Trace identifies terminals. Gents, OMP and the other harnesses keep their own marks. Open a notebook or a shell. Which tools should be a single click away?'],
     ['Diff', 'Review the actual change.', 'Switch between unified and side by side. This change replaces a fixed height with the viewport height. What evidence would you want before accepting it?'],
     ['Browser', 'Try the result.', 'Navigate the trail pages or inspect a heading. On a narrow screen, can you still read the trail name? What should we change next?'],
@@ -22,7 +22,7 @@ const presentation = (() => {
     let stop;
     function report(interrupted = false) {
       const root = document.documentElement.dataset;
-      const workspace = () => [layout, ...Array.from(document.querySelectorAll('[data-workspace][aria-pressed=true], [data-pin][aria-pressed=true]'), el => el.dataset.workspace || el.textContent)].join(', ');
+      const workspace = () => [workspaceSettings.autoStart() ? workspaceSettings.startup() : 'Show launcher', layout === 'Focus' ? 'Single' : layout, ...Array.from(document.querySelectorAll('[data-workspace][aria-pressed=true], [data-pin][aria-pressed=true]'), el => el.dataset.workspace || el.textContent)].join(', ');
       const captions = {
         Workspace: workspace,
         Splits: () => `${taskTabs.title(currentTask().active)} · ${layout}`,

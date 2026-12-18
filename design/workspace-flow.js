@@ -114,13 +114,16 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     let selected, policy, draft, creating = false;
     const savedLabel = pinned === undefined ? profile : pinned ? `Bay · ${esc(pinned.name)}` : 'Host';
     function policyControls(matchesSpace) {
-      if (policy === 'profile') return `<small>Switch to profile · ${profile} on launch</small><button data-policy="undo">Undo</button>`;
-      if (matchesSpace) return `<strong>${icon('check')}Space default · ${savedLabel}</strong>
-        <button data-policy="profile">Follow profile · ${profile}</button>`;
-      if (pinned === undefined && !useBay && profile === 'Host') {
+      if (policy === 'profile') return `<small>On launch, remove the space default and use ${profile === 'Bay' ? 'Bay without pinning a name' : 'Host'}.</small><button data-policy="undo">Undo</button>`;
+      if (matchesSpace) return `<details>
+        <summary>${icon('check')}Space default · ${savedLabel}</summary>
+        <div><small>${profile === 'Bay' ? 'Your profile selects Bay, not a specific Bay.' : 'Your profile opens terminals directly on the host.'} Resetting affects future launches, not running sessions.</small>
+        <button data-policy="profile">Use profile default · ${profile}</button></div>
+      </details>`;
+      if (pinned === undefined && useBay === (profile === 'Bay')) {
         return policy === 'space'
-          ? `<small>Save Host as the space default on launch</small><button data-policy="once">Undo</button>`
-          : `<small>Profile default · Host</small><button data-policy="space">Set for space</button>`;
+          ? `<small>Save ${useBay ? 'this Bay' : 'Host'} as the space default on launch</small><button data-policy="once">Undo</button>`
+          : `<small>Profile default · ${profile}</small><button data-policy="space">Set for space</button>`;
       }
       return `<small>${pinned === undefined ? 'Profile' : 'Space'} default · ${savedLabel}</small>
         <div class="navSwitch" role="group" aria-label="Apply environment choice">

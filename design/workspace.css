@@ -68,7 +68,6 @@
 #tabResults { margin-top: 14px; }
 #tabResults h3 { font: 400 18px/1.2 var(--display); letter-spacing: -.025em; color: var(--ink); margin: 18px 0 9px; overflow-wrap: anywhere; }
 #tabResults h3 span { color: var(--sub); }
-.setup-options small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; }
 #tabResults button:is(:hover,:focus-visible) { border-color: var(--accent); background: var(--wash); }
 .open-tab { gap: 4px; }
 .tab-link { flex: 1; padding: 10px; }
@@ -155,6 +154,6 @@
   .mini-tools { padding: 2px; margin-bottom: 4px; }
 }
 @media (max-height: 540px) {
-  #looks:has(#setupPreview) { overflow-y: auto; }
-  #looks:has(#setupPreview) > * { flex: none; }
+  #looks:has(> #setupPreview) { overflow-y: auto; }
+  #looks:has(> #setupPreview) > * { flex: none; }
 }

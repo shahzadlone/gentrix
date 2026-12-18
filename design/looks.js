@@ -318,12 +318,12 @@ const appearance = (() => {
       page === 'Background' ? backgroundGallery() : page === 'Themes' ? themes() :
       `${choices('Surface', 2, 'Outline uses Source’s flat borders. Glass introduces soft light. Flush removes gaps between panes.')}
        ${choices('Task rows', 3, 'Compact keeps the status icon and time but hides the subtitle.')}
-       ${choices('Split order', 4, 'Choose which pane leads in Studio, Pair and Stack. Set the first pane separately in Workspace.')}
+       ${choices('Split order', 4, 'Choose which pane leads in Studio, Pair and Stack. New spaces use their own startup choice.')}
        ${choices('Motion', 1)}<p id="effect"></p>`;
     byId('looks').innerHTML = `<div class="row tabs"><div class="row options" role="group" aria-label="Customize section">${tabs.map((tab) => `<button data-tab="${tab}" aria-pressed="${tab === page}">${tab}</button>`).join('')}</div>${help}</div>
-      ${['Workspace', 'Panels'].includes(page) ? '<div id="setupPreview" aria-label="Live desktop preview"></div>' : page === 'Themes' ? toneDemo() : ''}
+      ${page === 'Panels' ? '<div id="setupPreview" aria-label="Live desktop preview"></div>' : page === 'Themes' ? toneDemo() : ''}
       <div class="gallery-body">${content}</div>
-      <div class="row gallery-foot"><small id="saveState"></small><a class="accent" target="_blank" rel="noopener" href="handbook.html#${page === 'Workspace' ? 'panes' : 'appearance'}">Guide ↗</a><button class="btn ghost" id="revert">Revert</button><button data-act="close" class="btn primary">Done</button></div>`;
+      <div class="row gallery-foot"><small id="saveState"></small><a class="accent" target="_blank" rel="noopener" href="handbook.html#${page === 'Workspace' ? 'startup' : 'appearance'}">Guide ↗</a><button class="btn ghost" id="revert">Revert</button><button data-act="close" class="btn primary">Done</button></div>`;
     if (page === 'Background') {
       for (const input of [byId('sceneIntensity'), byId('sceneSpeed')]) input.oninput = input.onchange = tuneScene;
     }

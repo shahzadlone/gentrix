@@ -41,10 +41,6 @@
 .pane-option:last-child::before { display: none; }
 .pane-commands { margin: 12px 0; flex-wrap: wrap; gap: 5px; }
 .pane-commands .btn { padding: 7px 9px; font-size: 12px; }
-#workspaceSetup .manual-tools { margin: 8px 0; gap: 5px; flex-wrap: wrap; }
-#workspaceSetup .manual-tools button { flex: 1 1 140px; padding: 9px 6px; gap: 6px; }
-#workspaceSetup .manual-tools svg { width: 14px; }
-.presenting #workspaceSetup .manual-tools { display: none; }
 .mini-tree { position: relative; flex: 1; display: flex; min-width: 0; }
 .mini-window { position: absolute; display: flex; width: 45%; height: 65%; border: 1px solid var(--line); border-top-width: 6px; border-radius: 5px; background: var(--base); box-shadow: 0 4px 10px var(--shadow); }
 .mini-node:not(:has(.mini-leaf)) { display: none; }

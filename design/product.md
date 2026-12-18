@@ -103,7 +103,7 @@ The default desktop has **two permanent regions**: a quiet task rail and the act
 
 **Source influence:** [Brand kit](https://david-1.brand-kit-4zt.pages.dev/) · Funnel Display headings, Inter controls, CommitMono code. Weave identifies Gentrix, Trace identifies terminals and Prompt marks command search. These are original Gentrix designs, not approved Source logos. The gallery reports contrast for its heading and button pairs, not a certification of every UI state.
 
-**Starting state:** Source, Matrix and [Weave](marks/weave.svg). New spaces open the [empty launcher](spaces.html#start) unless Auto-start first pane is enabled. [First pane](workspace.html) defaults to Plain shell for Studio and opted-in new spaces, never an open session. It is independent of split order. Themes owns the palette: hover or focus to preview without writing preferences, select to apply. Background owns only the scene and its controls.
+**Starting state:** Source, Matrix and [Weave](marks/weave.svg). New spaces open the [empty launcher](spaces.html#start) unless a tool is selected under [Workspace → New spaces](workspace.html). This does not change any existing tab. It is independent of split order. Themes owns the palette: hover or focus to preview without writing preferences, select to apply. Background owns only the scene and its controls.
 
 **Identity and motion:** Weave identifies Gentrix, not the individual tools. Keep the workspace mark still after entry. Use [Stitch, Signal and Orbit](marks.html) for opening, activity and indeterminate waits respectively. Always pair a loader with status text, remove it when work ends and never delay a transition to finish a loop. Still and system reduced motion take priority over animation.
  

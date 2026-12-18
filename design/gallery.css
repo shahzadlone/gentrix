@@ -3,6 +3,12 @@
 #modal:has(#looks)::backdrop { background: transparent; backdrop-filter: none; }
 #modal:has(#looks) #dialogContent { height: calc(100% - 48px); }
 #looks { height: 100%; display: flex; flex-direction: column; }
+/* Keep the header in place while workspace sections expand beneath it. */
+html:not(.presenting) #modal:has(#workspaceSetup) { height:fit-content; margin-top:max(2dvh, 50dvh - 420px); }
+html:not(.presenting) #modal:has(#workspaceSetup) #dialogContent { height:auto; }
+html:not(.presenting) #looks:has(#workspaceSetup) { height:auto; max-height:min(760px, 96dvh - 84px); }
+#looks:has(#workspaceSetup) .gallery-body { flex:0 1 auto; }
+#looks:has(#workspaceSetup) .gallery-foot { flex:none; }
 #looks .gallery-body { overflow: auto; min-height: 0; flex: 1; padding: 2px 5px 14px 2px; scroll-padding: 10px; }
 #looks .tabs { margin-bottom: 10px; flex: none; }
 #looks .options button[aria-pressed='true'], #looks .filter-bar button[aria-pressed='true'] {

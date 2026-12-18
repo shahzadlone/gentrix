@@ -11,9 +11,9 @@ const workspaceSettings = (() => {
     Studio: 'See work, browser and terminal together.',
   };
   const switches = {
-    sidebar: ['panel', 'Task sidebar', 'Keep projects in sight on desktop. On phones, use the drawer.'],
-    labels: ['layers', 'Tab names', 'Show names beside icons instead of icons only.'],
-    status: ['branch', 'Status bar', 'Show the branch, workspace and machine below your panes.'],
+    sidebar: ['panel', 'Task sidebar'],
+    labels: ['layers', 'Tab names'],
+    status: ['branch', 'Status bar'],
   };
   const defaults = { layout: 'Focus', startup: choices[0].key, autoStart: false, environment: 'Host', sidebar: false, labels: true, status: true };
   let config = { ...defaults, pins: [] }, previous, saved = true;
@@ -48,10 +48,18 @@ const workspaceSettings = (() => {
     save();
   }
   function startContent() {
-    const selected = choices.find(c => c.key === startup());
-    return `<summary class="row">First pane <span class="row end">${icon(selected.glyph)} ${esc(selected.label)} ${icon('down')}</span></summary>
-      <p>For the next Studio launch and for new spaces with auto-start on. Existing tabs stay open.</p>
-      <div class="start-grid">${choices.map(({key,glyph,label},i) => `${i === 4 ? '<small>Terminal · harnesses</small>' : ''}<button class="row" data-start="${key}" aria-pressed="${config.startup === key}">${icon(glyph)}${esc(label)}</button>`).join('')}</div>`;
+    const selected = config.autoStart ? firstPane.stored(startup()) : null;
+    const option = ({key, glyph, label}) => `<button class="row" data-start="${key}" aria-pressed="${selected?.key === key}">${icon(glyph)}${esc(label)}</button>`;
+    const description = !selected ? 'Choose a tool after creating the space.' : selected.key === 'Changes' ?
+      'Open the Changes inspector without starting a tab.' : 'Open one tab with a single pane.';
+    return `<summary class="row"><span>New spaces</span><strong class="row end">${selected ? icon(selected.glyph) + esc(selected.label) : icon('layers') + 'Show launcher'}${icon('down')}</strong>
+        <small>${description}</small></summary>
+      <div class="start-grid">
+        <button class="row start-empty" data-start="launcher" aria-pressed="${!selected}">${icon('layers')}Show launcher</button>
+        <small>First tab</small>${choices.filter(c => c.key !== 'Changes' && !c.key.startsWith('agent:')).map(option).join('')}
+        <small>Agent tab</small>${choices.filter(c => c.key.startsWith('agent:')).map(option).join('')}
+        <small>Inspector only</small>${option(firstPane.stored('Changes'))}
+      </div>`;
   }
   function quickTools() {
     const pinned = taskTabs.shortcuts.filter(([key]) => config.pins.includes(key));
@@ -100,26 +108,38 @@ const workspaceSettings = (() => {
     save();
   }
   function content() {
+    const pins = agent => taskTabs.shortcuts.filter(([key]) => key.startsWith('harness:') === agent)
+      .map(([key,label,glyph]) => `<button data-pin="${key}" class="row">${icon(glyph)}${label}</button>`).join('');
     return `<div id="workspaceSetup">
-      <div class="setup-options"><button class="row" data-workspace="autoStart">${icon('panel')}<span>Auto-start first pane<small>Off: new spaces wait at the launcher. On: open your first pane immediately.</small></span><i></i></button></div>
-      <details id="startupChoices">${startContent()}</details>
-      <div class="launch-environment"><strong>Terminal environment</strong>
-        <div class="start-grid" role="group" aria-label="Default terminal environment">
-          <button class="row" data-environment="Host">${icon('screen')}Host</button>
-          <button class="row" data-environment="Bay">${icon('cube')}Bay</button>
+      <details id="startupChoices" name="workspaceGroup">${startContent()}</details>
+      <div class="launch-environment">
+        <div class="row"><strong>Terminal default</strong>
+          <div class="row options end" role="group" aria-label="Terminal default">
+            <button class="row" data-environment="Host">${icon('screen')}Host</button>
+            <button class="row" data-environment="Bay">${icon('cube')}Bay</button>
+          </div>
         </div>
-        <small>For new shells and agents in Spaces. Browsers stay separate. Existing panes keep running where they are.</small>
+        <small id="environmentNote"></small>
       </div>
-      <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
-      <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Tabs &amp; agents ↗</a>
-      <h3>Optional starting layouts</h3>
-      <div class="layout-cards" role="group" aria-label="Starting layout">${Object.keys(layouts).map((name) => `<button data-layout-choice="${name}">${icon(name)}${name}</button>`).join('')}</div>
-      <p id="layoutNote" role="status"></p>
-      <div class="setup-options">${Object.entries(switches).map(([key,[glyph,label,note]]) => `<button class="row" data-workspace="${key}">${icon(glyph)}<span>${label}<small>${note}</small></span><i></i></button>`).join('')}</div>
-      <h3>Pin shortcuts</h3><p>Add one-click launchers below your tabs. Choose again to remove.</p>
-      <div class="pin-options" role="group" aria-label="Pin shortcuts">${taskTabs.shortcuts.map(([key,label,glyph]) => `<button data-pin="${key}" class="row">${icon(glyph)}${label}</button>`).join('')}</div>
-      <p>Use + for more tools. All tabs searches across tasks. Nothing starts on your machine.</p>
-      <button class="btn row" data-act="newTab">${icon('plus')} Open tab launcher</button>
+      <details id="deskLayout" name="workspaceGroup" ${inPresentation ? 'open' : ''}>
+        <summary>Layout &amp; display<span id="layoutLabel" class="row end"></span></summary>
+        <div class="desk-options">
+          <div id="setupPreview" aria-label="Live Studio preview"></div>
+          <div class="layout-cards" role="group" aria-label="Studio layout">${Object.keys(layouts).map(name => `<button data-layout-choice="${name}">${icon(name)}${name === 'Focus' ? 'Single' : name}</button>`).join('')}</div>
+          <p id="layoutNote" role="status"></p>
+          <div class="setup-options">${Object.entries(switches).map(([key,[glyph,label]]) => `<button class="row" data-workspace="${key}">${icon(glyph)}${label}<i></i></button>`).join('')}</div>
+        </div>
+      </details>
+      <details id="pinChoices" name="workspaceGroup">
+        <summary>Pinned tools<span id="pinCount" class="row end"></span></summary>
+        <div class="desk-options"><small>Select tools to keep below the tab bar.</small>
+          <div class="pin-options" role="group" aria-label="Tools">${pins(false)}</div>
+          <small>Agents</small><div class="pin-options" role="group" aria-label="Agents">${pins(true)}</div>
+        </div>
+      </details>
+      <div class="workspace-links row">${button('bindings',icon('tune') + 'Import shortcuts','row')}
+        <a class="row" href="spaces.html#settings" target="_blank" rel="noopener">Tabs &amp; agents ${icon('arrow')}</a>
+      </div>
     </div>`;
   }
   function miniature(state, panels) {
@@ -133,7 +153,7 @@ const workspaceSettings = (() => {
       <div class="mini-head">${icon('panel')} Ridgeline <span class="clip">${icon(panels ? 'Terminal' : taskTabs.symbol(active))}${state.labels || panels ? label : ''}</span>${icon('plus')}</div>
       ${state.pins.length && !panels ? `<div class="mini-tools">${taskTabs.shortcuts.filter(([key]) => state.pins.includes(key)).map(([,name,glyph]) => `<span>${icon(glyph)} ${name}</span>`).join('')}</div>` : ''}
       <div class="mini-desk">${sidebar ? '<div class="mini-sidebar">Tasks<b>Trail page<small>Gents · studio</small></b><b>Routes<small>OMP · local</small></b><b>Map tiles<small>Shell · local</small></b></div>' : ''}
-        ${layoutName === 'Custom' ? paneWorkspace.miniature(currentTask().tree, active, currentTask().windows) : `<div class="mini-panes">${layoutName !== 'Focus' || focus === 'work' ? pane('work','Work','Work') : ''}${layoutName !== 'Focus' || focus === 'term' ? pane('shell','Terminal','Shell') : ''}${layoutName === 'Studio' || (layoutName === 'Focus' && focus === 'preview') ? pane('page','Preview','Browser') : ''}</div>`}
+        ${layoutName === 'Custom' ? paneWorkspace.miniature(currentTask().tree, active, currentTask().windows) : `<div class="mini-panes">${layoutName !== 'Focus' || focus === 'work' ? pane('work',layoutName === 'Focus' ? taskTabs.symbol(active) : 'Work',layoutName === 'Focus' ? label : 'Work') : ''}${layoutName !== 'Focus' || focus === 'term' ? pane('shell','Terminal','Shell') : ''}${layoutName === 'Studio' || (layoutName === 'Focus' && focus === 'preview') ? pane('page','Preview','Browser') : ''}</div>`}
       </div>${state.status && !panels ? '<div class="mini-status">⑂ feat/trail-hero　 ·　 studio</div>' : ''}
     </div>`;
   }
@@ -141,8 +161,15 @@ const workspaceSettings = (() => {
     const frame = $('setupPreview');
     if (!frame) return;
     const panels = !!$('effect');
+    if (!panels) {
+      $('layoutLabel').innerHTML = icon(layout === 'Custom' ? 'layers' : layout) + (layout === 'Focus' ? 'Single' : layout);
+      const pinned = taskTabs.shortcuts.filter(([key]) => state.pins.includes(key));
+      $('pinCount').innerHTML = pinned.slice(0, 3).map(([,label,glyph]) => `<span title="${esc(label)}">${icon(glyph)}</span>`).join('') + (pinned.length || 'None');
+      $('environmentNote').textContent = state.environment === 'Bay' ? 'Start shells and agents in a Bay by default.' : 'Run shells and agents directly on the machine.';
+      if (!$('deskLayout').open) return;
+    }
     frame.innerHTML = miniature(state, panels);
-    if (!panels) $('layoutNote').textContent = (layouts[state.layout] || 'Your custom splits. Revert restores them after trying a preset.') + (compact.matches ? ' Phones show one tab at a time.' : '');
+    if (!panels) $('layoutNote').textContent = 'Studio only · ' + (layouts[state.layout] || 'Your custom splits. Revert restores them after trying a preset.') + (compact.matches ? ' Phones show one tab at a time.' : '');
   }
   function refresh() {
     paneWorkspace.refreshLeading();
@@ -156,6 +183,9 @@ const workspaceSettings = (() => {
     }
     preview(state);
   }
+  document.addEventListener('toggle', event => {
+    if (event.target.id === 'deskLayout' && event.target.open) preview({ ...config, layout });
+  }, true);
   document.addEventListener('click', (event) => {
     const control = event.target.closest('[data-workspace],[data-layout-choice],[data-pin],[data-start],[data-environment]');
     if (!control) return;
@@ -164,7 +194,9 @@ const workspaceSettings = (() => {
       return refresh();
     }
     if (control.dataset.start) {
-      installStartup(control.dataset.start);
+      config.autoStart = control.dataset.start !== 'launcher';
+      if (config.autoStart) config.startup = validateStartup(control.dataset.start);
+      save();
       const choices = $('startupChoices');
       choices.innerHTML = startContent();
       choices.open = false;

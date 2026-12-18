@@ -23,7 +23,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
   const formats = Object.keys(sources).filter(id => id !== 'profile');
   let provider, agent, format = formats.includes(initial) ? initial : formats[0], reply = '';
   const scopes = new Set(['bindings']);
-  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'First pane & environment', navigation: 'Navigation' };
+  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'Startup & environment', navigation: 'Navigation' };
 
   function account() {
     page('1 · Choose your subscription', `

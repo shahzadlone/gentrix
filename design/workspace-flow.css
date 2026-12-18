@@ -119,10 +119,14 @@
   #emptyFocus .startTiles :is(svg,img) { grid-row:1 / 3; justify-self:center; margin:0; }
 }
 .runtimePolicy { display:flex; margin:12px 0; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
-.runtimePolicy :is(small,strong) { overflow-wrap:anywhere; }
-.runtimePolicy strong { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:550; color:var(--accent); }
-.runtimePolicy > button { font-size:12px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; color:var(--sub); }
-.runtimePolicy > button:hover { background:var(--wash); color:var(--accent); border-color:var(--selected-edge); }
+.runtimePolicy :is(small,details) { min-width:0; overflow-wrap:anywhere; }
+.runtimePolicy details { width:100%; }
+.runtimePolicy summary { display:flex; width:fit-content; max-width:100%; align-items:center; gap:6px; padding:7px 8px; border-radius:8px; font-size:13px; font-weight:550; color:var(--accent); }
+.runtimePolicy summary:hover, .runtimePolicy details[open] { background:var(--wash); border-radius:10px; }
+.runtimePolicy details > div { padding:0 10px 10px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.runtimePolicy details small { flex:1 1 210px; line-height:1.5; }
+.runtimePolicy button[data-policy]:not(.navSwitch button) { font-size:12px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; color:var(--text); background:var(--panel); }
+.runtimePolicy button[data-policy]:not(.navSwitch button):hover { color:var(--accent); border-color:var(--selected-edge); }
 .runtimePolicy .navSwitch button { padding:6px 8px; font-size:12px; }
 #spaceHint.unavailable { color:var(--amber); }
 .spaceActions { margin-top:6px; padding-top:16px; border-top:1px solid var(--line); flex-wrap:wrap; justify-content:flex-end; }

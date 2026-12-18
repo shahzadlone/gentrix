@@ -284,7 +284,7 @@ const paneWorkspace = (() => {
       <div class="pane-directions">${tiles}</div>
       <small>${compact.matches ? 'Choose a position, then a tool. Widen the screen to see the full layout.' : 'Choose a position or press its shortcut. Pick a tool inside the new pane.'}</small>
       ${visible.length > 1 ? `<div class="row pane-commands">${button('pane:pane.zoom',task.zoomed ? 'Restore' : 'Zoom')}${canFloat ? button('pane:pane.float',floating ? 'Dock' : 'Float') : ''}${button('pane:pane.rotate','Rotate')}${button('pane:pane.equalize','Balance')}${button('pane:pane.close','Close pane')}</div>` : ''}
-      ${inPresentation ? '' : `<div class="row arrange-links">${button('customize','Starting layouts','accent')}${button('bindings','Edit shortcuts','accent')}</div>`}</div>`);
+      ${inPresentation ? '' : `<div class="row arrange-links">${button('customize','Layout & display','accent')}${button('bindings','Edit shortcuts','accent')}</div>`}</div>`);
     function preview(action) {
       const [,verb,dir] = action.split(/[:.]/);
       const windows = new Map(task.windows);

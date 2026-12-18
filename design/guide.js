@@ -13,9 +13,9 @@ const fieldGuide = (() => {
   const views = { Work:'C08', Terminal:'B01', Preview:'D06', Changes:'D08', Activity:'C01', Files:'D04', Services:'E08', Recovery:'K02' };
   const scenesByFeature = { B01:'shell', B02:'pair', D06:'browser', D07:'browser', D08:'changes', K06:'apply', K02:'recovery', G02:'recovery', C09:'work', C08:'work' };
   const labNotes = {
-    B03: ['Make the workspace yours', 'Customize → Workspace → First pane sets the next Studio tool. Enable Auto-start first pane to also open that tool when creating a space. Layouts are optional. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
+    B03: ['Make the workspace yours', 'Workspace → New spaces starts at the launcher or opens a tool directly. A shell, agent or browser opens one tab with one pane. Changes opens only the inspector. Terminal default also applies to later launches unless the space overrides it. Layout & display and Pinned tools customize Studio. Panels changes spacing, split order and motion. Revert restores your previous settings.'],
     B07: ['Try a theme or the cursor', 'Choose an effect under Customize → Background, then visit Themes to recolor it. Your effect stays selected as you compare colors. Under Panels, choose Expressive for a trailing cursor, Subtle for fades or Still for no animation. System reduced motion wins. Try cursor in Terminal never submits a command.'],
-    B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review each shortcut, first pane, navigation and appearance section before applying. No imported commands run.'],
+    B08: ['Bring your shortcuts', 'Choose Import shortcuts to ask your own agent for a scoped TOML draft, or import tmux, Rex, T3, Orca or Herdr directly. Review shortcuts, startup, navigation and appearance before applying. No imported commands run.'],
     A04: ['Find the right workspace', 'In Spaces + Agents use the two icons beside Agents to switch between Nested sub-agents and Inbox. The Sub-agent badge marks a child. Hover or focus its row to see the parent. Customize navigation → Tabs previews Mini maps and Detailed maps. Projects opens the explorer and Gather. The Studio sliders show an earlier grouping experiment.'],
     B02: ['Arrange this workspace', 'Use Split beside + to preview positions and see your shortcuts. Choose a position first, then a tool inside it. Terminal contains Plain shell and harnesses. Esc cancels. Drag a divider or double-click to balance. Window floats a tool; drag its bar or corner, then Dock. Phones use tabs.'],
     C10: ['Try a child session', 'In a harness, choose Delegate. Choose a child harness and describe the task. Open beside or in a new tab. Jump back using the parent link. The study transfers only your note, not files or account permissions.'],
@@ -41,7 +41,7 @@ const fieldGuide = (() => {
     if (action === 'view' || action === 'inspectTab') return views[argument];
     if (['allow', 'deny', 'undo'].includes(action) && currentTask().project === 'Beacon') return 'K06';
     if (action === 'scene') return scenes.find(([key]) => key === argument)?.[4];
-    if (d.pick) return ['','','B07','B03','A04','B02','B03'][d.index];
+    if (d.pick) return ['','B07','B03','A04','B02'][d.index];
     if (el.id === 'scenes') return 'B02';
     if (el.id === 'revert') return 'B03';
     if (d.tab === 'Background' || d.tab === 'Themes') return 'B07';
@@ -51,8 +51,8 @@ const fieldGuide = (() => {
     if (action === 'delegate' || el.closest('#delegateForm')) return 'C10';
     if (d.group === 'terminal' || d.tool?.startsWith('agent:')) return 'C04';
     if (d.tool) return views[d.tool] || 'B02';
-    if (el.closest('#startupChoices')) return 'B03';
-    if (d.tab || el.closest('#workspaceSetup,#views')) return 'B02';
+    if (el.closest('#workspaceSetup')) return 'B03';
+    if (d.tab || el.closest('#views')) return 'B02';
     if (el.closest('.compose')) return 'C06';
     if (el.closest('[role=separator],#arrangePanes')) return 'B02';
     if (el.matches('.shell-input')) return 'B01';
