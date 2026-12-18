@@ -207,6 +207,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
         ? 'This demo remembers the trail, width and units on this device. It never uses your regular browser profile.'
         : saved
           ? 'Only in this tab. Returning to Ridgeline or leaving this task discards these settings and history. Your Ridgeline profile stays intact.'
+          : privateView ? 'Local to this browser pane. Parking keeps the sample page, history and display settings until the tab ends or you reload the study. No Bay session is needed.'
           : 'Only in this tab. Closing it, starting fresh or leaving this task discards these settings and history.';
       openSheet('profile', `${profileName()} profile`, `
         <p>${description}</p>

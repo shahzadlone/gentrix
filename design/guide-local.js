@@ -185,7 +185,7 @@ Object.assign(guides, {
   B09: {
     q: 'Can I park a tab while a server is running?',
     tip: 'Parking hides the entire tab and keeps its panes running until the deadline. Recover before expiry to cancel it.',
-    how: 'Choose the tray on the tab. Review running jobs and drafts. Park gives you 600 seconds by default. Search All tabs → Parked or pick the shelf card to recover. × there offers End now after review. Customize navigation → Recovery changes future timers. The separate Bay timer starts only once all workloads end.',
+    how: 'Choose the tray on the tab. Review jobs and drafts. Keep your default (initially 600 seconds), choose Unlimited like a terminal detach, or set a custom duration just this once. Search All tabs → Parked to recover. × there offers End now after review. Customize navigation → Recovery changes future defaults. Bay counts jobs, not browser views.',
     demo: 'Park the Trail tab',
     rows: [['Scope', 'Pane 7 · last in session'], ['Running', 'Preview · localhost:5173 · 1 child'], ['Live hold', '600 seconds · retain output']],
     actions: [

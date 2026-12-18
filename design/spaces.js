@@ -660,15 +660,23 @@
     setViews({agents:mode});
   }
   let auroraId = 0;
-  function startAurora() {
+  function startAurora(mixed = false) {
     const host = hosts[1];
     if (!host.online) return devices();
     const suffix = ++auroraId > 1 ? ` ${auroraId}` : '';
     const space = {host,name:'Aurora · Bay'+suffix,project:'Aurora',branch:'feat/pulse',tabs:[]};
     host.spaces.unshift(space);
-    space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\nOne terminal in this sample Bay.\nPark the tab to start recovery. Add another terminal to share the Bay.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.']]);
+    const intro = mixed
+      ? 'This shell and OMP share the Aurora Bay.\nThe browser is a local view, not a third guest session.\n\nChange the trail in the browser. Park Pulse using its tray icon,\nthen recover the tab to return to the same page.'
+      : 'One terminal in this sample Bay.\nPark the tab to start recovery. Add another terminal to share the Bay.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.';
+    space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\n'+intro]]);
     space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Aurora');
     visit(space.last.last);
+    if (mixed) {
+      create('OMP','right');
+      create('Browser','bottom');
+      visit(space.last.panes[1],false);
+    }
   }
   function settings(section) {
     customizeNavigation({dialog, icon, preferences, section, sample: mode => rail.sample(sampleAgents, mode), apply(next, message, sampleBay) {
@@ -829,7 +837,7 @@
     if (kind === 'messages') mail.demo();
     if (kind === 'projects') $('browseProjects').click();
     if (kind === 'settings') settings(['agents','recovery'].includes(choice) ? choice : 'tabs');
-    if (kind === 'lifetime') startAurora();
+    if (kind === 'lifetime' || kind === 'bay-desk') startAurora(kind === 'bay-desk');
     if (kind === 'tabs') {
       if (Object.hasOwn(navigationSettings.choices.tabs, choice)) setViews({tabs:choice});
       else settings('tabs');

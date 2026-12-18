@@ -8,7 +8,9 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
   function clock(deadline) {
     if (deadline === Infinity) return 'Unlimited';
     const n = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
-    return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
+    const minutes = Math.floor(n/60);
+    const prefix = minutes < 60 ? minutes : `${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}`;
+    return `${prefix}:${String(n%60).padStart(2,'0')}`;
   }
   const linked = p => focus.tab.panes.includes(p);
   const dirty = p => !!(p.line || p.draft);
@@ -131,26 +133,83 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     schedule();
     return true;
   }
+  function parkTime(value) {
+    const unlimited = value === 'unlimited';
+    return `<section class="parkTime" aria-label="Parking duration">
+      <div class="parkHeading"><strong>Park for</strong><small>This time only</small></div>
+      <div class="navSwitch" role="group" aria-label="Park for">
+        <button data-hold="default" aria-pressed="true">${navigationSettings.duration(value)} · Default</button>
+        ${unlimited ? '' : '<button data-hold="unlimited" aria-pressed="false">Unlimited</button>'}
+        <button data-hold="custom" aria-pressed="false">Custom</button>
+      </div>
+      <div id="customHold" hidden>
+        <input id="parkAmount" type="number" required min="1" step="1" aria-label="Parking duration" value="30">
+        <div class="navSwitch" role="group" aria-label="Time unit">
+          <button data-unit="1" aria-pressed="false">Sec</button>
+          <button data-unit="60" aria-pressed="true">Min</button>
+          <button data-unit="3600" aria-pressed="false">Hr</button>
+        </div>
+      </div>
+      <small id="parkOutcome" role="status"></small>
+    </section>`;
+  }
+  function bindParkTime(value) {
+    const amount = $('parkAmount'), controls = amount.closest('.parkTime');
+    let selection = 'default', unit = 60;
+    function update() {
+      const custom = selection === 'custom';
+      $('customHold').hidden = !custom;
+      amount.disabled = !custom;
+      amount.max = Math.floor(2147483647 / unit);
+      const seconds = custom ? amount.valueAsNumber * unit : selection === 'default' ? value : 'unlimited';
+      const invalid = custom && !amount.validity.valid;
+      $('resolve').disabled = invalid;
+      $('parkOutcome').textContent = invalid ? `Enter a whole number from 1 to ${amount.max}.` :
+        seconds === 'unlimited' ? 'No automatic end. Recover any time, or choose × in Parked to end it.' :
+        `Recover within ${navigationSettings.duration(seconds)}. At expiry, sessions end and unsaved text is lost.`;
+      return seconds;
+    }
+    controls.onclick = e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      for (const item of button.parentElement.children) item.setAttribute('aria-pressed', item === button);
+      if (button.dataset.hold) selection = button.dataset.hold;
+      else unit = Number(button.dataset.unit);
+      update();
+      if (button.dataset.hold === 'custom') amount.select();
+    };
+    amount.oninput = update;
+    update();
+    return update;
+  }
   function review(tab, pane, ending = false) {
     const {space} = tab;
     if (!space.host.online) return dialog('Machine offline','<p>Reconnect to verify the session before closing this view.</p>','machines');
     const group = pane ? [pane] : tab.panes;
     const issues = checkout.inspect(tab.checkout);
-    const seconds = preferences.close_seconds;
+    const defaultTime = preferences.close_seconds;
+    const parking = !pane && !ending;
+    const hasBrowser = group.some(p => p.kind === 'Browser');
+    const hasTerminal = group.some(p => p.state || p.kind === 'Shell');
     const blocked = group.some(linked) ? 'Remove linked panes from Focus first. This never stops their sessions.' : group.some(p=>mail.pending(p)) ? 'Resolve pending deliveries first. Recover the tab to review them.' : '';
     const consequence = pane ? 'This removes just this pane and ends its session now. It cannot be recovered. To keep all panes together, cancel and park the tab instead.' :
       ending ? 'End these sessions now. Their unsent text, local notes and layout cannot be recovered.' :
-      `Parking hides the whole tab. Its panes keep running together. ${seconds === 'unlimited' ? 'Recover it any time. Only × in Parked ends it.' : `Recover it within ${navigationSettings.duration(seconds)} in All tabs → Parked. After that, its sessions end and unsaved text is lost. Use × there to end sooner.`}`;
+      `Parking hides this tab. Recover its layout in <strong>All tabs → Parked</strong>.${hasTerminal ? ' Like detaching in tmux, it leaves your shell and jobs running. Choose Unlimited for no deadline.' : ''}`;
     const proof = signature(tab);
     const affected = new Set(group.map(p=>p.bay).filter(Boolean));
     dialog(pane ? `Remove ${pane.name}?` : ending ? `End ${tab.name} permanently?` : 'Park this tab?', `<div class="reviewTab"><small>${space.host.name} / ${space.name} / ${tab.name}</small>
-      ${group.map(p=>`<div>${mark(p)}<strong>${p.name}</strong><small>${p.bay ? `Bay · ${esc(p.bay.name)} · ` : ''}${p.web?'Handbook':flag(p)||(p.kind==='Shell'?'Shell open':'Preview')}${dirty(p)?' · Unsent draft':''}${p.notes?.length || p.evidence?.length?' · Local notes':''}${linked(p)?' · In Focus':''}</small></div>`).join('')}
+      ${group.map(p=>`<div>${mark(p)}<strong>${p.name}</strong><small>${p.bay ? `Bay · ${esc(p.bay.name)} · ` : ''}${p.web?'Local document':flag(p)||(p.kind==='Shell'?'Shell open':'Local browser')}${dirty(p)?' · Unsent draft':''}${p.notes?.length || p.evidence?.length?' · Local notes':''}${linked(p)?' · In Focus':''}</small></div>`).join('')}
       ${issues ? `<p class="tabWarn">${tab.checkout.name} · ${issues}</p>` : ''}<p>${blocked || consequence}</p>
+      ${parking && !blocked ? parkTime(defaultTime) : ''}
+      ${parking && hasBrowser ? '<small>Browser views reopen with this tab. They don’t run inside a shell or keep Bay awake. Save unfinished forms first.</small>' : ''}
       <small>Files and Git changes stay. Other tabs keep running.</small>
       ${[...affected].map(bay=>`<small>Bay · ${esc(bay.name)}: ${bay.grace==='unlimited'?'keep running when empty':`stop only after ${navigationSettings.duration(bay.grace)} empty`}.</small>`).join('')}
       <div class="resolution"><button data-close autofocus>Cancel</button>${blocked?'':`<button id="resolve" ${ending || pane?`data-ending="${tab.last.id}"`:''}>${pane?'Remove pane':ending?'End now':'Park tab'}</button>`}</div></div>`,'space-tabs');
     if (!$('resolve')) return;
+    const readTime = parking && bindParkTime(defaultTime);
     $('resolve').onclick = () => {
+      const seconds = parking && readTime();
+      if ($('resolve').disabled) return;
       $('modal').close();
       if (!space.tabs.includes(tab) || signature(tab)!==proof || !space.host.online || risk(group)) return tell('State changed · review again');
       if (pane) {

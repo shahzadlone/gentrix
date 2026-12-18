@@ -34,6 +34,21 @@
 .reviewTab > div > small, .reviewTab > button > svg { margin-left:auto; }
 .reviewTab .tabWarn { color:var(--amber); }
 .reviewTab p { margin:6px 0; }
+#modal:has(.parkTime) { width:min(540px,95vw); color:var(--ink); }
+.parkTime { padding:14px; background:var(--wash); border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line)); border-radius:12px; display:grid; gap:9px; min-width:0; }
+.parkHeading, #customHold:not([hidden]) { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.parkTime .navSwitch { width:100%; background:var(--base); flex-wrap:wrap; }
+.parkTime .navSwitch button { flex:1 0 auto; justify-content:center; padding:8px; font-size:13px; }
+#parkAmount { font:14px var(--mono); min-width:0; width:42%; border-radius:8px; color:inherit; background:var(--panel); border:1px solid var(--line); padding:9px; }
+#parkAmount:focus { outline:1px solid var(--accent); }
+.parkTime:has(input:invalid) #parkOutcome { color:var(--amber); }
+.parkTime ~ .resolution { margin-top:4px; }
+.parkTime ~ .resolution #resolve { color:var(--base); background:var(--accent); font-weight:550; }
+@media(max-width:520px) {
+  #modal:has(.parkTime) { padding-inline:12px; }
+  .parkTime { padding:10px; }
+  .parkTime .navSwitch button { padding:7px 5px; font-size:12px; }
+}
 .reviewTab .map, #dropHint .map { width:42px; height:29px; }
 #machineBook [data-bay-tour] { padding:3px 0; font-size:13px; }
 #machineBook .book-note { display:flex; gap:12px; justify-content:space-between; align-items:center; }

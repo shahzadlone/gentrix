@@ -50,6 +50,8 @@ background = "Matrix"
 
 ### Recovery timers
 
+**Park for** on the [tab review](spaces.html#shelf) uses your configured duration. Pick **Unlimited** (like detaching without a deadline) or **Custom** in seconds, minutes or hours for this one parking operation. Neither edits the profile. If Unlimited is already your default, it appears only once. Recovering cancels the deadline; parking again uses your default.
+
 [Customize navigation → Recovery](spaces.html#settings/recovery) previews both deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. `close_seconds` applies to newly parked tabs, never an individual pane, Space or disconnection. `bay_empty_seconds` requests a grace period **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
 
 [Rehearse with Aurora](spaces.html#settings/recovery): set both values to 5, choose **Try in a new sample Bay**, then the tray on Pulse → **Park tab**. Recover before zero to cancel, or watch termination followed by the independent empty countdown. During that countdown use **＋ → Terminal → Bay → Aurora → Plain shell** to cancel shutdown. A Host shell does not count. The Bay preference resolves once per run. This page models occupancy and checkpoint results locally. A real host must prove them.

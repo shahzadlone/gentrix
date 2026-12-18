@@ -118,14 +118,14 @@
     dialog(t.name, `<small>Studio / ${here().name} · session ${t.id}</small><div class="choices">
       ${choice('pin', t.pin?'Unpin':'Pin to front')}${choice('rename','Rename…')}
       ${choice('left','← Move left',group[0]===t)}${choice('right','Move right →',group.at(-1)===t)}
-      ${choice('move','Move to '+state.homes[1-state.home].name,!!t.pop)}${choice('detach',t.pop?'Bring back':'Detach window ↗')}
+      ${choice('move','Move to '+state.homes[1-state.home].name,!!t.pop)}${choice('window',t.pop?'Bring back':'Open in new window ↗')}
       ${choice('park', t.pin?'Unpin to '+action().toLowerCase():action(),t.pin||!!t.pop)}${choice('stop','End session…',!!t.pop)}</div>
       <p>Moving keeps this layout on Studio. Another machine would need a new run. Bring a window back before moving or ending it.</p>`, key => {
         if (key === 'pin') pin(t);
         if (key === 'left' || key === 'right') shift(t,key==='left'?-1:1);
         if (key === 'move') move(t);
         if (key === 'park') park(t);
-        if (key === 'detach') t.pop ? dock(t) : detach(t);
+        if (key === 'window') t.pop ? dock(t) : openWindow(t);
         if (key === 'rename') {
           dialog('Rename tab',`<form><input aria-label="Tab name" autofocus maxlength="36" required value="${label(t)}"><button>Save name</button></form>`,null);
           const form = $('body').querySelector('form');
@@ -202,9 +202,9 @@
     render();
     say(`${t.name} is back in ${state.homes.find(h=>h.tabs.includes(t)).name}.`);
   }
-  function detach(t) {
+  function openWindow(t) {
     const pop = window.open('','_blank','popup,width=900,height=620');
-    if (!pop) return say('Window blocked. Allow pop-ups to detach. This tab stayed here.');
+    if (!pop) return say('Window blocked. Allow pop-ups to open a new window. This tab stayed here.');
     t.pop = pop;
     const doc = pop.document;
     doc.title = 'Gentrix · '+t.name;
@@ -266,13 +266,13 @@
     $('tip').textContent = policies[mode][0];
     $('help').title = policies[mode][1];
     render();
-    say('Try a draft before switching. Tab actions include Move, Detach and End session.');
+    say('Try a draft before switching. Tab actions can move this tab or open it in a new window.');
   }
   $('add').onclick = add;
   $('library').onclick = library;
   $('dismiss').onclick = () => modal.close();
-  $('help').onclick = () => dialog('How this works',`<p>${policies[mode][1]}</p><p>Pin protects a tab from casual removal. Right-click a tab or choose Tab actions for rename, order, move and detach. End session is separate and irreversible in this example.</p><a href="handbook.html#tab-lifecycle">Compare the rules →</a>`);
-  $('reset').onclick = () => dialog('Reset this option?', '<p>Discard this example’s drafts and close its detached windows. Your other two comparisons are untouched.</p>'+choice('reset','Reset this option'),()=>{states.delete(mode);switchMode();});
+  $('help').onclick = () => dialog('How this works',`<p>${policies[mode][1]}</p><p>Pin protects a tab from casual removal. Right-click a tab or choose Tab actions to rename, reorder, move or open it in a new window. End session is separate and irreversible in this example.</p><a href="handbook.html#tab-lifecycle">Compare the rules →</a>`);
+  $('reset').onclick = () => dialog('Reset this option?', '<p>Discard this example’s drafts and close its separate windows. Your other two comparisons are untouched.</p>'+choice('reset','Reset this option'),()=>{states.delete(mode);switchMode();});
   $('strip').oncontextmenu = e => {
     const tab = e.target.closest('.tab');
     if (!tab) return;

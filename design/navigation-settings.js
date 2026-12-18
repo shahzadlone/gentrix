@@ -134,7 +134,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     launcher: ['Open a tool', 'Choose a tab or split. Under Terminal, pick where it runs (Host or Bay), then a shell or agent. Browser opens separately.'],
     spaces: ['Spaces & machines', 'Each miniature shows that space’s last tab and pane. Pick a space to resume it. Fold a machine without stopping work, or open Machines to inspect its route.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
-    'space-tabs': ['Tabs, Projects & Focus', 'The tray icon parks a whole tab. Its panes keep running for 10 minutes by default. Recover in All tabs → Parked or use × there to end it early.'],
+    'space-tabs': ['Tabs, Projects & Focus', 'Use the tray to park a tab. Accept your default time, pick Unlimited or set a one-time duration. Recover in All tabs → Parked. × there asks to end it early.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both choices. Open Profile to review or download the same choices in gentrix.toml.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
     gather: ['Temporary review', 'This view never accepts input for an agent. Presets replace the selection across projects. Choose toggles individuals. Release returns to your desk; Add to Focus keeps the selection.'],
@@ -164,7 +164,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       'What does the filled cell mean?',
       'Mini maps and Detailed maps both show the real layout and the last active pane. Detailed maps also show tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
       'What stays running?',
-      'Only tabs park. The tray icon hides all panes together. Recover from the shelf or search All tabs → Parked across machines. × on a parked card ends sessions after confirmation. × inside a split removes just that pane without recovery. Customize navigation → Recovery sets the deadline. A separate timer starts only after a Bay is verified empty.',
+      'Only tabs park. Unlimited is like detaching from a terminal session: work continues without a parking deadline. Timed parking adds automatic termination. Your choice applies once; change the default under Customize navigation → Recovery. Recover via All tabs → Parked. × there asks to end the tab. × inside a split removes just that pane. Browser views alone do not keep a Bay running.',
     ],
     'navigation-settings': [
       'When does my choice take effect?',

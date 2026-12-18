@@ -47,7 +47,7 @@ Or serve a clean checkout locally. Start at the repository root so the handbook 
 ```sh
 git clone https://github.com/shahzadlone/gentrix.git
 cd gentrix
-python3 -m http.server 8080 --bind 127.0.0.1
+python3 lab/serve.py
 ```
 
 Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default or the [full design lab](http://localhost:8080/design/studio.html). The shortcuts below use this local server. If you opened the ZIP directly, open the matching file in `design/` instead.
@@ -55,7 +55,8 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | Start here | Try this |
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
-| [Combined tabs](http://localhost:8080/design/spaces.html#shelf) | Review the active panes, park the layout and restore it. Drag a tab to another Studio space for a move preview, or to Laptop to see why the process stays on Studio. |
+| [Park a tab](http://localhost:8080/design/spaces.html#shelf) | Keep your default, choose Unlimited like detaching a terminal, or set a custom time for this tab only. Search **All tabs → Parked** to recover it. |
+| [Mixed Bay desk](http://localhost:8080/design/spaces.html#bay-desk) | Change the trail in the local browser, type a draft in OMP and park Pulse. Recover the guest shell, agent and browser view together. |
 | [Recovery](http://localhost:8080/design/spaces.html#settings/recovery) | Set both timers to 5 seconds and try a new sample Bay. Park the Pulse tab. Search **All tabs → Parked** to recover it, or watch the independent empty-Bay countdown start. The defaults are 600 seconds each. |
 | [Bay terminal](http://localhost:8080/design/spaces.html#terminal) · [Split](http://localhost:8080/design/spaces.html#terminal/split) | Start OMP in a Bay. Split beside it and open another shell inside the same Bay, or switch to Host. |
 | [One prompt, four models](http://localhost:8080/design/spaces.html#crew) | Read the model and effort requests. Press Enter once in Gents. Compare the four native harness assignments in Gather or keep their tabs together in Focus. |
