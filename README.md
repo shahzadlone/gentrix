@@ -55,7 +55,7 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | Start here | Try this |
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
-| [New space](http://localhost:8080/design/spaces.html#new-space) | Type “Notes”, switch from Laptop to Studio and create the space there. **Alt+N** opens the same picker. **Machines → Next space** preselects a machine once. |
+| [New space](http://localhost:8080/design/spaces.html#new-space) | Type “Notes”, switch from Laptop to Studio and create the space there. In the [empty space](http://localhost:8080/design/spaces.html#start), pick Terminal → Host or Bay → shell or agent, Browser, Files or More tools. **Alt+N** opens the same picker. **Machines → Next space** preselects a machine once. |
 | [Park a tab](http://localhost:8080/design/spaces.html#shelf) | Keep your default, choose Unlimited like detaching a terminal, or set a custom time for this tab only. Search **All tabs → Parked** to recover it. |
 | [Mixed Bay desk](http://localhost:8080/design/spaces.html#bay-desk) | Change the trail in the local browser, type a draft in OMP and park Pulse. Recover the guest shell, agent and browser view together. |
 | [Recovery](http://localhost:8080/design/spaces.html#settings/recovery) | Set both timers to 5 seconds and try a new sample Bay. Park the Pulse tab. Search **All tabs → Parked** to recover it, or watch the independent empty-Bay countdown start. The defaults are 600 seconds each. |

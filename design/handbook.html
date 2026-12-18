@@ -126,8 +126,11 @@
         </ol>
         <dl>
           <div id="spaces"><dt>Spaces + Agents</dt><dd>In the <a href="spaces.html">spaces-first study</a>, leave a draft in Gents. Fold Studio. Click <strong>Codex · Linux checks</strong> below, not the other Codex. You land in Studio → Gentrix → Checks, bottom right. Back returns to the draft. On phones, open the sidebar with the top-left button.</dd></div>
-          <div id="new-space"><dt>New space · Alt+N</dt><dd><a href="spaces.html#new-space">Choose a machine</a>. Enter “Notes” on Laptop, then pick Studio. The name stays; the conflict clears. Check the first pane and destination, then choose <strong>Create space</strong>. The new space appears under Studio, starting at home without a copy of Laptop’s files. Set the first pane in <a href="studio.html#/appearance/Workspace">Workspace → First pane</a>. Machines → Next space preselects one destination without starting anything.</dd></div>
-          <div><dt>First launch</dt><dd>Compare <a href="spaces.html#new-space/choose">A · Choose here</a> with <a href="spaces.html#new-space/preview">B · Preview only</a>. A lets you name a new Bay before the first shell starts. B shows where the first pane will run. Switch between them without retyping your name. <a href="spaces.html#new-space/empty">Start empty</a> creates just the space. Choose New tab when you need a shell, agent or browser. No Bay starts just because a space exists.</dd></div>
+          <div id="new-space"><dt>New space · Alt+N</dt><dd><a href="spaces.html#new-space">Choose a machine</a>. Enter “Notes” on Laptop, then pick Studio. The name stays; the conflict clears. Choose <strong>Create space</strong>. Nothing is copied or started by default. Machines → Next space can preselect a machine once.</dd></div>
+          <div><dt>First launch</dt><dd>
+            <a href="spaces.html#start">Open an empty space</a>. <a href="spaces.html#start/terminal">Terminal → Host</a> → Plain shell starts on the selected machine. Or choose <a href="spaces.html#start/bay">Terminal → Bay</a>, name it, select <strong>Set for space</strong> and open OMP. Split right → Browser to preview alongside it. Files opens the inspector without starting a shell. More tools reveals Changes, Projects, Machines and Handbook. Return later without losing the space.
+            <details><summary>Watch: from New space to OMP and a browser</summary><img src="start-space.webp" loading="lazy" width="1240" height="854" style="max-width:100%;height:auto" alt="Create Release review on Studio, choose Terminal and name the Bay Trail. Set it for this space, open OMP and split right to browse alongside it."></details>
+          </dd></div>
           <div id="focus"><dt>Focus</dt><dd><a href="spaces.html#focus">Try three machines together</a>. Open an agent’s source path, then return with Focus. Hover another agent in Focus to add it, or use Add agent on touch screens. Outside Focus, hover the row or Tab to it, then hold Shift and tap F. No mouse hold is needed. If you are typing, leave the editor first. A check means it’s already there.</dd></div>
           <div><dt>One editor</dt><dd>Choose Edit here. The source becomes read-only. Start a draft, then try Clear Focus: finish or erase the draft first. Hide original leaves an untimed return card. Exit Focus keeps the set and control; Clear Focus releases it. Neither action ends sessions.</dd></div>
           <div><dt>Watch the flow</dt><dd><details><summary>Preview → Gather → Focus → Edit → Return · 16 seconds</summary><img src="spaces-tour.gif" width="1080" style="max-width:100%;height:auto" loading="lazy" alt="The reviewers gather into Focus, editing moves to one view, then control returns to the original desk."></details></dd></div>
@@ -305,7 +308,7 @@
           <pre><code>[bindings]
 "ctrl+b" = "leader"
 "leader c" = "tab.new"</code></pre>
-          <p><strong>Update an existing profile</strong> patches shortcuts in a copy, preserving unrelated settings. New exports include navigation, appearance and the first pane. To restore them, choose Gentrix and review each section separately. Appearance applies immediately; the first pane applies to new spaces and the next Studio launch. Neither starts a live session.</p>
+          <p><strong>Update an existing profile</strong> patches shortcuts in a copy, preserving unrelated settings. New exports include navigation, appearance and the first pane. To restore them, choose Gentrix and review each section separately. Appearance applies immediately; the first pane applies to the next Studio launch and new spaces with auto-start on. Neither starts a live session.</p>
         </details>
       </section>
 
@@ -340,7 +343,7 @@
         </ol>
         <dl>
           <div><dt>Tune contrast</dt><dd>Edit base, panel, accent or secondary with a picker or six hex digits, such as <code>#06b250</code>. This creates a Custom palette. Check the ratios below the swatches; aim for 4.5:1 for regular text. The two readings do not cover every surface. The sample website keeps its own colors.</dd></div>
-          <div><dt>Choose the first pane</dt><dd><strong>Workspace → First pane</strong> sets the next Studio launch and the first pane of new spaces. Default: Plain shell, Source and Matrix. Under <strong>Panels</strong>, split order separately controls which side leads in Pair, Stack or Studio.</dd></div>
+          <div><dt>Choose the first pane</dt><dd><strong>Workspace → First pane</strong> sets the next Studio launch. New spaces wait at the launcher unless you turn on <strong>Auto-start first pane</strong> or set <code>auto_start = true</code> under <code>[workspace]</code>. To launch OMP in Bay, also select OMP under First pane and Bay under Terminal environment. Under <strong>Panels</strong>, split order separately controls which side leads in Pair, Stack or Studio.</dd></div>
           <div><dt>Keep or revert</dt><dd>Changes preview immediately. <strong>Done</strong> keeps them; <strong>Revert</strong> restores gallery-entry settings, not factory defaults. Check the save message before relying on storage. A bookmarked appearance is not a backup of open tabs.</dd></div>
         </dl>
       </section>

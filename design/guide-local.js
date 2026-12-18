@@ -23,8 +23,8 @@ Object.assign(guides, {
   },
   A03: {
     q: 'Where does a new space open?',
-    tip: 'Choose a machine and check your first pane. Creating a space does not copy the current project.',
-    how: 'In Spaces + Agents, choose New space (Alt+N), enter a name and choose the machine. Create space starts at home. In the separate Studio study, New study task adds a sample task. The walkthrough below previews future project setup: check the branch before creating a worktree.',
+    tip: 'Choose a name and machine, then pick a tool inside the space. Creating a space does not copy the current project.',
+    how: 'In Spaces + Agents, choose New space (Alt+N), enter a name and choose the machine. Create space opens an empty launcher by default. Pick Terminal to choose Host or Bay and a shell or agent. In the separate Studio study, New study task adds a sample task. The walkthrough below previews future project setup: check the branch before creating a worktree.',
     demo: 'Project setup · Trail page redesign',
     rows: [['Intent', 'Tighten the hero spacing · RID-42'], ['Target', 'studio · Gents · new worktree'], ['From main', 'feat/trail-hero · in use']],
     actions: [

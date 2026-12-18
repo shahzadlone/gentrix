@@ -122,6 +122,7 @@ resize_pane_right = "prefix+shift+l"`],
 preset = "daily-1"
 
 [workspace]
+auto_start = false
 startup = "Plain shell"
 environment = "Host"
 
@@ -441,7 +442,7 @@ background = "Matrix"
     const table = (name, values) => '[' + name + ']\n' + Object.entries(values).map(([k, v]) => `${k} = ${encode(v)}`).join('\n');
     const { custom, ...look } = appearance.profile();
     const layout = paneWorkspace.profile();
-    return ['schema = 1\npreset = "daily-1"', table('workspace', { startup: workspaceSettings.startup(), environment: workspaceSettings.environment() }),
+    return ['schema = 1\npreset = "daily-1"', table('workspace', { auto_start: workspaceSettings.autoStart(), startup: workspaceSettings.startup(), environment: workspaceSettings.environment() }),
       table('navigation', navigationSettings.read()), table('appearance', look), custom && table('appearance.custom', custom),
       layout && table('layout.current', layout), '[bindings]\n' + active.map(pair => entry(...pair)).join('\n')].filter(Boolean).join('\n\n') + '\n';
   }
@@ -649,11 +650,19 @@ background = "Matrix"
         apply: () => workspaceSettings.installEnvironment(next),
       };
     });
+    if (doc.autoStart !== undefined) section('kbAutoStart', 'Auto-start first pane', () => {
+      if (typeof doc.autoStart !== 'boolean') throw Error('Use true or false for workspace.auto_start, without quotes.');
+      return {
+        summary: doc.autoStart ? 'On · open the first pane' : 'Off · show the launcher',
+        detail: 'Only when creating a new space. First pane and environment are reviewed separately.',
+        apply: () => workspaceSettings.installAutoStart(doc.autoStart),
+      };
+    });
     if (doc.startup !== undefined) section('kbStartup', 'First pane', () => {
       const next = workspaceSettings.validateStartup(doc.startup);
       return {
         summary: `${workspaceSettings.startup()} → ${next}`,
-        detail: 'On next load. Current tabs and drafts stay open.',
+        detail: 'For the next Studio launch and spaces with auto-start on. Existing tabs stay open.',
         apply: () => workspaceSettings.installStartup(next),
       };
     });
@@ -983,7 +992,7 @@ background = "Matrix"
     function update() {
       const merge = select.value === 'update';
       base.hidden = !merge;
-      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, first pane, terminal environment and the current split, if any. No pasted config or local approvals.';
+      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, auto-start, first pane, terminal environment and the current split, if any. No pasted config or local approvals.';
       $('kbError').textContent = ''; $('kbDiff').textContent = ''; text = '';
       try {
         if (merge) {

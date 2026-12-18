@@ -16,13 +16,14 @@ const workspaceSettings = (() => {
     status: ['branch', 'Status bar', 'Show the branch, workspace and machine below your panes.'],
     toolbar: ['tune', 'Design toolbar', 'Keep palettes, logos and example views one click away.'],
   };
-  const defaults = { layout: 'Focus', startup: choices[0].key, environment: 'Host', sidebar: false, labels: true, status: true, toolbar: false };
+  const defaults = { layout: 'Focus', startup: choices[0].key, autoStart: false, environment: 'Host', sidebar: false, labels: true, status: true, toolbar: false };
   let config = { ...defaults, pins: [] }, previous, saved = true;
   try {
     const stored = inPresentation ? null : JSON.parse(localStorage.getItem(storageKey));
     if (Object.hasOwn(layouts, stored?.layout)) config.layout = stored.layout;
     config.startup = firstPane.stored(stored?.startup).key;
     if (stored?.environment === 'Bay') config.environment = 'Bay';
+    config.autoStart = stored?.autoStart === true;
     if (Array.isArray(stored?.pins)) config.pins = stored.pins;
     for (const key of Object.keys(switches)) if (typeof stored?.[key] === 'boolean') config[key] = stored[key];
   } catch { saved = false; }
@@ -50,7 +51,7 @@ const workspaceSettings = (() => {
   function startContent() {
     const selected = choices.find(c => c.key === startup());
     return `<summary class="row">First pane <span class="row end">${icon(selected.glyph)} ${esc(selected.label)} ${icon('down')}</span></summary>
-      <p>For new spaces and the next Studio launch. Your current tabs stay open.</p>
+      <p>For the next Studio launch and for new spaces with auto-start on. Existing tabs stay open.</p>
       <div class="start-grid">${choices.map(({key,glyph,label},i) => `${i === 4 ? '<small>Terminal · harnesses</small>' : ''}<button class="row" data-start="${key}" aria-pressed="${config.startup === key}">${icon(glyph)}${esc(label)}</button>`).join('')}</div>`;
   }
   function quickTools() {
@@ -104,6 +105,7 @@ const workspaceSettings = (() => {
     return `<div id="workspaceSetup">
       <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
       <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Navigation · preview tabs and agents ↗</a>
+      <div class="setup-options"><button class="row" data-workspace="autoStart">${icon('panel')}<span>Auto-start first pane<small>Off: new spaces wait at the launcher. On: open your first pane immediately.</small></span><i></i></button></div>
       <details id="startupChoices">${startContent()}</details>
       <div class="launch-environment"><strong>Terminal environment</strong>
         <div class="start-grid" role="group" aria-label="Default terminal environment">
@@ -184,6 +186,12 @@ const workspaceSettings = (() => {
     save();
     refresh();
   });
+  function installAutoStart(value) {
+    config.autoStart = value;
+    save();
+    return saved;
+  }
   return { content, refresh, begin, revert, reset, toggle, startup, validateStartup, installStartup,
+    autoStart: () => config.autoStart, installAutoStart,
     environment: () => config.environment, validateEnvironment, installEnvironment, layout: () => config.layout, saved: () => saved };
 })();

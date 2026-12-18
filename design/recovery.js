@@ -54,8 +54,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     return bay;
   }
   function environments(binding) {
-    const list = [...bays].filter(bay => bay.checkout === binding);
-    return list.length ? list : [newBay(binding,'Dev')];
+    return [...bays].filter(bay => bay.checkout === binding);
   }
   function checkBays() {
     if (!bays.size) return;

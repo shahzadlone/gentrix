@@ -163,7 +163,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     'peer-messages': ['Ask from the prompt', 'Name an existing task to reach its agent, or request separate reviews from named harnesses. Ambiguous matches need your choice. No keyboard access is shared.'],
     browsers: ['Browser preview', 'Use the arrows to visit another trail, inspect a page element or attach a measurement to Work. This local study does not browse the public web.'],
     launcher: ['Open a tool', 'Choose a tab or split. Under Terminal, pick where it runs (Host or Bay), then a shell or agent. Browser opens separately.'],
-    spaces: ['Spaces & machines', 'New space (Alt+N) starts on the selected machine. Open your first pane or choose Start empty. Each miniature shows the last tab and active pane.'],
+    spaces: ['Spaces & machines', 'New space (Alt+N) needs a name and machine. Choose what to open inside the space. Each miniature shows the last tab and active pane.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
     'space-tabs': ['Tabs, Projects & Focus', 'Use the tray to park a tab. Accept your default time, pick Unlimited or set a one-time duration. Recover in All tabs → Parked. × there asks to end it early.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both views and recovery timers. Open Profile to review or download the same settings in gentrix.toml.'],
@@ -181,7 +181,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     launcher: ['Where will the terminal run?', 'Host runs directly on this machine. Bay starts or joins an isolated workspace for this checkout. Just once changes this launch. Set for space remembers this Host or Bay for new terminals here. Follow profile removes the override when you launch. Existing panes never move.', 'Shell or harness?', 'Choose Plain shell, OMP or another harness from the same list. A Bay badge stays on the pane, including after Ctrl+C. Joining shares files, not a shell. Nothing runs on your machine in this study.'],
     'spaces': [
       'Where will I land?',
-      'A space remembers its last tab. The filled rectangle shows the active pane. A folder with zero open tabs is still a space. Start empty creates just that destination, without a shell, agent or Bay. Use New tab when ready.',
+      'A space remembers its last tab. The filled rectangle shows the active pane. A folder with zero open tabs is still a space. By default, creating a space starts nothing. Choose Terminal, Browser, Files or More tools there. Auto-start first pane in Workspace is optional.',
       'Where will a new space open?',
       'Choose New space or Alt+N. Check the machine before creating. Machines → Next space can preselect it once. Remote spaces start in that machine’s home folder, without copying the current checkout. A task describes work inside a space, not the space itself.',
     ],

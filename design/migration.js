@@ -69,7 +69,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
     if (scopes.has('appearance')) lines.push(
       `[appearance] may contain theme (${Object.keys(palettes).join(', ')}, Custom), background (${Object.keys(ambience.styles).join(', ')}) and motion (Still, Subtle, Expressive) as quoted strings. Missing fields use defaults. For Custom include [appearance.custom] with base, panel, accent, secondary as quoted #RRGGBB.`,
     );
-    if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: ' + firstPane.choices.map(c => c.key).join(', ') + '. Optional environment: "Host" or "Bay". Do not change execution environment unless explicitly requested.');
+    if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: ' + firstPane.choices.map(c => c.key).join(', ') + '. Optional environment: "Host" or "Bay"; auto_start is a boolean. Do not enable auto-start or change execution environment unless explicitly requested.');
     if (scopes.has('navigation')) {
       const { options, timers } = navigationSettings;
       const clocks = Object.entries(timers).map(([key, label]) => `${key} (${label})`).join(' and ');

@@ -26,7 +26,7 @@ const firstPane = (() => {
     let config;
     try { config = JSON.parse(localStorage.getItem(storageKey)); }
     catch { /* Use the built-in choices without browser storage. */ }
-    return { starter: stored(config?.startup), environment: config?.environment === 'Bay' ? 'Bay' : 'Host' };
+    return { autoStart: config?.autoStart === true, starter: stored(config?.startup), environment: config?.environment === 'Bay' ? 'Bay' : 'Host' };
   }
   return {choices, storageKey, stored, saved};
 })();

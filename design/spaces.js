@@ -285,17 +285,40 @@
     }
     visit(p);
   }
-  function addSpace(name, host, starter, bayName, remember) {
+  function addSpace(name, host, {autoStart, starter, environment} = firstPane.saved()) {
     const space = {name:esc(name),host,branch:'~',tabs:[]};
-    if (starter) {
+    if (!autoStart || starter.key === 'Changes') space.last = landing(space);
+    else {
       const first = fixture(starter.kind,space);
       space.last = newTab(space,first[1],[first]);
-      if (bayName) space.last.last.bay = space.lastBay = deskTabs.newBay(space,bayName);
-      if (remember) space.defaultRuntime = space.lastBay ?? null;
-    } else space.last = landing(space);
+      if (starter.kind !== 'Browser' && environment === 'Bay') {
+        space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Dev');
+      }
+    }
     host.spaces.push(space);
     visit(space.last.last);
-    if (starter?.key === 'Changes') checkout.show('changes');
+    if (autoStart && starter.key === 'Changes') checkout.show('changes');
+    return space;
+  }
+  function startDesk(space) {
+    const parked = space.tabs.length;
+    const disabled = space.host.online ? '' : 'disabled';
+    return `<div class="startDesk">
+      <h2>What would you like to open?</h2>
+      <p>${space.host.online ? 'Start here or come back whenever you’re ready.' : 'This machine is offline. Reconnect to open a new tab.'}</p>
+      ${parked ? `<button data-reopen>${icon('inbox')}Show parked tabs · ${parked}${icon('arrow')}</button>` : ''}
+      <div class="startTiles">
+        <button data-start="terminal" aria-haspopup="dialog" ${disabled}>${mark({kind:'Shell'})}<strong>Terminal</strong><small>Shell or agent harness</small></button>
+        <button data-start="browser" ${disabled}>${icon('globe')}<strong>Browser</strong><small>Browse or preview</small></button>
+        <button data-start="files" aria-controls="checkout">${icon('folder')}<strong>Files</strong><small>Explore a folder</small></button>
+      </div>
+      <details class="moreTools"><summary>More tools</summary><div>
+        <button data-start="changes">${icon('branch')}Changes</button>
+        <button data-start="projects">${icon('folder')}Projects</button>
+        <button data-devices>${icon('tiles')}Machines</button>
+        <button data-start="guides" ${disabled}>${icon('document')}Handbook</button>
+      </div></details>
+    </div>`;
   }
   const current = () => inFocus ? focus.tab.last : active;
   function position(p) {
@@ -493,10 +516,7 @@
       engine.render(key, []);
       if (inFocus) {
         $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
-      } else {
-        const kept = key.space.tabs.length;
-        $('emptyFocus').innerHTML = `<div>${icon('tiles')}<h2>No open tabs</h2><p>${kept ? 'Your parked tabs are still available. Recover a layout or start a new one.' : 'This space is empty. Start a terminal, agent or browser when you’re ready.'}</p>${kept ? '<button data-reopen>Show parked tabs</button>' : ''}<button data-start-tab>${icon('plus')}New tab <kbd>Alt T</kbd></button></div>`;
-      }
+      } else $('emptyFocus').innerHTML = startDesk(key.space);
     } else {
       engine.render(key,key.panes.map(p => surface(p,view)));
       for (const p of key.panes) {
@@ -791,7 +811,11 @@
     if ('clearFocus' in data) focus.clear();
     if ('delegate' in data) crew.open(current());
     if (data.paneClose) deskTabs.closePane(panes.get(+data.paneClose));
-    if ('startTab' in data) $('newTool').click();
+    if (data.start === 'terminal') flow.launch('tab',true);
+    if (data.start === 'browser') create('Browser','tab');
+    if (data.start === 'files' || data.start === 'changes') checkout.show(data.start);
+    if (data.start === 'projects') $('browseProjects').click();
+    if (data.start === 'guides') openBook();
     if ('reopen' in data) {
       active.tab.space.showShelf = true;
       deskTabs.render(active,false);
@@ -813,12 +837,22 @@
     if (data.restore) { const p = panes.get(+data.restore); p.hiddenOriginal = false; render(p); }
   });
   const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs});
+  let sampleSpace;
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
     if (kind === 'workspace') openTrail();
-    if (kind === 'new-space') flow.newSpace(choice);
+    if (kind === 'new-space') flow.newSpace();
+    if (kind === 'start') {
+      if (!sampleSpace) {
+        const host = hosts[1];
+        let name = 'Release review';
+        for (let i = 2; host.spaces.some(s => s.name.toLowerCase() === name.toLowerCase()); i++) name = 'Release review ' + i;
+        sampleSpace = addSpace(name,host,{autoStart:false});
+      } else visit(sampleSpace.last.last);
+      if (choice === 'terminal' || choice === 'bay') flow.launch('tab',true,choice === 'bay');
+    }
     if (kind === 'crew') {
       openTrail();
       visit(trailAgent);

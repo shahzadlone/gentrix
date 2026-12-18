@@ -12,7 +12,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 |---|---|---|---|---|---|---|
 | A01 | 1 | Instant shell | Launcher / CLI | Launch in place → prompt with a dismissible key hint; if no agent exists, the shell is still complete. | G01 | P06 T01 |
 | A02 | 1 | Project adoption | Projects → Add project | Pick path or import → inspect names, roots and missing links before saving; never auto-run setup. | A01 | W01 R08 |
-| A03 | 2 | Space creation | New space → Machine | Preview destination and first pane. Allow projectless work. Keep the draft on conflict or target change. Project setup and isolation are optional. | A02 C04 | W01 A05 R12 R13 |
+| A03 | 2 | Space creation | New space → Machine | Name the space and choose a machine. Keep the draft on conflict or target change. Open the launcher inside the space; automatic first pane is opt-in. | A02 C04 | W01 A05 R12 R13 |
 | A04 | 2 | Spaces and Agents | Spaces + Agents → Customize navigation / Projects | Live last-tab maps. Mini maps by default, Detailed maps for larger maps. Nested sub-agents by default, Inbox with Sub-agent badges. Save both defaults. Projects opens the checkout explorer, not a rail. Preserve filters, task identity, counts and work board columns. | A02 A08 B03 | A02 A09 A13 A15 W10 R08 P10 |
 | A05 | 2 | Archive and clean up | Task menu → Put away | Show what keeps running and what would be lost. Archive is reversible. Stop, delete and purge require separate choices. | B09 G03 | W06 T10 |
 | A06 | 1 | Search and return | Agents / Search / Back | Preview an exact split without marking it read. Jump unfolds the owning machine and focuses the source tab and pane. Back restores the draft; missing targets show retained evidence. | A08 | A09 P12 |
@@ -58,7 +58,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
-| D01 | 3 | Checkout strategy | New space → Workspace | Choose shared, worktree or copy; preview base, dirty files and barrier. Suppress repeated create while provisioning. | A03 | W01 |
+| D01 | 3 | Checkout strategy | Space → Projects → Workspace | Choose shared, worktree or copy; preview base, dirty files and barrier. Suppress repeated create while provisioning. | A03 | W01 |
 | D02 | 3 | Multi-root tasks | Project → Roots | Select repositories and per-root policy. Show partial completion and recovery for each, not one green summary. | D01 | W02 |
 | D03 | 3 | Setup and cleanup | Project → Recipes | Diff trusted local vs suggested setup, preview costs and hooks. Retry only failed steps; keep commits and history independent. | D01 | W01 W06 |
 | D04 | 3 | Files and editor | Workspace header → Files | Open a resizable tree beside the tab. Follow or pin a checkout. Preview, keep, quick open, edit and reveal externally. On competing save show both versions and preserve the unsaved buffer. Require a verified remote editor route for a remote folder. | D01 | W02 W03 R12 W11 W12 |
@@ -118,7 +118,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K03 | 1 | Explain an action | Context menu → Explain | Inspect effective target, event, limits and operation without exposing a grant; show the applicable undo boundary. | F01 | P01 R01 |
 | K04 | 1 | Setup fingerprint | Settings → Compare setups | Compare portable intent independently of local readiness. Bind a missing slot without changing the shared layout. | G04 | R08 R09 |
 | K05 | 2 | Exact bookmarks | Search → Import map | Preview stable route IDs; focus existing without starting. If the pinned target is missing, request a local rebind. | A02 C11 | A08 R08 |
-| K06 | 3 | Bay bridge | New space → Bay / Changes → Apply / Recovery | Pick mode and barrier separately. Preview direction and generation; reject stale plans and isolation downgrades. Keep detached jobs. Checkpoint before stopping after verified-empty grace. Distributed ownership waits for E03. | D01 D08 | W07 W08 T13 |
+| K06 | 3 | Bay bridge | Terminal → Bay / Changes → Apply / Recovery | Pick mode and barrier separately. Preview direction and generation; reject stale plans and isolation downgrades. Keep detached jobs. Checkpoint before stopping after verified-empty grace. Distributed ownership waits for E03. | D01 D08 | W07 W08 T13 |
 | K07 | 2 | Gents bridge | Work → Native request | Link agent session and decision issuer. Reconcile external decisions before rendering actionable controls. | C04 C09 | A03 A08 |
 | K08 | 1 | Local document catalog | Settings → Data health | Show saved state versus live keeper. If catalog is unavailable, typing and stopping survive; privileged mutations wait. | G01 | T07 T08 |
 | K09 | 5 | Selective replication | Machines → Shared data | Choose authorized records, inspect receipt per peer, expose rejected updates separately. Never promote an offline replica by timestamp. | K08 E02 | P05 R10 |
