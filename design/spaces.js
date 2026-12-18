@@ -285,14 +285,17 @@
     }
     visit(p);
   }
-  function addSpace(name,host,starter,inBay) {
+  function addSpace(name, host, starter, bayName, remember) {
     const space = {name:esc(name),host,branch:'~',tabs:[]};
-    const first = fixture(starter.kind,space);
-    space.last = newTab(space,first[1],[first]);
-    if (inBay) space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Dev');
+    if (starter) {
+      const first = fixture(starter.kind,space);
+      space.last = newTab(space,first[1],[first]);
+      if (bayName) space.last.last.bay = space.lastBay = deskTabs.newBay(space,bayName);
+      if (remember) space.defaultRuntime = space.lastBay ?? null;
+    } else space.last = landing(space);
     host.spaces.push(space);
     visit(space.last.last);
-    if (starter.key === 'Changes') checkout.show('changes');
+    if (starter?.key === 'Changes') checkout.show('changes');
   }
   const current = () => inFocus ? focus.tab.last : active;
   function position(p) {
@@ -492,7 +495,7 @@
         $('emptyFocus').innerHTML = `<div>${icon('aim')}<h2>What needs your focus?</h2><p>Add agents from any machine. They start read-only. You decide when to take control.</p>${active.state && hostOf(active).online ? `<button data-add="${active.id}">Add ${active.name}</button>` : ''}<button data-pick-agent>Choose agents…</button></div>`;
       } else {
         const kept = key.space.tabs.length;
-        $('emptyFocus').innerHTML = `<div>${icon('tiles')}<h2>No open tabs</h2><p>${kept ? 'Your layouts are on the shelf.' : 'This space is empty.'} No shell was started.</p>${kept ? '<button data-reopen>Show parked tabs</button>' : ''}<button data-start-tab>＋ New tab</button></div>`;
+        $('emptyFocus').innerHTML = `<div>${icon('tiles')}<h2>No open tabs</h2><p>${kept ? 'Your parked tabs are still available. Recover a layout or start a new one.' : 'This space is empty. Start a terminal, agent or browser when you’re ready.'}</p>${kept ? '<button data-reopen>Show parked tabs</button>' : ''}<button data-start-tab>${icon('plus')}New tab <kbd>Alt T</kbd></button></div>`;
       }
     } else {
       engine.render(key,key.panes.map(p => surface(p,view)));
@@ -815,7 +818,7 @@
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
     if (kind === 'workspace') openTrail();
-    if (kind === 'new-space') flow.newSpace();
+    if (kind === 'new-space') flow.newSpace(choice);
     if (kind === 'crew') {
       openTrail();
       visit(trailAgent);

@@ -112,13 +112,20 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   function launch(side = 'tab', terminal = false, showBay = false) {
     const positions = {tab:'New tab',left:'Left',right:'Right',top:'Above',bottom:'Below'};
     const pane = current(), {space,checkout} = pane.tab;
-    let useBay = showBay || firstPane.saved().environment === 'Bay';
-    let selected = pane.bay || (space.lastBay?.checkout === checkout ? space.lastBay : null);
+    const profile = firstPane.saved().environment;
+    // Undefined follows the profile; null explicitly selects Host. A Bay is bound to its checkout.
+    const pinned = space.defaultRuntime;
+    const initialBay = showBay || (pinned === undefined ? profile === 'Bay' : !!pinned);
+    let useBay = initialBay, selected, policy = 'once';
     let creating = false, draft = '';
     function paint() {
-      const bays = terminal && useBay ? deskTabs.environments(checkout) : [];
-      if (bays.length) selected ||= bays[0];
-      const binding = side === 'tab' && !useBay ? space : checkout;
+      const binding = side === 'tab' ? space : checkout;
+      const bays = terminal && useBay ? deskTabs.environments(binding) : [];
+      if (bays.length && !bays.includes(selected)) {
+        selected = [pinned, pane.bay, space.lastBay].find(bay => bays.includes(bay)) || bays[0];
+      }
+      const canPin = binding === space;
+      const defaultLabel = pinned === undefined ? 'Profile · ' + profile : pinned ? 'Space · Bay · ' + esc(pinned.name) : 'Space · Host';
       const target = side === 'tab' ? 'New tab' : `${positions[side]} of ${esc(pane.name)}`;
       const disabled = !space.host.online;
       dialog(terminal ? 'Open in terminal' : 'Open a tool', `<div id="launchTools">
@@ -133,6 +140,15 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
             ${creating ? '<input id="bayName" maxlength="34" aria-label="New Bay name" placeholder="Name your Bay" autocomplete="off" autofocus>' : ''}
             <small id="runtimeHint">${creating ? 'Create a separate workspace' : selected.stopped ? 'Start this Bay from saved files' : 'Join this Bay with a separate session'}. Isolated from the host · No inherited credentials.</small></div>` :
             `<small class="hostHint">Run directly on ${space.host.name} · ${binding.name} / ${binding.branch}</small>`}
+          ${canPin ? `<div class="runtimePolicy">
+            <small>Default: ${defaultLabel}</small>
+            <div class="navSwitch" role="group" aria-label="Apply environment choice">
+              <button data-policy="once" aria-pressed="${policy === 'once'}">Just once</button>
+              <button data-policy="space" aria-pressed="${policy === 'space'}">Set for space</button>
+              ${pinned !== undefined ? `<button data-policy="profile" aria-pressed="${policy === 'profile'}">Follow profile</button>` : ''}
+            </div>
+            ${policy !== 'once' ? `<small>${policy === 'profile' ? 'Return to the ' + profile + ' profile default' : 'Remember this selection for future terminals here'} when you open a shell or agent.</small>` : ''}
+          </div>` : '<small class="hostHint">This tab kept its original checkout. Choose the environment for this split only.</small>'}
           <div class="launchChoices">${['Shell', ...harnessMarks.keys()].map(kind => `<button data-kind="${kind}" ${disabled ? 'disabled' : ''}>${mark({kind,state:kind !== 'Shell'})}${kind === 'Shell' ? 'Plain shell' : kind}</button>`).join('')}</div>` :
           `<div class="launchChoices">
           <button data-group="terminal">${icon('Terminal')}<span>Terminal<small>Shell or agent · Host or Bay</small></span>${icon('right')}</button>
@@ -152,9 +168,22 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       root.onclick = e => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.side) side = b.dataset.side;
+        if (b.dataset.side) {
+          side = b.dataset.side;
+          if (space !== checkout) policy = 'once';
+        } else if (b.dataset.policy) {
+          policy = b.dataset.policy;
+          if (policy === 'profile') {
+            useBay = profile === 'Bay';
+            creating = false;
+            selected = null;
+          }
+        }
         else if (b.dataset.group) terminal = b.dataset.group === 'terminal';
-        else if (b.dataset.runtime) useBay = b.dataset.runtime === 'bay';
+        else if (b.dataset.runtime) {
+          useBay = b.dataset.runtime === 'bay';
+          if (policy === 'profile') policy = 'once';
+        }
         else if ('newBay' in b.dataset) creating = true;
         else if ('runtimeId' in b.dataset) {
           selected = bays[b.dataset.runtimeId];
@@ -164,7 +193,11 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
           $('modal').close();
           if (b.id === 'openTrail') return openTrail();
           if (b.id === 'openHandbook') return openBook();
-          const runtime = terminal && useBay ? (creating ? deskTabs.newBay(checkout,draft.trim()) : selected) : null;
+          const runtime = terminal && useBay ? (creating ? deskTabs.newBay(binding,draft.trim()) : selected) : null;
+          if (terminal && canPin) {
+            if (policy === 'space') space.defaultRuntime = runtime;
+            if (policy === 'profile') delete space.defaultRuntime;
+          }
           return create(b.dataset.kind,side,{runtime});
         }
         paint();
@@ -172,13 +205,14 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     }
     paint();
   }
-  function newSpace() {
+  function newSpace(variant) {
     const activeHost = current()?.tab.space.host;
     let host = machineBook.next(activeHost);
     if (host && machineBook.blocked(host)) host = null;
     const { starter, environment } = firstPane.saved();
     const terminal = starter.kind !== 'Browser' && starter.key !== 'Changes';
-    const inBay = terminal && environment === 'Bay';
+    const compare = variant === 'choose' || variant === 'preview';
+    let editable = variant !== 'preview', inBay = environment === 'Bay';
     const choices = hosts.map((machine,i) => {
       const reason = machineBook.blocked(machine);
       return `<button type="button" data-destination="${i}" ${reason ? 'disabled' : ''}>
@@ -186,24 +220,62 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
         <small>${reason || (machine.local ? 'Local' : 'Remote')} · ${machine.spaces.length} ${machine.spaces.length === 1 ? 'space' : 'spaces'}</small></button>`;
     });
     dialog('New space', `<form id="spaceForm">
+      ${compare ? `<div class="navSwitch creationStudy" role="group" aria-label="Compare creation designs">
+        <button type="button" data-creation="choose">A · Choose here</button>
+        <button type="button" data-creation="preview">B · Preview only</button>
+      </div>` : ''}
       <label for="spaceName">Space name</label>
       <input id="spaceName" maxlength="42" required autofocus autocomplete="off" placeholder="Release review" aria-describedby="spaceHint">
       <span id="destinationLabel">Machine</span>
       <div role="group" aria-labelledby="destinationLabel" id="spaceMachines">${choices.join('')}</div>
-      <div class="spaceArrival">${icon(starter.glyph)}<div><strong>${starter.label}</strong><small id="spaceHint" role="status"></small></div>
-        ${terminal ? `<span class="startTarget">${icon(inBay ? 'cube' : 'screen')}${inBay ? 'Bay · New Dev' : 'Host'}</span>` : ''}</div>
+      <div class="arrivalHeading"><span>First pane</span><button type="button" id="startEmpty" aria-pressed="${variant === 'empty'}"><i></i>Start empty</button></div>
+      <div class="spaceArrival"><span id="arrivalMark">${icon(starter.glyph)}</span><div><strong id="arrivalName">${starter.label}</strong><small id="spaceHint" role="status"></small></div>
+        <span class="startTarget" id="arrivalTarget" hidden></span></div>
+      ${terminal ? `<details id="startEnvironment" ${variant === 'choose' ? 'open' : ''}>
+        <summary>Environment<span class="startTarget" id="launchTarget"></span></summary>
+        <div class="startOptions">
+          <div class="navSwitch" role="group" aria-label="First pane environment">
+            <button type="button" data-first="Host">${icon('screen')}Host</button>
+            <button type="button" data-first="Bay">${icon('cube')}Bay</button>
+          </div>
+          <label id="startBayField">New Bay name<input id="startBay" maxlength="34" autocomplete="off" value="Dev"></label>
+          <small id="environmentHint"></small>
+          <button type="button" id="rememberTarget" aria-pressed="false"><i></i>Use for future terminals in this space</button>
+        </div>
+      </details>` : ''}
       <div class="spaceActions"><small>Study only · No files copied</small><button type="button" data-close>Cancel</button><button id="createSpace" class="primary">${icon('plus')}Create space</button></div>
     </form>`, 'spaces');
     const input = $('spaceName'), submit = $('createSpace'), hint = $('spaceHint');
+    const emptyButton = $('startEmpty'), details = $('startEnvironment');
+    const empty = () => emptyButton.getAttribute('aria-pressed') === 'true';
+    const bayName = () => $('startBay')?.value.trim() || '';
+    if (variant === 'empty') input.value = 'Scratchpad';
+    function showStarter() {
+      $('arrivalName').textContent = empty() ? 'Empty space' : starter.label;
+      $('arrivalMark').innerHTML = icon(empty() ? 'panel' : starter.glyph);
+    }
     function preview() {
+      const start = !empty() && terminal;
+      const bay = start && (editable ? inBay : environment === 'Bay');
+      for (const b of $('spaceForm').querySelectorAll('[data-creation]')) b.setAttribute('aria-pressed', (b.dataset.creation === 'choose') === editable);
+      $('arrivalTarget').hidden = !start || editable;
+      if (details) {
+        details.hidden = !start || !editable;
+        $('startBayField').hidden = !bay;
+        $('startBay').disabled = !bay || !editable;
+        $('arrivalTarget').innerHTML = bay ? icon('cube') + 'Bay · Dev' : icon('screen') + 'Host';
+        $('launchTarget').innerHTML = bay ? icon('cube') + 'Bay · ' + esc(bayName() || 'Name required') : icon('screen') + 'Host';
+        $('environmentHint').textContent = bay ? 'Start an isolated Bay for this space. No host credentials are copied.' : 'Run directly on the selected machine.';
+        for (const b of details.querySelectorAll('[data-first]')) b.setAttribute('aria-pressed', (b.dataset.first === 'Bay') === inBay);
+      }
       for (const b of $('spaceMachines').children) b.setAttribute('aria-pressed', hosts[b.dataset.destination] === host);
       const name = input.value.trim();
       const key = esc(name).toLowerCase();
       const duplicate = host?.spaces.some(s => s.name.toLowerCase() === key);
       const unavailable = !host || machineBook.blocked(host);
       const reason = unavailable ? hosts.some(m => !machineBook.blocked(m)) ? 'Choose an available machine.' : 'No eligible machines. Reconnect or enable Local environment in Machines.' :
-        duplicate ? `That name is already in use on ${host.name}.` : '';
-      hint.textContent = reason || `${host.name} / Home · No project`;
+        duplicate ? `That name is already in use on ${host.name}.` : bay && editable && !bayName() ? 'Enter a name for the new Bay.' : '';
+      hint.textContent = reason || (empty() ? `${host.name} · No tab, shell or Bay starts` : `${host.name} / Home · No project`);
       hint.classList.toggle('unavailable', !!reason);
       submit.disabled = !!reason || !name;
       return !submit.disabled;
@@ -214,17 +286,33 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       host = hosts[choice.dataset.destination];
       preview();
     };
-    input.oninput = preview;
+    $('spaceForm').oninput = preview;
+    $('spaceForm').onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b === emptyButton || b.id === 'rememberTarget') {
+        b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+        if (b === emptyButton) showStarter();
+      } else if (b.dataset.creation) {
+        editable = b.dataset.creation === 'choose';
+        if (details) details.open = editable;
+      } else if (b.dataset.first) inBay = b.dataset.first === 'Bay';
+      else return;
+      preview();
+    };
+    if (empty()) showStarter();
     preview();
     $('spaceForm').onsubmit = e => {
       e.preventDefault();
       if (!preview()) return;
       $('modal').close();
       machineBook.clearTarget();
-      addSpace(input.value.trim(),host,starter,inBay);
+      const bay = terminal && (editable ? inBay : environment === 'Bay');
+      const remember = terminal && editable && $('rememberTarget').getAttribute('aria-pressed') === 'true';
+      addSpace(input.value.trim(), host, empty() ? null : starter, bay ? (editable ? bayName() : 'Dev') : null, remember);
     };
   }
-  $('newSpace').onclick = newSpace;
+  $('newSpace').onclick = () => newSpace();
   $('newTool').onclick = () => launch();
   $('splitTool').onclick = () => launch('right');
   $('customize').onclick = () => customize();
