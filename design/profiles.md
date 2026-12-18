@@ -15,7 +15,7 @@ By default **Alt+Shift+Left / Right / Up / Down** and **Alt+Shift+W** open the p
 ### Optional agent handoff
 
 1. Choose **Migrate with an agent**. Use your existing ChatGPT or Claude account outside the study. For [Codex](https://developers.openai.com/codex/auth) or [Claude Code](https://code.claude.com/docs/en/authentication), follow the official CLI sign-in instructions in your own terminal. A browser login alone doesn’t authenticate a CLI. Already have another provider? Pick an agent you’ve signed in to yourself. Check plan access and usage limits there.
-2. Choose an agent, source and any of **Shortcuts**, **Appearance** **First pane** and **Navigation**. Read or copy the migration request. It contains supported values and the selected format, not your source text. Paste it into the chosen app and separately supply only the sanitized lines you want to share. That app’s privacy and billing terms apply. Never paste credentials, keys or sign-in codes here.
+2. Choose an agent, source and any of **Shortcuts**, **Appearance**, **First pane & environment** and **Navigation**. Read or copy the migration request. It contains supported values and the selected format, not your source text. Paste it into the chosen app and separately supply only the sanitized lines you want to share. That app’s privacy and billing terms apply. Never paste credentials, keys or sign-in codes here.
 3. Paste the plain TOML reply back into Gentrix. It must start with `schema = 1` and contain only requested sections. Review it like an untrusted file. Neither pasting nor reviewing applies changes. The study doesn’t authenticate, inspect your machine, send files or run an agent.
 
 Design references: [Herdr desktop’s copyable migration prompt](https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/frame/welcome/main.js) and [TUI prefix guidance](https://herdr.dev/tui/docs/quick-start/), [Rex’s optional migration and key recap](https://www.superlogical.com/rex/changelog#mac-0.1.0-preview.21), [T3 Code’s skippable provider setup](https://t3.codes/docs/welcome-page) and [Orca’s choice of agent or blank terminal](https://orca.dev/docs/first-session). These are onboarding references, not claims of compatible authentication or session migration.
@@ -29,6 +29,7 @@ schema = 1
 
 [workspace]
 startup = "Plain shell"
+environment = "Host"
 
 [navigation]
 tabs = "mini_maps"
@@ -41,9 +42,10 @@ theme = "Source"
 background = "Matrix"
 ```
 
-- **Appearance** and **First pane** are separate, initially unchecked options. Review changes before selecting them. For settings only, clear the shortcut selection; even in Replace mode this leaves custom keys alone. Invalid settings are unavailable, not silently substituted. Other sections, including layouts and routes, don’t take effect.
+- **Appearance**, **First pane** and **Terminal environment** are separate, initially unchecked options. Review changes before selecting them. For settings only, clear the shortcut selection; even in Replace mode this leaves custom keys alone. Invalid settings are unavailable, not silently substituted. Other sections, including layouts and routes, don’t take effect.
 - Appearance replaces the current look immediately. Missing fields take study defaults. `Source` and `Matrix` are the default theme and background. A fresh export shows `design`, `theme`, `motion`, `finish`, `density`, `leading`, `mark`, `background`, `intensity`, `speed` and `[appearance.custom]` with `base`, `panel`, `accent`, `secondary` hex colors. Use the exact names from an export.
 - `[workspace]` → `startup` selects **First pane** for [New space](spaces.html#new-space) and the next Studio launch. Use `"Plain shell"` (default), `"Browser"`, `"Work"` (Gents), `"Changes"` or a harness such as `"agent:OMP"`. Switching does not replace open tabs or drafts. When updating older files change `"Terminal"` to `"Plain shell"` and `"Preview"` to `"Browser"`. This is a view, not a startup command.
+- `[workspace]` → `environment` is `"Host"` out of the box. Choose `"Bay"` to preselect an isolated terminal for new shells and agents. Review **Terminal environment** separately on import, or change it in [Workspace](studio.html#/appearance/Workspace). New space previews the choice; a new Bay starts as Dev in that space. Browser and Changes do not start a Bay. For a single tab or split choose Terminal → Host or Bay; this does not rewrite the default. An agent already running in Bay keeps its execution boundary when launching children.
 - **Navigation** controls [Spaces + Agents](spaces.html). Set `tabs` to `"mini_maps"` (Mini maps, the default) or `"detailed_maps"` (Detailed maps). Set `agents` to `"nested_sub_agents"` (Nested sub-agents, the default) or `"inbox"` (Inbox). The two controls in the Agents header switch only the current view. Open Projects on demand.
 - [Customize navigation](spaces.html#settings) previews the choices. **Profile · gentrix.toml → Open file** stages only navigation from a schema 1 study profile. Missing keys keep their prior values. Unknown view names or invalid types block that section. Browser preferences upgrade automatically; for older files, use the names above or download a fresh copy.
 - **Try now** applies until reload. **Save defaults** remembers both views and recovery timers locally. **Use built-ins** stages Mini maps, Nested sub-agents and both 10-minute timers. **Download gentrix.toml** writes a new navigation-only file; copy the keys you want into an existing `[navigation]` table instead of defining it twice. Full profiles use Import shortcuts → Gentrix → Review profile → Navigation. Use the same local server and browser for shared defaults between the studies.

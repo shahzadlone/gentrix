@@ -1,31 +1,10 @@
 :root {
-  color-scheme: dark light;
-  --base: #0b0b0b;
-  --panel: #141414;
-  --raised: #1e201f;
-  --line: #363a37;
-  --ink: #f3f6f4;
-  --text: #c8cfca;
-  --muted: #a1afa6;
-  --green: #39e265;
-  --wash: #112c1b;
+  --green: var(--accent);
+  --muted: var(--sub);
   --mono: 'SFMono-Regular', 'Adwaita Mono', 'Cascadia Code', Consolas, monospace;
   font: 1rem/1.62 'Adwaita Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   background: var(--base);
   color: var(--text);
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --base: #f9fbf9;
-    --panel: #fff;
-    --raised: #edf2ed;
-    --line: #ccd6ce;
-    --ink: #131e17;
-    --text: #33463a;
-    --muted: #526357;
-    --green: #00672f;
-    --wash: #e0f4e4;
-  }
 }
 * { box-sizing: border-box; }
 body { width: min(78rem, 93%); margin: auto; overflow-wrap: anywhere; }
@@ -88,8 +67,8 @@ h3::before { content: counter(step) '.'; font: .9rem var(--mono); margin-right: 
 dl { margin-top: 1.65rem; }
 dl > div { border-top: 1px solid var(--line); padding: .85rem 0; display: grid; grid-template-columns: 10.5rem 1fr; gap: 1rem; }
 details { background: var(--panel); padding: 0 1rem; border: 1px solid var(--line); border-radius: .5rem; }
-summary { padding: .8rem 0; cursor: pointer; }
-summary::marker { color: var(--green); }
+summary { display: flex; gap: 1rem; align-items: center; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--raised); }
+summary:hover, details[open] summary { color: var(--green); border-color: var(--selected-edge); background: var(--wash); }
 details p { margin-bottom: 1rem; }
 pre { padding: .8rem; white-space: pre-wrap; background: var(--raised); border-radius: .4rem; }
 footer { border-top: 1px solid var(--line); }

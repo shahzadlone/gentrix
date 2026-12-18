@@ -16,12 +16,13 @@ const workspaceSettings = (() => {
     status: ['branch', 'Status bar', 'Show the branch, workspace and machine below your panes.'],
     toolbar: ['tune', 'Design toolbar', 'Keep palettes, logos and example views one click away.'],
   };
-  const defaults = { layout: 'Focus', startup: choices[0].key, sidebar: false, labels: true, status: true, toolbar: false };
+  const defaults = { layout: 'Focus', startup: choices[0].key, environment: 'Host', sidebar: false, labels: true, status: true, toolbar: false };
   let config = { ...defaults, pins: [] }, previous, saved = true;
   try {
     const stored = inPresentation ? null : JSON.parse(localStorage.getItem(storageKey));
     if (Object.hasOwn(layouts, stored?.layout)) config.layout = stored.layout;
     config.startup = firstPane.stored(stored?.startup).key;
+    if (stored?.environment === 'Bay') config.environment = 'Bay';
     if (Array.isArray(stored?.pins)) config.pins = stored.pins;
     for (const key of Object.keys(switches)) if (typeof stored?.[key] === 'boolean') config[key] = stored[key];
   } catch { saved = false; }
@@ -36,6 +37,14 @@ const workspaceSettings = (() => {
   }
   function installStartup(value) {
     config.startup = validateStartup(value);
+    save();
+  }
+  function validateEnvironment(value) {
+    if (value !== 'Host' && value !== 'Bay') throw Error('Use "Host" or "Bay" for workspace.environment.');
+    return value;
+  }
+  function installEnvironment(value) {
+    config.environment = validateEnvironment(value);
     save();
   }
   function startContent() {
@@ -96,12 +105,19 @@ const workspaceSettings = (() => {
       <div class="row manual-tools">${button('split', icon('Pair') + 'Split current pane', 'btn row')}${button('bindings', icon('tune') + 'Import shortcuts', 'btn row')}</div>
       <a class="btn row" href="spaces.html#settings" target="_blank" rel="noopener">${icon('layers')} Navigation · preview tabs and agents ↗</a>
       <details id="startupChoices">${startContent()}</details>
+      <div class="launch-environment"><strong>Terminal environment</strong>
+        <div class="start-grid" role="group" aria-label="Default terminal environment">
+          <button class="row" data-environment="Host">${icon('screen')}Host</button>
+          <button class="row" data-environment="Bay">${icon('cube')}Bay</button>
+        </div>
+        <small>For new shells and agents in Spaces. Browsers stay separate. Existing panes keep running where they are.</small>
+      </div>
       <h3>Optional starting layouts</h3>
-      <div class="layout-cards">${Object.keys(layouts).map((name) => `<button data-layout-choice="${name}">${icon(name)}${name}</button>`).join('')}</div>
-      <p id="layoutNote"></p>
+      <div class="layout-cards" role="group" aria-label="Starting layout">${Object.keys(layouts).map((name) => `<button data-layout-choice="${name}">${icon(name)}${name}</button>`).join('')}</div>
+      <p id="layoutNote" role="status"></p>
       <div class="setup-options">${Object.entries(switches).map(([key,[glyph,label,note]]) => `<button class="row" data-workspace="${key}">${icon(glyph)}<span>${label}<small>${note}</small></span><i></i></button>`).join('')}</div>
       <h3>Pin shortcuts</h3><p>Add one-click launchers below your tabs. Choose again to remove.</p>
-      <div class="pin-options">${taskTabs.shortcuts.map(([key,label,glyph]) => `<button data-pin="${key}" class="row">${icon(glyph)}${label}</button>`).join('')}</div>
+      <div class="pin-options" role="group" aria-label="Pin shortcuts">${taskTabs.shortcuts.map(([key,label,glyph]) => `<button data-pin="${key}" class="row">${icon(glyph)}${label}</button>`).join('')}</div>
       <p>Use + for more tools. All tabs searches across tasks. Nothing starts on your machine.</p>
       <button class="btn row" data-act="newTab">${icon('plus')} Open tab launcher</button>
     </div>`;
@@ -134,6 +150,7 @@ const workspaceSettings = (() => {
     if (!$('modal').open || (!$('workspaceSetup') && !$('effect'))) return;
     const state = { ...config, layout };
     for (const el of document.querySelectorAll('#workspaceSetup button')) {
+      if (el.dataset.environment) el.setAttribute('aria-pressed', state.environment === el.dataset.environment);
       if (el.dataset.pin) el.setAttribute('aria-pressed', state.pins.includes(el.dataset.pin));
       if (el.dataset.workspace) el.setAttribute('aria-pressed', state[el.dataset.workspace]);
       if (el.dataset.layoutChoice) el.setAttribute('aria-pressed', state.layout === el.dataset.layoutChoice);
@@ -141,8 +158,12 @@ const workspaceSettings = (() => {
     preview(state);
   }
   document.addEventListener('click', (event) => {
-    const control = event.target.closest('[data-workspace],[data-layout-choice],[data-pin],[data-start]');
+    const control = event.target.closest('[data-workspace],[data-layout-choice],[data-pin],[data-start],[data-environment]');
     if (!control) return;
+    if (control.dataset.environment) {
+      installEnvironment(control.dataset.environment);
+      return refresh();
+    }
     if (control.dataset.start) {
       installStartup(control.dataset.start);
       const choices = $('startupChoices');
@@ -163,5 +184,6 @@ const workspaceSettings = (() => {
     save();
     refresh();
   });
-  return { content, refresh, begin, revert, reset, toggle, startup, validateStartup, installStartup, layout: () => config.layout, saved: () => saved };
+  return { content, refresh, begin, revert, reset, toggle, startup, validateStartup, installStartup,
+    environment: () => config.environment, validateEnvironment, installEnvironment, layout: () => config.layout, saved: () => saved };
 })();

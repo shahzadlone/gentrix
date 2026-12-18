@@ -20,9 +20,10 @@
   padding-top: 13px;
 }
 #kb .kb-heading strong {
-  font-size: 14px;
+  font-size: 15px;
   color: var(--accent);
 }
+#kbStep:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
 #kb .kb-heading a {
   display: inline-flex;
   align-items: center;
@@ -99,7 +100,7 @@
   width: auto;
   max-width: 100%;
   min-width: 145px;
-  padding: 6px 24px 6px 9px;
+  padding-block: 8px;
   font-weight: 550;
   background-color: var(--top);
 }
@@ -112,10 +113,13 @@
 #kb .kb-file input {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   cursor: pointer;
 }
-#kb .kb-file:is(:hover, :focus-within) { outline: 1px solid var(--accent); }
+#kb .kb-file:hover { border-color: var(--accent); }
+#kb .kb-file:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 #kb small, #kbPath, #kbDiff {
   color: var(--sub);
   font-size: 12px;
@@ -133,7 +137,6 @@
   margin-top: -5px;
 }
 #kb textarea[hidden], #kbError:empty { display: none; }
-#kb textarea:focus { outline: 1px solid var(--accent); }
 #kbError { color: var(--red); overflow-wrap: anywhere; }
 #kb .kb-saved {
   display: grid;
@@ -162,13 +165,6 @@
 #kb .kb-rule:last-child { border-bottom: 0; }
 #kb .kb-rule:focus-within { background: var(--wash); }
 #kb .kb-rule.kb-previewing { box-shadow: inset 2px 0 var(--accent); }
-#kb input[type=checkbox] {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
 #kb .kb-rule code {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -176,8 +172,8 @@
   overflow: auto;
   color: var(--ink);
 }
-#kb .kb-rule :is(input[type=text], select) { padding: 6px 8px; font-size: 12px; }
-#kb .kb-rule small { grid-column: 2 / -1; color: var(--green); }
+#kb .kb-rule :is(input[type=text], select) { padding-block: 7px; padding-inline-start: 8px; font-size: 12px; }
+#kb .kb-rule small { grid-column: 2 / -1; color: var(--accent); }
 #kb .kb-skip :is(code, small) { color: var(--sub); }
 #kb .kb-warn small { color: var(--amber); }
 #kbSummary { font-size: 12px; font-weight: 550; }
@@ -257,7 +253,7 @@
   padding: 7px 12px;
   background: var(--panel);
   color: var(--accent);
-  box-shadow: 0 5px 22px #0004;
+  box-shadow: 0 5px 22px var(--shadow);
   font: 12px/1.5 var(--mono);
   pointer-events: none;
   width: max-content;

@@ -29,7 +29,7 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
         ${last.tab.empty ? icon('folder') : map(last)}<strong>${space.name}</strong><small class="rail-branch">${space.branch}</small><span class="rail-tabs">${open}${parked ? ` +${parked}` : ''}</span></button>`;
     }).join('');
     return `<div class="rail-host${current ? ' rail-trail' : ''}">
-      <button data-host="${index}" aria-expanded="${!host.folded}">${icon('arrow')}${host.name}
+      <button data-host="${index}" aria-expanded="${!host.folded}">${icon('arrow')}<strong>${host.name}</strong>
         <small class="rail-connection" data-online="${host.online}">${status}</small></button>
       <div class="rail-branches">${rows}</div></div>`;
   }
@@ -76,7 +76,7 @@ function createRail({ hosts, workers, icon, mark, flag, waiting, source, hostOf,
       const requests = children.filter(p=>urgent.has(p));
       const showParent = !view.needsOnly || waiting(parent);
       if (view.needsOnly && !requests.length) return showParent ? row(parent) : '';
-      const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}${parent.kind} · ${parent.name}</div>`;
+      const head = showParent ? row(parent) : `<div class="rail-origin">${mark(parent)}<span>${parent.kind} · ${parent.name}</span></div>`;
       const count = children.length;
       const other = count - requests.length;
       const saved = folds?.get(parent.id);

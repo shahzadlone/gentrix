@@ -123,6 +123,7 @@ preset = "daily-1"
 
 [workspace]
 startup = "Plain shell"
+environment = "Host"
 
 [navigation]
 tabs = "mini_maps"
@@ -440,7 +441,7 @@ background = "Matrix"
     const table = (name, values) => '[' + name + ']\n' + Object.entries(values).map(([k, v]) => `${k} = ${encode(v)}`).join('\n');
     const { custom, ...look } = appearance.profile();
     const layout = paneWorkspace.profile();
-    return ['schema = 1\npreset = "daily-1"', table('workspace', { startup: workspaceSettings.startup() }),
+    return ['schema = 1\npreset = "daily-1"', table('workspace', { startup: workspaceSettings.startup(), environment: workspaceSettings.environment() }),
       table('navigation', navigationSettings.read()), table('appearance', look), custom && table('appearance.custom', custom),
       layout && table('layout.current', layout), '[bindings]\n' + active.map(pair => entry(...pair)).join('\n')].filter(Boolean).join('\n\n') + '\n';
   }
@@ -581,7 +582,7 @@ background = "Matrix"
         settings = profileSettings(doc);
       }
     } else jsonRows(text, kind, add);
-    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, navigation, appearance or startup settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
+    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, navigation, appearance or workspace settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
     if (rows.some(r => r.action && r.action !== 'remove' && r.key.startsWith('leader ')) && !rows.some(r => r.action === 'leader')) {
       if (rows.length >= 512) throw Error(budgetError);
       rows.unshift({ raw: 'Default prefix · change if needed', key: 'ctrl+b', action: 'leader', checked: true });
@@ -640,6 +641,14 @@ background = "Matrix"
         apply: () => navigationSettings.save(doc.navigation),
       };
     });
+    if (doc.environment !== undefined) section('kbEnvironment', 'Terminal environment', () => {
+      const next = workspaceSettings.validateEnvironment(doc.environment);
+      return {
+        summary: `${workspaceSettings.environment()} → ${next}`,
+        detail: 'For new terminals and agents in Spaces. Existing sessions do not move.',
+        apply: () => workspaceSettings.installEnvironment(next),
+      };
+    });
     if (doc.startup !== undefined) section('kbStartup', 'First pane', () => {
       const next = workspaceSettings.validateStartup(doc.startup);
       return {
@@ -662,9 +671,10 @@ background = "Matrix"
   const file = id => `<label class="btn kb-file">Open file<input type="file" id="${id}"></label>`;
   const status = '<p id="kbError" role="alert"></p>';
   function page(title, html) {
-    modal('Keyboard shortcuts', `<section id="kb"><div class="kb-heading"><strong>${title}</strong><small>Local only · no commands run</small>
+    modal('Keyboard shortcuts', `<section id="kb" aria-labelledby="kbStep"><div class="kb-heading"><strong id="kbStep" tabindex="-1">${title}</strong><small>Local only · no commands run</small>
       <a href="handbook.html#shortcuts" target="_blank" rel="noopener">Shortcut guide ${icon('arrow')}</a></div>${html}</section>`);
     $('modal').scrollTop = 0;
+    $('kbStep').focus({preventScroll:true});
   }
   function onFile(id, target, next) {
     const picker = $(id);
@@ -973,7 +983,7 @@ background = "Matrix"
     function update() {
       const merge = select.value === 'update';
       base.hidden = !merge;
-      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, first pane and the current split, if any. No pasted config or local approvals.';
+      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, first pane, terminal environment and the current split, if any. No pasted config or local approvals.';
       $('kbError').textContent = ''; $('kbDiff').textContent = ''; text = '';
       try {
         if (merge) {

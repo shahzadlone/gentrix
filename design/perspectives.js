@@ -96,7 +96,7 @@ const perspectives = (() => {
   }
   function menu(customOnly = false) {
     const choices = Object.entries(views).map(([id, [name, glyph, desc]]) =>
-      `<button class="choice" data-mode="${id}">${icon(glyph)}<span>${name}<small>${desc}</small></span><span class="end">${icon(state.view === id ? 'check' : 'right')}</span></button>`).join('');
+      `<button class="choice" data-mode="${id}" aria-pressed="${state.view === id}">${icon(glyph)}<span>${name}<small>${desc}</small></span><span class="end">${icon(state.view === id ? 'check' : 'right')}</span></button>`).join('');
     modal(customOnly ? 'Tune E · Custom' : 'Sidebar view', `<div id="navOptions">
       ${customOnly ? '' : choices}
       <form id="mixNav" ${!customOnly && state.view !== 'custom' ? 'hidden' : ''}>

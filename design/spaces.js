@@ -285,10 +285,11 @@
     }
     visit(p);
   }
-  function addSpace(name,host,starter) {
+  function addSpace(name,host,starter,inBay) {
     const space = {name:esc(name),host,branch:'~',tabs:[]};
     const first = fixture(starter.kind,space);
     space.last = newTab(space,first[1],[first]);
+    if (inBay) space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Dev');
     host.spaces.push(space);
     visit(space.last.last);
     if (starter.key === 'Changes') checkout.show('changes');
@@ -662,12 +663,12 @@
     host.spaces.unshift(space);
     const intro = mixed
       ? 'This shell and OMP share the Aurora Bay.\nThe browser is a local view, not a third guest session.\n\nChange the trail in the browser. Park Pulse using its tray icon,\nthen recover the tab to return to the same page.'
-      : 'One terminal in this sample Bay.\nPark the tab to start recovery. Add another terminal to share the Bay.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.';
+      : 'One terminal in this sample Bay.\nPark the tab to start recovery. Choose Terminal → Bay → Aurora to share it.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.';
     space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\n'+intro]]);
     space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Aurora');
     visit(space.last.last);
     if (mixed) {
-      create('OMP','right');
+      create('OMP','right',{runtime:space.lastBay});
       create('Browser','bottom');
       visit(space.last.panes[1],false);
     }

@@ -15,7 +15,7 @@ const appearance = (() => {
   const markFile = name => name === 'Weave' ? 'marks/weave.svg' : name.toLowerCase() + '.svg';
   const allowed = [Object.keys(directions), [...Object.keys(palettes), 'Custom'], motions, ['Outline', 'Glass', 'Flush'],
     ['Roomy', 'Compact'], ['Work', 'Shell'], ['Weave', 'None', 'Relay', 'Prompt', 'Trace', 'Pixel']];
-  const storageKey = 'gentrix.appearance.1';
+  const storageKey = deskTheme.storage;
   const scenes = Object.keys(ambience.styles);
   const colorKeys = ['base', 'panel', 'accent', 'secondary'];
   const colorsOf = ({ base, panel, accent, secondary }) => ({ base, panel, accent, secondary });
@@ -97,7 +97,7 @@ const appearance = (() => {
   function refresh() {
     const p = palette();
     root.dataset.look = direction;
-    root.dataset.palette = tone;
+    deskTheme.setPalette(tone, p);
     root.dataset.finish = finish;
     root.dataset.density = density;
     root.dataset.leading = leading;
@@ -113,12 +113,7 @@ const appearance = (() => {
     const favicon = document.querySelector('link[rel="icon"]');
     const href = asset || 'data:,';
     if (favicon.getAttribute('href') !== href) favicon.href = href;
-    const light = tone === 'Custom' ? luminance(p.panel) > .179 : p.light;
-    root.dataset.shade = light ? 'light' : 'dark';
     root.dataset.motion = motion() ? movement : 'Still';
-    for (const key of colorKeys) root.style.setProperty('--' + key, p[key]);
-    if (tone === 'Custom') root.style.setProperty('--on-accent', luminance(p.accent) > .179 ? '#000000' : '#ffffff');
-    else root.style.removeProperty('--on-accent');
     byId('tone').textContent = label(tone);
     refreshScene();
     const selected = state();
@@ -243,7 +238,7 @@ const appearance = (() => {
       `<img class="mark" alt="" src="${markFile(name)}">`;
     const controls = allowed[index].map((name) =>
       `<button data-pick="${name}" data-index="${index}">${index === 6 ? study(name) : ''}${name}</button>`).join('');
-    return `<h3>${label}</h3><div class="row options">${controls}</div>${detail ? `<p>${detail}</p>` : ''}`;
+    return `<h3>${label}</h3><div class="row options" role="group" aria-label="${label}">${controls}</div>${detail ? `<p>${detail}</p>` : ''}`;
   }
   function print(name, wide = false) {
     return ambience.styles[name].create ?
@@ -324,10 +319,10 @@ const appearance = (() => {
         <span class="row"><i></i>${p.label}<span class="end">${icon('check')}</span></span></button>`).join('');
     return `<div id="colors">${colorKeys.map((key) => `<span>
         <label>${key}<input type="color" data-color="${key}"></label>
-        <input type="text" data-color="${key}" aria-label="${key} hex" spellcheck="false" autocomplete="off" maxlength="7">
+        <input type="text" data-color="${key}" aria-label="${key} hex" aria-describedby="colorTip" spellcheck="false" autocomplete="off" maxlength="7">
       </span>`).join('')}</div>
-      <p class="color-tip" id="colorTip"></p>
-      <div class="row filter-bar">${['All','Dark','Light','Vim'].map((s) => `<button data-scope="${s}" aria-pressed="${filter === s}">${s}</button>`).join('')}
+      <p class="color-tip" id="colorTip" role="status"></p>
+      <div class="row filter-bar" role="group" aria-label="Theme filters">${['All','Dark','Light','Vim'].map((s) => `<button data-scope="${s}" aria-pressed="${filter === s}">${s}</button>`).join('')}
         <button class="end" data-paint="Custom">Custom</button></div>
       <p class="color-tip">Hover or focus to preview. Select to apply.</p>
       <div class="paint-grid">${tiles}</div><div class="metrics"><p id="colorNote"></p>
@@ -391,7 +386,7 @@ const appearance = (() => {
        <h3>Typography</h3><div class="type-sample">Work, uninterrupted.</div><p>Funnel Display · Brand and titles</p>
        <strong>Review changes in studio</strong><p>Inter · Controls and labels</p><code>${promptSign} git diff --stat</code><p>CommitMono · Terminal and code</p>
        <a class="accent row" href="https://david-1.brand-kit-4zt.pages.dev/" target="_blank" rel="noopener noreferrer">Source brand kit ${icon('arrow')}</a>`;
-    byId('looks').innerHTML = `<div class="row tabs"><div class="row options">${tabs.map((tab) => `<button data-tab="${tab}" aria-pressed="${tab === page}">${tab}</button>`).join('')}</div>${help}</div>
+    byId('looks').innerHTML = `<div class="row tabs"><div class="row options" role="group" aria-label="Customize section">${tabs.map((tab) => `<button data-tab="${tab}" aria-pressed="${tab === page}">${tab}</button>`).join('')}</div>${help}</div>
       ${['Workspace', 'Panels'].includes(page) ? '<div id="setupPreview" aria-label="Live desktop preview"></div>' : page === 'Themes' ? toneDemo() : ''}
       <div class="gallery-body">${content}</div>
       <div class="row gallery-foot"><small id="saveState"></small><a class="accent" target="_blank" rel="noopener" href="handbook.html#${page === 'Workspace' ? 'panes' : 'appearance'}">Guide ↗</a><button class="btn ghost" id="revert">Revert</button><button data-act="close" class="btn primary">Done</button></div>`;
@@ -412,7 +407,23 @@ const appearance = (() => {
     filter = 'All';
     modal('Customize', '<div id="looks"></div>');
     byId('looks').onclick = pick;
+    byId('looks').onkeydown = event => {
+      const current = event.target;
+      if (!current.matches('.options button, .filter-bar button') || event.altKey || event.ctrlKey || event.metaKey) return;
+      const group = current.parentElement;
+      let next;
+      switch (event.key) {
+        case 'ArrowLeft': next = current.previousElementSibling || group.lastElementChild; break;
+        case 'ArrowRight': next = current.nextElementSibling || group.firstElementChild; break;
+        case 'Home': next = group.firstElementChild; break;
+        case 'End': next = group.lastElementChild; break;
+        default: return;
+      }
+      event.preventDefault();
+      next.focus();
+    };
     panel();
+    byId('looks').querySelector('[data-tab][aria-pressed=true]').focus({preventScroll:true});
   }
   function lab(visible = byId('lab').hidden) {
     byId('lab').hidden = !visible;

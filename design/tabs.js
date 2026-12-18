@@ -144,6 +144,7 @@ const taskTabs = (() => {
       ${all ? `<label class="row tab-query">${icon('search')}<input type="search" id="tabQuery" placeholder="Find a tab, project or ID…" aria-label="Search all tabs"></label>
         <div id="tabResults"></div><small class="tab-foot">Space / tab / pane · A hidden tab has no pane. IDs last for this study session.</small>` :
         `<div class="tool-chooser"></div>${inPresentation ? '' : `<div class="row tab-foot launch-links">${button('split',icon('Pair') + 'Split or open a window','row accent')}<a href="handbook.html#navigation" target="_blank" rel="noopener">Guide ↗</a></div>`}`}</div>`);
+    $('tabMenu').querySelector('.selected').setAttribute('aria-current', 'true');
     syncDemoLink();
     if (!all) return launcher.show($('tabMenu').querySelector('.tool-chooser'));
     const query = $('tabQuery');
@@ -166,13 +167,6 @@ const taskTabs = (() => {
       $('tabResults').innerHTML = content || '<p>No matching tabs.</p>';
     }
     query.oninput = results;
-    query.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const first = $('tabResults').querySelector('button');
-        if (e.key === 'Enter') first?.click(); else first?.focus();
-      }
-    };
     results();
     if (!compact.matches) query.focus();
   }

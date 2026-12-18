@@ -1,32 +1,126 @@
+/* The standalone handbook and mark kit also use the link menu. */
 #linkMenu, #navFAQ {
-  --link-ink: var(--ink, #eff5f1);
-  --link-accent: var(--accent, #42df82);
-  --link-border: var(--line, #ffffff22);
-  box-sizing: border-box; position: fixed; padding: 0; background: var(--panel, #151816);
-  font: 13px/1.5 var(--sans, Inter, sans-serif); color: var(--link-ink); text-align: left;
-  border: 1px solid var(--link-border); border-radius: 14px; box-shadow: 0 22px 75px #0008;
+  --link-ink: var(--ink, CanvasText);
+  --link-accent: var(--accent, var(--link-ink));
+  --link-border: var(--line, color-mix(in srgb, var(--link-ink) 18%, transparent));
+  box-sizing: border-box;
+  position: fixed;
+  padding: 0;
+  background: var(--panel, var(--ground, Canvas));
+  font: 13px/1.5 var(--sans, Inter, system-ui, sans-serif);
+  color: var(--link-ink);
+  text-align: left;
+  border: 1px solid var(--link-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow, none);
+  overscroll-behavior: contain;
 }
-:is(#linkMenu,#navFAQ)::backdrop { background: #05080570; backdrop-filter: none; }
-.webSurface { --link-accent:var(--accent); --link-border:var(--line); flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--panel); font-size:13px; }
-.webSurface[hidden] { display:none; }
-.webSurface iframe { flex:1; width:100%; min-height:0; border:0; background:var(--base); }
-.webSurface .linkBar { gap:4px; flex-wrap:wrap; padding:5px 8px; }
-.webSurface .linkBar button:disabled { opacity:.4; cursor:default; }
-.webSurface .linkBar button:not([data-home]) { font:20px/1 sans-serif; color:inherit; }
-.linkBar, #navFAQ .faqBar { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--link-border); }
-.webSurface b { flex: 1; font-weight: 450; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sub, #adb5ae); }
-:is(.webSurface,#linkMenu,#navFAQ) :is(a,button) { display: flex; align-items: center; cursor: pointer; background: none; border: none; font: inherit; color: var(--link-accent); border-radius: 7px; padding: 6px 8px; text-decoration: none; }
-#navFAQ button { font-size: 21px; line-height: 1; color: inherit; margin-left: auto; }
-:is(.webSurface,#linkMenu,#navFAQ) :is(a,button):is(:hover,:focus-visible) { background: var(--wash, #42df821c); outline: 1px solid var(--link-accent); }
-#linkMenu { inset: auto; margin: 0; padding: 6px; width: min(268px, 96vw); border-radius: 12px; }
-#linkMenu::backdrop { background: transparent; }
-#linkMenu :is(button,a) { width: 100%; justify-content: space-between; padding: 10px; color: inherit; }
-#linkMenu small { font-size: 11px; color: var(--link-accent); }
-#navFAQ { width: min(510px,95vw); max-height: 89dvh; margin: auto; }
-#navFAQ .faqBar { font: 11px var(--mono); color: var(--link-accent); text-transform: uppercase; letter-spacing: .09em; }
-#navFAQ .faqBody { padding: 12px 24px 16px; }
-#navFAQ h2 { font: 26px/1.16 var(--display); letter-spacing: -.03em; }
-#navFAQ h3 { margin: 22px 0 5px; font-size: 15px; }
-#navFAQ p { margin: 6px 0 12px; font-size: 14px; }
-#navFAQ .faqLinks { border-top: 1px solid var(--link-border); padding: 10px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; }
+#linkMenu { inset: auto; margin: 0; padding: 5px; width: min(270px, 96vw); border-radius: 11px; }
+#linkMenu::backdrop { background: transparent; backdrop-filter: none; }
+#linkMenu :is(button, a), #navFAQ :is(button, a), .webSurface .linkBar :is(button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  font: inherit;
+  color: inherit;
+  padding: 6px;
+  text-decoration: none;
+}
+:is(#linkMenu, #navFAQ, .webSurface) :is(a, button:enabled):hover {
+  background: var(--hover, color-mix(in srgb, currentColor 7%, transparent));
+}
+:is(#linkMenu, #navFAQ, .webSurface) :is(a, button):focus-visible {
+  outline: 2px solid var(--link-accent);
+  outline-offset: -2px;
+}
+#linkMenu :is(button, a) { width: 100%; justify-content: space-between; padding: 10px; }
+#linkMenu small {
+  font: 11px/1.5 var(--mono, monospace);
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: var(--link-accent);
+  background: var(--wash, color-mix(in srgb, currentColor 9%, transparent));
+}
+#navFAQ { width: min(510px, 95vw); max-height: 89dvh; margin: auto; overflow-wrap: anywhere; }
+#navFAQ::backdrop { background: color-mix(in srgb, var(--base) 54%, transparent); backdrop-filter: blur(3px); }
+#navFAQ .faqBar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px 8px 20px;
+  border-bottom: 1px solid var(--link-border);
+  background: var(--panel);
+  color: var(--link-accent);
+  font: 11px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+#navFAQ button { flex: none; width: 32px; height: 32px; font: 21px/1 var(--sans, Inter, sans-serif); color: var(--sub); margin-left: auto; }
+#navFAQ .faqBody { padding: 20px 22px 10px; }
+#navFAQ h2 { margin: 0; font: 520 clamp(22px, 5vw, 26px)/1.18 var(--display); letter-spacing: -.025em; }
+#navFAQ h3 { margin: 20px 0 5px; font-size: 15px; }
+#navFAQ p { margin: 8px 0 12px; font-size: 14px; color: var(--link-ink); line-height: 1.62; }
+#navFAQ .faqLinks { border-top: 1px solid var(--link-border); padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; }
+#navFAQ a { color: var(--link-accent); font-weight: 550; padding-inline: 8px; }
 #navFAQ a[data-external] { color: var(--sub); }
+
+.webSurface {
+  --link-accent: var(--accent);
+  container: web / inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+}
+.webSurface[hidden] { display: none; }
+.webSurface iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--base); }
+.webSurface .linkBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  min-height: 42px;
+  font-size: 12px;
+  font-weight: 520;
+}
+.webSurface .linkBar :is(button, a) { flex: none; min-width: 30px; min-height: 30px; }
+.webSurface .linkBar :is([data-home], [data-external]) { color: var(--accent); }
+.webSurface .linkBar button:disabled { opacity: .4; cursor: default; }
+.webSurface b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--sub);
+  font: 12px/1.5 var(--mono);
+  padding: 5px 9px;
+  margin-inline: 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--base);
+}
+@container web (width < 480px) {
+  .webSurface .linkBar [data-external] span { display: none; }
+}
+@container web (width < 320px) {
+  .webSurface .linkBar { padding-inline: 4px; gap: 1px; }
+  .webSurface .linkBar [data-home] span { display: none; }
+}
+@media (pointer: coarse) {
+  .webSurface .linkBar { min-height: 46px; }
+  .webSurface .linkBar :is(button, a) { min-width: 34px; min-height: 34px; }
+}

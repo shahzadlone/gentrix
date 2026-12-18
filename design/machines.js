@@ -10,6 +10,7 @@ const machineBook = (() => {
     search: 'M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0Zm-2 5 6 6',
     map: 'M9 3h6v5H9zM2 16h6v5H2zm14 0h6v5h-6zM5 16v-4h14v4M12 8v4',
     list: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
+    window: 'M3 4h18v16H3zM3 9h18M6 6.5h.1M9 6.5h.1',
     local: 'M4 17V5h16v12M2 17h20l-1 2H3z',
     remote: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h1m-1 11h1',
   };
@@ -39,8 +40,8 @@ const machineBook = (() => {
       <div class="book-tools">
         <label>${icon('search')}<input id="machineSearch" type="search" placeholder="Search machines, routes or spaces" aria-label="Search machines, routes or spaces" autocomplete="off"></label>
         <div role="group" aria-label="Machine view">
-          <button data-view="map">${icon('map')}Map</button>
-          <button data-view="list">${icon('list')}List</button>
+          <button data-view="map" aria-controls="machineResults">${icon('map')}Map</button>
+          <button data-view="list" aria-controls="machineResults">${icon('list')}List</button>
         </div>
       </div>
       <div class="book-grid">
@@ -52,7 +53,7 @@ const machineBook = (() => {
           <small id="machineMode" role="status"></small></div>
         <div class="book-choice"><small id="nextLabel"></small><div id="machineTarget" role="group" aria-labelledby="nextLabel"></div></div>
       </div>
-      <small class="book-note">Offline study · routes are examples. Disconnect pauses views, not sessions.<button data-bay-tour>Bay handoff demo →</button></small>
+      <small class="book-note">Offline study · routes are examples. Disconnect pauses views, not sessions.<button data-bay-tour aria-haspopup="dialog">Bay handoff demo →</button></small>
     </div>`, 'machines');
     const root = document.getElementById('machineBook');
     const search = root.querySelector('#machineSearch');
@@ -70,7 +71,7 @@ const machineBook = (() => {
         const reason = blocked(host);
         if (!reason) available = true;
         else if (host === target) target = null;
-        return `<button data-target="${i}" aria-pressed="${host === target}" ${reason ? `disabled title="${reason}"` : ''}>${host.name}</button>`;
+        return `<button data-target="${i}" aria-pressed="${host === target}" ${reason ? `disabled title="${reason}" aria-description="${reason}"` : ''}>${host.name}</button>`;
       });
       root.querySelector('#nextLabel').textContent = available ? 'Next space · Preselect machine' : 'No eligible machines';
       next.innerHTML = options.join('');
@@ -84,8 +85,8 @@ const machineBook = (() => {
       detail.innerHTML = `<div class="book-title"><h3>${host.name}</h3><span class="book-state">${host.online ? 'Online' : 'Offline'}</span></div>
         <div class="book-route">${transport} · ${via}<code>${endpoint}</code></div>
         <div class="book-caption">Spaces · ${host.spaces.length}</div>
-        ${host.spaces.map(space => `<div class="book-space"><strong>${space.name}</strong><code>${space.branch}</code>
-          <small>${space.tabs.map(tab => tab.name).join(' · ')}</small></div>`).join('')}
+        ${host.spaces.map(space => `<div class="book-space"><strong>${esc(space.name)}</strong><code>${esc(space.branch)}</code>
+          <small>${space.tabs.map(tab => esc(tab.name)).join(' · ')}</small></div>`).join('')}
         ${view === 'map' && !host.local ? connection(host, i) : ''}`;
     }
 
@@ -105,7 +106,8 @@ const machineBook = (() => {
         results.innerHTML = '<div class="book-empty"><span role="status">No matching machines</span><button data-clear>Clear search</button></div>';
         return;
       }
-      results.innerHTML = `<div class="book-source"><img src="marks/weave.svg" width="26" height="26" alt="">This window<small role="status">${online}/${visible.length} online</small></div>
+      const source = view === 'map' ? `<div class="book-source">${icon('window')}This window<small role="status">${online}/${visible.length} online</small></div>` : '';
+      results.innerHTML = `${source}
         <div class="book-nodes">${visible.map(i => {
           const host = hosts[i];
           const [transport, endpoint] = routes[host.name];
@@ -134,6 +136,7 @@ const machineBook = (() => {
       if (!button) return;
       const data = button.dataset;
       if (data.view) {
+        if (view === data.view) return;
         view = data.view;
         render();
       } else if ('clear' in data) {

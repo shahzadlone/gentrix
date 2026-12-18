@@ -83,6 +83,7 @@ const studyProfile = (() => {
           if (scopes && !table && key !== 'schema') throw Error('Expected only schema = 1 and the requested sections');
           if (!table && ['bindings', 'appearance', 'workspace', 'navigation'].includes(key)) throw Error(`Use a [${key}] table, not an inline map`);
           if (table === 'workspace' && key === 'startup') doc.startup = item;
+          else if (table === 'workspace' && key === 'environment') doc.environment = item;
           else if (table === 'navigation') {
             // Keep the retired timer visible to review so it cannot silently disappear from a partial import.
             if (Object.hasOwn(navigationSettings.defaults, key) || key === 'close_seconds') (doc.navigation ??= {})[key] = item;
@@ -92,7 +93,7 @@ const studyProfile = (() => {
             if (table === 'appearance.custom') (look.custom ??= Object.create(null))[key] = item;
             else if (key === 'custom') throw Error('Use [appearance.custom] for custom colors');
             else look[key] = item;
-          } else if (scopes && table === 'workspace') throw Error('Only startup is supported in [workspace]');
+          } else if (scopes && table === 'workspace') throw Error('Only startup and environment are supported in [workspace]');
           if (table !== 'bindings') continue;
           if (typeof item !== 'string') throw Error('Binding actions must be strings');
           const id = normalize(key) || key;

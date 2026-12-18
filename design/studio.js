@@ -469,10 +469,25 @@ function find() {
   results();
   $('filter').focus();
   $('filter').oninput = results;
-  $('filter').onkeydown = (e) => {
-    if (e.key === 'Enter') $('results').querySelector('button')?.click();
-  };
 }
+$('modal').addEventListener('keydown', event => {
+  if (event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const target = event.target;
+  const search = target.matches('#filter, #tabQuery');
+  if (!search && !target.matches('#results .choice, #tabResults :is(.launch-card, .tab-link, .restore-tab)')) return;
+  if (search && event.key === 'Enter') {
+    event.preventDefault();
+    $('dialogContent').querySelector('#results .choice, #tabResults button')?.click();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const input = $('filter') || $('tabQuery');
+  const items = $('dialogContent').querySelectorAll('#results .choice, #tabResults :is(.launch-card, .tab-link, .restore-tab)');
+  const index = search ? -1 : Array.prototype.indexOf.call(items, target);
+  const next = event.key === 'ArrowDown' ? index + 1 : search ? items.length - 1 : index - 1;
+  (items[next] || input).focus();
+});
 function chooseTask(i) {
   if (current !== i) {
     historyStack.push({ current, inspector });

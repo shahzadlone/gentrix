@@ -29,7 +29,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
     tabsNav.innerHTML = tabs.map(tab => {
       const pending = tab.panes.filter(waiting).length;
       const size = count(tab.panes.length, 'pane');
-      const caption = style === 'detailed_maps' ? `<small>${tab.panes.map(mark).join('')}${size}</small>` : '';
+      const caption = style === 'detailed_maps' ? `<small>${tab.panes.map(mark).join('')}<span>${size}</span></small>` : '';
       const names = tab.panes.map(p => p === tab.last ? `Resume ${p.name}` : p.name).join(' · ');
       return `<div class="deskTab"><button class="space-tab" draggable="true" title="Drag to a space or right-click to move" data-style="${style}" data-open="${tab.last.id}" aria-current="${tab === active.tab}"
           aria-label="${tab.name} · ${size} · ${names}${pending ? ` · Needs you ${pending}` : ''}">

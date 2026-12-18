@@ -68,9 +68,9 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
           ${helpButton('D06', ['D07', 'K11', 'E08'])}<span class="bl-zoom">${zoomButton}</span>
         </div>
       </header>
-      <form class="bl-nav" hidden autocomplete="off">
+      <form class="bl-nav" id="bl-nav-${tab.id}" aria-label="Sample navigation" hidden autocomplete="off">
         ${glyph('back', 'left', 'Back')}${glyph('forward', 'right', 'Forward')}${glyph('reload', 'undo', 'Reload sample')}
-        <label><input aria-label="Sample address" spellcheck="false" autocapitalize="off" maxlength="90" enterkeyhint="go"><button title="Go to sample address" aria-label="Go to sample address" class="icon">${icon('arrow')}</button></label>
+        <div class="bl-address"><input aria-label="Sample address" spellcheck="false" autocapitalize="off" maxlength="90" enterkeyhint="go"><button title="Go to sample address" aria-label="Go to sample address" class="icon">${icon('arrow')}</button></div>
         ${glyph('pages', 'map', 'Sample pages')}
       </form>
       <div class="bl-status" role="status" hidden></div>
@@ -86,13 +86,15 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
             </div>
           </div>
         </div>
-        <section class="bl-sheet" aria-labelledby="bl-title-${tab.id}" hidden></section>
+        <section class="bl-sheet" id="bl-sheet-${tab.id}" aria-labelledby="bl-title-${tab.id}" hidden></section>
       </div>`;
     tab.panel.replaceChildren(root);
     const find = (selector) => root.querySelector(selector);
     const byId = (id) => find(`[data-bl="${id}"]`);
     const stage = find('.bl-stage'), sample = find('.sample'), panel = find('.bl-sheet');
     const nav = find('.bl-nav'), address = nav.querySelector('input'), status = find('.bl-status');
+    byId('controls').setAttribute('aria-controls', nav.id);
+    for (const id of ['profile', 'agent', 'inspect', 'pages']) byId(id).setAttribute('aria-controls', panel.id);
 
     function persist(clear = false) {
       if (profile !== saved) return;
@@ -109,15 +111,18 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       const focused = status.contains(document.activeElement);
       status.hidden = !text;
       status.innerHTML = text ? `<span>${esc(text)}</span>${action || glyph('dismiss', 'close', 'Dismiss notice')}` : '';
-      if (focused && text) status.querySelector('button').focus({ preventScroll: true });
+      if (focused) (text ? status.querySelector('button') : byId('controls')).focus({ preventScroll: true });
     }
 
     function chrome() {
       nav.hidden = !session.expanded || !!run || picking;
       byId('controls').setAttribute('aria-expanded', String(!nav.hidden));
-      for (const id of ['controls', 'profile', 'device', 'agent', 'inspect']) {
-        byId(id).disabled = !!run || picking;
-        if (!['device', 'controls'].includes(id)) byId(id).setAttribute('aria-expanded', String(sheet === id));
+      for (const id of ['controls', 'device', 'profile', 'agent', 'inspect', 'pages']) {
+        const control = byId(id);
+        control.disabled = !!run || picking;
+        if (id !== 'device' && id !== 'controls') {
+          control.setAttribute('aria-expanded', String(id === sheet || (id === 'inspect' && sheet === 'receipt')));
+        }
       }
       const mobile = profile.mobile;
       const device = byId('device');
@@ -179,7 +184,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       }
       closeSheet();
       navigate(dest);
-      address.blur();
+      address.focus();
     };
     address.onfocus = () => address.select();
 
@@ -192,13 +197,22 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       chrome();
     }
 
+    function dismissSheet() {
+      const opener = picking || sheet === 'receipt' ? 'inspect' : sheet || 'controls';
+      closeSheet();
+      byId(opener).focus({ preventScroll: true });
+    }
+
     function openSheet(id, title, content) {
+      const restore = sheet === id && panel.contains(document.activeElement) && document.activeElement.dataset.bl;
       sheet = id;
       message();
       panel.innerHTML = `<div class="bl-heading"><strong id="bl-title-${tab.id}">${title}</strong>${glyph('close', 'close', 'Close panel')}</div><div class="bl-content">${content}</div>`;
       panel.hidden = false;
       chrome();
-      byId('close').focus({ preventScroll: true });
+      const target = restore && byId(restore);
+      if (target) target.focus();
+      else byId('close').focus({ preventScroll: true });
     }
 
     function profiles(confirm = false) {
@@ -212,7 +226,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       openSheet('profile', `${profileName()} profile`, `
         <p>${description}</p>
         ${permanent && session.storageIssue ? `<p class="amber">${session.storageIssue}</p>` : ''}
-        <div class="bl-pair"><span>${esc(path())}</span><span>${profile.mobile ? 'Mobile' : 'Full width'}</span></div>
+        <div class="bl-pair bl-metrics"><code>${esc(path())}</code><span>${profile.mobile ? 'Mobile' : 'Full width'}</span></div>
         <div class="bl-actions">${control('units', profile.metric ? 'Use miles' : 'Use kilometres')}${control('width', profile.mobile ? 'Full width' : 'Mobile width')}</div>
         ${permanent ? confirm ? `<p>Forget saved settings and reset this page and its history? Work notes stay on the task.</p><div class="bl-actions">${control('clear', 'Clear profile', 'class="red"')}${control('cancel', 'Cancel')}</div>` : `<div class="bl-actions">${control('temporary', 'New temporary instance', 'class="bl-main"')}${control('forget', 'Clear…')}</div>` :
           `<div class="bl-actions">${saved ? control('return', 'Return to Ridgeline', 'class="bl-main"') : ''}${control('temporary', 'Start fresh')}</div>`}`);
@@ -312,7 +326,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
         <div class="bl-pair"><span>Element · ${size(el)}</span><span>Page · ${size(sample)}</span></div>
         <div class="bl-pair"><span>Viewport · ${stage.clientWidth} × ${stage.clientHeight}</span><span>${esc(path())}</span></div>
         <div class="bl-pair"><span>Type · ${font}</span><span>${style.color}</span></div>
-        <div class="bl-pair"><span class="${clipped ? 'amber' : 'green'}">${check}</span><span class="${small.length ? 'amber' : 'green'}">${taps}</span></div>`;
+        <div class="bl-pair"><span class="${clipped ? 'amber' : 'bl-ok'}">${check}</span><span class="${small.length ? 'amber' : 'bl-ok'}">${taps}</span></div>`;
       evidence = `${task.host} · ${task.branch} · ${profileName()} · ${host}${path()}\n${picked} · ${text} · ${size(el)} · ${font} · ${style.color}\nPage ${size(sample)} · viewport ${stage.clientWidth} × ${stage.clientHeight} · ${check} · ${taps}${enlarged ? ' · 44px target override' : ''}`;
     }
 
@@ -337,17 +351,14 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       if (run && !clicking && id !== 'revoke') return;
       if (id === 'revoke') return finish(run.result || 'Control revoked.');
       if (id === 'dismiss') return message();
-      if (id === 'close' || id === 'cancel-agent' || sheet === id) {
-        const opener = byId(sheet);
-        closeSheet();
-        return opener?.focus();
-      }
+      if (id === 'close' || id === 'cancel-agent' || sheet === id) return dismissSheet();
       if (id === 'inspect' || id === 'cancel-pick') return inspect();
       if (id === 'pick') {
         closeSheet();
         picking = true;
         chrome();
-        return message('Select a page element.', control('cancel-pick', 'Cancel'));
+        message('Select a page element.', control('cancel-pick', 'Cancel'));
+        return byId('cancel-pick').focus();
       }
       if (id === 'resize') {
         enlarged = !enlarged;
@@ -359,7 +370,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       if (id === 'undo') {
         task.notes.splice(attachmentIndex, 1);
         refreshWork(task, false);
-        closeSheet();
+        dismissSheet();
         return message('Attachment removed from Work.');
       }
       if (id === 'agent' || id === 'review') return agentPanel();
@@ -382,14 +393,19 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
         if (sheet === 'inspect') inspect();
         return;
       }
-      if (!run) closeSheet();
+      if (!run) {
+        if (panel.contains(btn)) dismissSheet();
+        else closeSheet();
+      }
       switch (id) {
         case 'controls':
           session.expanded = !session.expanded;
           chrome();
           return;
         case 'pages': case 'choose-page':
-          return openSheet('pages', 'Sample pages', `<p>Only local study routes open here. Add #guide to show the description.</p>${routes.map((route, i) => control('visit', `<span>${trails[i][0]}</span><code>${route}</code>`, `class="bl-pair" data-route="${route}"`)).join('')}${task.port ? button('service', 'Inspect service · ' + host, 'bl-link') : ''}`);
+          return openSheet('pages', 'Sample pages', `<p>Only local study routes open here. Add #guide to show the description.</p>
+            <div class="bl-pages">${routes.map((route, i) => control('visit', `<span>${trails[i][0]}</span><code>${route}</code>`, `class="bl-pair" data-route="${route}" aria-current="${i === sceneId() ? 'page' : 'false'}"`)).join('')}</div>
+            ${task.port ? button('service', 'Inspect service · ' + host, 'bl-link') : ''}`);
         case 'visit': return navigate(btn.dataset.route);
         case 'back': case 'forward':
           profile.index += id === 'back' ? -1 : 1;
@@ -421,8 +437,7 @@ function createBrowserLab({ helpButton, privateView, refreshWork }) {
       e.stopPropagation();
       if (run) return finish(run.result || 'Control revoked.');
       if (!sheet && !picking) session.expanded = false;
-      closeSheet();
-      byId('controls').focus();
+      dismissSheet();
     };
     const onVisibility = () => {
       if (run && !visible()) finish('Stopped when the sample lost visibility.');

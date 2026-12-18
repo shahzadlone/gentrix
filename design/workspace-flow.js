@@ -3,32 +3,23 @@
 function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs }) {
   const root = document.documentElement;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const storage = 'gentrix.appearance.1';
-  function preferences() {
-    try { return localStorage.getItem(storage)?.split('-') || []; }
-    catch { return []; }
-  }
+  const { storage, preferences } = deskTheme;
   function apply(fields = preferences()) {
-    const [design, tone, movement, finish, density,, logo, effect, intensity, speed, custom] = fields;
-    const colors = tone === 'Custom' && /^[a-f\d]{24}$/i.test(custom) ?
-      Object.fromEntries(['base','panel','accent','secondary'].map((key, i) => [key,'#' + custom.slice(i*6,i*6+6)])) : palettes[tone] || palettes.Source;
-    const light = luminance(colors.panel) > .5;
-    root.dataset.shade = light ? 'light' : 'dark';
+    const [design,, movement, finish, density,, logo, effect, intensity, speed] = fields;
+    const colors = deskTheme.apply(fields);
+    root.dataset.motion = motion.matches ? 'Still' : movement || 'Expressive';
     root.dataset.design = design || 'Prism';
     root.dataset.finish = finish || 'Outline';
     root.dataset.density = density || 'Roomy';
     const brand = document.querySelector('#sidebar .brand').previousElementSibling;
     brand.hidden = logo === 'None';
     brand.src = ['Trace','Pixel','Relay','Prompt'].includes(logo) ? logo.toLowerCase() + '.svg' : 'marks/weave.svg';
-    for (const key of ['base','panel','secondary']) root.style.setProperty('--'+key, colors[key]);
-    const accent = contrast(colors.accent, colors.panel) >= 4.5 ? colors.accent : colors.secondary;
-    root.style.setProperty('--accent', accent);
+    brand.style.setProperty('--logo', `url("${brand.getAttribute('src')}")`);
     root.style.setProperty('--scene-intensity', (Number(intensity) || 100)/100);
-    ambience.show(Object.hasOwn(ambience.styles, effect) ? effect : 'Matrix', colors, motion.matches ? 'Still' : movement || 'Expressive', Number(speed) || 100);
+    ambience.show(Object.hasOwn(ambience.styles, effect) ? effect : 'Matrix', colors, root.dataset.motion, Number(speed) || 100);
   }
   motion.onchange = () => apply();
-  window.addEventListener('storage', e => { if (e.key === storage) apply(); });
-  apply();
+  deskTheme.watch(apply);
 
   function customize(section = 'Themes') {
     const fields = preferences();
@@ -121,7 +112,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   function launch(side = 'tab', terminal = false, showBay = false) {
     const positions = {tab:'New tab',left:'Left',right:'Right',top:'Above',bottom:'Below'};
     const pane = current(), {space,checkout} = pane.tab;
-    let useBay = showBay || !!pane.bay;
+    let useBay = showBay || firstPane.saved().environment === 'Bay';
     let selected = pane.bay || (space.lastBay?.checkout === checkout ? space.lastBay : null);
     let creating = false, draft = '';
     function paint() {
@@ -185,11 +176,13 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     const activeHost = current()?.tab.space.host;
     let host = machineBook.next(activeHost);
     if (host && machineBook.blocked(host)) host = null;
-    const starter = firstPane.saved();
+    const { starter, environment } = firstPane.saved();
+    const terminal = starter.kind !== 'Browser' && starter.key !== 'Changes';
+    const inBay = terminal && environment === 'Bay';
     const choices = hosts.map((machine,i) => {
       const reason = machineBook.blocked(machine);
       return `<button type="button" data-destination="${i}" ${reason ? 'disabled' : ''}>
-        ${machineBook.icon(machine)}<strong>${machine.name}</strong>
+        ${machineBook.icon(machine)}<strong>${machine.name}</strong><span class="machineCheck">${icon('check')}</span>
         <small>${reason || (machine.local ? 'Local' : 'Remote')} · ${machine.spaces.length} ${machine.spaces.length === 1 ? 'space' : 'spaces'}</small></button>`;
     });
     dialog('New space', `<form id="spaceForm">
@@ -197,8 +190,9 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       <input id="spaceName" maxlength="42" required autofocus autocomplete="off" placeholder="Release review" aria-describedby="spaceHint">
       <span id="destinationLabel">Machine</span>
       <div role="group" aria-labelledby="destinationLabel" id="spaceMachines">${choices.join('')}</div>
-      <div class="spaceArrival">${icon(starter.glyph)}<div><strong>${starter.label}</strong><small id="spaceHint" role="status"></small></div></div>
-      <div class="spaceActions"><small>Study only · No files copied</small><button type="button" data-close>Cancel</button><button id="createSpace">Create space</button></div>
+      <div class="spaceArrival">${icon(starter.glyph)}<div><strong>${starter.label}</strong><small id="spaceHint" role="status"></small></div>
+        ${terminal ? `<span class="startTarget">${icon(inBay ? 'cube' : 'screen')}${inBay ? 'Bay · New Dev' : 'Host'}</span>` : ''}</div>
+      <div class="spaceActions"><small>Study only · No files copied</small><button type="button" data-close>Cancel</button><button id="createSpace" class="primary">${icon('plus')}Create space</button></div>
     </form>`, 'spaces');
     const input = $('spaceName'), submit = $('createSpace'), hint = $('spaceHint');
     function preview() {
@@ -227,7 +221,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       if (!preview()) return;
       $('modal').close();
       machineBook.clearTarget();
-      addSpace(input.value.trim(),host,starter);
+      addSpace(input.value.trim(),host,starter,inBay);
     };
   }
   $('newSpace').onclick = newSpace;

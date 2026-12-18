@@ -231,10 +231,12 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
     }
     const moves = Object.entries(motions).map(([action, label]) => `<button data-arrange="${action}"><span aria-hidden="true"></span>${label}</button>`).join('');
     dialog('Arrange pane', `<div id="arrange">
-      <div class="arrange-source">${icon('move')}<strong></strong><small>Move relative to</small></div>
-      <div class="arrange-targets" role="group" aria-label="Target pane"></div>
-      <div class="arrange-moves">${moves}</div>
-      <div class="arrange-tools">
+      <div class="arrange-source">${icon('move')}<small>Moving</small><strong></strong></div>
+      <div class="arrange-label" id="arrangeTarget">Target pane</div>
+      <div class="arrange-targets" role="group" aria-labelledby="arrangeTarget"></div>
+      <div class="arrange-label" id="arrangePosition">Position</div>
+      <div class="arrange-moves" role="group" aria-labelledby="arrangePosition">${moves}</div>
+      <div class="arrange-tools" role="group" aria-label="Layout">
         <button data-arrange="rotate" aria-label="Rotate layout clockwise"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.6 5M20 4v6h-6"/></svg>Rotate 90°</button>
         <button data-arrange="balance">${icon('tiles')}Balance</button>
         <button data-arrange="resize" aria-expanded="false" aria-controls="arrangeSizes">${icon('side')}Resize</button>
@@ -279,7 +281,10 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
           input.max = first ? t.max : t.extent - t.min;
           input.min = first ? t.min : t.extent - t.max;
           input.value = first ? t.size : t.extent - t.size;
-          const update = () => { output.value = percent(input.valueAsNumber / t.extent) + '%'; };
+          const update = () => {
+            output.value = percent(input.valueAsNumber / t.extent) + '%';
+            input.setAttribute('aria-valuetext', output.value);
+          };
           update();
           input.oninput = () => {
             resize(t, first ? input.valueAsNumber : t.extent - input.valueAsNumber);

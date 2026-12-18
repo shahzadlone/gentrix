@@ -63,15 +63,18 @@ window.openBayHandoff = (() => {
         <span class="${scope === 'tab' ? 'bay-excluded' : ''}">${icon('layers')}Captures <small>${scope === 'tab' ? 'stays on Studio' : '512 GiB'}</small></span>
       </div>
       <div class="bay-files">
-        <div class="bay-tree"><small>Changes · ${sample.saved ? '4' : '3 + draft'}</small>
-          ${files.map(([flag, path], i) => `<button data-bay-file="${i}" aria-pressed="${i === sample.file}"><span>${i === 3 && !sample.saved ? '●' : flag}</span>${path}</button>`).join('')}
+        <div class="bay-tree" role="group" aria-label="Changed files"><small>Changes · ${sample.saved ? '4' : '3 + draft'}</small>
+          ${files.map(([flag, path, status], i) => {
+            const draft = i === 3 && !sample.saved;
+            return `<button data-bay-file="${i}" aria-pressed="${i === sample.file}" aria-controls="bayPreview" aria-description="${draft ? 'Unsaved' : status}"><span aria-hidden="true" class="${draft ? 'bay-draft' : ''}">${draft ? '●' : flag}</span>${path}</button>`;
+          }).join('')}
         </div>
-        <div class="bay-file"><small>${icon('file')}${name}<span>${sample.file === 3 ? sample.saved ? 'Saved' : 'Unsaved' : kind}</span></small>${preview(editing)}</div>
+        <div id="bayPreview" class="bay-file"><small>${icon('file')}${name}<span class="${sample.file === 3 && !sample.saved ? 'bay-draft' : ''}">${sample.file === 3 ? sample.saved ? 'Saved' : 'Unsaved' : kind}</span></small>${preview(editing)}</div>
       </div>
       <div class="bay-console"><div class="bay-line">${icon('Terminal')}<code>/work/aurora</code><small>${jobs ? '2 jobs running' : live ? 'New terminal · 0 jobs' : 'Terminal closed'}</small></div>
         ${jobs ? '<code><b>$</b> pnpm dev <span>localhost:4173</span><br><b>$</b> pnpm test --watch <span>18 passed</span></code>' : live ? '<code><b>$</b> git status -sb<br>## feat/pulse <span>4 changes</span></code>' : '<code>Preview server and test watcher stopped.<br>No process state on disk.</code>'}
       </div>
-      <div class="bay-history"><div class="bay-line">
+      <div class="bay-history"><div class="bay-line" role="group" aria-label="Conversation history">
         ${Object.keys(history).map(adapter => `<button data-bay-history="${adapter}" aria-pressed="${sample.adapter === adapter}">${icon('harness:' + adapter)}${adapter}</button>`).join('')}
         <small>${sample.adapter === 'OMP' && live ? target ? 'Reopened' : 'Active' : 'History'} · ${id}</small>
       </div><div class="bay-turn"><b>You</b><span>${prompt}</span><b>${sample.adapter}</b><span>${answer}</span></div></div>
@@ -247,7 +250,7 @@ window.openBayHandoff = (() => {
       <div class="bay-meter" role="progressbar" aria-label="${phase === 'backup' ? 'Backup and readback' : 'Transfer and verification'}" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       <div class="bay-stats"><span id="bayRate"></span><span id="bayEta"></span></div>
       <small>${detail}</small>
-      <div class="bay-controls">${waiting ? next('resume', interrupted ? 'Reconnect & resume' : 'Resume') :
+      <div class="bay-controls" role="group" aria-label="Transfer controls">${waiting ? next('resume', interrupted ? 'Reconnect & resume' : 'Resume') :
         checking ? action('pause', 'Pause') : action('pause', 'Pause') + action('interrupt', 'Interrupt link')}</div>
     </div>${phase === 'transfer' ? sizes(scopes[sample.scope]) : ''}`;
   }
@@ -341,13 +344,18 @@ window.openBayHandoff = (() => {
 
   return function openBayHandoff(options) {
     const { dialog, icon: panelIcon, devices } = options;
+    const modal = $('modal');
+    const replacing = modal.open;
     $('transferDock').onclick = () => openBayHandoff(options);
     dialog('Bay handoff · Simulation', `<div id="bayHandoff">
       <div class="bay-route" role="status"></div><div class="bay-grid"><section id="bayWorkspace" aria-label="Sample workspace"></section>
       <section id="bayPanel" aria-label="Move review"></section></div>
       <div class="bay-foot"><small>Simulation · No host, VM or model access. Kept until reload.</small>${action('machines', 'Machines')}${action('reset', 'Reset sample…')}</div>
     </div>`);
-    const modal = $('modal');
+    if (replacing) {
+      modal.scrollTop = 0;
+      modal.querySelector('[data-close]').focus();
+    }
     const root = $('bayHandoff');
     const desk = $('bayWorkspace');
     const review = $('bayPanel');
@@ -383,7 +391,7 @@ window.openBayHandoff = (() => {
       root.dataset.phase = phase;
       root.dataset.motion = task && !question ? task.state : '';
       root.querySelector('.bay-route').innerHTML = host('Studio', left, source) +
-        `<div class="bay-bridge ${failed ? 'bay-fault' : ''}"><i></i><span>${icon(healthy ? 'Recorded' : failed ? 'Waiting' : 'cube')}${bridge}</span><i></i></div>` + host('Lab', right, healthy);
+        `<div class="bay-bridge ${failed ? 'bay-fault' : task?.state === 'paused' ? 'bay-paused' : ''}"><i></i><span>${icon(healthy ? 'Recorded' : failed ? 'Waiting' : 'cube')}${bridge}</span><i></i></div>` + host('Lab', right, healthy);
       review.innerHTML = panel(question, inbox);
       if (task && !question && !advancing) updateMeter();
       if (focus) review.querySelector('h3').focus();
@@ -395,13 +403,18 @@ window.openBayHandoff = (() => {
       if (!sample.saved) return;
       sample.saved = false;
       desk.querySelector('.bay-tree small').textContent = 'Changes · 3 + draft';
-      desk.querySelector('[data-bay-file="3"] span').textContent = '●';
-      desk.querySelector('.bay-file small span').textContent = 'Unsaved';
+      const notes = desk.querySelector('[data-bay-file="3"]');
+      notes.setAttribute('aria-description', 'Unsaved');
+      notes.firstElementChild.className = 'bay-draft';
+      notes.firstElementChild.textContent = '●';
+      const status = desk.querySelector('.bay-file small span');
+      status.className = 'bay-draft';
+      status.textContent = 'Unsaved';
       review.innerHTML = panel(question, inbox);
     };
     root.onclick = e => {
       const button = e.target.closest('button');
-      if (!button) return;
+      if (!button || button.getAttribute('aria-pressed') === 'true') return;
       const { bayAction: key, bayFile, bayHistory, bayScope } = button.dataset;
       if (bayFile !== undefined) {
         sample.file = Number(bayFile);

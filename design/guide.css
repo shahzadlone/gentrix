@@ -7,21 +7,22 @@
 .help-dot:is(:hover,:focus-visible) { color: var(--on-accent); background: var(--accent); }
 #helpTip {
   position: fixed; inset: auto; margin: 0; width: min(290px, 90vw); max-height: 48dvh;
-  padding: 12px 14px; color: var(--base); background: var(--ink) padding-box;
-  border: 0 solid transparent; border-block-width: 6px; border-radius: 10px;
+  padding: 12px 14px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--edge); border-radius: 10px;
+  box-shadow: 0 8px 30px var(--shadow);
   font: 12px/1.5 var(--sans);
 }
-#helpTip strong { display: block; font-size: 13px; margin-bottom: 4px; }
+#helpTip strong { display: block; font-size: 13px; margin-bottom: 4px; color: var(--ink); }
 #helpTip a { display: block; padding: 5px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 #helpTip a:first-of-type { text-decoration: none; }
 #helpTip u { display: block; margin-top: 7px; font-weight: 650; }
-#helpTip a:is(:hover,:focus-visible) { text-decoration-thickness: 2px; }
+#helpTip a:is(:hover,:focus-visible) { color: var(--accent); text-decoration-thickness: 2px; }
 #guide { width: min(1010px,96vw); height: min(800px,94dvh); max-height: 94dvh; padding: 0; overflow: hidden; font: 14px/1.6 var(--sans); border-radius: 14px; }
 #guide > header { height: 56px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 550; }
 #guide > header button { padding: 5px; }
 .guide-body { display: grid; grid-template-columns: 265px minmax(0,1fr); height: calc(100% - 56px); }
 .guide-body aside { background: var(--base); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; padding: 14px 10px 0; gap: 8px; }
-#guide :is(input,select) { background: var(--panel); font-size: 13px; padding: 9px; }
+#guide :is(input,select) { background-color: var(--panel); font-size: 13px; }
 #guideCount { flex: none; padding-right: 4px; }
 #guideIndex { min-height: 0; overflow: auto; padding: 0 2px 24px 0; }
 #guideIndex h3 { margin: 19px 8px 6px; color: var(--sub); font: 550 11px/1.6 var(--sans); letter-spacing: .07em; text-transform: uppercase; }
@@ -36,7 +37,8 @@
 #article a, .location { font-size: 12.5px; color: var(--accent); }
 #article a:hover { text-decoration: underline; }
 #article details { border-top: 1px solid var(--line); font-size: 13px; }
-#article summary { padding: 13px 0; font-weight: 550; }
+#article summary { padding: 13px 8px; font-weight: 550; color: var(--ink); }
+#article details[open] > summary { color: var(--accent); background: var(--wash); }
 #article details small { display: block; margin: 6px 0; }
 #article details section { margin-top: 14px; }
 #article .guide-hero { padding-right: 6%; }

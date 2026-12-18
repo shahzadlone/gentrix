@@ -33,7 +33,7 @@
 .pane-directions { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; margin: 10px 0; }
 .pane-option { border: 1px solid var(--line); background: var(--top); color: var(--ink); padding: 12px 2px 8px; text-align: center; font-size: 12px; }
 .pane-option .glyph { display: block; margin: 0 auto 6px; width: 32px; height: 32px; stroke-width: 1; color: var(--accent); }
-.pane-option:hover { border-color: var(--accent); background: var(--wash); }
+.pane-option:is(:hover,:focus-visible) { border-color: var(--accent); background: var(--wash); }
 .pane-option::before { content: ''; display: block; height: 21px; width: 12px; margin: 0 auto -21px; background: var(--accent); opacity: .35; transform: translate(-6px,5px); }
 .pane-option:nth-child(2)::before { transform: translate(6px,5px); }
 .pane-option:nth-child(n+3)::before { width: 24px; height: 10px; margin-bottom: -10px; transform: translateY(5px); }
@@ -42,11 +42,11 @@
 .pane-commands { margin: 12px 0; flex-wrap: wrap; gap: 5px; }
 .pane-commands .btn { padding: 7px 9px; font-size: 12px; }
 #workspaceSetup .manual-tools { margin: 8px 0; gap: 5px; flex-wrap: wrap; }
-#workspaceSetup .manual-tools button { padding-inline: 9px; font-size: 12px; }
+#workspaceSetup .manual-tools button { flex: 1 1 140px; padding: 9px 6px; gap: 6px; }
 #workspaceSetup .manual-tools svg { width: 14px; }
 .presenting #workspaceSetup .manual-tools { display: none; }
 .mini-tree { position: relative; flex: 1; display: flex; min-width: 0; }
-.mini-window { position: absolute; display: flex; width: 45%; height: 65%; border: 1px solid var(--line); border-top-width: 6px; border-radius: 5px; background: var(--base); box-shadow: 0 4px 10px #0003; }
+.mini-window { position: absolute; display: flex; width: 45%; height: 65%; border: 1px solid var(--line); border-top-width: 6px; border-radius: 5px; background: var(--base); box-shadow: 0 4px 10px var(--shadow); }
 .mini-node:not(:has(.mini-leaf)) { display: none; }
 .mini-node { display: flex; flex: 1; gap: 3px; min-height: 0; min-width: 0; }
 .mini-node > * { min-width: 0; min-height: 0; }
@@ -67,7 +67,7 @@
 #tiles .pane-window {
   position: absolute; left: clamp(0px,var(--x),100% - var(--width)); top: clamp(0px,var(--y),100% - var(--height));
   width: min(100%, var(--width)); height: min(100%, var(--height)); display: flex; flex-direction: column;
-  box-shadow: 0 12px 40px #0006; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 12px 40px var(--shadow); background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; overflow: hidden;
 }
 #tiles .pane-window:has(.chosen) { border-color: var(--accent); }
 #tiles .pane-window .pane { flex: 1; border: 0; border-radius: 0; }

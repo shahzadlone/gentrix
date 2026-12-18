@@ -69,7 +69,7 @@ test('keeps day 30', () => {
 }
 
 .rail :focus-visible {
-  outline: 2px solid #42df82;
+  outline: 2px solid var(--accent);
 }`),
       file('docs/navigation.md', '# Navigation\n', change('staged', 'Use the sidebar to switch.', 'Choose a space by machine.\nUse Focus to link agents.')),
       file('tests/sidebar.test.ts', change('untracked', null, `import { label } from '../src/sidebar';
@@ -125,23 +125,25 @@ test('identifies the host', () => {
   root.innerHTML = `<div id="checkoutGrip" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize Files and Changes" title="Drag or use arrow keys · Double-click to reset"></div>
     <div class="co-sheet">
       <div class="co-head">
-        <button data-inspect="files">${icon('folder')}Files</button>
-        <button data-inspect="changes">Changes<span id="checkoutCount"></span></button>
+        <div class="co-tabs" role="group" aria-label="Inspector view">
+          <button data-inspect="files" aria-controls="checkoutBody">${icon('folder')}Files</button>
+          <button data-inspect="changes" aria-controls="checkoutBody">Changes<span id="checkoutCount"></span></button>
+        </div>
         <button class="help-dot" data-guide="checkout" aria-label="About Files and Changes">?</button>
         <button id="checkoutClose" aria-label="Close inspector" title="Close · Escape">${icon('close')}</button>
       </div>
       <div class="co-context"><span id="checkoutRoot"></span><small>Simulation</small></div>
       <div id="checkoutBody">
         <div id="checkoutBrowse">
-          <label class="co-search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="checkoutSearch" autocomplete="off" spellcheck="false"></label>
-          <div id="checkoutList"></div>
-          <div id="checkoutKept"></div>
+          <label class="co-search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="checkoutSearch" aria-controls="checkoutList" autocomplete="off" spellcheck="false"></label>
+          <div id="checkoutList" role="group"></div>
+          <div id="checkoutKept" role="group" aria-label="Kept files"></div>
           <div id="checkoutTools"></div>
           <div id="checkoutCode" tabindex="0" role="region"></div>
         </div>
         <div id="checkoutSummary" tabindex="-1" hidden></div>
         <div id="checkoutCompose">
-          <input id="checkoutMessage" aria-label="Commit message" placeholder="Commit message" autocomplete="off">
+          <input id="checkoutMessage" aria-label="Commit message" aria-describedby="checkoutStatus" placeholder="Commit message" autocomplete="off">
           <button id="checkoutReview"></button>
         </div>
         <div id="checkoutStatus" role="status"></div>
@@ -230,7 +232,7 @@ test('identifies the host', () => {
       const ext = f.path.split('.').at(-1);
       const changed = sides(f);
       const label = changed.includes('untracked') ? 'Untracked' : changed.map(side => groups[side]).join(' + ');
-      html += `<button data-file="${f.path}" aria-current="${view.path === f.path}" title="${f.path}"><span class="co-ext">${ext}</span>${basename(f.path)}${changed.length ? `<small title="${label}">${changed.includes('untracked') ? 'U' : 'M'}</small>` : ''}</button>`;
+      html += `<button data-file="${f.path}" aria-current="${view.path === f.path}" title="${f.path}" aria-label="${f.path}${label ? ' · ' + label : ''}"><span class="co-ext">${ext}</span>${basename(f.path)}${changed.length ? `<small title="${label}">${changed.includes('untracked') ? 'U' : 'M'}</small>` : ''}</button>`;
     }
     return html;
   }
@@ -359,6 +361,7 @@ test('identifies the host', () => {
       summary.scrollTop = 0;
       return;
     }
+    list.setAttribute('aria-label', isChanges() ? 'Changed paths' : 'Files');
     search.placeholder = isChanges() ? 'Filter changed paths' : 'Search files or source text';
     search.setAttribute('aria-label', search.placeholder);
     search.value = view.query;
@@ -378,7 +381,8 @@ test('identifies the host', () => {
     }
     view = state.views[state.mode];
     fit();
-    $('#checkoutRoot').textContent = `${space.host.name} / ${space.project ? `${space.name} · ${space.branch}` : space.branch}`;
+    const context = $('#checkoutRoot');
+    context.title = context.textContent = `${space.host.name} / ${space.project ? `${space.name} · ${space.branch}` : space.branch}`;
     const count = state.files.filter(f => sides(f).length).length;
     $('#checkoutCount').textContent = count && online ? count : '';
     drawBody();

@@ -1,42 +1,21 @@
 /* Shared semantic colors. Project content (the sample site) keeps its own colors. */
 :root {
-  --top: color-mix(in srgb, var(--panel), var(--ink) 3%);
-  --raised: color-mix(in srgb, var(--panel), var(--ink) 7%);
-  --line: color-mix(in srgb, var(--panel), var(--ink) 13%);
-  --wash: color-mix(in srgb, var(--accent) 12%, transparent);
-  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
-  --on-accent: #11101b;
   --serif: 'Iowan Old Style', 'Palatino Linotype', 'Liberation Serif', Georgia, serif;
-  --ink: #faf9ff;
-  --text: #dedee9;
-  --sub: #aaaabf;
-  --sans: Inter, 'Adwaita Sans', system-ui, sans-serif;
-  font-family: var(--sans);
 }
 :root[data-shade='light'] {
   color-scheme: light;
   --ink: #191922;
   --text: #33333b;
   --sub: #5f6067;
-  --green: #106847;
   --amber: #894706;
   --red: #ab243b;
-  --blue: #2354ab;
+  --shadow: color-mix(in srgb, var(--ink) 14%, transparent);
+  --scrim: color-mix(in srgb, var(--ink) 22%, transparent);
   --on-accent: #ffffff;
   --wash: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 body { display: flex; flex-direction: column; height: 100dvh; }
 #app { flex: 1; min-height: 0; height: auto; }
-.task, .terminal .cmd { color: var(--text); }
-.primary-nav, .rail-bottom, .patch i, dialog, .compose, .btn { border-color: var(--line); }
-.badge { background: var(--hover); }
-button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
-.btn.primary, .btn.primary:hover { color: var(--on-accent); background: var(--accent); }
-.btn.primary:hover { box-shadow: 0 0 0 4px var(--wash); }
-.btn.ghost:hover { color: var(--ink); }
-.plus, .minus { color: var(--green); background: color-mix(in srgb, currentColor 10%, var(--panel)); }
-.minus { color: var(--red); }
-.request { border-color: color-mix(in srgb, var(--amber) 32%, var(--line)); }
 .brand { font-weight: 730; letter-spacing: -.85px; }
 .brand > svg { width: 26px; }
 #branch { min-width: 0; }
@@ -72,10 +51,10 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
 }
 .lab-label { margin-right: 6px; color: var(--sub); }
 #directions, #looks .options { gap: 2px; padding: 3px; background: var(--base); border-radius: 10px; }
-:is(#lab, #looks) [aria-pressed] { color: var(--sub); min-height: 30px; text-align: center; }
-:is(#lab, #looks) [aria-pressed='true'] { color: var(--ink); background: var(--raised); }
+:where(#lab, #looks) [aria-pressed] { color: var(--sub); min-height: 32px; text-align: center; }
+:where(#lab, #looks) [aria-pressed='true'] { color: var(--ink); background: var(--raised); }
 #directions button { padding: 3px 18px; }
-#directions button[aria-pressed='true'] { box-shadow: 0 1px 3px #0001; color: var(--accent); }
+#directions button[aria-pressed='true'] { box-shadow: 0 1px 3px var(--shadow); color: var(--accent); }
 #paints { margin-left: auto; gap: 4px; }
 #paints button { width: 30px; justify-content: center; border-radius: 50%; }
 #paints [data-paint] i {
@@ -83,17 +62,15 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
   width: 20px; height: 20px;
   background: linear-gradient(135deg, var(--surface) 0 38%, var(--a) 38% 70%, var(--b) 70%);
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #80808047;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 #paints [data-paint][aria-pressed='true'] i { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 #tune { font-size: 12px; gap: 7px; padding: 6px; min-width: 84px; }
 #tune svg { color: var(--accent); }
 #looks { padding: 0 5px 3px; font: 13px/1.55 var(--sans); }
-#looks h3 { font-size: 13px; margin: 18px 0 8px; }
+#looks h3 { margin: 18px 0 8px; }
 #looks .options button { flex: 1; padding: 7px 0; }
 #looks p { color: var(--sub); margin: 10px 0 20px; }
-#colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 14px; }
-#colors span { font-size: 11px; color: var(--sub); }
 
 /* Prism: quiet tinted glass, soft surfaces and distinct conversation turns. */
 [data-look='Prism'] #app {
@@ -105,10 +82,9 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
 [data-look='Prism'] #rail { background: transparent; }
 [data-look='Prism'] .pane {
   background: color-mix(in srgb, var(--panel) 88%, transparent);
-  box-shadow: 0 7px 19px #00000012, inset 0 1px 0 #ffffff08;
-  border-radius: 16px;
+  border-radius: 12px;
 }
-[data-look='Prism'] #inspector { background: var(--panel); box-shadow: -18px 0 72px #05051050; }
+[data-look='Prism'] #inspector { background: var(--panel); }
 [data-look='Prism'] .pane-title { background: transparent; height: 47px; }
 [data-look='Prism'] .task { border-radius: 10px; }
 [data-look='Prism'] .task[aria-current='true'] {
@@ -119,12 +95,7 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
   width: fit-content; margin: 8px 0 18px auto; max-width: 92%; padding: 10px 14px;
   background: var(--wash); border-radius: 15px 4px 15px 15px;
 }
-[data-look='Prism'] .agent {
-  background: linear-gradient(135deg, var(--secondary), var(--accent) 79%);
-  color: var(--on-accent); box-shadow: 0 0 16px var(--wash);
-}
-[data-look='Prism'] .compose { border-radius: 17px; background: var(--top); }
-[data-look='Prism'] .btn { border-radius: 24px; }
+[data-look='Prism'] .compose { background: var(--top); }
 [data-look='Prism'] .request { border-radius: 14px; }
 [data-look='Prism'] .terminal { background: color-mix(in srgb, var(--base) 60%, transparent); }
 
@@ -171,7 +142,7 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
 [data-look='Folio'] .pane-title { background: none; padding-inline: 4px; }
 [data-look='Folio'] .group-title { font: bold 17px var(--serif); letter-spacing: -.4px; }
 [data-look='Folio'] .task[aria-current='true'] {
-  background: var(--panel); border-radius: 4px; box-shadow: -3px 0 var(--accent), 0 2px 5px #00000009;
+  background: var(--panel); border-radius: 4px; box-shadow: -3px 0 var(--accent);
 }
 [data-look='Folio'] .drag-x { border-inline: 4px solid var(--panel); background: var(--line); }
 [data-look='Folio'] .drag-y { background: linear-gradient(transparent 4px,var(--line) 4px 5px,transparent 5px); }
@@ -261,5 +232,4 @@ button:not(:disabled):hover, .nav-item:hover { background-color: var(--hover); }
 @media (max-width: 365px) {
   #directions button { padding-inline: 7px; }
   #tone, .term-pane .divider { display: none; }
-  #colors { grid-template-columns: repeat(2, 1fr); }
 }

@@ -8,6 +8,10 @@
   <link rel="icon" href="marks/weave.svg">
   <link rel="stylesheet" href="browser-links.css">
   <script defer src="browser-links.js"></script>
+  <link rel="stylesheet" href="desk-theme.css">
+  <script src="palettes.js"></script>
+  <script src="desk-theme.js"></script>
+  <script>deskTheme.watch(deskTheme.apply);</script>
   <link rel="stylesheet" href="handbook.css">
 </head>
 <body>
@@ -156,7 +160,7 @@
       <section id="panes" tabindex="-1" aria-labelledby="pane-title">
         <div class="chapter"><span>02 / Panes &amp; windows</span><a href="#contents">Contents</a></div>
         <h2 id="pane-title">Keep a shell beside the preview</h2>
-        <p><a href="spaces.html#terminal">Try a Bay terminal</a> or <a href="spaces.html#terminal/split">add a split</a>. Choose Terminal, then Host for direct execution or Bay for an isolated workspace. Pick an existing Bay or name a new one. Select OMP. Now split right → Terminal → Plain shell. The same Bay is selected: two sessions, shared files. A separate Bay gives you separate files. Ctrl+C in OMP returns to the guest shell, not the host. Check the Bay badge before typing.</p>
+        <p><a href="spaces.html#terminal">Try a Bay terminal</a> or <a href="spaces.html#terminal/split">add a split</a>. Choose Terminal, then Host for direct execution or Bay for an isolated workspace. Pick an existing Bay or name a new one. Select OMP. Now split right → Terminal → Bay → Plain shell. Select the same Bay for two sessions with shared files. New terminal pickers default to Host, not the last used Bay. Change the default under <a href="studio.html#/appearance/Workspace">Workspace → Terminal environment</a> or set <code>environment = "Bay"</code> under <code>[workspace]</code> in gentrix.toml. A separate Bay gives you separate files. Ctrl+C in OMP returns to the guest shell, not the host. Check the Bay badge before typing.</p>
         <p>Start with one terminal. Build a right column for the page and its patch, then move a notebook over the work without opening a separate desktop window.</p>
         <div class="links">
           <a href="splits.html" target="_blank" rel="noopener">Try Split &amp; arrange</a>

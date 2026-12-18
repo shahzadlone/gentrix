@@ -1,101 +1,111 @@
 #modal:has(#machineBook) {
-  width: min(846px, 96vw);
+  width: min(884px, 96vw);
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 20px);
   padding: 0;
-  box-shadow: 0 22px 90px #000a;
   scrollbar-width: thin;
-  scroll-padding-top: 66px;
+  scroll-padding-block: 68px 16px;
 }
-#modal:has(#machineBook) > header { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 6px 18px 2px 22px; min-height: 64px; }
-#machineBook { padding: 0 22px 18px; font-size: 13px; }
+#modal:has(#machineBook) > header { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 0 16px 0 22px; min-height: 62px; }
+#machineBook {
+  --selection: color-mix(in srgb, var(--accent) 52%, var(--line));
+  --node-gap: 10px;
+  padding: 0 22px 16px;
+  color: var(--ink);
+  font-size: 13px;
+}
+#machineBook button { min-height: 34px; font-weight: 500; }
 #machineBook button:focus-visible, #machineBook .book-tools label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 #machineBook .book-tools, #machineBook .book-options, #machineBook .book-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#machineBook .book-tools label, #machineBook [role=group], #machineTarget { border: 1px solid var(--line); border-radius: 10px; background: #0b0b0b; }
-#machineBook .book-tools label { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; color: var(--sub); padding: 0 11px; }
-#machineSearch { color: white; background: none; border: none; font: inherit; min-width: 0; width: 100%; height: 39px; outline: none; }
-#machineSearch::placeholder { color: var(--sub); }
+#machineBook .book-tools label, #machineBook [role=group] { border: 1px solid var(--line); border-radius: 10px; background: var(--base); }
+#machineBook .book-tools label { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; color: var(--sub); padding: 0 12px; cursor: text; }
+#machineBook .book-tools label:hover { border-color: var(--edge); }
+#machineSearch { color: var(--ink); background: none; border: none; font: inherit; min-width: 0; width: 100%; height: 40px; outline: none; }
+#machineSearch::placeholder { color: var(--sub); opacity: 1; }
 #machineBook [role=group] { display: flex; gap: 3px; padding: 3px; }
-#machineBook [data-view] { padding-inline: 14px; color: var(--sub); }
-#machineBook [data-view][aria-pressed=true] { color: var(--accent); background: var(--wash); }
-#machineBook .book-grid { margin: 16px 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
-#machineResults { display: flex; align-items: center; background: #0f0f0f; min-height: 302px; padding: 16px; }
+#machineBook [role=group] button { flex: 1; justify-content: center; padding: 6px 14px; color: var(--sub); border: 1px solid transparent; border-radius: 7px; }
+#machineBook [role=group] button:enabled:hover { color: var(--ink); background: var(--hover); }
+#machineBook [role=group] [aria-pressed=true] { color: var(--accent); background: var(--wash); border-color: var(--selection); }
+
+#machineBook .book-grid { margin: 16px 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+#machineResults { display: flex; align-items: center; background: var(--base); min-height: 288px; padding: 16px; }
 #machineResults:has(.book-empty) { grid-column: 1 / -1; }
 #machineBook .book-empty { margin: auto; display: grid; justify-items: center; gap: 10px; color: var(--sub); }
-#machineBook .book-source { display: none; }
 #machineBook .book-nodes { flex: 1; min-width: 0; }
 #machineBook .book-node { position: relative; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; display: flex; align-items: center; }
-#machineBook .book-node + .book-node { margin-top: 12px; }
-#machineBook .book-node:has([aria-pressed=true]) { border-color: #06b250a8; background: #102018; }
-#machineBook [data-machine] { flex: 1; min-width: 0; gap: 12px; padding: 13px 14px; }
+#machineBook .book-node + .book-node { margin-top: var(--node-gap); }
+#machineBook .book-node:has([data-machine]:hover) { border-color: var(--edge); }
+#machineBook .book-node:has([aria-pressed=true]) { border-color: var(--selection); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+#machineBook [data-machine] { flex: 1; min-width: 0; gap: 11px; padding: 13px; }
+#machineBook [data-machine]:hover { color: var(--ink); background: var(--hover); }
 #machineBook [data-machine] svg { width: 21px; height: 21px; color: var(--sub); }
 #machineBook [data-machine][aria-pressed=true] svg { color: var(--accent); }
 #machineBook [data-machine] strong { font-size: 14px; }
-#machineBook [data-machine] small { margin-top: 3px; }
-#machineBook .book-state { margin-left: auto; color: var(--accent); display: flex; align-items: center; gap: 6px; font-size: 12px; }
-#machineBook .book-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px #42df8266; }
+#machineBook [data-machine] small { margin-top: 2px; }
+#machineBook .book-state { margin-left: auto; color: var(--accent); display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
+#machineBook .book-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 #machineBook [data-online=false] .book-state { color: var(--amber); }
 #machineBook [data-online=false] .book-state::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
-#machineBook [data-device], #machineBook [data-clear] { border: 1px solid var(--line); font-size: 12px; color: #e3eae5; }
+#machineBook [data-device], #machineBook [data-clear] { border: 1px solid var(--edge); background: var(--raised); font-size: 12px; color: var(--ink); justify-content: center; }
 #machineBook .book-node [data-device] { margin-right: 12px; }
-#machineBook [data-online=false] [data-device], #machineBook [data-clear] { background: var(--wash); color: var(--accent); }
-#machineBook [data-device]:hover, #machineBook [data-clear]:hover { border-color: currentColor; }
+#machineBook [data-online=false] [data-device], #machineBook [data-clear] { background: var(--wash); color: var(--accent); border-color: var(--selection); }
+#machineBook [data-device]:hover, #machineBook [data-clear]:hover { border-color: currentColor; background: var(--hover); }
 
-/* Branches meet halfway between nodes, even when filtering down to one route. */
+/* The source sits on the midpoint of the filtered routes. */
 #machineResults.book-map {
-  background: radial-gradient(circle, #ffffff15 .8px, transparent 1px) center / 15px 15px,
-              radial-gradient(ellipse at 12% 50%, #06b25012, transparent 70%), #0d0f0e;
+  --branch: 20px;
+  --wire: color-mix(in srgb, var(--accent) 48%, var(--edge));
+  background: radial-gradient(circle, var(--line) .8px, transparent 1px) center / 15px 15px var(--base);
 }
-#machineBook .book-map .book-source { display: grid; justify-items: center; margin-right: 45px; position: relative; }
-#machineBook .book-source img { margin-bottom: 6px; }
+#machineBook .book-source { display: grid; justify-items: center; margin-right: calc(2 * var(--branch)); position: relative; font-weight: 550; }
+#machineBook .book-source svg { width: 36px; height: 36px; padding: 7px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--accent); margin-bottom: 6px; }
 #machineBook .book-source small { font: 11px/1.6 var(--mono); }
-#machineBook .book-map .book-source::after, #machineBook .book-map .book-node::before { content: ''; position: absolute; top: 50%; width: 20px; border-top: 1px solid #477457; }
-#machineBook .book-source::after { left: calc(100% + 5px); }
-#machineBook .book-map .book-node::before { left: -21px; }
+#machineBook .book-source::after, #machineBook .book-map .book-node::before { content: ''; position: absolute; top: 50%; width: var(--branch); border-top: 1px solid var(--wire); }
+#machineBook .book-source::after { left: 100%; }
+#machineBook .book-map .book-node::before { right: calc(100% + 1px); }
 #machineBook .book-map [data-online=false]::before { border-top: 1px dashed var(--amber); }
-#machineBook .book-map .book-node::after { content: ''; position: absolute; left: -21px; top: -7px; bottom: -7px; width: 1px; background: #477457; }
+#machineBook .book-map .book-node::after { content: ''; position: absolute; right: calc(100% + var(--branch)); inset-block: calc(-1px - var(--node-gap) / 2); width: 1px; background: var(--wire); }
 #machineBook .book-map .book-node:first-child::after { top: 50%; }
 #machineBook .book-map .book-node:last-child::after { bottom: 50%; }
 
 #machineDetail { padding: 18px 20px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
-#machineBook h3 { font: 22px/1.1 var(--display); margin: 0; letter-spacing: -.025em; }
-#machineBook .book-route { margin: 12px 0 20px; color: #cfd5d1; }
+#machineBook h3 { font: 500 23px/1.15 var(--display); margin: 0; letter-spacing: -.025em; }
+#machineBook .book-route { margin: 8px 0 18px; }
 #machineBook code { font: 12px/1.55 var(--mono); color: var(--sub); }
-#machineBook .book-route code { display: block; margin-top: 3px; }
+#machineBook .book-route code { display: block; margin-top: 2px; }
 #machineBook .book-caption { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--sub); }
-#machineBook .book-space { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--line); }
+#machineBook .book-space { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 3px 8px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+#machineBook .book-space code { text-align: right; }
 #machineBook .book-space small { grid-column: 1 / -1; }
-#machineDetail [data-device] { margin-top: 16px; }
-#machineLocal { padding: 4px 0; font-weight: 550; }
-#machineLocal::before { content: ''; width: 32px; height: 18px; border-radius: 12px; background: radial-gradient(circle at 9px 50%, white 5.5px, transparent 6.5px), #545956; }
-#machineLocal[aria-checked=true]::before { background: radial-gradient(circle at 23px 50%, #102018 5.5px, transparent 6.5px), var(--accent); }
-#machineMode { margin-top: 3px; }
+#machineDetail [data-device] { width: 100%; margin-top: 16px; }
+#machineLocal { padding: 4px; margin-left: -4px; font-weight: 550; }
+#machineLocal::before { content: ''; width: 34px; height: 20px; border-radius: 12px; background: radial-gradient(circle at 10px 50%, var(--panel) 6px, transparent 7px), var(--sub); }
+#machineLocal[aria-checked=true]::before { background: radial-gradient(circle at 24px 50%, var(--on-accent) 6px, transparent 7px), var(--accent); }
 #machineTarget { margin-top: 5px; }
-#machineTarget button { flex: 1; justify-content: center; }
-#machineTarget [aria-pressed=true] { background: var(--wash); color: var(--accent); }
-#machineBook .book-note { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
+#machineBook .book-note { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line); }
+#machineBook [data-bay-tour]:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-@media (max-width: 746px) {
+@media (max-width: 760px) {
   #modal:has(#machineBook) > header { padding: 0 10px 0 14px; min-height: 52px; }
-  #machineBook { padding: 0 14px 14px; }
+  #machineBook { padding: 0 14px 12px; --node-gap: 8px; }
   #machineBook .book-grid { grid-template-columns: minmax(0,1fr); margin-block: 12px; }
   #machineResults { min-height: 0; padding: 10px; }
+  #machineBook .book-empty { padding: 20px 0; }
   #machineBook [data-machine] { padding: 9px; gap: 8px; }
-  #machineBook .book-node + .book-node { margin-top: 8px; }
   #machineBook .book-node [data-device] { margin-right: 7px; }
   #machineDetail { padding: 14px; border: 0; border-top: 1px solid var(--line); }
   #machineBook .book-route { margin: 5px 0 12px; }
   #machineBook .book-route code { display: inline; margin-left: 8px; }
   #machineBook .book-space { margin-top: 6px; padding-top: 6px; }
   #machineBook .book-options { flex-wrap: wrap; }
-  #machineBook .book-choice { flex: 1 0 min(100%, 210px); }
+  #machineBook .book-choice { flex: 1 0 min(100%, 230px); }
 }
 @media (max-width: 530px) {
   #machineBook .book-tools { flex-direction: column; align-items: stretch; gap: 8px; }
-  #machineBook [data-view] { flex: 1; justify-content: center; }
-  #machineBook .book-map .book-source { font-size: 11px; margin-right: 45px; }
-  #machineBook .book-map .book-source small { font-size: 10px; }
-  #machineBook [data-machine] { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px; }
+  #machineBook [role=group] button { padding-inline: 6px; min-height: 36px; }
+  #machineResults.book-map { --branch: 14px; }
+  #machineBook .book-source { font-size: 11px; }
+  #machineBook [data-machine] { display: grid; grid-template-columns: 1fr auto; gap: 3px; }
   #machineBook [data-machine] svg { display: none; }
   #machineBook [data-machine] span:first-of-type { display: contents; }
   #machineBook [data-machine] small { grid-row: 2; grid-column: 1 / -1; margin: 0; }

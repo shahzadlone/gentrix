@@ -1,10 +1,11 @@
 .deskTab { display:flex; align-items:center; flex:none; gap:0; border:1px solid transparent; border-radius:10px; }
-.deskTab:has([aria-current=true]) { background:var(--wash); border-color:color-mix(in srgb,var(--accent) 34%,transparent); color:var(--accent); }
+.deskTab:has([aria-current=true]) { background:var(--wash); border-color:var(--selected-edge); color:var(--accent); }
 #tabs .deskTab .space-tab { background:transparent; border:0; padding-right:5px; }
 #tabs .space-tab strong { display:block; max-width:22ch; text-overflow:ellipsis; overflow:hidden; }
 .deskTab [data-shelve] { color:var(--sub); padding:6px; margin-right:2px; }
 .deskTab [data-shelve] svg { width:13px; height:13px; }
-.deskTab:hover { background:var(--wash); }
+.deskTab:hover { background:var(--hover); border-color:var(--line); }
+.deskTab [data-shelve]:hover { color:var(--accent); background:var(--raised); }
 #tabTools #showShelf { color:var(--accent); border:1px solid var(--line); gap:5px; }
 #tabTools #showShelf[aria-expanded=true] { background:var(--wash); }
 #showShelf b { font:12px CommitMono, monospace; }
@@ -25,7 +26,7 @@
 #layout article [data-pane-close]:hover { color:var(--amber); }
 #layout article [data-pane-close] svg { height:14px; width:14px; }
 #tabShelf svg { width:14px; color:var(--sub); }
-#tabNotice, #dropHint { position:fixed; z-index:12; border:1px solid var(--line); background:var(--panel); box-shadow:0 8px 34px #0005; padding:10px 14px; border-radius:13px; font-size:13px; max-width:94vw; }
+#tabNotice, #dropHint { position:fixed; z-index:12; border:1px solid var(--line); background:var(--panel); box-shadow:var(--shadow); padding:10px 14px; border-radius:13px; font-size:13px; max-width:94vw; }
 #tabNotice { bottom:38px; left:50%; translate:-50%; width:max-content; padding-block:6px; }
 #tabNotice button, #dropHint .map, .reviewTab .map, #tabShelf .map, #machineBook [data-bay-tour] { color:var(--accent); }
 #dropHint { pointer-events:none; }
@@ -43,7 +44,7 @@
 #customHold .durationStepper, #customHold .navSwitch { flex:1 1 190px; }
 .parkTime:has(input:invalid) #parkOutcome { color:var(--amber); }
 .parkTime ~ .resolution { margin-top:4px; }
-.parkTime ~ .resolution #resolve { color:var(--base); background:var(--accent); font-weight:550; }
+.parkTime ~ .resolution #resolve { color:var(--on-accent); background:var(--accent); font-weight:550; }
 @media(max-width:520px) {
   #modal:has(.parkTime) { padding-inline:12px; }
   .parkTime { padding:10px; }

@@ -1,15 +1,28 @@
 .peer-card, .peer-choice {
+  container: mail / inline-size;
   margin: 12px 0 0;
-  background: #ffffff04;
+  background: var(--panel);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 11px;
   font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.peer-card[data-peer-side=in] { border-color: color-mix(in srgb,var(--accent) 34%,transparent); background: var(--wash); }
-.peer-card summary { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 11px 13px; border-radius: 10px; cursor: pointer; }
+.peer-card[data-peer-side=in] {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  background: var(--wash);
+}
+.peer-card summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+}
 .peer-card summary::-webkit-details-marker { display: none; }
-.peer-card summary:hover { background: #ffffff06; }
+.peer-card summary:hover { background: var(--hover); }
 .peer-card summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .peer-by, .peer-facts, .peer-actions { display: flex; gap: 8px; align-items: center; }
 .peer-by .tool { width: 16px; height: 16px; }
@@ -17,32 +30,49 @@
 .peer-by time { margin-left: auto; white-space: nowrap; color: var(--sub); font: 11px var(--mono); }
 .peer-by svg { width: 14px; height: 14px; color: var(--sub); }
 .peer-card[open] .peer-by svg { transform: rotate(90deg); }
+.peer-card[open] .peer-by strong { white-space: normal; }
 .peer-card[open] .peer-preview { display: none; }
-.peer-preview { color: #d0d9d3; }
-.peer-facts { flex-wrap: wrap; gap: 3px 10px; font-size: 12px; }
-.peer-status { color: var(--accent); }
+.peer-preview { color: var(--sub); }
+.peer-facts { flex-wrap: wrap; gap: 4px 9px; font-size: 12px; }
+.peer-status {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font: 11px/1.45 var(--mono);
+  color: var(--accent);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
 .peer-held .peer-status, .peer-choice > strong { color: var(--amber); }
 .peer-read { color: var(--sub); }
-.peer-full { padding: 11px 13px; border-top: 1px solid var(--line); }
-.peer-meta { font: 11px/1.6 var(--mono); white-space: pre-line; color: var(--sub); }
-.peer-text { padding: 11px 0; white-space: pre-wrap; line-height: 1.6; }
-.peer-actions { flex-wrap: wrap; gap: 4px; font-size: 12px; color: var(--sub); }
-.peer-actions button { color: #d2d9d5; padding: 6px 7px; background: #ffffff08; }
-.peer-actions [data-peer-reply] { margin-left: auto; color: var(--accent); background: var(--wash); gap: 4px; }
+.peer-full { padding: 12px 13px; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; background: var(--panel); }
+.peer-meta { font: 11px/1.65 var(--mono); white-space: pre-line; color: var(--sub); }
+.peer-text { padding: 10px 0 13px; white-space: pre-wrap; line-height: 1.6; }
+.peer-actions { flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--sub); }
+.peer-actions button, .peer-choice button {
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.peer-actions [data-peer-reply] { margin-left: auto; color: var(--accent); background: var(--wash); gap: 5px; border-color: transparent; }
 .peer-actions svg { width: 14px; height: 14px; }
-.peer-choice { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px; }
+.peer-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 11px; }
 .peer-choice > strong { padding: 3px; }
-.peer-choice button { border: 1px solid var(--line); padding: 9px; }
-.peer-choice button:hover { border-color: var(--accent); }
+.peer-choice button { padding: 10px; }
+.peer-choice button span { min-width: 0; }
 .peer-choice svg { margin-left: auto; color: var(--accent); }
-.peer-choice button small { color: var(--sub); font: 11px/1.6 var(--mono); margin-top: 3px; }
-@container (width < 340px) {
-  .peer-card summary, .peer-full { padding: 9px; }
+.peer-choice button small { color: var(--sub); font: 11px/1.55 var(--mono); margin-top: 3px; }
+:is(.peer-choice, .peer-actions) button:enabled:hover { border-color: var(--edge); color: var(--ink); background: var(--hover); }
+@container mail (width < 340px) {
+  .peer-card summary, .peer-full { padding: 10px; }
   .peer-by { gap: 5px; font-size: 12px; }
   .peer-by time { font-size: 10px; }
-  .peer-card[open] .peer-by strong { white-space: normal; }
 }
-@container (width < 230px) {
-  .peer-by time { display: none; }
-  .peer-by svg { margin-left: auto; }
+@container mail (width < 230px) {
+  .peer-by { flex-wrap: wrap; }
+  .peer-by strong { flex: 1; }
+  .peer-by time { order: 1; width: 100%; }
+}
+@media (pointer: coarse) {
+  .peer-actions button { min-height: 36px; }
 }

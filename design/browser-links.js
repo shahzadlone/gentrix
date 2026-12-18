@@ -47,23 +47,25 @@ const browserLinks = (() => {
   function create(url, label, back, close) {
     const root = document.createElement('div');
     root.className = 'webSurface';
-    root.innerHTML = `<div class="linkBar pane-title">
-      <button data-home title="Leave this tab open and return to work">← Return</button>
-      <button data-prev aria-label="Previous page">‹</button><button data-next aria-label="Next page">›</button>
-      <b></b><a data-external target="_blank" rel="noopener noreferrer">Open externally ↗</a>
-      ${close ? '<button data-exit aria-label="Close browser tab">×</button>' : ''}</div>
+    root.innerHTML = `<div class="linkBar pane-title" role="group" aria-label="Browser navigation">
+      <button data-home aria-label="Return to work" title="Leave this tab open and return to work">${icon('panel')}<span>Return</span></button>
+      <button data-prev aria-label="Previous page" title="Previous page">${icon('left')}</button>
+      <button data-next aria-label="Next page" title="Next page">${icon('right')}</button>
+      <b aria-live="polite"></b>
+      <a data-external aria-label="Open externally" title="Open externally" target="_blank" rel="noopener noreferrer"><span>Open externally</span>${icon('arrow')}</a>
+      ${close ? `<button data-exit aria-label="Close browser tab" title="Close browser tab">${icon('close')}</button>` : ''}</div>
       <iframe name="gentrix-link" title="Gentrix browser content" referrerpolicy="no-referrer" allow="microphone 'none'; camera 'none'"></iframe>`;
     const frame = root.querySelector('iframe');
+    const heading = root.querySelector('b'), external = root.querySelector('a');
     const prev = root.querySelector('[data-prev]'), next = root.querySelector('[data-next]');
     const entries = [url];
     let index = 0;
     function paint() {
       const url = entries[index];
       const target = new URL(url);
-      const heading = root.querySelector('b');
       heading.textContent = local(url) ? target.pathname.split('/').pop() + target.search + target.hash : url;
       heading.title = url;
-      root.querySelector('a').href = url;
+      external.href = url;
       prev.disabled = !index;
       next.disabled = index === entries.length - 1;
     }

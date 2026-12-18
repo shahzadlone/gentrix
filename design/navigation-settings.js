@@ -3,7 +3,7 @@
 function durationStepper(id, label, value, timer = '') {
   return `<span class="durationStepper">
     <button type="button" data-step="down" aria-label="Decrease: ${label}" aria-controls="${id}">−</button>
-    <input id="${id}" type="number" inputmode="numeric" required min="1" step="1" aria-label="${label}"
+    <input id="${id}" type="number" inputmode="numeric" placeholder="Unlimited" required min="1" step="1" aria-label="${label}"
       ${timer ? `data-timer="${timer}" max="2147483647"` : ''} ${value === 'unlimited' ? 'disabled' : `value="${value}"`}>
     ${timer ? `<label for="${id}">sec</label>` : ''}
     <button type="button" data-step="up" aria-label="Increase: ${label}" aria-controls="${id}">+</button>
@@ -43,29 +43,34 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
   dialog('Customize navigation', `<div id="navSetup">
     <div class="navSwitch" role="group" aria-label="Navigation settings">
       <button data-section="tabs">${icon('side')}Tabs</button><button data-section="agents">${icon('nested_sub_agents')}Agents</button>
-      <button data-section="recovery">Recovery</button>
+      <button data-section="recovery">${icon('clock')}Recovery</button>
     </div>
     <div id="navCards"></div>
     <p id="navDetail"></p>
-    <details id="navFile"><summary>Profile · gentrix.toml</summary>
+    <details id="navFile"><summary>${icon('document')}<strong>Profile</strong><code>gentrix.toml</code><span>Import or download</span></summary>
       <p>Open a file to preview its navigation choices. Nothing else is imported. Download a new file or copy these keys into your existing [navigation] section.</p>
       <pre id="navCode"></pre>
-      <div class="fileActions"><label>Open file<input id="navUpload" type="file" accept=".toml,text/plain"></label><a id="navDownload" download="gentrix.toml">Download gentrix.toml</a></div>
+      <div class="fileActions"><label>${icon('folder')}Open file<input id="navUpload" type="file" accept=".toml,text/plain"></label><a id="navDownload" download="gentrix.toml">${icon('download')}Download gentrix.toml</a></div>
     </details>
     <small role="status" id="navMessage"></small>
-    <div class="navActions"><button id="navReset">Use built-ins</button><button id="navTry">Try now</button><button id="navSave">Save defaults</button></div>
+    <div class="navActions"><button id="navReset" title="Stage the built-in settings without saving">${icon('reset')}Use built-ins</button><button id="navTry" title="Apply until reload">${icon('eye')}Try now</button><button id="navSave" class="primary">${icon('save')}Save defaults</button></div>
   </div>`, 'navigation-settings');
   const root = $('navSetup');
   function update() {
     for (const button of $('navCards').querySelectorAll('[data-choice]')) button.setAttribute('aria-pressed', button.dataset.choice === draft[section]);
     $('navCode').textContent = 'schema = 1\n\n[navigation]\n' + Object.keys(defaults).map(k => `${k} = ${JSON.stringify(draft[k])}`).join('\n');
     $('navDownload').href = 'data:application/toml;charset=utf-8,' + encodeURIComponent($('navCode').textContent + '\n');
-    $('navMessage').textContent = `Selection: ${choices.tabs[draft.tabs]} · ${choices.agents[draft.agents]} · ${timers.park_seconds}: ${duration(draft.park_seconds)} · ${timers.bay_empty_seconds}: ${duration(draft.bay_empty_seconds)}`;
+    const changed = Object.keys(defaults).filter(k => draft[k] !== saved[k]).length;
+    $('navMessage').textContent = changed ? `${changed} unsaved change${changed === 1 ? '' : 's'} · Try now lasts until reload.` : 'Try now lasts until reload. Save defaults applies on this device.';
     for (const btn of root.querySelectorAll('[data-seconds]')) btn.setAttribute('aria-pressed', String(draft[btn.dataset.field]) === btn.dataset.seconds);
     for (const input of root.querySelectorAll('[data-timer]')) syncDurationStepper(input);
     const timeline = $('lifeLine');
-    if (timeline) timeline.textContent = draft.park_seconds === 'unlimited' ? 'Park tab → recover any time, or use × in Parked to end it' :
-      `Park tab → ${duration(draft.park_seconds)} to recover → sessions end → ${draft.bay_empty_seconds === 'unlimited' ? 'keep empty Bay running' : `if empty for ${duration(draft.bay_empty_seconds)}, checkpoint & stop`}`;
+    if (timeline) {
+      const park = draft.park_seconds, bay = draft.bay_empty_seconds;
+      const end = park === 'unlimited' ? 'Recover any time or end manually' : 'Sessions end after ' + duration(park);
+      const stop = bay === 'unlimited' ? 'Empty Bay stays running' : 'Checkpoint & stop after ' + duration(bay) + ' empty';
+      timeline.innerHTML = `<span>${icon('inbox')}Park tab</span>${icon('arrow')}<span>${end}</span>${icon('arrow')}<span>${icon('cube')}${stop}</span>`;
+    }
     $('navTry').disabled = $('navSave').disabled = !!root.querySelector('input:invalid');
   }
   function show(key) {
@@ -73,10 +78,10 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     for (const tab of root.querySelectorAll('[data-section]')) tab.setAttribute('aria-pressed', tab.dataset.section === key);
     if (key === 'recovery') {
       $('navCards').innerHTML = `<div id="recoverySettings">${Object.entries(timers).map(([field, label], i) =>
-        `<section><strong>0${i+1} · ${label}</strong><p>${i ? 'Starts after the last job exits. A parked tab still counts. Explicit Bay policy wins.' : 'Park a tab to keep its panes running out of view. Recover it in All tabs → Parked before time runs out.'}</p>
+        `<section><strong>${icon(i ? 'cube' : 'clock')}${label}</strong><p>${i ? 'Starts after the last job exits. A parked tab still counts. Explicit Bay policy wins.' : 'Park a tab to keep its panes running out of view. Recover it in All tabs → Parked before time runs out.'}</p>
         <div>${[600,3600,'unlimited'].map(n=>`<button data-field="${field}" data-seconds="${n}">${duration(n)}</button>`).join('')}</div>
         ${durationStepper(`timer-${i}`, `${label} in seconds`, draft[field], field)}</section>`).join('')}
-        <output id="lifeLine"></output><button id="tryAurora">Try in a new sample Bay →</button></div>`;
+        <output id="lifeLine"></output><button id="tryAurora">${icon('aim')}Try in a new sample Bay${icon('arrow')}</button></div>`;
       $('navDetail').textContent = 'Applies to newly parked tabs and new Bay runs. Unlimited means no automatic end. For a quick rehearsal enter 5 seconds in each field.';
       update();
       return;
@@ -118,6 +123,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     } else if (button.id === 'navReset') {
       Object.assign(draft, defaults);
       show(section);
+      $('navMessage').textContent = 'Built-ins selected · Save defaults to keep these choices.';
     } else if (button.id === 'tryAurora') {
       const invalid = root.querySelector('input:invalid');
       if (invalid) return invalid.reportValidity();
@@ -172,7 +178,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     checkout: ['Where is this file?', 'Files follows the current space. Expand a directory and select a file to preview it. Keep preserves the preview while you explore other files.', 'Review changes', 'Switch to Changes and inspect the staged and unstaged groups separately. Review what you intend to commit. These examples never change your disk.'],
     'peer-messages': ['Can two independent agents talk?', 'Try “Ask Index rebuild on Studio to check the cold run” from Gents. Use an existing task name, not a new delegate. Ambiguous names need clarification.', 'Follow delivery', 'A draft can hold delivery. Follow the receipt to the recipient and reply in the same composer. To start new reviewers, ask “Review the trail hero with Codex, Pi, Claude Code and OMP.” These are local examples.'],
     browsers: ['How do I review a browser?', 'Open Browser controls to navigate the trail sample. Choose Inspect and select an element, or use Agent to try a bounded walkthrough.', 'Bring evidence back', 'Attach your finding to Work. A documentation link opens its own browser tab; Return leaves it open. Use the tab tray to park it.'],
-    launcher: ['Where will the terminal run?', 'Host runs directly on this machine. Bay starts or joins an isolated workspace for this checkout. A split or tab from a Bay terminal starts with that Bay selected.', 'Shell or harness?', 'Choose Plain shell, OMP or another harness from the same list. A Bay badge stays on the pane, including after Ctrl+C. Joining shares files, not a shell. Nothing runs on your machine in this study.'],
+    launcher: ['Where will the terminal run?', 'Host runs directly on this machine. Bay starts or joins an isolated workspace for this checkout. New terminals default to Host unless you set Bay in Workspace. Choose Bay to join an existing sandbox or create another.', 'Shell or harness?', 'Choose Plain shell, OMP or another harness from the same list. A Bay badge stays on the pane, including after Ctrl+C. Joining shares files, not a shell. Nothing runs on your machine in this study.'],
     'spaces': [
       'Where will I land?',
       'A space remembers its last tab. The filled rectangle marks the pane that will receive focus. Drag a divider to see the miniature change with the actual split.',
@@ -193,7 +199,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     ],
     'navigation-settings': [
       'When does my choice take effect?',
-      'Pick Tabs and Agents separately. The green outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps, Nested sub-agents and both 10-minute timers; close without saving to discard your changes.',
+      'Pick Tabs and Agents separately. The accent outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps, Nested sub-agents and both 10-minute timers; close without saving to discard your changes.',
       'Try it before saving',
       'Try now lasts until reload. Save defaults stores navigation and recovery on this device. Open a profile to review those keys only. Existing deadlines do not change. Download gentrix.toml to carry the settings to a different machine.',
     ],

@@ -23,8 +23,10 @@ const firstPane = (() => {
     return choices.find(c => c.key === value) || choices[0];
   }
   function saved() {
-    try { return stored(JSON.parse(localStorage.getItem(storageKey))?.startup); }
-    catch { return choices[0]; }
+    let config;
+    try { config = JSON.parse(localStorage.getItem(storageKey)); }
+    catch { /* Use the built-in choices without browser storage. */ }
+    return { starter: stored(config?.startup), environment: config?.environment === 'Bay' ? 'Bay' : 'Host' };
   }
   return {choices, storageKey, stored, saved};
 })();

@@ -1,0 +1,49 @@
+/* Workspace chrome and its handbook share one surface hierarchy, including top-layer UI. */
+:root {
+  color-scheme: dark;
+  --base: #0b0b0b;
+  --panel: #141414;
+  --ink: #f3f5f4;
+  --accent: #06b250;
+  --secondary: #39e265;
+  --on-accent: #080b09;
+  --amber: #efbd72;
+  --success: #74d99f;
+  --error: #ff9297;
+  --raised: color-mix(in srgb, var(--panel), var(--ink) 4%);
+  --text: color-mix(in srgb, var(--ink) 86%, var(--panel));
+  --sub: color-mix(in srgb, var(--ink) 71%, var(--panel));
+  --line: color-mix(in srgb, var(--ink) 14%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 26%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 7%, transparent);
+  --wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --selected-edge: color-mix(in srgb, var(--accent) 47%, var(--line));
+  --scrim: rgb(0 0 0 / 52%);
+  --shadow: 0 20px 70px #0005, 0 4px 16px #0003;
+  --ring: 0 0 0 3px var(--wash);
+  accent-color: var(--accent);
+  scrollbar-color: var(--edge) transparent;
+}
+:root[data-shade=light] {
+  color-scheme: light;
+  --ink: #191b21;
+  --raised: color-mix(in srgb, var(--panel), white 64%);
+  --amber: #89480c;
+  --success: #146939;
+  --error: #ad2439;
+  --scrim: color-mix(in srgb, var(--ink) 21%, transparent);
+  --shadow: 0 24px 72px #15132b24, 0 4px 16px #15132b12;
+}
+::selection { background: var(--accent); color: var(--on-accent); }
+:where(input, textarea)::placeholder { color: var(--sub); opacity: 1; }
+:where(summary, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(summary) { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+:where(summary)::after {
+  content: ''; flex: none; width: 7px; height: 7px; margin: 0 5px 0 auto;
+  border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg);
+}
+:where(details[open] > summary)::after { transform: rotate(45deg) translate(-1px, -1px); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=Still]) :where(button, a, input, summary), summary::after { transition: background-color .14s, border-color .14s, box-shadow .14s, transform .14s; }
+}

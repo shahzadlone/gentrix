@@ -3,7 +3,6 @@
   margin: auto; padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line);
 }
 #presentation[open] { display: flex; flex-direction: column; }
-#presentation::backdrop { background: rgb(0 0 0 / 64%); }
 .review-head { padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .review-head strong { color: var(--ink); font: 400 21px var(--display); letter-spacing: -.03em; white-space: nowrap; }
 .review-head .glyph, .review-byline .glyph { color: var(--accent); }
@@ -24,13 +23,13 @@
 #presentation [data-review=play]:before { content: '▶'; font-size: 10px; margin-right: 7px; }
 .review-composer { margin-top: auto; }
 .review-composer label { font: 400 19px var(--display); letter-spacing: -.025em; }
-#presentation textarea { display: block; width: 100%; resize: vertical; margin-block: 9px; background: var(--base); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; font: 14px/1.5 var(--sans); padding: 12px; }
+#presentation textarea { display: block; resize: vertical; margin-block: 9px; font: 14px/1.5 var(--sans); padding: 12px; }
 #voiceState { display: block; margin-top: 9px; }
 #reviewReceipt { max-height: 78px; overflow: auto; overflow-wrap: anywhere; }
 .review-stage { min-width: 0; min-height: 0; margin: 12px 12px 12px 0; background: var(--base); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .stage-bar, .stage-caption { padding: 10px 14px; flex-shrink: 0; }
 .stage-bar { border-bottom: 1px solid var(--line); }
-.stage-bar select { width: auto; min-width: 0; font: 500 13px var(--sans); background: var(--panel); color: var(--ink); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.stage-bar select { width: auto; font: 500 13px var(--sans); background-color: var(--panel); padding-block: 8px; }
 .stage-caption { border-top: 1px solid var(--line); }
 #reviewBrowser { width: 100%; min-height: 0; flex: 1; border: 0; }
 #reviewSummary { width: min(100%, 680px); margin: auto; padding: 24px; overflow: auto; }

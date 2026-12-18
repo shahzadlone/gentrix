@@ -74,6 +74,7 @@ const launcher = (() => {
       input.placeholder = group === 'terminal' ? 'Find a shell or harness…' : 'Find a tool or harness…';
       cards();
       if (!compact.matches) input.focus({preventScroll:true});
+      else if (document.activeElement !== input) grid.querySelector('button')?.focus({preventScroll:true});
     }
     grid.onclick = e => {
       const button = e.target.closest('button');
@@ -87,13 +88,6 @@ const launcher = (() => {
       if (e.key === 'Escape' && (input.value || group)) {
         e.preventDefault();
         navigate(input.value ? group : '');
-      } else if (e.key === 'Enter' && e.target === input) {
-        e.preventDefault();
-        grid.querySelector('button')?.click();
-      } else if (['ArrowDown','ArrowUp'].includes(e.key)) {
-        e.preventDefault();
-        const next = e.key === 'ArrowDown' ? e.target === input ? grid.firstElementChild : e.target.nextElementSibling : e.target.previousElementSibling;
-        (next || input).focus();
       }
     };
     navigate('');

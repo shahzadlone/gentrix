@@ -29,6 +29,7 @@
     <script defer src="guide-remote.js"></script>
     <script defer src="guide-system.js"></script>
     <script defer src="palettes.js"></script>
+    <script defer src="desk-theme.js"></script>
     <script defer src="ambience.js"></script>
     <script defer src="study-profile.js"></script>
     <script defer src="workspace-settings.js"></script>
@@ -117,13 +118,13 @@
           <button data-act="find" id="crumb" class="row"></button>
           <nav id="views" class="row" aria-label="Task tabs">
             <div id="tabStrip" class="row"></div>
-            <button class="icon" data-act="newTab" data-icon="plus" aria-label="New tab · Alt T"></button>
-            <button class="icon" data-act="split" data-icon="Pair" aria-label="Split &amp; arrange panes"></button>
-            <button class="row" data-act="tabs" id="tabList" aria-label="All tabs · Alt O" title="All tabs · Alt O"><span data-icon="layers"></span><span>All tabs</span><span id="tabCount"></span></button>
+            <button class="icon" data-act="newTab" data-icon="plus" aria-label="New tab · Alt T" aria-haspopup="dialog" aria-keyshortcuts="Alt+T"></button>
+            <button class="icon" data-act="split" data-icon="Pair" aria-label="Split &amp; arrange panes" aria-haspopup="dialog"></button>
+            <button class="row" data-act="tabs" id="tabList" aria-label="All tabs · Alt O" aria-haspopup="dialog" aria-keyshortcuts="Alt+O" title="All tabs · Alt O"><span data-icon="layers"></span><span>All tabs</span><span id="tabCount"></span></button>
           </nav>
           <div class="row end tools">
             <button id="machine" class="row" data-act="machines"></button>
-            <button class="row" id="customize" data-act="customize" aria-label="Customize workspace" title="Customize workspace"><span data-icon="tune"></span><span>Customize</span></button>
+            <button class="row" id="customize" data-act="customize" aria-label="Customize workspace" aria-haspopup="dialog" title="Customize workspace"><span data-icon="tune"></span><span>Customize</span></button>
             <button data-act="more" class="icon" data-icon="more" aria-label="Task menu"></button>
           </div>
         </header>

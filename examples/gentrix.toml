@@ -12,6 +12,7 @@ motion = "Expressive"
 
 [workspace]
 startup = "Plain shell"
+environment = "Host" # or "Bay" for isolated terminal and agent launches in Spaces
 
 [navigation]
 tabs = "mini_maps" # or "detailed_maps"
