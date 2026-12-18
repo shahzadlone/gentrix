@@ -17,7 +17,7 @@
 
 Imagine starting a build on your workstation, asking four agents to review a change, then closing your laptop. On your phone, you see the one question that needs an answer. Back at your desk, the build, browser and reviews are still together.
 
-**Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Detach to keep a session running, or close it with time to change your mind.
+**Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Park a tab to keep all its panes running out of view. Recover it from any Space.
 
 > **Today: an interactive design lab and a product specification.** The lab runs locally in your browser. It doesn't start shells, connect to machines or send prompts to models. The persistence and orchestration described above are design goals.
 
@@ -56,8 +56,9 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | :--- | :--- |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
 | [Combined tabs](http://localhost:8080/design/spaces.html#shelf) | Review the active panes, park the layout and restore it. Drag a tab to another Studio space for a move preview, or to Laptop to see why the process stays on Studio. |
-| [Recovery](http://localhost:8080/design/spaces.html#settings/recovery) | Set both timers to 5 seconds and try a new sample Bay. Park the last shell. Restore before zero, or watch the independent empty-Bay countdown start. The defaults are 600 seconds each. |
-| [One prompt, four harnesses](http://localhost:8080/design/spaces.html#crew) | Press Enter once in Gents. Compare Codex, Pi, Claude Code and OMP in Gather or keep their tabs together in Focus. |
+| [Recovery](http://localhost:8080/design/spaces.html#settings/recovery) | Set both timers to 5 seconds and try a new sample Bay. Park the Pulse tab. Search **All tabs → Parked** to recover it, or watch the independent empty-Bay countdown start. The defaults are 600 seconds each. |
+| [Bay terminal](http://localhost:8080/design/spaces.html#terminal) · [Split](http://localhost:8080/design/spaces.html#terminal/split) | Start OMP in a Bay. Split beside it and open another shell inside the same Bay, or switch to Host. |
+| [One prompt, four models](http://localhost:8080/design/spaces.html#crew) | Read the model and effort requests. Press Enter once in Gents. Compare the four native harness assignments in Gather or keep their tabs together in Focus. |
 | [Machine map](http://localhost:8080/design/spaces.html#machines) · [Bay handoff](http://localhost:8080/design/spaces.html#bay) | Try a shared tab or move a whole Space. Protect the checkout and non-Git data, resume an interrupted copy and verify the destination layout before hiding the source. [Three ways to cross machines](research/source.md#three-ways-to-cross-machines). |
 | Compare tab lifecycles: [A · Close + Undo](http://localhost:8080/design/tabs-undo.html) · [B · Visible shelf](http://localhost:8080/design/tabs-shelf.html) · [C · Working set](http://localhost:8080/design/tabs-working.html) | Write a draft, put Preview away and bring it back. Try pinning, moving, detaching and ending a session separately. These are proposals, not defaults. |
 | [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Jump to a chapter: Gents at 0:11, Parked at 0:40, moving a tab at 0:50, peer messages at 1:02, Files at 1:26, machine links at 1:45 or Bay at 1:51. |

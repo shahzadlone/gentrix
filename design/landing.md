@@ -31,7 +31,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | B06 | 1 | Read and capture | Terminal → Find / Copy | Search logical lines, select by keyboard or mouse and preview captured range. Preserve position under output pressure and flag missing history. | B05 | T04 T09 |
 | B07 | 1 | Type and accessibility | Settings → Appearance | Preview colors, font metrics, IME and motion in a sample pane. Report unavailable assets and offer reversible fallback. | B05 | T09 R08 |
 | B08 | 1 | Key tables | Settings → Shortcuts | Record a chord, inspect the winning context and send literal keys. Reject unreachable exits; safe mode restores access. | B01 | T09 R09 |
-| B09 | 1 | Safe close and undo | Tab or pane × → Parked / Customize navigation → Recovery | Review scope, park for 600 s by default, restore in place, detach indefinitely or confirm End now. Show history, not live undo, after termination. | B01 | T10 T12 |
+| B09 | 1 | Park and recover tabs | Tab tray → All tabs → Parked / Customize navigation → Recovery | Review jobs and drafts. Park the whole tab for 600 s by default. Search across machines, recover in place or use × to confirm End now. No separate pane or Space holds. | B01 | T10 T12 |
 | B10 | 1 | Fast join and cold panes | Terminal / Diagnostics | Paint a coherent viewport first. Show lag or a gap while paging history; slow viewers cannot block the writer. | B05 | T02 T04 T05 |
 
 ## Agents and attention
@@ -125,5 +125,5 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K10 | 7 | Bounded proposals | Extensions → Pack details | Show publisher, build, limits and proposed changes. Require distribution clearance and host validation; pack failure leaves the shell usable. | F09 | P04 P06 |
 | K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 |
 | K12 | 2 | Review budget | Delegate → Limits | Bound concurrent writers and group reviewer evidence by decision. Missing or conflicting reports stay visible. | C10 C12 | A06 A07 |
-| K13 | 2 | Magnetic panes and Focus | Pane header → Arrange / Focus → Add | Hold and drag to split or swap. Focus starts read-only. Require clean explicit handoff. Exit preserves the set; Clear returns editors and restores parked originals. Cross-host control also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 A14 A15 T03 |
+| K13 | 2 | Magnetic panes and Focus | Pane header → Arrange / Focus → Add | Hold and drag to split or swap. Focus starts read-only. Require clean explicit handoff. Exit preserves the set; Clear returns editors and restores hidden originals. Cross-host control also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 A14 A15 T03 |
 | K14 | 2 | Gather and Release | Projects → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |

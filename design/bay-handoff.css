@@ -1,3 +1,57 @@
+#transferDock:empty { display: none; }
+#transferDock {
+  --signal: var(--accent);
+  container-type: inline-size;
+  flex: none;
+  margin-bottom: 8px;
+}
+#transferDock:is([data-mode=paused], [data-mode=failed], [data-mode=review]) { --signal: var(--amber); }
+#transferDock button {
+  width: 100%;
+  min-height: 38px;
+  display: grid;
+  grid-template-columns: auto auto minmax(40px, 1fr) auto auto;
+  grid-template-areas: "route status track count details";
+  gap: 4px 14px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--signal) 28%, var(--line));
+  border-radius: 10px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--signal) 10%, transparent), transparent 60%), var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#transferDock button:hover { border-color: var(--signal); }
+#transferDock strong, #transferDock .bay-details { display: flex; align-items: center; gap: 7px; }
+#transferDock strong { grid-area: route; font-size: 13px; }
+#transferDock strong svg, #transferDock .bay-status { color: var(--signal); }
+#transferDock .bay-status { grid-area: status; font-weight: 550; }
+#transferDock .bay-track { grid-area: track; height: 5px; border-radius: 6px; overflow: hidden; background: var(--line); }
+#transferDock .bay-track i { display: block; height: 100%; border-radius: inherit; background: var(--signal); transform-origin: left; }
+#transferDock .bay-count { grid-area: count; justify-self: end; font: 12px var(--mono); }
+#transferDock .bay-details { grid-area: details; justify-self: end; color: var(--sub); gap: 4px; }
+#transferDock .bay-details svg { width: 14px; height: 14px; }
+#transferDock button:is(:hover, :focus-visible) .bay-details { color: var(--ink); }
+
+@container (max-width: 770px) {
+  #transferDock button {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "route track count" "status status details";
+    gap: 3px 10px;
+  }
+}
+@container (max-width: 480px) {
+  #transferDock button {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "route count count" "status status details" "track track track";
+    gap: 2px 5px;
+    padding: 6px 8px;
+  }
+  #transferDock strong { font-size: 12px; gap: 5px; }
+  #transferDock .bay-count { font-size: 11px; }
+  #transferDock .bay-track { height: 3px; margin-top: 2px; }
+}
+
 #modal:has(#bayHandoff) {
   width: min(1120px, 96vw);
   max-width: calc(100vw - 12px);
@@ -136,7 +190,14 @@
 #bayHandoff .bay-foot small { margin-right: auto; }
 @media (prefers-reduced-motion: no-preference) {
   #bayHandoff[data-motion=active] .bay-bridge i { animation: bay-route 1.4s linear infinite; }
-  #bayHandoff[data-motion=active] .bay-meter i { background-image: linear-gradient(100deg, transparent 35%, #ffffff80 50%, transparent 65%); background-size: 160px 100%; animation: bay-scan 1.7s linear infinite; }
+  #transferDock[data-mode=active] .bay-track i, #bayHandoff[data-motion=active] .bay-meter i {
+    transition: transform .1s linear;
+    background-image: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--panel) 55%, transparent) 50%, transparent 65%);
+    background-size: 160px 100%;
+    animation: bay-scan 1.7s linear infinite;
+  }
+  #transferDock[data-mode=checking] strong svg { animation: bay-check .8s ease-in-out infinite alternate; }
+  @keyframes bay-check { to { opacity: .45; } }
   #bayHandoff .bay-scope button { transition: color .16s, background .16s, border-color .16s; }
   @keyframes bay-scan { to { background-position-x: 160px; } }
   #bayPanel h3 { animation: bay-arrive .18s ease-out; }

@@ -50,9 +50,9 @@ background = "Matrix"
 
 ### Recovery timers
 
-[Customize navigation → Recovery](spaces.html#settings/recovery) previews the two deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. Changes apply only to future holds. `close_seconds` covers confirmed recoverable closes, not disconnection or explicit detach. `bay_empty_seconds` is the requested grace **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
+[Customize navigation → Recovery](spaces.html#settings/recovery) previews both deadlines. Set either field to a positive whole number of seconds (1–2147483647) or the quoted string `"unlimited"`. The defaults are 600 each. Missing keys retain current choices. `close_seconds` applies to newly parked tabs, never an individual pane, Space or disconnection. `bay_empty_seconds` requests a grace period **after verified empty**, not inactivity. Explicit Bay rules win. Unlimited keeps that empty runtime available unless host policy says otherwise.
 
-[Rehearse with Aurora](spaces.html#settings/recovery): set both values to 5, choose **Try in a new sample Bay**, close the shell and choose **Park pane**. Restore before zero to cancel, or watch termination followed by the independent empty countdown. Launch another shell during the latter to cancel shutdown. The Bay preference resolves once per run. This page models occupancy and checkpoint results locally. A real host must prove them.
+[Rehearse with Aurora](spaces.html#settings/recovery): set both values to 5, choose **Try in a new sample Bay**, then the tray on Pulse → **Park tab**. Recover before zero to cancel, or watch termination followed by the independent empty countdown. During that countdown use **＋ → Terminal → Bay → Aurora → Plain shell** to cancel shutdown. A Host shell does not count. The Bay preference resolves once per run. This page models occupancy and checkpoint results locally. A real host must prove them.
 
 ## Three artifacts, only one required to share
 

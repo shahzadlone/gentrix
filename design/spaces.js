@@ -123,7 +123,7 @@
   const checkout = createCheckout({root:$('checkout'), icon});
   const crew = createPromptCrew({dialog,newTab,visit,render,mark,flag,hostOf,workers,focus,gather});
   const bay = () => openBayHandoff({dialog,icon,devices});
-  const deskTabs = createDeskTabs({hosts,panes,workers,preferences,engine,visit,dialog,icon,map,mark,flag,focus,checkout,mail,bay,landing,current:() => active,crew,
+  const deskTabs = createDeskTabs({hosts,panes,workers,preferences,visit,dialog,icon,map,mark,flag,focus,checkout,mail,bay,landing,current:() => active,crew,
     retire(p) {
       p.web?.dispose();
       if (p.kind === 'Browser') browserLab.close(p);
@@ -166,7 +166,8 @@
     browserLab.render(task,'',p);
     const bar = p.panel.querySelector('.bl-bar');
     bar.prepend(node.querySelector('.grip'));
-    bar.append(node.querySelector('[data-pane-close]'));
+    const remove = node.querySelector('[data-pane-close]');
+    if (remove) bar.append(remove);
     node.firstChild.remove();
     node.addEventListener('click', e => {
       if (!e.target.closest('[data-act="view:Work"]')) return;
@@ -236,7 +237,7 @@
       } else visit(tab.space.last.last,false);
       resume = null;
     }
-    p.web = browserLinks.create(url, label, back, () => deskTabs.park(tab,back));
+    p.web = browserLinks.create(url, label, back);
     p.web.mount($('desk'));
     visit(p);
   });
@@ -266,14 +267,22 @@
     if (kind === 'Shell') return ['Shell','Terminal','','$ pwd\n' + runLine('pwd', binding)];
     return [kind,kind+' session','Ready','What should we work on?', 'Try “Ask Index rebuild on Studio to check the cold run” or “Open a browser on the right”. Local study · no model calls.'];
   }
-  function create(kind, side, ratio, name) {
+  function create(kind, side, {ratio, name, runtime = active.bay} = {}) {
     if (!hostOf(active).online) return devices();
-    const item = fixture(kind, side === 'tab' ? active.tab.space : active.tab.checkout);
-    if (side === 'tab') return visit(newTab(active.tab.space, name || item[1], [item]).last);
-    const tab = active.tab;
-    const p = makePane(tab,item);
-    tab.panes.push(p);
-    engine.insert(tab,p.id,active.id,side,ratio);
+    const bay = kind === 'Browser' ? null : runtime;
+    const binding = bay?.checkout || (side === 'tab' ? active.tab.space : active.tab.checkout);
+    const item = fixture(kind, binding);
+    const tab = side === 'tab' ? newTab(active.tab.space, name || item[1], [item]) : active.tab;
+    const p = side === 'tab' ? tab.last : makePane(tab,item);
+    if (bay) {
+      p.bay = bay;
+      tab.checkout = binding;
+      tab.space.lastBay = bay;
+    }
+    if (side !== 'tab') {
+      tab.panes.push(p);
+      engine.insert(tab,p.id,active.id,side,ratio);
+    }
     visit(p);
   }
   function addTask(name) {
@@ -340,16 +349,17 @@
     node.setAttribute('aria-label', `${p.name} · ${source(p)}`);
     node.tabIndex = -1;
     const grip = `<button class="grip" aria-label="Arrange ${p.name}" title="Click to arrange · Hold to drag">${icon('move')}</button>`;
-    const remove = original ? `<button data-park="${p.id}" aria-label="Close original ${p.name}">${icon('close')}</button>` : `<button data-remove="${p.id}" aria-label="Remove ${p.name} from Focus">${icon('close')}</button>`;
-    node.innerHTML = `<header>${reviewing ? '' : grip}${mark(p)}<strong>${p.state ? p.kind : p.name}</strong><small class="${waiting(p) ? 'ask' : ''}">${p.state ? flag(p) : 'Shell'}</small>${!reviewing && (!original || (linked && !canType && !p.parked && online)) ? remove : ''}</header>`;
-    if (original && online && !linked) node.querySelector('header').insertAdjacentHTML('beforeend',`<button data-pane-close="${p.id}" title="Close or detach pane…" aria-label="Close pane · ${p.name}">${icon('close')}</button>`);
+    const remove = original ? `<button data-hide-original="${p.id}" aria-label="Hide original ${p.name}">${icon('close')}</button>` : `<button data-remove="${p.id}" aria-label="Remove ${p.name} from Focus">${icon('close')}</button>`;
+    const badge = p.bay ? `<span class="bayTag" title="${p.bay.host.name} · Bay ${esc(p.bay.name)}">Bay · ${esc(p.bay.name)}</span>` : '';
+    node.innerHTML = `<header>${reviewing ? '' : grip}${mark(p)}<strong>${p.state ? p.kind : p.name}</strong>${badge}<small class="${waiting(p) ? 'ask' : ''}">${p.state ? flag(p) : 'Shell'}</small>${!reviewing && (!original || (linked && !canType && !p.hiddenOriginal && online)) ? remove : ''}</header>`;
+    if (original && online && !linked && p.tab.panes.length > 1) node.querySelector('header').insertAdjacentHTML('beforeend',`<button data-pane-close="${p.id}" title="Remove only this pane…" aria-label="Remove pane · ${p.name}">${icon('close')}</button>`);
     if (!original) node.insertAdjacentHTML('beforeend', `<button class="origin" data-open="${p.id}">${source(p)} ↗</button>`);
     if (!online) {
       node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>${hostOf(p).name} offline</h2><p>Editing suspended. ${p.draft ? 'Draft retained in the editing view.' : 'No live output.'}</p><button data-devices>Machines</button></div>`);
       return node;
     }
-    if (p.parked && original) {
-      node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original parked</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
+    if (p.hiddenOriginal && original) {
+      node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original hidden</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
       return node;
     }
     if (p.kind === 'Browser') return browserPane(p,node);
@@ -656,8 +666,8 @@
     const suffix = ++auroraId > 1 ? ` ${auroraId}` : '';
     const space = {host,name:'Aurora · Bay'+suffix,project:'Aurora',branch:'feat/pulse',tabs:[]};
     host.spaces.unshift(space);
-    space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\nOne terminal in this sample Bay.\nClose it to start recovery or detach to keep it running.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.']]);
-    deskTabs.track(space);
+    space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\nOne terminal in this sample Bay.\nPark the tab to start recovery. Add another terminal to share the Bay.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.']]);
+    space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Aurora');
     visit(space.last.last);
   }
   function settings(section) {
@@ -793,10 +803,10 @@
     if (data.take) focus.transfer(panes.get(+data.take),inFocus ? 'focus' : 'home');
     if (data.releaseInput) focus.transfer(panes.get(+data.releaseInput),'home');
     if (data.remove) focus.remove([panes.get(+data.remove)]);
-    if (data.park) focus.park(panes.get(+data.park));
-    if (data.restore) { const p = panes.get(+data.restore); p.parked = false; render(p); }
+    if (data.hideOriginal) focus.hideOriginal(panes.get(+data.hideOriginal));
+    if (data.restore) { const p = panes.get(+data.restore); p.hiddenOriginal = false; render(p); }
   });
-  workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addTask,openTrail,openBook});
+  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addTask,openTrail,openBook,deskTabs});
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
@@ -808,6 +818,8 @@
       crew.open(trailAgent);
     }
     if (kind === 'bay') bay();
+    if (kind === 'terminal') flow.launch(choice === 'split' ? 'right' : 'tab',true,true);
+    if (kind === 'parked') flow.allTabs(false,true);
     if (kind === 'shelf') {
       openTrail();
       active.tab.space.showShelf = true;

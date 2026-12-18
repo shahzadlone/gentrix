@@ -75,7 +75,7 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
     if (desk && desk.ids.size === panes.length && panes.every(p => desk.ids.has(p.id))) return desk;
     const ids = new Set(panes.map(p => p.id));
     if (!desk) {
-      desk = { tree: initial(panes), ids, left: 0, top: 0, revision:0 };
+      desk = { tree: initial(panes), ids, left: 0, top: 0 };
       desks.set(key, desk);
       return desk;
     }
@@ -95,25 +95,6 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
     const desk = sync(key);
     if (targetId !== id && desk.ids.has(targetId)) desk.tree = move(desk.tree, id, targetId, edge);
     if (ratio != null) desk.tree.ratio = ratio;
-  }
-
-  // Restore the exact cut if siblings haven't changed. Never overwrite a newer arrangement.
-  function separate(p) {
-    const home = p.tab, desk = sync(home);
-    const tree = desk.tree;
-    const index = home.panes.indexOf(p);
-    home.panes.splice(index,1);
-    if (home.last === p) home.last = home.panes[Math.min(index, home.panes.length-1)];
-    return {home, index, tree, remainder:sync(home).tree, revision:desk.revision};
-  }
-  function rejoin(p,{home,tree,remainder,revision,index}) {
-    const desk = sync(home);
-    const same = desk.tree === remainder && desk.revision === revision;
-    home.panes.splice(index,0,p);
-    if (same) {
-      desk.tree = tree;
-      desk.ids.add(p.id);
-    } else sync(home);
   }
 
   const tiles = new Map(), bars = [];
@@ -232,7 +213,6 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
   }
 
   function resize(t, size) {
-    desk.revision++;
     size = clamp(Math.round(size), t.min, t.max);
     if (t.size === size) return;
     t.ratio = size / t.extent;
@@ -331,8 +311,8 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
         return;
       }
       document.getElementById('modal').close();
-      if (action === 'rotate') { desk.revision++; rotate(desk.tree); }
-      else if (action === 'balance') { desk.revision++; balance(desk.tree); }
+      if (action === 'rotate') rotate(desk.tree);
+      else if (action === 'balance') balance(desk.tree);
       else return commit(move(desk.tree, id, target, action), id);
       commit(desk.tree, id);
     };
@@ -491,5 +471,5 @@ function arrangeDesk(layout, { dialog, icon, changed, previewSize }) {
     resize(t, size);
   });
 
-  return { render, geometry: key => rectangles(sync(key).tree), insert, separate, rejoin };
+  return { render, geometry: key => rectangles(sync(key).tree), insert };
 }

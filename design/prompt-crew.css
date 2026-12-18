@@ -1,3 +1,16 @@
+#layout article > form textarea:not(:placeholder-shown) {
+  field-sizing:content;
+  min-height:calc(2lh + 4px);
+  max-height: min(12lh, 38dvh);
+}
+@supports not (field-sizing:content) {
+  #layout article > form textarea:not(:placeholder-shown) { height:calc(6lh + 4px); }
+}
+.crew-model {
+  padding:7px 12px; background:var(--wash); border-bottom:1px solid var(--line);
+  font:12px/1.45 var(--mono); overflow-wrap:anywhere; overflow:auto; max-height:25%;
+}
+.crew-result > strong { display:block; margin-bottom:3px; }
 .thread.crew-child { overflow-wrap:anywhere; }
 .thread.crew-child :is(h2,p) { white-space:pre-wrap; }
 .thread.crew-child p:empty { display:none; }
@@ -10,6 +23,7 @@
 .crew-caption button { font:500 12px Inter,sans-serif; margin-left:auto; padding:7px 9px; background:var(--wash); border:1px solid currentColor; }
 .crew-run > strong { display:block; font:500 15px/1.45 var(--display); padding:9px 5px 12px; white-space:pre-wrap; }
 .crew-run .crew-row { width:100%; display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:3px 9px; border-top:1px solid var(--line); padding:9px 5px; border-radius:0; }
+.crew-row strong span { font-weight:500; }
 .crew-row [data-status] { font:11px var(--mono); color:var(--accent); }
 .crew-row [data-status="Needs you"] { color:var(--amber); }
 .crew-row :is([data-status="At shell"],[data-status="Offline"]) { color:var(--sub); }

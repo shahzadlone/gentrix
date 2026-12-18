@@ -102,14 +102,123 @@ window.openBayHandoff = (() => {
     const { size, delta } = scopes[sample.scope];
     const pass = (label, gib, rate, speed) => ({ label, total: gib * units, rate, speed, seconds: gib * 1024 / rate });
     const passes = kind === 'backup' ? [
-      pass('Encrypting cold backup', size, 2048, 128),
-      pass('Reading back from Vault', size, 4096, 128),
+      pass('Encrypting cold backup', size, 2048, 48),
+      pass('Reading back from Vault', size, 4096, 48),
     ] : [
       pass('Sending missing objects', delta, 512, 24),
-      pass('Checking full inventory', size, 4096, 128),
+      pass('Checking full inventory', size, 4096, 48),
     ];
     sample.phase = kind;
-    sample.task = { passes, index: 0, matched: 0, state: 'active' };
+    sample.task = { passes, index: 0, matched: 0, state: 'active', updated: performance.now() };
+  }
+
+  // The page owns one clock. Charge elapsed time across pass boundaries, even
+  // when a background browser tab has had its timers throttled or suspended.
+  let timer;
+  function advance() {
+    const { task, phase } = sample;
+    const { index, state, passes } = task;
+    const now = performance.now();
+    if (now < task.updated) return; // Rechecking after a resume.
+    task.state = 'active';
+    while (task.index < passes.length) {
+      const { total, speed, rate } = passes[task.index];
+      const ms = 1000 * objectMiB / (speed * rate);
+      const count = Math.min(total - task.matched, Math.floor((now - task.updated) / ms));
+      task.matched += count;
+      task.updated += count * ms;
+      if (task.matched < total) break;
+      task.index++;
+      task.matched = 0;
+    }
+    if (task.index === passes.length) {
+      sample.task = null;
+      if (phase === 'backup') sample.backups.push(backup());
+      sample.phase = phase === 'backup' ? 'backed' : 'verified';
+    }
+    if (index !== task.index || state !== task.state) {
+      monitor();
+      if ($('modal').open) $('bayHandoff')?.dispatchEvent(new Event('baystep'));
+    }
+    if (sample.task) updateMeter();
+  }
+
+  const decisions = {
+    stopped: 'Studio locked · Start backup',
+    backed: 'Backup ready · Review send',
+    verified: 'Verified · Rehearse boot',
+    'boot-failed': 'Boot blocked · Retry',
+    ready: 'Review retirement',
+    retired: 'Studio retired · Register Lab',
+    importing: 'Import interrupted · Retry',
+    restored: 'Registered · Start Lab',
+    unhealthy: 'Start failed · Retry',
+    healthy: 'Healthy · Open on Lab',
+    open: 'Verify layout',
+  };
+
+  function monitor() {
+    const { task, phase, scope, layoutFailed, layoutVerified } = sample;
+    const moving = task?.state === 'active' || task?.state === 'checking';
+    if (moving && !timer) {
+      timer = setInterval(advance, 100);
+      document.addEventListener('visibilitychange', advance);
+    } else if (!moving && timer) {
+      clearInterval(timer);
+      timer = null;
+      document.removeEventListener('visibilitychange', advance);
+    }
+
+    const dock = $('transferDock');
+    if (phase === 'source' || phase === 'review' || layoutVerified) {
+      dock.replaceChildren();
+      return;
+    }
+    if (!dock.firstElementChild) {
+      dock.innerHTML = `<button type="button" aria-haspopup="dialog" aria-controls="modal">
+        <strong>${icon('cube')}${scopes[scope].title} → Lab</strong>
+        <span class="bay-status" aria-live="polite"></span>
+        <span class="bay-track" aria-hidden="true"><i></i></span>
+        <span class="bay-count"></span>
+        <span class="bay-details">Details${icon('arrow')}</span>
+      </button>`;
+    }
+    const mode = task?.state || (layoutFailed || ['boot-failed', 'importing', 'unhealthy'].includes(phase) ? 'failed' : 'review');
+    const label = phase === 'backup' ? (task.index ? 'Verifying Vault' : 'Backing up to Vault') :
+      task ? (task.index ? 'Verifying Lab' : 'Sending to Lab') :
+      layoutFailed ? 'Layout failed · Repair' : decisions[phase];
+    const prefix = { paused: 'Paused', failed: 'Interrupted', checking: 'Rechecking' }[mode];
+    dock.dataset.mode = mode;
+    dock.querySelector('.bay-status').textContent = task && prefix ? `${prefix} · ${label}` : label;
+    if (!task) {
+      dock.querySelector('.bay-count').textContent = phase === 'stopped' ? '0%' : '100% verified';
+      dock.querySelector('.bay-track i').style.transform = `scaleX(${phase === 'stopped' ? 0 : 1})`;
+    }
+  }
+
+  function updateMeter() {
+    const { passes, index, matched, state } = sample.task;
+    const { total, rate } = passes[index];
+    // Weight both passes by unaccelerated duration. Only the second pass
+    // verifies the entire inventory, which can be much larger than the delta.
+    const duration = passes[0].seconds + passes[1].seconds;
+    const elapsed = (index ? passes[0].seconds : 0) + matched * objectMiB / rate;
+    const fraction = elapsed / duration;
+    const percent = Math.floor(fraction * 100);
+    const verified = index ? ` · ${Math.floor(100 * matched / total)}% verified` : '';
+    const dock = $('transferDock');
+    dock.querySelector('.bay-track i').style.transform = `scaleX(${fraction})`;
+    dock.querySelector('.bay-count').textContent = `${percent}%${verified}`;
+
+    if (!$('modal').open || !$('bayPercent')) return;
+    const seconds = Math.ceil(duration - elapsed);
+    const meter = $('bayPanel').querySelector('.bay-meter');
+    meter.setAttribute('aria-valuenow', percent);
+    meter.firstElementChild.style.transform = `scaleX(${fraction})`;
+    $('bayPercent').textContent = `${percent}%`;
+    $('bayAmount').textContent = `${(matched / units).toFixed(1)} / ${total / units} GiB${verified}`;
+    $('bayRate').textContent = state === 'active' ? `${rate} MiB/s` : '0 MiB/s';
+    $('bayEta').textContent = state === 'active' ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left` : `${matched} objects matched`;
   }
 
   function sizes(plan) {
@@ -150,6 +259,7 @@ window.openBayHandoff = (() => {
     const group = whole ? 'both Bays' : 'the shared Bay';
     const sheet = (step, title, copy, body, buttons) => `<div class="bay-step">${step}</div><h3 tabindex="-1">${title}</h3><p>${copy}</p><div class="bay-list">${body}</div><div class="bay-actions">${buttons}</div>`;
     const stay = action('return', 'Stay on Studio…');
+    const minimize = next('minimize', `${icon('panel')} Back to work`);
     const runs = sourceJobs ? 'OMP + 2 jobs' : 'OMP · no jobs';
     const dirty = saved ? '4 saved changes' : '3 changes + 1 draft';
     const change = item('branch', 'Protect Git and non-Git work', 'Back up local branches and unpushed work. Save separate copies of notes, ignored files and raw captures. A push alone won’t protect them.');
@@ -193,11 +303,11 @@ window.openBayHandoff = (() => {
         item('Recorded', 'Protected checkpoint · required', 'Back up all retained history first. Only after readback, pin the migration point. No pruning to make space.') +
         item('inbox', `${plan.size} GiB · independent encrypted backup`, `${backup()} · separate key. Authenticate the complete stream and read back every object before moving.`) +
         item('agent', '2 native histories · 4 changes', 'No memory snapshot. OMP and Pi IDs recorded with their working directories.') + manifest, stay + next('backup', 'Back up & verify'));
-      case 'backup': return sheet('03 / Protect', 'Securing a recovery copy', 'Vault is separate from Studio and Lab. Staging waits for full verification.', progress(), stay);
+      case 'backup': return sheet('03 / Protect', 'Securing a recovery copy', 'You can work in other tabs and Spaces while Vault runs. We’ll wait for your approval before sending to Lab.', progress(), stay + minimize);
       case 'backed': return sheet('04 / Stage', 'Checkpoint protected', 'Backup authenticated to the end. All object hashes match. This is not a boot test.',
         sizes(plan) + safety + item('layers', 'Encrypted delta · same private domain', 'Send only missing objects, then check the entire inventory on Lab, including reused content and deletions. No image download.') + commitInfo(),
         stay + next('transfer', `Send ${plan.delta} GiB →`));
-      case 'transfer': return sheet('04 / Stage', 'Staging on Lab', 'No active writer. Studio stays read only and the verified backup is safe. Closing pauses the demo.', progress(), stay);
+      case 'transfer': return sheet('04 / Stage', 'Staging on Lab', 'Studio stays read only. Choose Back to work to keep sending in the background. Open the transfer bar to return for rehearsal.', progress(), stay + minimize);
       case 'verified': case 'boot-failed': return sheet('05 / Rehearse', phase === 'verified' ? 'Every object verified' : 'Offline boot blocked', phase === 'verified' ? `${plan.size} GiB checked on Lab. Rehearse a cold start before giving up Studio’s ownership.` : 'The guest helper missed its heartbeat. Lab stopped without a writer. Studio is still recoverable.',
         item('Recorded', 'Full inventory matched', 'Paths, types, permissions, links, digests, deletions and retained history checked against the sealed manifest.') +
         item('cube', 'Boot an isolated rehearsal', `Test ${group} with trusted probes only. No project startup code, network, active grants or live identity.`) + policy,
@@ -229,7 +339,9 @@ window.openBayHandoff = (() => {
     }
   }
 
-  return function openBayHandoff({ dialog, icon: panelIcon, devices }) {
+  return function openBayHandoff(options) {
+    const { dialog, icon: panelIcon, devices } = options;
+    $('transferDock').onclick = () => openBayHandoff(options);
     dialog('Bay handoff · Simulation', `<div id="bayHandoff">
       <div class="bay-route" role="status"></div><div class="bay-grid"><section id="bayWorkspace" aria-label="Sample workspace"></section>
       <section id="bayPanel" aria-label="Move review"></section></div>
@@ -241,69 +353,27 @@ window.openBayHandoff = (() => {
     const review = $('bayPanel');
     const inbox = panelIcon('inbox');
     let question = '';
-    let frame, started, base;
-    // Never carry a running clock or unanswered confirmation across sheets.
-    function pause() {
-      cancelAnimationFrame(frame);
-      if (sample.task && sample.task.state !== 'failed') sample.task.state = 'paused';
-    }
-    pause();
-
-    function updateMeter() {
-      const { passes, index, matched, state } = sample.task;
-      const { total, rate } = passes[index];
-      // Weight both passes by their unaccelerated durations. Verification
-      // reads more than the delta; it must not rewind the progress bar.
-      const duration = passes[0].seconds + passes[1].seconds;
-      const elapsed = (index ? passes[0].seconds : 0) + matched * objectMiB / rate;
-      const percent = Math.floor(elapsed * 100 / duration);
-      const seconds = Math.ceil(duration - elapsed);
-      const meter = review.querySelector('.bay-meter');
-      meter.setAttribute('aria-valuenow', percent);
-      meter.firstElementChild.style.transform = `scaleX(${elapsed / duration})`;
-      $('bayPercent').textContent = `${percent}%`;
-      $('bayAmount').textContent = `${(matched / units).toFixed(1)} / ${total / units} GiB`;
-      $('bayRate').textContent = state === 'active' ? `${rate} MiB/s` : '0 MiB/s';
-      $('bayEta').textContent = state === 'active' ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left` : `${matched} objects matched`;
-    }
-
-    function tick(now) {
-      if (!root.isConnected || !modal.open) return;
-      const task = sample.task;
-      const pass = task.passes[task.index];
-      const elapsed = Math.max(0, now - started);
-      if (task.state === 'checking') {
-        if (elapsed >= 900) {
-          task.state = 'active';
-          return paint();
-        }
-      } else {
-        const matched = base + Math.floor(elapsed * pass.speed * pass.rate / (1000 * objectMiB));
-        if (matched >= pass.total) {
-          task.index++;
-          task.matched = 0;
-          if (task.index === task.passes.length) {
-            sample.task = null;
-            if (sample.phase === 'backup') sample.backups.push(backup());
-            sample.phase = sample.phase === 'backup' ? 'backed' : 'verified';
-          }
-          return paint();
-        }
-        if (matched !== task.matched) {
-          task.matched = matched;
-          updateMeter();
-        }
+    // An unanswered confirmation belongs only to this sheet. Finishing a
+    // pass must not replace a question, another dialog, or the user's work.
+    root.addEventListener('baystep', () => {
+      if (question) return;
+      const focused = document.activeElement;
+      const inPanel = review.contains(focused);
+      paint(null, true);
+      if (inPanel) {
+        const action = focused.dataset.bayAction;
+        const control = action && review.querySelector(`[data-bay-action="${action}"]`);
+        (control || review.querySelector('h3')).focus({ preventScroll: true });
       }
-      frame = requestAnimationFrame(tick);
-    }
+    });
 
-    function paint(focus) {
+    function paint(focus, advancing = false) {
       const { phase, task } = sample;
       const source = phase === 'source' || phase === 'review';
       const healthy = ['healthy', 'open', 'running'].includes(phase);
       const registered = healthy || phase === 'restored' || phase === 'unhealthy';
       const retired = registered || phase === 'retired' || phase === 'importing';
-      desk.innerHTML = workspace({ source, healthy, editing: source && !question });
+      if (!advancing) desk.innerHTML = workspace({ source, healthy, editing: source && !question });
       if (focus && focus !== '#bayPanel h3') return desk.querySelector(focus).focus();
       const failed = task?.state === 'failed' || ['boot-failed', 'importing', 'unhealthy'].includes(phase);
       const left = retired ? 'Fenced · g7' : source ? 'Running · g7' : 'Read only · g7';
@@ -315,14 +385,7 @@ window.openBayHandoff = (() => {
       root.querySelector('.bay-route').innerHTML = host('Studio', left, source) +
         `<div class="bay-bridge ${failed ? 'bay-fault' : ''}"><i></i><span>${icon(healthy ? 'Recorded' : failed ? 'Waiting' : 'cube')}${bridge}</span><i></i></div>` + host('Lab', right, healthy);
       review.innerHTML = panel(question, inbox);
-      if (task && !question) {
-        updateMeter();
-        if (task.state === 'active' || task.state === 'checking') {
-          base = task.matched;
-          started = performance.now();
-          frame = requestAnimationFrame(tick);
-        }
-      }
+      if (task && !question && !advancing) updateMeter();
       if (focus) review.querySelector('h3').focus();
     }
 
@@ -353,17 +416,16 @@ window.openBayHandoff = (() => {
         paint();
         return review.querySelector(`[data-bay-scope="${bayScope}"]`).focus();
       }
-      if (key === 'finish') return modal.close();
+      if (key === 'finish' || key === 'minimize') return modal.close();
       if (key === 'machines') {
-        pause();
         modal.close();
         return devices();
       }
-      pause();
       question = '';
       switch (key) {
         case 'reset': case 'stop': case 'retire': case 'return': case 'hide': question = key; break;
-        case 'cancel': case 'pause': break;
+        case 'cancel': break;
+        case 'pause': sample.task.state = 'paused'; break;
         case 'confirm-reset': sample = initial(); edited = false; break;
         case 'back': sample.phase = 'source'; break;
         case 'review': sample.phase = 'review'; if (!sample.saved) sample.file = 3; break;
@@ -377,7 +439,10 @@ window.openBayHandoff = (() => {
           break;
         case 'backup': case 'transfer': startTask(key); break;
         case 'interrupt': sample.task.state = 'failed'; break;
-        case 'resume': sample.task.state = 'checking'; break;
+        case 'resume':
+          sample.task.state = 'checking';
+          sample.task.updated = performance.now() + 900;
+          break;
         case 'fail-boot': sample.phase = 'boot-failed'; break;
         case 'rehearse': sample.phase = 'ready'; break;
         case 'confirm-retire': sample.phase = 'retired'; break;
@@ -393,6 +458,7 @@ window.openBayHandoff = (() => {
         case 'confirm-hide': sample.hidden = true; sample.inspectSource = false; break;
         case 'show': sample.hidden = false; break;
       }
+      monitor();
       paint('#bayPanel h3');
     };
     paint();

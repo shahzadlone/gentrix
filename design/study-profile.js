@@ -112,7 +112,7 @@ const studyProfile = (() => {
 
 const navigationSettings = (() => {
   const key = 'gentrix.navigation.1';
-  const timers = { close_seconds:'Recover closed work', bay_empty_seconds:'Stop an empty Bay' };
+  const timers = { close_seconds:'Keep parked tabs', bay_empty_seconds:'Stop an empty Bay' };
   const defaults = { tabs:'splits', agents:'delegates', close_seconds:600, bay_empty_seconds:600 };
   function duration(value) {
     if (value === 'unlimited') return 'Unlimited';

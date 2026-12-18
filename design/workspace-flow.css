@@ -39,7 +39,19 @@
 .trailBrowser .row { display:flex; align-items:center; gap:6px; }
 .trailBrowser .end { margin-left:auto; }
 .trailBrowser .bl-bar { min-height:40px; flex:none; }
-.trailBrowser .glyph, .launchChoices .glyph, .advanced .glyph { width:16px; height:16px; flex:none; object-fit:contain; }
+.trailBrowser .glyph, #launchTools .glyph, .advanced .glyph { width:16px; height:16px; flex:none; object-fit:contain; }
+#modal:has(#launchTools, .flowChooser) { width:min(600px,95vw); color:var(--text,inherit); }
+#launchTools > p { color:var(--sub); margin:12px 0; font:13px var(--mono); }
+#launchTools .runtimeRow button { white-space:nowrap; }
+#launchTools .launchChoices { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#launchTools .launchChoices:has([data-group]) { grid-template-columns:3fr 2fr; }
+#launchTools .launchChoices button { min-width:0; padding:11px; text-align:left; }
+#launchTools [data-runtime-id] { overflow-wrap:anywhere; text-align:left; }
+@media(max-width:560px) {
+  #launchTools .launchChoices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #launchTools .launchChoices button { font-size:13px; padding:8px; }
+  #modal:has(#launchTools, .flowChooser) { padding-inline:12px; }
+}
 .trailBrowser .bl-nav { margin:0; border-radius:0; }
 .trailBrowser input { color:inherit; min-width:0; width:100%; }
 .trailBrowser .sample-head { font-size:16px; }
@@ -60,6 +72,34 @@
 #findPane, #flowTask input { width:100%; border:1px solid var(--line); padding:12px; border-radius:9px; }
 #flowTask label { flex:1; min-width:0; }
 #paneResults { max-height:55vh; overflow:auto; }
+#tabScope { margin-bottom:12px; }
+#tabScope b { font:12px var(--mono); color:var(--accent); }
+#parkHint:not([hidden]), .hostHint { display:block; margin-top:12px; }
+#paneResults .parkCard { display:flex; align-items:center; gap:4px; margin-top:10px; padding:5px; border:1px solid var(--line); border-radius:12px; background:var(--base); }
+#paneResults .parkCard:hover { border-color:var(--accent); }
+#paneResults .parkCard [data-recover] { flex:1; min-width:0; text-align:left; gap:14px; }
+#paneResults .parkCard [data-recover] > span { overflow-wrap:anywhere; }
+#paneResults .parkCard [data-end] { padding:10px; }
+#paneResults .parkCard [data-end]:hover { color:var(--amber); }
+#paneResults .parkCard .map { width:44px; height:32px; color:var(--accent); flex:none; }
+#paneResults .parkCard em { margin-left:auto; font:13px var(--mono); color:var(--accent); }
+#paneResults .parkCard small, #launchTools button span small { display:block; margin-block:3px; font-size:12px; }
+#paneResults [data-left] { color:var(--accent); }
+.runtimeRow, .baySelect > div { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.runtimeRow { justify-content:space-between; }
+.baySelect { margin-top:12px; background:var(--base); border:1px solid var(--line); padding:12px; border-radius:12px; }
+.baySelect > div { margin-block:10px; }
+.baySelect button { border:1px solid var(--line); padding:8px 12px; }
+.baySelect [aria-pressed=true] { color:var(--accent); background:var(--wash); border-color:var(--accent); }
+#bayName { width:100%; padding:9px; color:inherit; border-radius:8px; background:var(--panel); border:1px solid var(--line); margin-bottom:8px; }
+#launchTools [data-group=terminal] { text-align:left; }
+#launchTools [data-group=terminal] svg:last-child { margin-left:auto; }
+.bayTag { color:var(--accent); font:11px var(--mono); background:var(--wash); padding:3px 6px; border-radius:5px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:40%; }
+@media(max-width:520px) {
+  #paneResults .parkCard [data-recover] { gap:7px; flex-wrap:wrap; }
+  #paneResults .parkCard em { margin-left:0; }
+  #paneResults .parkCard .map { width:30px; height:22px; }
+}
 .resultGroup { margin:14px 0; }
 .resultGroup > small { padding:5px; gap:8px; }
 .resultGroup button { width:100%; }

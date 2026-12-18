@@ -183,13 +183,13 @@ Object.assign(guides, {
     ]
   },
   B09: {
-    q: 'If I close the last pane while a server is running, can I undo it?',
-    tip: 'Preview the jobs in scope and the live undo countdown; after the hold ends, only retained history can reopen.',
-    how: 'Choose × on the pane or tab. Review the scope, running jobs and unsaved text. Detach has no deadline. Park gives you 600 seconds by default: Undo or select the shelf card to restore. A second × on the card offers End now after review. Customize navigation → Recovery changes future timers. The separate Bay timer starts only once all workloads end.',
-    demo: 'Close the last Trail pane',
+    q: 'Can I park a tab while a server is running?',
+    tip: 'Parking hides the entire tab and keeps its panes running until the deadline. Recover before expiry to cancel it.',
+    how: 'Choose the tray on the tab. Review running jobs and drafts. Park gives you 600 seconds by default. Search All tabs → Parked or pick the shelf card to recover. × there offers End now after review. Customize navigation → Recovery changes future timers. The separate Bay timer starts only once all workloads end.',
+    demo: 'Park the Trail tab',
     rows: [['Scope', 'Pane 7 · last in session'], ['Running', 'Preview · localhost:5173 · 1 child'], ['Live hold', '600 seconds · retain output']],
     actions: [
-      ['Close with hold', 'Preview still running · 600 s to restore', 'The hidden job and its child still serve port 5173 during the countdown. The Bay is occupied.', 'Undo close', 'Pane 7 reopens at its former position, attached to the same preview and any output received during the hold.'],
+      ['Park tab', 'Preview still running · 600 s to recover', 'The hidden job and its child still serve port 5173 during the countdown. The Bay is occupied.', 'Recover', 'The tab reopens at its former position, attached to the same preview and any output received during the hold.'],
       ['Review Stop now', 'No live undo for two processes', 'Confirming will stop the preview and its child immediately. The retained output will remain readable, but the page will stop responding.', 'Confirm stop', 'The server and child have ended. Open history to inspect their last output or deliberately start a new preview.'],
       ['Let hold expire', 'The 600-second hold has ended', 'The held job has stopped and the live Undo control is gone. The last request and exit record remain available.', 'Open retained output', 'A read-only log opens at the last request. Returning to the empty session does not restart the preview.']
     ]

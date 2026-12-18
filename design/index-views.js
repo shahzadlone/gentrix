@@ -34,7 +34,7 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
       return `<div class="deskTab"><button class="space-tab" draggable="true" title="Drag to a space or right-click to move" data-style="${style}" data-open="${tab.last.id}" aria-current="${tab === active.tab}"
           aria-label="${tab.name} · ${size} · ${names}${pending ? ` · Needs you ${pending}` : ''}">
         ${map(tab.last)}<span><strong>${tab.name}</strong>${caption}</span>${pending ? `<b class="index-pending">${pending}</b>` : ''}
-      </button><button data-shelve="${tab.last.id}" aria-label="Close ${tab.name}" title="Review close or detach…">${icon('close')}</button></div>`;
+      </button><button data-shelve="${tab.last.id}" aria-label="Park ${tab.name}" title="Park tab · keep this layout and its sessions together">${icon('inbox')}</button></div>`;
     }).join('');
     tabsNav.children[tabs.indexOf(active.tab)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }

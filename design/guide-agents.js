@@ -2,11 +2,11 @@ Object.assign(guides, {
   K13: {
     q: 'Can I work with several agents without moving their original panes?',
     tip: 'Add read-only links to Focus. Edit here transfers control explicitly. A draft or uncertain connection blocks transfer.',
-    how: 'Choose Focus and add an agent from the picker or rail. Drag a header to an edge to split or the center to swap. Click its grip for precise placement. Visit the original through its path. Exit keeps the set; Clear returns control and restores parked originals.',
+    how: 'Choose Focus and add an agent from the picker or rail. Drag a header to an edge to split or the center to swap. Click its grip for precise placement. Visit the original through its path. Exit keeps the set; Clear returns control and restores hidden originals.',
     demo: 'Review Linux checks in Focus',
     rows: [['Home', 'Studio / Gentrix / Checks'], ['Editor', 'Original'], ['Focus', 'Reader · same Codex session']],
     actions: [
-      ['Edit here', 'Focus now edits', 'The original is read-only. Neither the process nor its working directory moved.', 'Park original', 'A return card keeps the original split available. Returning control restores the pane.'],
+      ['Edit here', 'Focus now edits', 'The original is read-only. Neither the process nor its working directory moved.', 'Hide original', 'A return card keeps the original split available. Returning control restores the pane.'],
       ['Start a draft at home', 'Unsent input stays private', 'Focus sees the same public output, not the original editor’s draft.', 'Try to take control', 'Transfer is blocked. Go to the draft and finish or erase it before trying again.']
     ]
   },

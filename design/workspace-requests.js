@@ -21,8 +21,8 @@ function workspaceRequest(p, text, {create, dialog, deskTabs, render, hostOf, in
     $('importLayout').onclick = () => {
       $('modal').close();
       p.draft = '';
-      create('Shell','tab',undefined,'Build & test');
-      create('Shell','right',.60);
+      create('Shell','tab',{name:'Build & test'});
+      create('Shell','right',{ratio:.60});
     };
   } else if (open) {
     const tool = open[1].toLowerCase();
@@ -44,7 +44,7 @@ function workspaceRequest(p, text, {create, dialog, deskTabs, render, hostOf, in
     } else {
       p.draft = '';
       render(p);
-      if (tab) deskTabs.park(matches[0]);
+      if (tab || /^park\b/i.test(request)) deskTabs.park(tab ? matches[0] : matches[0].tab);
       else deskTabs.closePane(matches[0]);
     }
   }

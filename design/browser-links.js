@@ -51,7 +51,7 @@ const browserLinks = (() => {
       <button data-home title="Leave this tab open and return to work">← Return</button>
       <button data-prev aria-label="Previous page">‹</button><button data-next aria-label="Next page">›</button>
       <b></b><a data-external target="_blank" rel="noopener noreferrer">Open externally ↗</a>
-      <button data-exit aria-label="Close browser tab">×</button></div>
+      ${close ? '<button data-exit aria-label="Close browser tab">×</button>' : ''}</div>
       <iframe name="gentrix-link" title="Gentrix browser content" referrerpolicy="no-referrer" allow="microphone 'none'; camera 'none'"></iframe>`;
     const frame = root.querySelector('iframe');
     const prev = root.querySelector('[data-prev]'), next = root.querySelector('[data-next]');
@@ -82,7 +82,7 @@ const browserLinks = (() => {
     prev.onclick = () => { index--; display(); };
     next.onclick = () => { index++; display(); };
     root.querySelector('[data-home]').onclick = back;
-    root.querySelector('[data-exit]').onclick = close;
+    if (close) root.querySelector('[data-exit]').onclick = close;
     frame.title = label;
     const page = { root, frame, follow, back, url: () => entries[index], mount(node) { pages.add(page); node.append(root); }, dispose() { pages.delete(page); root.remove(); } };
     display();

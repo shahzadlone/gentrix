@@ -13,11 +13,12 @@ function createDeskTabs(options) {
     return [tab.panes.some(dirty) && 'Draft', pending && `${pending} waiting`, working && `${working} working`, count(tab.panes.length,'pane')].filter(Boolean).join(' · ');
   }
   let expiry;
-  function tell(message, undo) {
+  function tell(message, undo, label = 'Undo') {
     clearTimeout(expiry);
     notice.hidden = false;
     notice.querySelector('span').textContent = message;
     notice.querySelector('button').hidden = !undo;
+    notice.querySelector('button').textContent = label;
     notice.querySelector('button').onclick = undo ? () => { notice.hidden = true; undo(); } : null;
     expiry = setTimeout(() => { notice.hidden = true; }, 9000);
   }
@@ -28,7 +29,7 @@ function createDeskTabs(options) {
     toggle.hidden = inFocus || !parked.length;
     toggle.querySelector('b').textContent = parked.length;
     toggle.setAttribute('aria-expanded', !!space.showShelf);
-    toggle.title = `Parked tabs · ${parked.length}`;
+    toggle.title = `${parked.length} parked here · All tabs searches every machine`;
     shelf.hidden = toggle.hidden || !space.showShelf;
     $('placeTab').hidden = active.tab.empty;
     if (!shelf.hidden) recovery.cards(parked);

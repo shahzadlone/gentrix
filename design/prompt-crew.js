@@ -19,13 +19,19 @@ function prefillStudyPrompt(p, text) {
 }
 
 function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, gather}) {
-  const example = 'Review the trail hero with Codex, Pi, Claude Code and OMP. Give each a separate review.';
+  const example = `Review the trail hero with four models. Spin up a delegate for each:
+- GPT-6.1 Sol high in Codex
+- Muse Wonder Full at xhigh
+- Gemini 4 Argon in Antigravity
+- Sonnet 5.5 in Claude`;
   const trail = new Map([
     ['Codex', ['Layout', 'Check the viewport height and CSS fallback.', 'Keep a 100vh fallback before 100svh for older browsers.']],
     ['Pi', ['Mobile', 'Try a narrow screen and a long trail name.', 'Let long trail names wrap above the route details.']],
     ['Claude Code', ['Accessibility', 'Check title contrast and keyboard focus.', 'Extend the gradient behind the title when it wraps.']],
     ['OMP', ['Regression', 'Choose the most useful regression test.', 'Should we add a landscape snapshot with the browser bar visible?']],
   ]);
+  trail.set('Muse', trail.get('Pi'));
+  trail.set('Antigravity', trail.get('OMP'));
   const runs = new WeakMap();
   const key = name => name.toLowerCase().replace(/[- ]/g, '');
   const aliases = new Map([...harnessMarks.keys()].map(kind => [key(kind), kind]));
@@ -52,7 +58,7 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
     const request = text.replace(/^(?:(?:can|could|would) you\s+|i(?: want| need|’d like|'d like) you to\s+)?(?:please\s+)?/i, '');
     if (/^(?:reply|send|steer|queue|message|ping|notify|contact|reach out to|check with|tell me|how|why|what|which|explain)\b/i.test(request) ||
         /\b(?:don't|don’t|do not|instead of|rather than|except|without using)\b/i.test(request)) return;
-    const roles = new Map(), models = new Set(), shared = [];
+    const roles = new Map(), routes = [], shared = [];
     const modelList = /\b(?:models?|reasoning|effort)\b/i.test(request);
     for (const line of text.split('\n')) {
       const raw = line.trim();
@@ -64,10 +70,18 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
       const role = assignment || via || (item !== raw && item.match(name));
       if (!role) { shared.push(line); continue; }
       const kind = aliases.get(key(role[1]));
-      const model = via || (!assignment && (modelList || /\b(?:xhigh|effort|reasoning)\b/i.test(item)));
-      if (model) models.add(kind);
-      const instruction = model ? item : role[2] || item.slice(role[0].length).trim();
-      roles.set(kind, [roles.get(kind), instruction].filter(Boolean).join('\n'));
+      const model = via || (!assignment && item.length > role[0].length &&
+        (modelList || /\b(?:xhigh|effort|reasoning)\b/i.test(item)));
+      // Preserve the requested spelling and effort, including an omitted effort.
+      // A harness can own several independent model requests.
+      if (model) {
+        const label = via ? (item.slice(0, via.index).trimEnd() + item.slice(via.index + via[0].length)).trim() : item;
+        routes.push({kind, model:label || item});
+      } else {
+        if (!roles.has(kind)) routes.push({kind});
+        const instruction = role[2] || item.slice(role[0].length).trim();
+        roles.set(kind, [roles.get(kind), instruction].filter(Boolean).join('\n'));
+      }
     }
     const brief = shared.join('\n').trim();
     const ask = /^(?:ask|tell)\s+(?:(?:both|the following|all four|agents?)\s+)?/i.exec(request);
@@ -83,10 +97,11 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
         if (kinds.size) break;
       }
     }
-    if (!launch && !task && !separate && !ask && !roles.size && !(kinds.size > 1 && /\b(?:review|check|test|audit|inspect|investigate)\b/i.test(request))) return;
-    if (roles.size === 1 && !kinds.size && !task && !launch && !separate) return;
-    for (const kind of roles.keys()) kinds.add(kind);
-    if (kinds.size) return {brief, kinds, roles, models};
+    if (!launch && !task && !separate && !ask && !routes.length && !(kinds.size > 1 && /\b(?:review|check|test|audit|inspect|investigate)\b/i.test(request))) return;
+    if (routes.length === 1 && !kinds.size && !task && !launch && !separate) return;
+    for (const {kind} of routes) kinds.delete(kind);
+    for (const kind of kinds) routes.push({kind});
+    if (routes.length) return {brief, routes, roles};
   }
 
   function revealRun(p, id) {
@@ -97,25 +112,25 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
     const plan = parse(text);
     if (!plan) return false;
     if (!workers.includes(p) || !hostOf(p).online || p.atShell || $('review').open || !studyComposer(p)) return true;
-    const {brief, kinds, roles, models} = plan;
+    const {brief, routes, roles} = plan;
     const review = /\breviews?\b/i.test(brief);
     const demo = review && /\btrail\b/i.test(brief) && /\bhero\b/i.test(brief);
     let id;
-    for (const kind of kinds) {
-      const [role, hint, sample] = (demo && !roles.has(kind) && trail.get(kind)) || [];
-      const instruction = roles.get(kind) || hint || '';
+    for (const {kind, model} of routes) {
+      const [role, hint, sample] = (demo && (model || !roles.has(kind)) && trail.get(kind)) || [];
+      const instruction = (!model && roles.get(kind)) || hint || '';
       const title = `${role || kind} ${review ? 'review' : 'task'}`;
-      const model = models.has(kind);
       const tab = newTab(p.tab.space, kind, [[kind, title, sample?.endsWith('?') ? 'Needs you' : 'Ready',
         esc(brief || (model ? 'Model request' : instruction)), brief || model ? esc(instruction) : '']]);
       tab.checkout = p.tab.checkout;
       const child = tab.last;
       id ??= child.id;
       child.parent = p;
+      child.bay = p.bay;
       child.crew = {run:id, parentId:p.id, instruction, sample, model};
     }
     if (!runs.has(p)) runs.set(p, []);
-    runs.get(p).push({brief, id});
+    runs.get(p).push({brief:routes.some(route => route.model) ? text : brief, id});
     p.draft = '';
     render(p);
     const family = $('agents').querySelector(`[data-family="${p.id}"]`);
@@ -136,9 +151,13 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
       result.innerHTML = p.crew.sample ? `<small>Sample review · No model calls</small>${p.crew.sample}` : `<small>Local study · No model calls</small>${hint}`;
       const assignment = thread.querySelector('p');
       if (p.crew.model) {
-        const label = document.createElement('small');
-        label.textContent = 'Requested model & effort · Not run';
-        assignment.prepend(label);
+        const label = document.createElement('div');
+        label.className = 'crew-model';
+        label.textContent = `Requested · ${p.crew.model}`;
+        thread.before(label);
+        const model = document.createElement('strong');
+        model.textContent = `${p.crew.model} · ${p.kind}`;
+        result.prepend(model);
       }
       assignment.after(result);
       if (parent && !reviewing) {
@@ -168,7 +187,8 @@ function createPromptCrew({newTab, visit, render, mark, flag, hostOf, workers, g
         row.className = 'crew-row';
         const status = flag(child);
         const summary = child.notes.at(-1) || child.crew.sample || child.crew.instruction || 'Ready for a note';
-        row.innerHTML = `${mark(child)}<strong>${child.kind}</strong><span data-status="${status}">${status}</span>
+        const model = child.crew.model;
+        row.innerHTML = `${mark(child)}<strong>${child.kind}${model ? ` <span>· ${esc(model)}</span>` : ''}</strong><span data-status="${status}">${status}</span>
           <span class="crew-summary">${esc(summary)}</span>`;
         if (!reviewing) {
           row.dataset.crewVisit = child.kind;

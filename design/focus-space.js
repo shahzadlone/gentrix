@@ -39,12 +39,12 @@ function createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw, lea
   function transfer(p, destination) {
     if (p.writer === destination || blocked([p])) return;
     p.writer = destination;
-    p.parked = false;
+    p.hiddenOriginal = false;
     redraw(p);
   }
-  function park(p) {
-    choose('Keep the original location?', `You’re editing ${p.name} in Focus. You can hide this original behind a return card. It will reopen here when control comes back. This won’t stop the agent or discard the Focus draft.`, 'Park original', () => {
-      p.parked = true;
+  function hideOriginal(p) {
+    choose('Keep the original location?', `You’re editing ${p.name} in Focus. You can hide this original behind a return card. It will reopen here when control comes back. This won’t stop the agent or discard the Focus draft.`, 'Hide original', () => {
+      p.hiddenOriginal = true;
       redraw(p);
     });
   }
@@ -53,7 +53,7 @@ function createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw, lea
     if (blocked(writers)) return;
     for (const p of writers) {
       p.writer = 'home';
-      p.parked = false;
+      p.hiddenOriginal = false;
     }
     tab.panes = tab.panes.filter(p => !group.includes(p));
     if (!tab.panes.includes(tab.last)) tab.last = tab.panes[0];
@@ -72,5 +72,5 @@ function createFocusSpace({hostOf, source, dialog, visit, openFocus, redraw, lea
       return `<button data-add="${p.id}" ${present || offline ? 'disabled' : ''}>${mark(p)}<span>${p.name}<small>${source(p)}</small></span><small>${present ? 'In Focus' : offline ? 'Offline' : 'Add'}</small></button>`;
     }).join('')}</div>`, 'focus');
   }
-  return { tab, add, transfer, park, remove, clear, picker };
+  return { tab, add, transfer, hideOriginal, remove, clear, picker };
 }

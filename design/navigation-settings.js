@@ -40,8 +40,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     $('navMessage').textContent = `Selection: ${choices.tabs[draft.tabs]} · ${choices.agents[draft.agents]} · Recovery ${duration(draft.close_seconds)} · Empty Bay ${duration(draft.bay_empty_seconds)}`;
     for (const btn of root.querySelectorAll('[data-seconds]')) btn.setAttribute('aria-pressed', String(draft[btn.dataset.field]) === btn.dataset.seconds);
     const timeline = $('lifeLine');
-    if (timeline) timeline.textContent = draft.close_seconds === 'unlimited' ? 'Close → stays recoverable until you choose End now' :
-      `Close → ${duration(draft.close_seconds)} to restore → sessions end → ${draft.bay_empty_seconds === 'unlimited' ? 'keep empty Bay running' : `if empty for ${duration(draft.bay_empty_seconds)}, checkpoint & stop`}`;
+    if (timeline) timeline.textContent = draft.close_seconds === 'unlimited' ? 'Park tab → recover any time, or use × in Parked to end it' :
+      `Park tab → ${duration(draft.close_seconds)} to recover → sessions end → ${draft.bay_empty_seconds === 'unlimited' ? 'keep empty Bay running' : `if empty for ${duration(draft.bay_empty_seconds)}, checkpoint & stop`}`;
     $('navTry').disabled = $('navSave').disabled = !!root.querySelector('input:invalid');
   }
   function show(key) {
@@ -49,11 +49,11 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     for (const tab of root.querySelectorAll('[data-section]')) tab.setAttribute('aria-pressed', tab.dataset.section === key);
     if (key === 'recovery') {
       $('navCards').innerHTML = `<div id="recoverySettings">${Object.entries(timers).map(([field, label], i) =>
-        `<section><strong>0${i+1} · ${label}</strong><p>${i ? 'Only after the last job exits. Detached sessions still count. Explicit Bay policy wins.' : 'Closing a pane or tab keeps its session until the deadline. Restore cancels it. Detach has no deadline.'}</p>
+        `<section><strong>0${i+1} · ${label}</strong><p>${i ? 'Starts after the last job exits. A parked tab still counts. Explicit Bay policy wins.' : 'Park a tab to keep its panes running out of view. Recover it in All tabs → Parked before time runs out.'}</p>
         <div>${[600,3600,'unlimited'].map(n=>`<button data-field="${field}" data-seconds="${n}">${duration(n)}</button>`).join('')}
         <label><input type="number" required min="1" max="2147483647" step="1" aria-label="${label} in seconds" data-timer="${field}" ${draft[field] === 'unlimited' ? 'disabled' : `value="${draft[field]}"`}> sec</label></div></section>`).join('')}
         <output id="lifeLine"></output><button id="tryAurora">Try in a new sample Bay →</button></div>`;
-      $('navDetail').textContent = 'Changes apply to new closes and new Bay runs. Unlimited means no automatic end. Try now lasts until reload. For a quick rehearsal enter 5 seconds in each field.';
+      $('navDetail').textContent = 'Applies to newly parked tabs and new Bay runs. Unlimited means no automatic end. For a quick rehearsal enter 5 seconds in each field.';
       update();
       return;
     }
@@ -131,14 +131,14 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     checkout: ['Files & Changes', 'Browse the active checkout beside your work. The two buttons share one inspector. Switch between the tree and Git review without leaving the current tab.'],
     'peer-messages': ['Ask from the prompt', 'Name an existing task to reach its agent, or request separate reviews from named harnesses. Ambiguous matches need your choice. No keyboard access is shared.'],
     browsers: ['Browser preview', 'Use the arrows to visit another trail, inspect a page element or attach a measurement to Work. This local study does not browse the public web.'],
-    launcher: ['Open a tool', 'Choose a new tab or place a split beside the active pane. Terminal includes a plain shell and installed harness examples.'],
+    launcher: ['Open a tool', 'Choose a tab or split. Under Terminal, pick where it runs (Host or Bay), then a shell or agent. Browser opens separately.'],
     spaces: ['Spaces & machines', 'Each miniature shows that space’s last tab and pane. Pick a space to resume it. Fold a machine without stopping work, or open Machines to inspect its route.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
-    'space-tabs': ['Tabs, Projects & Focus', '× starts recoverable close after review. Undo or pick the miniature before expiry. × on the shelf ends work early after confirmation. Customize navigation → Recovery changes both timers.'],
+    'space-tabs': ['Tabs, Projects & Focus', 'The tray icon parks a whole tab. Its panes keep running for 10 minutes by default. Recover in All tabs → Parked or use × there to end it early.'],
     'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both choices. Open Profile to review or download the same choices in gentrix.toml.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
     gather: ['Temporary review', 'This view never accepts input for an agent. Presets replace the selection across projects. Choose toggles individuals. Release returns to your desk; Add to Focus keeps the selection.'],
-    focus: ['One agent, one editor', 'New links are read-only. Edit here moves control only when safe. Exit keeps the set and its editors. Clear returns control and restores parked originals. Drafts stay with the editor.'],
+    focus: ['One agent, one editor', 'New links are read-only. Edit here moves control only when safe. Exit keeps the set and its editors. Clear returns control and restores hidden originals. Drafts stay with the editor.'],
     arrange: ['Arrange a pane', 'Pick a neighbor, then a side or Swap. Rotate turns the layout. Drag a divider or use its arrow keys. Double-click centers the split. Escape cancels a drag.'],
     machines: ['Machine routes', 'Map and List show the same machines. The local switch affects new work only. Connection changes here are examples, not real connections.'],
   };
@@ -146,8 +146,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     appearance: ['Does a theme reset my background?', 'No. The same animation takes the new colors immediately. Your system’s reduced-motion setting takes precedence.', 'Choose a default', 'Open Navigation to try Mini maps or Detailed maps and switch between Nested sub-agents and Inbox. Save defaults to keep them on this device.'],
     checkout: ['Where is this file?', 'Files follows the current space. Expand a directory and select a file to preview it. Keep preserves the preview while you explore other files.', 'Review changes', 'Switch to Changes and inspect the staged and unstaged groups separately. Review what you intend to commit. These examples never change your disk.'],
     'peer-messages': ['Can two independent agents talk?', 'Try “Ask Index rebuild on Studio to check the cold run” from Gents. Use an existing task name, not a new delegate. Ambiguous names need clarification.', 'Follow delivery', 'A draft can hold delivery. Follow the receipt to the recipient and reply in the same composer. To start new reviewers, ask “Review the trail hero with Codex, Pi, Claude Code and OMP.” These are local examples.'],
-    browsers: ['How do I review a browser?', 'Open Browser controls to navigate the trail sample. Choose Inspect and select an element, or use Agent to try a bounded walkthrough.', 'Bring evidence back', 'Attach your finding to Work. A documentation link opens its own browser tab; Return leaves it open. Close removes only that tab.'],
-    launcher: ['New tab or split?', 'A tab gives the tool its own layout. A split keeps the active pane visible beside it. Place first, then choose a tool.', 'Find it again', 'Use All tabs to jump to the exact running pane. Hold a pane header to rearrange it. This study never launches programs on your machine.'],
+    browsers: ['How do I review a browser?', 'Open Browser controls to navigate the trail sample. Choose Inspect and select an element, or use Agent to try a bounded walkthrough.', 'Bring evidence back', 'Attach your finding to Work. A documentation link opens its own browser tab; Return leaves it open. Use the tab tray to park it.'],
+    launcher: ['Where will the terminal run?', 'Host runs directly on this machine. Bay starts or joins an isolated workspace for this checkout. A split or tab from a Bay terminal starts with that Bay selected.', 'Shell or harness?', 'Choose Plain shell, OMP or another harness from the same list. A Bay badge stays on the pane, including after Ctrl+C. Joining shares files, not a shell. Nothing runs on your machine in this study.'],
     'spaces': [
       'Where will I land?',
       'A space remembers its last tab. The filled rectangle marks the pane that will receive focus. Drag a divider to see the miniature change with the actual split.',
@@ -164,7 +164,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       'What does the filled cell mean?',
       'Mini maps and Detailed maps both show the real layout and the last active pane. Detailed maps also show tool icons and pane counts. Switch styles at Customize navigation → Tabs.',
       'What stays running?',
-      'Close keeps the work alive for 10 minutes by default. Undo, Parked, All tabs or the agent row restores it. Detach has no countdown. × on a parked item ends it early after review. A separate 10 minutes starts only after a Bay is verified empty. Customize navigation → Recovery changes future timers. Moving a tab on the same host keeps its checkout. Use Focus across hosts or explore Machines → Bay handoff.',
+      'Only tabs park. The tray icon hides all panes together. Recover from the shelf or search All tabs → Parked across machines. × on a parked card ends sessions after confirmation. × inside a split removes just that pane without recovery. Customize navigation → Recovery sets the deadline. A separate timer starts only after a Bay is verified empty.',
     ],
     'navigation-settings': [
       'When does my choice take effect?',
@@ -186,9 +186,9 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     ],
     'focus': [
       'Who has the keyboard?',
-      'New Focus views are read-only. Edit here takes control only from a clean editor. A draft blocks handoff; finish or erase it at the current editor. Closing the original while Focus has control offers to park it.',
+      'New Focus views are read-only. Edit here takes control only from a clean editor. A draft blocks handoff; finish or erase it at the current editor. Hide original leaves a return card without starting a timer.',
       'Exit or clear?',
-      'Exit keeps the set and control. Clear returns control, restores parked originals and removes the links. Neither stops work. Hover the agent or Tab to its row, then hold Shift and tap F. Leave any text field first.',
+      'Exit keeps the set and control. Clear returns control, restores hidden originals and removes the links. Neither stops work. Hover the agent or Tab to its row, then hold Shift and tap F. Leave any text field first.',
     ],
     'arrange': [
       'Move a pane or swap two?',
