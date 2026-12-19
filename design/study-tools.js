@@ -83,6 +83,7 @@ const paths = {
 };
 function icon(name) {
   if (name === 'Terminal') return '<img class="glyph identity trace" src="trace.svg" alt="">';
+  if (!paths[name] && $(name)?.localName === 'symbol') return `<svg aria-hidden="true" class="glyph"><use href="#${name}"/></svg>`;
   if (name === 'Work') name = 'harness:Gents';
   if (name.startsWith('harness:')) {
     const agent = name.slice(8);

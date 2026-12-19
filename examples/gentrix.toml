@@ -11,9 +11,13 @@ density = "Roomy"
 motion = "Expressive"
 
 [workspace]
-auto_start = false # true opens the startup tool when a space is created
+auto_start = false # true opens the startup tool in a new space; review a new Bay first
 startup = "Plain shell"
 environment = "Host" # or "Bay" for isolated terminal and agent launches in Spaces
+
+[bay]
+mode = "inherit" # follow the target machine’s Bay setting; Live if unset. Or "original" (Live) or "copy" (Draft).
+suggestions = true # explain alternatives without changing the selection
 
 [navigation]
 tabs = "mini_maps" # or "detailed_maps"

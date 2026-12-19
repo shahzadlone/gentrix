@@ -34,6 +34,8 @@
         <li><a href="#files">Files &amp; Changes</a></li>
         <li><a href="#peer-messages">Peer messages</a></li>
         <li><a href="#tab-lifecycle">Tab lifecycle</a></li>
+        <li><a href="#bay-settings">Bay file modes</a></li>
+        <li><a href="#bay-console">Bay Console &amp; CLI</a></li>
       </ol>
       <a href="guides.html" target="_blank" rel="noopener">FAQ &amp; demos</a>
       <a href="feature-map.html" target="_blank" rel="noopener">Feature map</a>
@@ -96,7 +98,7 @@
       </div>
       <section id="navigation" tabindex="-1" aria-labelledby="nav-title">
         <div class="chapter"><span>01 / Spaces &amp; tabs</span><a href="#contents">Contents</a></div>
-        <p><a href="#tab-lifecycle">Park, restore or move a tab</a> · <a href="#crew-tour">Send one prompt to four harnesses</a> · <a href="#bay-tour">Reopen a Bay on a different machine</a></p>
+        <p><a href="#tab-lifecycle">Park, restore or move a tab</a> · <a href="#crew-tour">Send one prompt to four harnesses</a> · <a href="#bay-settings">Choose which files change</a> · <a href="#bay-console">Use Bay Console</a> · <a href="#bay-tour">Reopen a Bay on a different machine</a></p>
         <h2 id="nav-title">Find a change, then find it again</h2>
         <p>A machine holds spaces. A space holds tabs, each with its own panes. A task is the work you do there. The earlier Studio study groups tabs by task instead.</p>
         <div class="links">
@@ -128,7 +130,7 @@
           <div id="spaces"><dt>Spaces + Agents</dt><dd>In the <a href="spaces.html">spaces-first study</a>, leave a draft in Gents. Fold Studio. Click <strong>Codex · Linux checks</strong> below, not the other Codex. You land in Studio → Gentrix → Checks, bottom right. Back returns to the draft. On phones, open the sidebar with the top-left button.</dd></div>
           <div id="new-space"><dt>New space · Alt+N</dt><dd><a href="spaces.html#new-space">Choose a machine</a>. Enter “Notes” on Laptop, then pick Studio. The name stays; the conflict clears. Choose <strong>Create space</strong>. Nothing is copied or started by default. Machines → Next space can preselect a machine once.</dd></div>
           <div><dt>First launch</dt><dd>
-            <a href="spaces.html#start">Open an empty space</a>. <a href="spaces.html#start/terminal">Terminal → Host</a> → Plain shell starts on the selected machine. Or choose <a href="spaces.html#start/bay">Terminal → Bay</a>, name it, select <strong>Set for space</strong> and open OMP. Split right → Browser to preview alongside it. Files opens the inspector without starting a shell. More tools reveals Changes, Projects, Machines and Handbook. Return later without losing the space.
+            <a href="spaces.html#start">Open an empty space</a>. <a href="spaces.html#start/terminal">Terminal → Host</a> → Plain shell starts on the selected machine. Or choose <a href="spaces.html#start/bay">Terminal → Bay</a>, name a new Bay, <a href="#bay-settings">review its file mode</a>, select <strong>Set for space</strong> and open OMP. Split right → Browser to preview alongside it. Files opens the inspector without starting a shell. More tools reveals Changes, Projects, Machines and Handbook. Return later without losing the space.
             <details><summary>Watch: from New space to OMP and a browser</summary><img src="start-space.webp" loading="lazy" width="1240" height="854" style="max-width:100%;height:auto" alt="Create Release review on Studio, choose Terminal and name the Bay Trail. Set it for this space, open OMP and split right to browse alongside it."></details>
           </dd></div>
           <div id="focus"><dt>Focus</dt><dd><a href="spaces.html#focus">Try three machines together</a>. Open an agent’s source path, then return with Focus. Hover another agent in Focus to add it, or use Add agent on touch screens. Outside Focus, hover the row or Tab to it, then hold Shift and tap F. No mouse hold is needed. If you are typing, leave the editor first. A check means it’s already there.</dd></div>
@@ -165,6 +167,7 @@
         <div class="chapter"><span>02 / Panes &amp; windows</span><a href="#contents">Contents</a></div>
         <h2 id="pane-title">Keep a shell beside the preview</h2>
         <p><a href="spaces.html#terminal">Try a Bay terminal</a> or <a href="spaces.html#terminal/split">add a split</a>. Choose Terminal → Bay, select or name a Bay and choose <strong>Set for space</strong> before opening OMP. Open another terminal. The checked <strong>Space default</strong> remembers that exact Bay. Another shell shares files but not input. Pick another target for <strong>Just once</strong> or replace the default.</p>
+        <p>To rejoin an existing terminal instead, start with <a href="#bay-console">Bay Console</a>. The space default selects a Bay, not a terminal, a conversation or a <a href="#bay-settings">new Bay file mode</a>.</p>
         <p>Expand <strong>Space default → Use profile default</strong> to remove the override on the next launch. Undo or dismiss to keep it. A profile set to Bay chooses isolation, not a particular Bay. Your current Bay can still be selected. Change the profile under <a href="workspace.html">Workspace → Terminal default</a>. Running sessions never move.</p>
         <p>Start with one terminal. Build a right column for the page and its patch, then move a notebook over the work without opening a separate desktop window.</p>
         <div class="links">
@@ -309,7 +312,7 @@
           <pre><code>[bindings]
 "ctrl+b" = "leader"
 "leader c" = "tab.new"</code></pre>
-          <p><strong>Update an existing profile</strong> patches shortcuts in a copy, preserving unrelated settings. New exports include navigation, appearance and startup. To restore them, choose Gentrix and review each section separately. Appearance applies immediately; startup applies to future spaces. Neither starts a live session.</p>
+          <p><strong>Update an existing profile</strong> patches shortcuts in a copy, preserving unrelated settings. New exports include navigation, appearance, startup and <a href="#bay-settings">Bay preferences</a>. To restore them, choose Gentrix and review each section separately. Appearance applies immediately; startup applies to future spaces. Neither starts a live session.</p>
         </details>
       </section>
 
@@ -344,7 +347,7 @@
         <dl>
           <div><dt>Tune contrast</dt><dd>Edit base, panel, accent or secondary with a picker or six hex digits, such as <code>#06b250</code>. This creates a Custom palette. Check the ratios below the swatches; aim for 4.5:1 for regular text. The two readings do not cover every surface. The sample website keeps its own colors.</dd></div>
           <div id="startup"><dt>What opens in a new space?</dt><dd>In <a href="workspace.html">Workspace → New spaces</a>, leave <strong>Show launcher</strong> selected to start empty. Pick a shell, agent or browser instead to create one tab containing one pane. A tab holds a layout; a pane is one view inside it. <strong>Changes</strong> opens only the inspector. No selection changes existing spaces.</dd></div>
-          <div><dt>Where will terminals run?</dt><dd><strong>Terminal default</strong> applies to new shells and agents even if you start at the launcher. Try New spaces → OMP and Terminal default → Bay. Create a space to see OMP open in a new Dev Bay. Switch back to Show launcher to decide later.</dd></div>
+          <div><dt>Where will terminals run?</dt><dd><strong>Terminal default</strong> applies to new shells and agents even if you start at the launcher. Try New spaces → OMP and Terminal default → Bay. Creating a space opens a <a href="#bay-settings">new Bay review</a> before OMP starts. Switch back to Show launcher to decide later.</dd></div>
           <div><dt>Organize Studio</dt><dd>Expand <strong>Layout &amp; display</strong> for the live preview, presets, sidebar, tab names and status bar. <strong>Pinned tools</strong> puts shortcuts below the tab strip. To add a pane or tab now, use Split or + in the workspace.</dd></div>
           <div><dt>Keep or revert</dt><dd>Changes preview immediately. <strong>Done</strong> keeps them; <strong>Revert</strong> restores gallery-entry settings, not factory defaults. Check the save message before relying on storage. A bookmarked appearance is not a backup of open tabs.</dd></div>
         </dl>
@@ -386,6 +389,7 @@
         <div class="chapter"><span>08 / Workspace study</span><a href="#contents">Contents</a></div>
         <h2 id="files-title">Inspect the checkout without losing the terminal</h2>
         <p><a href="desktop.html">Open the full desk</a>. In Ridgeline, select the <code>src/hero.css</code> patch beside the running preview. The following exercises use the Gentrix sample checkout, not your disk.</p>
+        <p>Working in a Bay? First check which checkout the pane shows. <a href="#bay-exchange">Apply and Absorb</a> transfer files between a Draft and an original. Staging and committing below work within one Git checkout.</p>
         <div class="links"><a href="files.html">Open Files</a><a href="changes.html">Open Changes</a><a href="studio.html#/help/D04">Try a save conflict</a><a href="studio.html#/help/D08">Try a stale diff</a><a href="studio.html#/help/D09">Review a commit</a></div>
         <ol class="steps">
           <li><div class="screen"><small><b>Files</b>　Changes</small><div>⌄ src/</div><b>　 sidebar.ts　M</b><div>　 shortcuts.ts</div></div><h3>Keep a file</h3><p>Choose Files. Check the machine and branch. Select src/sidebar.ts, Keep it, then search for shortcuts. Reopen the kept preview without losing the pane where you started.</p></li>
@@ -408,6 +412,7 @@
         <h2 id="lifecycle-title">What happens when you put a tab away?</h2>
         <p><a href="spaces.html#shelf">Park the Ridgeline tab</a>. The tray icon hides a whole tab. Keep the default (initially 10 minutes), choose <strong>Unlimited</strong> for the familiar terminal detach experience, or set a <strong>Custom</strong> duration just this once. Your saved preference stays unchanged. Choose <strong>All parked</strong> on the shelf or <strong>All tabs → Parked</strong> from another Space. Search “Studio trail”, then press Enter to recover.</p>
         <p><a href="spaces.html#bay-desk">Try the mixed Bay desk</a>. Choose the next trail in the browser and type a draft in OMP. Park Pulse, then recover it. The shell and OMP are separate sessions in the same Bay. The browser reopens its sample page beside them, not inside either terminal. A local browser alone does not keep Bay running. Save unfinished forms before parking; an arbitrary site may require a reload or sign-in.</p>
+        <p>Parking is a Gentrix decision about the tab. <a href="#bay-keys">Detach, Stop and Checkpoint &amp; Stop</a> are different decisions about a Bay. Neither clock selects a new file mode or applies a Draft.</p>
         <p>× on a parked card asks before ending all its sessions early. At expiry the reviewed sessions end, not their files. New risks block termination. × <em>inside a split</em> asks before removing that one pane permanently. The last pane stays with its tab. The study lasts until reload.</p>
         <p><a href="spaces.html#settings/recovery">Try both clocks in seconds</a>. Enter 5 in both fields and choose <strong>Try in a new sample Bay</strong>. Park the Pulse tab. Watch the first timer expire, then the second. A shell in that same Bay cancels empty shutdown. Under <code>[navigation]</code>, Keep parked tabs (<code>park_seconds</code>) and Stop an empty Bay (<code>bay_empty_seconds</code>) each accept positive whole seconds or <code>"unlimited"</code>. Actual Bay policy wins.</p>
         <p><strong>Move a view.</strong> In <a href="desktop.html">the workspace</a>, drag the trail tab onto Studio → Gentrix. Look at the destination preview before releasing. Check the checkout name in the review and choose Move tab. Files still shows Ridgeline. Undo moves it back. Alternatively, select the four-arrow button or right-click the tab. Try Laptop → Gentrix instead: the same project name doesn’t mean the same machine. Choose Focus to see linked agents without moving a process.</p>
@@ -420,6 +425,270 @@
         </ol>
         <p>Right-click a tab or choose Tab actions. Try moving it to Research, undoing the move and choosing <strong>Open in new window</strong>. This keeps the tab visible, unlike Park. Close the window to dock it again. End session removes the sample instead of hiding it. These earlier examples run only until reload.</p>
         <details><summary>Watch the combined desktop flow</summary><img src="desktop-tour.webp" loading="lazy" style="max-width:100%;height:auto" alt="Follow one Gents prompt into the team review, restore a tab and ask Pi a question."></details>
+      </section>
+      <section id="bay-settings" tabindex="-1" aria-labelledby="bay-settings-title">
+        <div class="chapter"><span>11 / Bay preferences</span><a href="#contents">Contents</a></div>
+        <h2 id="bay-settings-title">Where should the next edit land?</h2>
+        <p>Imagine OMP deletes <code>src/hero.css</code>. Do you want that deletion in your editor’s folder right now, or only in a separate copy you can review? Choose for the new Bay, not for every project on your machine.</p>
+        <div class="links">
+          <a href="spaces.html#bay-new" target="_blank" rel="noopener">Review a new Bay</a>
+          <a href="spaces.html#bay-settings" target="_blank" rel="noopener">Try Bay preferences</a>
+          <a href="#bay-switch">Switch an existing Bay</a>
+          <a href="#bay-console">Console &amp; commands</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>New Bay / Ridgeline</small><div class="entry">Gentrix → Follow Bay</div><div>Target → No preference</div><b>Preselected · Live</b></div>
+            <h3>Read the source</h3>
+            <p>Check the target machine, folder and reason beside the selection. With Gentrix set to follow Bay, a machine preference for Draft wins. Only a confirmed absence of a preference gives the Live fallback.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Live Mode — Original Workspace</small><div class="pick">Editor + OMP → /ridgeline</div><div>Delete hero.css</div><b>Gone from the original now</b></div>
+            <h3>Try one working tree</h3>
+            <p><strong>Live Mode — Original Workspace</strong> edits the approved folder directly. A save, rename or deletion is immediate. No second project tree, no Apply. Check the exact path and stop conflicting writers first.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Draft Mode — Copy Workspace</small><div class="entry">Original　hero.css</div><div class="pick">Draft　− hero.css</div><b>Review → Apply deletion?</b></div>
+            <h3>Compare a private copy</h3>
+            <p>Pick <strong>Draft Mode — Copy Workspace</strong> instead. Check the space warning, source and destination. The deletion stays in this persistent copy unless separately applied. Reopening uses the same copy; it never refreshes from the original automatically.</p>
+          </li>
+        </ol>
+        <aside class="bay-note">
+          <strong>Budget for more than the folder size.</strong> A Draft can coexist with the original, other Drafts, ignored build output, Git history, private tools, checkpoints, undo data and a separate backup. Even a one-file restore can need room to stage a full tree. Check free space and inodes, not just compressed history size. Live avoids the extra checkout, not all storage costs.
+        </aside>
+        <div class="bay-topic" id="bay-precedence">
+          <h3>Which setting wins?</h3>
+          <p>For a <strong>new</strong> Bay only, take the first applicable choice. A suggestion is not a step in this order.</p>
+          <ol class="bay-order">
+            <li><strong>My choice now</strong>One creation only</li>
+            <li><strong>Gentrix override</strong>Original or copy</li>
+            <li><strong>Target machine</strong>Bay’s explicit preference</li>
+            <li><strong>No preference</strong>Preselect Live</li>
+          </ol>
+          <dl>
+            <div><dt>Try the override</dt><dd>In <a href="spaces.html#bay-settings">Bay preferences</a>, pick Draft, then start a new Bay. Choose Live just for that review. On the next creation the saved preference still wins. Return to <strong>inherit</strong> to follow each machine again. An existing Bay keeps its accepted mode, even when you select it as the space default.</dd></div>
+            <div><dt>Try a suggestion</dt><dd>For a risky rewrite, consider Draft to isolate the proposed changes. For a large checkout already open in your editor, consider Live to avoid a second tree. Read the reason, compare costs, then choose explicitly or keep the current pick. Turning off suggestions hides advice, not storage or direct-write warnings.</dd></div>
+            <div><dt>Unknown is not absent</dt><dd>An unreadable, invalid or unsupported setting is not evidence that Live was requested. Inspect the machine or choose explicitly where supported. No verified writable folder? Don’t open Live. A folderless Draft has no Apply destination. A denied path, incompatible barrier or missing capability cannot be fixed with a preference.</dd></div>
+            <div><dt>Portable preference</dt><dd>In <a href="#shortcuts">gentrix.toml</a> the optional section below follows Bay and allows explanations. Replace <code>"inherit"</code> with <code>"original"</code> or <code>"copy"</code> for an override. Set <code>suggestions = false</code> to opt out. Import and review this section separately from startup and shortcuts.
+              <pre><code>[bay]
+mode = "inherit"
+suggestions = true</code></pre>
+              This carries no machine paths, profile approvals, Bay IDs or grants. The study simulates the machine’s answer; it never scans your computer or edits Bay configuration.</dd></div>
+            <div><dt>Bay’s own settings</dt><dd>The <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/workspace-contract.md#global-and-workspace-overrides" target="_blank" rel="noopener">Bay design</a> layers built-ins, accepted host defaults, profiles in order, then per-workspace overrides. It describes <code>[workspace]</code> with <code>mode = "original"</code> or <code>"copy"</code> and recommends Draft on first use. Gentrix’s Live fallback is a separate product choice. The <a href="https://github.com/sourcenetwork/bay/blob/main/crates/bay-cli/src/config.rs" target="_blank" rel="noopener">Rust preview</a> does <em>not</em> accept <code>[workspace]</code> in <code>$BAY_HOME/defaults.toml</code>; use explicit enrollment. The Go release uses private guest checkouts. Don’t paste Gentrix’s <code>[bay]</code> into either.</dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-switch">
+          <h3>Change the right thing</h3>
+          <p>Mode is where edits land. Barrier is what programs can reach. Machine is where they run. A stopped Bay can be Live; a running Bay can be Draft. Changing a tab’s layout changes none of these.</p>
+          <dl>
+            <div><dt>Switch file mode</dt><dd>Use a <a href="#bay-migration">mode review</a>, not a preference edit. In the Rust preview, stop the Process Bay and outside writers, withdraw grants, remove peer channels and finish transfers. The approved source and binding must be the same private folder. Make and verify a fresh encrypted backup as part of each switch.</dd></div>
+            <div><dt>Live → Draft</dt><dd>Copy once, including ignored files and Git metadata. Inspect the inventory for secrets first. Keep the Draft private or explicitly enable reviewed exchange. Enabling exchange does not Apply or Absorb anything.</dd></div>
+            <div><dt>Draft → Live</dt><dd><a href="#bay-exchange">Reconcile both sides</a> first, including links, permissions and Git metadata. An Apply of one file isn’t proof of a match. Review the absolute host folder and approve direct writes separately. The switch does not Apply. Both directions preserve identity, private home and history and leave the Bay stopped and offline.</dd></div>
+            <div><dt>Move to Lab</dt><dd><a href="spaces.html#bay">Rehearse a transfer</a> using Pulse, then the whole Space. You needn’t work in Draft today just to move later. A temporary copy for transport is not a new editing mode. At move time review portability, missing tools, other tabs sharing the Bay, target path and intended mode on restart. Verify an eligible original on Lab for Live, choose a reviewed Draft conversion if needed, or cancel. Never change the destination mode silently.</dd></div>
+            <div><dt>Move or fork?</dt><dd>A move preserves one identity and one writer. Rehearse before switching ownership; after handoff, repair at the destination rather than restarting the old writer. A fork is an independent ID without inherited authority. Verify conversations, files and layout separately before hiding old navigation. See the <a href="#bay-tour">interruption walkthrough</a> and <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/workspace-groups.md" target="_blank" rel="noopener">group handoff design</a>.</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="bay-console" tabindex="-1" aria-labelledby="bay-console-title">
+        <div class="chapter"><span>12 / Bay Console &amp; commands</span><a href="#contents">Contents</a></div>
+        <h2 id="bay-console-title">Return to work without starting it twice</h2>
+        <p>Keep one host pane for the Bay library and another for your work. First find the right machine and workspace. Then decide whether to rejoin an existing terminal, open a separate prompt or inspect the files without launching anything.</p>
+        <div class="links">
+          <a href="spaces.html#bay-console" target="_blank" rel="noopener">Try Bay Console</a>
+          <a href="spaces.html#bay-desk" target="_blank" rel="noopener">Explore a shared desk</a>
+          <a href="#bay-keys">Keyboard guide</a>
+          <a href="#bay-commands">Command map</a>
+          <a href="#bay-settings">File modes</a>
+        </div>
+        <ol class="steps">
+          <li>
+            <div class="screen" aria-hidden="true"><small>Host / bay -i</small><div class="pick">Ridgeline　Detached</div><div>Git　2 dirty · 1 ahead</div><small>Last local observation</small></div>
+            <h3>Inspect the row</h3>
+            <p>Check the machine, ID, file mode and writable root. Two dirty paths need review; one commit is ahead of the local tracking ref. A refresh is not a fetch. “Last” can be stale; “unknown” and “no upstream” do not mean synced.</p>
+          </li>
+          <li>
+            <div class="screen tiles nested" aria-hidden="true"><span class="new">OMP<br>Rejoin</span><span>Shell<br>New prompt</span><span>Browser<br>Preview</span></div>
+            <h3>Choose the terminal</h3>
+            <p>Rejoin the detached OMP terminal to keep its foreground task. For a second prompt, <a href="spaces.html#terminal/split">split a shell</a> into the same Bay. It has its own input but shares writable files. A browser beside it is not a guest session.</p>
+          </li>
+          <li>
+            <div class="screen" aria-hidden="true"><small>Draft / src/hero.css</small><div class="entry">Save point · before-layout</div><div class="pick">Draft → Review → Original</div><small>Git push　Separate decision</small></div>
+            <h3>Leave deliberately</h3>
+            <p>Detach to let a job run. To finish, save buffers, check every affected session and review Stop. A Draft persists. Compare the file in <a href="#bay-exchange">Changes</a> before applying it. Reopen the same Bay, not a new copy.</p>
+          </li>
+        </ol>
+        <aside class="bay-note"><strong>What can I actually run?</strong> Gentrix is an offline study. The panes above illustrate the workflow. Only the linked demos simulate actions. Below, keys belong to Bay’s terminal, not the browser. Run commands on a trusted host with a disposable project, not inside an agent or the study shell. Check <code>bay version</code> and <code>bay help</code>: both trees can say 0.1.0; look for “Rust preview”. Never share a writable <code>BAY_HOME</code> between them.</aside>
+
+        <div class="bay-topic" id="bay-keys">
+          <h3>Keyboard guide · <code>bay -i</code> or <code>bay --interactive</code></h3>
+          <dl>
+            <div><dt><span class="edition">Go release</span><br>Git dashboard</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>k</kbd> <kbd>j</kbd> select. Lowercase <kbd>r</kbd> refreshes. <kbd>Enter</kbd> reviews Open, <kbd>y</kbd> confirms. Guest tmux: <kbd>Ctrl+B</kbd> then <kbd>d</kbd> detaches. <kbd>q</kbd> quits the dashboard without stopping guests. Another attachment can share input; it is <strong>not</strong> a safe Watch view. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/getting-started.md#which-workspaces-need-a-commit-or-push" target="_blank" rel="noopener">Dashboard guide</a></dd></div>
+            <div><dt><span class="edition preview">Rust preview</span><br>Library</dt><dd><code>bay -i --id demo</code> selects without opening. <kbd>?</kbd> shows keys. Use arrows or <kbd>j</kbd>/<kbd>k</kbd>, <kbd>Home</kbd>/<kbd>End</kbd>. <kbd>/</kbd> searches names, IDs or entry types; <kbd>Enter</kbd> keeps the filter. Cycle <kbd>f</kbd> state (Running, Detached, Stopped, Attention, Retired, All), <kbd>m</kbd> mode and <kbd>v</kbd> barrier together. <kbd>Esc</kbd> cancels typing or clears accepted filters. Uppercase <kbd>R</kbd> refreshes; <kbd>q</kbd> leaves. Below 60 columns or 12 rows, enlarge for actions.</dd></div>
+            <div><dt>New &amp; Plan</dt><dd><kbd>n</kbd> creates a <strong>stopped Draft</strong> from the current unbound host folder, not the highlighted row. Stop other writers before typing <code>copy</code>. Inspect files and settings before typing <code>create</code>. For Live use <a href="#bay-open">enroll</a>. <kbd>p</kbd> previews the selected Bay’s next open, settings drift, terminal occupancy, entry, protected point and shutdown policy. Scroll with arrows or Page Up/Down; <kbd>Esc</kbd> returns.</dd></div>
+            <div><dt>Open &amp; Start</dt><dd><kbd>Enter</kbd> reviews opening or rejoining; <kbd>s</kbd> starts the runtime without an entry. Read the machine, ID, mode and effect. Page Down through long library reviews, Page Up to revisit, lowercase <kbd>y</kbd> on the last page to approve. Cancel with <kbd>Esc</kbd>. Resize, focus loss or stale settings? Refresh and review again. If a terminal disappears, don’t start a replacement by accident.</dd></div>
+            <div><dt>Join &amp; Detach</dt><dd><kbd>w</kbd> reviews Watch (output only). For a busy terminal, use arrows or <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> and <kbd>Enter</kbd> to Watch, Request control, Open separate shell or Cancel. Hover explains; it never takes control. On a supported Process session <kbd>Ctrl+]</kbd> detaches or lets the controller review a pending request (<kbd>y</kbd> to approve within 30 seconds). A viewer leaves without gaining input. Follow the provider hint: Rust VM Drafts use <kbd>F6</kbd>, independent guest tmux uses <kbd>Ctrl+B</kbd> then <kbd>d</kbd>. Inside an attachment, keys go to the foreground program.</dd></div>
+            <div><dt>Save &amp; Stop</dt><dd><kbd>c</kbd> reviews an unnamed checkpoint. Lowercase <kbd>l</kbd> accepts a label, then <kbd>Enter</kbd> reviews. <kbd>S</kbd> reviews the configured Stop; <kbd>C</kbd> requests one checkpoint and Stop even under Manual. Check free space, expiring IDs, viewers and active jobs before <kbd>y</kbd>. A failed required save blocks normal shutdown. A stopped Bay retains durable files, not RAM or unsaved buffers.</dd></div>
+            <div><dt>History · <kbd>h</kbd></dt><dd>Use arrows or <kbd>j</kbd>/<kbd>k</kbd>, Page Up/Down, <kbd>f</kbd> to toggle the selected event type, <kbd>R</kbd> to refresh. <kbd>s</kbd> shows storage, <kbd>d</kbd> compares the two sides of a paired point. With the Bay stopped, <kbd>v</kbd> verifies saved bytes and <kbd>p</kbd> reviews Pin/Unpin (<kbd>y</kbd> confirms). <kbd>Esc</kbd> or <kbd>q</kbd> returns to the filtered library.</dd></div>
+            <div><dt>Recover in History</dt><dd><kbd>r</kbd> previews restoring the whole workspace, <kbd>t</kbd> a typed file or directory, <kbd>u</kbd> undoing the latest Restore, regardless of the selected row. Stop first. <kbd>Space</kbd> pages through changes, uppercase <kbd>Y</kbd> confirms only on the final page. Check removals: in Live this replaces real host files. To extract separately, use the <a href="#bay-history">host command</a>.</dd></div>
+            <div><dt>Exchange files</dt><dd>On a stopped Draft with exchange approved: <kbd>a</kbd> for Apply, <kbd>b</kbd> for Absorb. In History <kbd>a</kbd> uses the selected checkpoint instead. Enter an exact relative file path, then compare hashes, sizes, permissions and any deletion. If offered, <kbd>k</kbd> keeps both under an unused sibling name. Uppercase <kbd>A</kbd> writes to the <strong>host</strong>; uppercase <kbd>B</kbd> writes to the <strong>Draft</strong>. Other confirmation keys cancel. Restore and Apply have different destinations.</dd></div>
+            <div><dt><span class="edition design">Design only</span><br>Expanded console</dt><dd>The <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/console.md#layout-discovery-and-keyboard" target="_blank" rel="noopener">proposed console</a> adds <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> between list and details, <kbd>[</kbd>/<kbd>]</kbd> for Overview, Sessions, Changes, History and More, and <kbd>:</kbd> for named actions including Absorb. Its New wizard offers both modes, Create stopped or Create and open. Don’t assume these keys or screens exist in an installed build.</dd></div>
+          </dl>
+        </div>
+
+        <div class="bay-topic" id="bay-commands">
+          <h3>Command map · start with the job</h3>
+          <p>The left label suggests where to look in Gentrix. An operator command may belong in a separate host terminal, not a button. Examples are alternatives, not a script. <code>demo</code> is an example name; use the actual ID when ambiguous. Rust examples assume a bound workspace. Substitute your own reviewed paths, IDs and digests.</p>
+          <div class="bay-jumps">
+            <a href="#bay-open">Create &amp; inspect</a><a href="#bay-run">Sessions</a><a href="#bay-history">History</a><a href="#bay-exchange">Apply &amp; Absorb</a><a href="#bay-preferences">Profiles &amp; access</a><a href="#bay-work">Workers &amp; Trials</a><a href="#bay-peers">Peers &amp; tools</a><a href="#bay-backup">Backup &amp; recovery</a><a href="#bay-migration">Switch &amp; move</a><a href="#bay-groups">Groups &amp; cleanup</a><a href="#bay-sources">Operator references</a>
+          </div>
+          <p><strong>Preview first.</strong> Where shown, <code>-n</code> means <code>--dry-run</code>. It grants nothing. Review the specific action, then use its required confirmation and returned plan or review ID. A different operation, path, writer, policy or changed file needs a fresh review. A missing reply is not a failure receipt: inspect the recorded result before retrying.</p>
+        </div>
+        <div class="bay-topic" id="bay-open">
+          <h3>Create, identify &amp; inspect <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt>Machines → Host</dt><dd><span class="edition">Both</span> <code>bay init</code> initializes a private registry, not a project. <code>bay owner</code> identifies the operator registry. Start with the appropriate <a href="#bay-sources">Linux setup guide</a>; a different binary needs its own registry. <code>bay list --json</code> lists registrations; <code>bay list --git --json</code> adds local Git observations.</dd></div>
+            <div><dt>Terminal → New Bay</dt><dd><span class="edition">Go</span> Register a trusted guest image, enroll an empty guest and bind an existing host shortcut. To seed instead, add <code>--repo</code> with a reviewed local Git bundle or HTTPS URL; the latter fetches on the host even with guest egress off.
+              <pre><code>image=$(bay image add .build/bay-clean.tar)
+bay enroll --image "$image" --network off --entry shell demo
+bay bind demo "$PWD"</code></pre>
+              Binding does not mount or copy the host folder. Disk capacity is fixed at enrollment.</dd></div>
+            <div><dt><a href="spaces.html#bay-new">File mode review</a></dt><dd><span class="edition preview">Rust</span> In separate disposable folders, compare the previews below. <code>--quiesced</code> asserts you stopped outside writers. Omit <code>--allow-exchange</code> for a private Draft; <code>--empty</code> instead of a copy needs no seed. Review the current inventory again at enrollment.
+              <pre><code>bay enroll demo --from . --quiesced --allow-exchange -n
+bay enroll direct --from "$folder" --live --quiesced -n</code></pre>
+              Live requires offline Linux Process and a separate operator-owned <code>0700</code> directory on the registry mount, with a trusted parent and no overlapping source. Don’t use an advisory lock as protection from another editor.</dd></div>
+            <div><dt>Library → Overview</dt><dd><span class="edition">Both</span> <code>bay plan demo</code> previews without reserving resources; <code>bay status demo</code> reports now. <span class="edition">Go</span> <code>bay capacity demo</code> checks cold-boot headroom. Inspect <code>bay doctor demo</code> before <code>bay repair demo</code>. <span class="edition preview">Rust</span> <code>bay status --git --json</code> or <code>bay plan --git</code> includes local observations. For intact older registries, <code>bay registry backfill -n</code> previews missing markers. Restore missing storage, don’t initialize over it.</dd></div>
+            <div><dt>Label or shortcut</dt><dd><span class="edition preview">Rust</span> <code>bay rename trails</code> keeps the UUID. <code>bay remap /new/shortcut -n</code> changes a Draft’s local shortcut, not its Apply target. In an exact binding, <code>bay default --id demo -n</code> or <code>bay default --clear -n</code> selects or clears the opening preference only. It cannot resolve an ambiguous Stop or Apply. This is not the <a href="#bay-precedence">mode preference</a>.</dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-run">
+          <h3>Sessions &amp; lifecycle <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt><a href="spaces.html#terminal">Terminal → Bay</a></dt><dd><span class="edition">Both</span> From a binding use <code>bay</code>; from elsewhere use <code>bay open --id demo</code>. On an unbound Rust folder bare Bay may offer creation. <code>bay start demo</code> prepares a runtime, <code>bay shell demo</code> requests a separate prompt, <code>bay exec demo -- git status --short</code> runs one program inside. Rust batch execution starts from stopped. Check the current entry before opening.</dd></div>
+            <div><dt>Sessions → Join</dt><dd><span class="edition preview">Rust</span> <code>bay watch --id demo</code> requests an output-only view. <code>bay terminals</code> lists occupancy; <code>bay attach SHELL_UUID</code> returns to an exact extra shell. A terminal ID is not a conversation ID. A second shell shares permissions; fork for independent work.</dd></div>
+            <div><dt>Entry → Agent</dt><dd><span class="edition">Go</span> While stopped, choose one: <code>bay entry --preset shell demo</code>, <code>bay entry --preset pi --resume-id UUID demo</code> or <code>bay entry --preset exec demo -- echo hello</code>. OMP and Pi track separate exact IDs. Claude and Codex are command entries; <code>none</code> removes agent autostart. Selecting an entry installs nothing. <span class="edition preview">Rust</span> Use <code>bay entry status</code> and <code>bay entry select UUID</code> for host-managed history. Inspect a claimed one-shot before <code>bay entry reset</code> permits replay. Independent VMs have their own <code>entry --preset</code> flow.</dd></div>
+            <div><dt>Session → Stop</dt><dd><span class="edition">Both</span> <code>bay stop demo</code> ends processes, not files. Go preserves the disk without an automatic timeline save. <span class="edition preview">Rust</span> <code>bay stop demo --checkpoint</code> requests one save. In an emergency only, <code>bay emergency-stop demo</code> skips the stop save; <code>--all</code> sweeps owned terminals, batches and Trials, not VMs or external writers. Check the registry and verify the result. It is not a persistent lock.</dd></div>
+            <div><dt><a href="#tab-lifecycle">Park &amp; recover</a></dt><dd>A parked tab has a Gentrix recovery window. A separate Bay grace period can begin only after verified emptiness. A waiting editor, quiet build or uncertain workload isn’t empty. <span class="edition preview">Rust</span> In <code>[lifecycle]</code>, <code>empty_preset = "gentrix"</code> requests 600 seconds. Explicit <code>empty_grace_seconds</code> wins, even zero. <code>on_empty = "keep"</code> disables this rule; VM providers reject nonzero grace. An idle timeout is separate. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/console.md#verified-empty-grace-for-integrations" target="_blank" rel="noopener">Two clocks explained</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-history">
+          <h3>Checkpoint, compare &amp; recover <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt>History → Git bundle</dt><dd><span class="edition">Go</span> <code>bay checkpoint --id demo</code> saves a verified Git bundle from a running guest. Add <code>--if-changed</code> for a timer tick or <code>--status</code> to inspect the last result. Not a complete snapshot: ignored files, staged-only bytes, home and sessions aren’t covered. Publication requires a separately approved URL and ref or prefix. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/workflows.md#optional-recurring-checkpoints" target="_blank" rel="noopener">Timer and publication</a></dd></div>
+            <div><dt>History → Save</dt><dd><span class="edition preview">Rust</span> <code>bay checkpoint --label before-layout</code> saves project files. <code>bay checkpoint list --cause stop</code> filters by event; omit the filter for all points. Beginning (<code>origin</code>) starts protected. Only a verified matching Apply of the complete current trees moves protection. A label is not a pin. Manual, Minimal, Balanced and Frequent govern triggers, not retention.</dd></div>
+            <div><dt>Save → Coverage</dt><dd><span class="edition preview">Rust</span> <code>bay checkpoint create --scope paired --quiesced --name review -n</code> previews both sides; <code>--scope host</code> requests the authorized original only. To include an eligible OMP or Pi conversation with a workspace or paired save, add <code>--include-session --key "$key"</code>. Only the conversation component is encrypted. No terminal RAM or whole private home.</dd></div>
+            <div><dt>Compare → Extract</dt><dd><span class="edition preview">Rust</span> On a stopped Bay, use <code>bay checkpoint verify POINT</code> to check saved contents. <code>bay checkpoint diff POINT</code> compares current to saved, <code>bay checkpoint diff A B</code> compares points, <code>bay checkpoint diff POINT --paired</code> compares saved host to saved Draft. <code>bay checkpoint extract POINT --out "$new_dir"</code> recovers separately. Use a fresh absolute destination under a private directory; add <code>--host</code> for a saved host component.</dd></div>
+            <div><dt>Restore → Review</dt><dd><span class="edition preview">Rust</span> <code>bay restore POINT --path src/hero.css -n</code> previews exact replacement, including removal if absent. Omit the path for the full project. Live replaces the original; Draft replaces its copy, never a prior Apply. <code>bay checkpoint receipts</code> finds Restore IDs for <code>bay restore --undo RECEIPT -n</code>. Newer edits can block Undo. <code>bay restore POINT --session-only --key "$key" -n</code> imports a separate conversation, not a new file tree or automatic session switch.</dd></div>
+            <div><dt>Storage → Retain</dt><dd><span class="edition preview">Rust</span> <code>bay checkpoint usage</code> separates retained data from undo storage. Preview <code>bay checkpoint pin POINT -n</code>, <code>bay checkpoint unpin POINT -n</code> or <code>bay checkpoint budget 10GiB -n</code>. Check expiring IDs. Protected and pinned saves count toward bytes but don’t expire to fit. <code>bay checkpoint reset -n</code> previews irreversible replacement of history with a new Beginning. Back up first; pins block reset. Not routine cleanup.</dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-exchange">
+          <h3>Changes · review an exchange <a href="#bay-commands">Map</a></h3>
+          <p><span class="edition preview">Rust</span> Stop the Draft and outside writers. The original must be an approved endpoint. Live already writes the original. Neither direction is a Git commit, push or automatic sync.</p>
+          <dl>
+            <div><dt>Draft → Original</dt><dd><code>bay apply --path src/hero.css -n</code> previews outgoing edits. Add <code>--from POINT</code> for a saved version. Read the full destination, old and new content, modes and deletion list. Only after review, <code>bay apply --confirm PLAN_ID</code> executes that plan. The Draft stays intact.</dd></div>
+            <div><dt>Original → Draft</dt><dd><code>bay absorb --path src/hero.css -n</code> previews incoming edits. Confirm the reviewed import with <code>bay absorb --confirm PLAN_ID</code>. For an eligible Draft with exchange disabled after migration, review <code>bay exchange enable -n</code> separately. <code>bay exchange disable -n</code> previews closing the route. A write destination alone does not grant read access.</dd></div>
+            <div><dt>Both sides edited</dt><dd>Don’t use timestamps. Compare against the last agreement. Keep the destination, use the source, keep both under a fresh sibling path, merge verified text or cancel. For example:
+              <pre><code>bay resolve --direction apply --path src/hero.css --choice both --save-as src/hero.incoming.css -n</code></pre>
+              For <code>--choice merge</code> supply <code>--merge-dir</code> containing the agreed <code>base</code> and reviewed <code>result</code> outside both trees. Confirm with the direction’s command, not Restore. <code>bay undo RECEIPT -n</code> previews reversing Apply or Absorb if later edits permit it.</dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-preferences">
+          <h3>Settings, profiles &amp; access <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt>Settings → Sources</dt><dd><span class="edition preview">Rust</span> <code>bay config explain</code> shows accepted settings. Compare a host-side candidate with <code>bay config refresh -n</code>, then <code>bay config refresh --confirm REVIEW_ID</code> only for the exact reviewed change. Pending is not active. A repository’s <code>bay.toml</code> is project data, not trusted policy. A running attachment never silently installs new settings.</dd></div>
+            <div><dt>Profile → Review</dt><dd><span class="edition">Both</span> <code>bay profile diff --channel team profile.json</code> reviews a bundle. For one managed file use <code>bay profile diff-file --channel team --mode managed --to .vimrc /curated/vimrc</code>. Managed files follow reviewed revisions; seed files initialize once. Check every byte before <code>bay profile publish --channel team --approve-scope DIGEST</code>. Verify with <code>bay profile resolve @team</code>.</dd></div>
+            <div><dt>Profile → Adopt</dt><dd><span class="edition">Go</span> <code>bay profile-set demo @team</code> follows a channel; use a digest to pin. <code>bay profile-refresh demo</code> queues live updates for cold activation. <span class="edition preview">Rust</span> <code>bay profile list</code>, <code>bay profile status</code> and <code>bay profile refresh -n</code> separate the catalog from workspace adoption. <code>bay profile refresh --followers team -n</code> previews an opted-in group, not everyone.</dd></div>
+            <div><dt>Track a dotfile</dt><dd><span class="edition preview">Rust</span> After publishing the managed mapping, <code>bay profile track --channel team --to .vimrc /curated/vimrc -n</code> reviews the source. <code>bay profile watch --channel team</code> reports drift. Use <code>bay profile update --channel team -n</code> to review publication or <code>bay profile untrack --channel team -n</code> to stop following. Adoption is still separate.</dd></div>
+            <div><dt>Signed releases</dt><dd><span class="edition">Both</span> Use a dedicated signing key, not a recovery key. The publisher uses <code>bay profile keygen --out "$signing_key"</code>, then <code>profile trust</code>, <code>diff</code>, <code>sign</code> and <code>export-release</code>. Recipients verify the key and minimum sequence independently before <code>trust</code>, <code>inspect-release</code> and <code>import-release</code>. Import doesn’t grant activation. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/profiles.md" target="_blank" rel="noopener">Go options</a> · <a href="https://github.com/sourcenetwork/bay/blob/main/crates/bay-profiles/src/cli.rs" target="_blank" rel="noopener">Rust options</a></dd></div>
+            <div><dt>Access → Services</dt><dd><span class="edition">Go</span> While stopped, <code>bay set-network demo balanced</code> enables mediation, not access. <code>bay policy list demo</code> inspects routes; <code>bay policy revoke demo local</code> withdraws one. Off blocks routes; open permits public egress. <span class="edition preview">Rust</span> On an eligible balanced workspace use <code>bay policy list</code> and <code>bay policy revoke local</code>. A route is shared with other processes in that run.</dd></div>
+            <div><dt>Operator → Grant</dt><dd>Only after authorizing the exact service, operation, data and lifetime. <span class="edition">Go</span> <code>bay policy grant-model --url "$url" --model demo --ttl 15m demo local</code>. <span class="edition preview">Rust</span> <code>bay policy grant-model local --url "$url" --model demo --ttl 15m</code>. For Git use <code>grant-git</code> with <code>--operation fetch</code> instead of <code>--model demo</code>. Push is separate. Never put a secret in a profile or command line. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/network.md" target="_blank" rel="noopener">Guest broker</a> · <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#omp-and-network-access" target="_blank" rel="noopener">Preview routes</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-work">
+          <h3>Delegate an experiment <a href="#bay-commands">Map</a></h3>
+          <p>The <a href="#agents">Agents pane</a> compares prompts. A worker or Trial instead gets its own working files. Review the inputs before creating it and the output before accepting it.</p>
+          <dl>
+            <div><dt>Child → Worker</dt><dd><span class="edition">Go</span> <code>bay worker create --parent demo --id review-a --ttl 2h --include src/hero.css</code> discloses the <strong>whole committed HEAD tree</strong> plus the selected working file, not just one diff. Fresh offline guest, no shared home. <code>bay worker result --id review-a</code> seals the patch. Use <code>bay worker review --id review-a --digest "$digest"</code> and only then <code>worker apply</code> with the same ID and digest. <code>bay worker discard --id review-a</code> destroys it; <code>bay worker gc</code> collects expired workers.</dd></div>
+            <div><dt>Experiment → Trial</dt><dd><span class="edition preview">Rust</span> From a stopped Process Draft, <code>bay trial create --from latest --path src -n</code> previews selected checkpoint files with a fresh home. Tool and optional approved model route are separate choices. After confirmation use <code>bay trial list</code>, <code>bay trial inspect "$id"</code> and <code>bay trial exec "$id" -- ls src</code>. Review one outcome: <code>bay trial import "$id" --path result.txt -n</code>, <code>bay trial promote "$id" --name alternative -n</code> or <code>bay trial discard "$id" -n</code>. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#try-changes-without-sharing-a-home" target="_blank" rel="noopener">Trial limits</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-peers">
+          <h3>Advanced · peers, tools &amp; diagnostics <a href="#bay-commands">Map</a></h3>
+          <p><span class="edition preview">Rust</span> These are host operations and, where noted, experiments. A <a href="#peer-messages">Gentrix message</a> is not a Bay peer grant, a file transfer or proof that a patch was accepted.</p>
+          <dl>
+            <div><dt>Inbox → Offer</dt><dd>After both sides authorize the channel, <code>printf 'Build passed' | bay peer note "$peer" build</code> prepares a note. Alternatively <code>bay peer file "$peer" report POINT</code> offers an approved saved file or <code>bay peer transform "$peer" build ./summary.wasm &lt; report.txt</code> proposes a pinned transformation. <code>bay peer list "$peer"</code> inspects state by peer UUID. <code>bay peer release "$peer" "$exchange" --confirm "$plan"</code> releases reviewed data; staged does not mean accepted.</dd></div>
+            <div><dt>Inbox → Decide</dt><dd>At the recipient, preview <code>bay peer receive "$sender" "$exchange" -n</code> or <code>bay peer accept-file "$sender" "$exchange" -n</code>. A saved file needs a fresh destination in a stopped Draft. The recipient can <code>bay peer reject "$sender" "$exchange"</code>; before release the sender can <code>bay peer cancel "$peer" "$exchange"</code>. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#exchange-a-note" target="_blank" rel="noopener">Channel setup and review</a></dd></div>
+            <div><dt>Machines → Pair</dt><dd>For a <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#pair-two-stopped-drafts-for-git-status" target="_blank" rel="noopener">status-only pairing</a>, use <code>bay peer identity</code> on both hosts and authenticate keys independently. <code>bay peer request "$source" work</code> starts a signed exchange. Pass the request to <code>peer answer</code>, then the reply to <code>peer accept</code> and <code>peer receipt</code>. For a configured PINC experiment, <code>peer serve-status</code> and <code>peer poll</code> exchange one status. No checkout or ownership transfer.</dd></div>
+            <div><dt>Tools → Rebuild</dt><dd><code>bay recipe</code> describes tools, not unfinished work. <code>bay recipe --install "$recipe" --artifacts "$dir" -n</code> reviews exact binaries. Inspect shared objects with <code>bay tool list</code> before <code>bay tool prune "$sha256" -n</code>. For a data-only worker use <code>bay task task-v1 count.wasm --module-sha256 "$module" --engine-sha256 "$engine" &lt; input.txt</code>. <code>transform-v1</code> returns text instead of an integer. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#run-a-data-only-task" target="_blank" rel="noopener">Task boundary</a></dd></div>
+            <div><dt>Inputs → Sealed</dt><dd><code>bay sealed capture schema --from "$file" --recipient "$public" --age /usr/bin/age --age-sha256 "$pin" -n</code> reviews an encrypted input. <code>bay sealed list</code> shows revisions. Only if captured with <code>--portable</code>, use <code>bay sealed export REVISION --out "$new_file" -n</code> to review ciphertext export. <code>bay sealed withdraw REVISION -n</code> blocks future exports, not existing copies. Inspect <code>bay sealed audit</code>. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#keep-an-encrypted-input-outside-the-workspace" target="_blank" rel="noopener">Sealed inputs</a></dd></div>
+            <div><dt>Operator → Activity</dt><dd><code>bay observe</code> records a local observation; <code>bay catalog query --json</code> reads the journal. <code>bay catalog rebuild --defra</code> is for the experimental projection only. <code>bay adapter</code> is a trusted client’s framed pipe, not an interactive console. <code>bay adapter transfer --resume ID --key "$key" --out "$dest" "$archive"</code> observes transfer state. Never expose the pipe to a guest. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#private-host-adapter" target="_blank" rel="noopener">Adapter protocol</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-backup">
+          <h3>Back up &amp; recover independently <a href="#bay-commands">Map</a></h3>
+          <p>Stop writers. Use new absolute output paths under private, operator-controlled directories outside both project and registry. Keep the key separate from the encrypted archive and verify provenance independently. Rehearse recovery before retiring anything.</p>
+          <dl>
+            <div><dt>Backup → Verify</dt><dd><span class="edition">Both</span> <code>bay keygen "$key"</code> creates a new recovery key once. <span class="edition">Go</span> <code>bay export --key "$key" --out "$archive" demo</code>. <span class="edition preview">Rust</span> Inspect a stopped Draft with <code>bay manifest</code>, then <code>bay export --key "$key" --out "$archive"</code>. Verify with the matching implementation: <code>bay verify --key "$key" "$archive"</code>. Retain the Rust <code>backup_sha256</code> separately and supply <code>--sha256</code> where supported.</dd></div>
+            <div><dt>Recovery → Fork</dt><dd><span class="edition">Go</span> <code>bay import --key "$key" --fork demo-copy "$archive"</code> makes an offline copy. <code>bay recipe demo</code> alone is just rebuild settings. <span class="edition preview">Rust</span> <code>bay import --key "$key" --out "$new_dir" "$archive"</code> extracts inactive data. <code>bay fork recovered --key "$key" "$archive" -n</code> previews an independent Draft. <code>bay ancestry --id recovered</code> inspects retained history; add <code>--receipts</code> for prior operations.</dd></div>
+            <div><dt>Archive → Maintain</dt><dd><span class="edition preview">Rust</span> Rotate encryption with <code>bay rekey --key "$old" --new-key "$new" --out "$next" "$archive"</code>. For incremental backup, <code>bay export --key "$key" --base "$base" --out "$delta"</code>, then <code>bay combine --key "$key" --base "$base" --delta "$delta" --out "$next"</code>. Verify the new archive and rehearse an import. Keep the base until the combined copy is proven.</dd></div>
+            <div><dt>Transfer → Resume</dt><dd><span class="edition preview">Rust</span> <code>bay transfer --key "$key" --out "$dest" --max-chunks 5 "$archive"</code> copies in batches. Keep the returned transfer ID. Repeat with <code>--resume ID --inspect</code> to inspect, <code>--resume ID</code> to continue, or review <code>--repair</code> or <code>--cancel</code> for that transfer. Verify the destination independently. Copying an archive never moves the writer. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#recover-without-handing-over-permissions" target="_blank" rel="noopener">Archive procedures</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-migration">
+          <h3>Switch mode, change barrier or move <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt>Settings → Mode</dt><dd><span class="edition preview">Rust</span> Meet the <a href="#bay-switch">stopped Process requirements</a>. Choose one preview, not both. Each switch needs a fresh backup:
+              <pre><code>bay mode draft --quiesced --key "$key" --out "$backup" -n
+bay mode live --quiesced --key "$key" --out "$backup" -n</code></pre>
+              Use the reviewed <code>--confirm PLAN</code> instead of <code>-n</code>. Live also requires its separate <code>--approve-live LIVE_ID</code>. For Draft, opt into exchange only by including <code>--allow-exchange</code> in the review and confirmation. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#switch-where-edits-land" target="_blank" rel="noopener">Switch procedure</a></dd></div>
+            <div><dt>Settings → Barrier</dt><dd><span class="edition preview">Rust</span> On a stopped Draft, inspect <code>bay migrate --barrier container --oci "$digest" --key "$key" --out "$backup" -n</code>. Process needs no image; Container and gVisor use <code>bay image add --oci "$layout" --digest "$digest"</code>. MicroVM and Full VM use <code>--image</code> with a pinned guest archive or <code>bay image add --qemu "$boot_dir"</code>. Check lost protections, home, startup code, tools and any required <code>--approve-startup</code>. Migration disables exchange. Inspect <code>bay migrate receipts</code> or <code>bay migrate receipts 3</code> by generation after a lost reply. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#change-the-runtime" target="_blank" rel="noopener">Barrier requirements</a></dd></div>
+            <div><dt>Machines → Handoff</dt><dd><span class="edition">Go</span> Verify <code>bay owner</code> on the destination. On the source <code>bay move --to "$owner" --key "$key" --out "$archive" demo</code> relinquishes writing. Import there with <code>bay import --key "$key" "$archive"</code>. <span class="edition preview">Rust</span> For an <strong>independent offline VM</strong> use <code>bay move vm-demo --to "$owner" --key "$key" --out "$archive"</code> and <code>bay import --vm --handoff --key "$key" "$archive"</code>. Neither is a whole-Space move. Never restart a retired source. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/transfer.md#move-one-writer" target="_blank" rel="noopener">Go handoff</a> · <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#move-one-offline-vm-instead-of-forking" target="_blank" rel="noopener">Rust VM handoff</a></dd></div>
+            <div><dt>Legacy VM → Upgrade</dt><dd><span class="edition preview">Rust</span> <code>bay export vm-old --preserve-guest --key "$key" --out "$archive"</code> preserves a historical guest unchanged. Keep its original compatible client for recovery. For a compatible independent Rust VM backup use <code>bay import --vm --as vm-copy --key "$key" "$archive"</code>. For an eligible registration, <code>bay upgrade vm-demo --as demo-draft --key "$key" --out "$backup" -n</code> previews conversion to a Draft. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#upgrade-a-v1-registration-to-a-draft" target="_blank" rel="noopener">Compatibility checks</a></dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-groups">
+          <h3>Groups, libraries &amp; retirement <a href="#bay-commands">Map</a></h3>
+          <dl>
+            <div><dt><a href="spaces.html#bay">Space → Inventory</a></dt><dd><span class="edition preview">Rust</span> <code>bay group create trails api web -n</code> previews a named selection, not a backup. Inspect <code>bay group list</code>, <code>bay group show trails</code> and <code>bay group writers trails</code>. For stopped Drafts, read the <code>ok</code> field from <code>bay group check trails</code>. <code>bay group update trails api docs -n</code> replaces the full membership. A Bay group isn’t a Gentrix layout.</dd></div>
+            <div><dt>Group → Recover</dt><dd><span class="edition preview">Rust</span> <code>bay group backup trails --key "$key" --out "$archive" -n</code> reviews the exact members. Save the confirmed backup digest. <code>bay group fork --key "$key" --sha256 "$digest" --out "$new_registry" "$archive" -n</code> previews independent offline Drafts. After an interrupted confirmation inspect <code>BAY_HOME="$new_registry" bay group receipt --plan-id PLAN --sha256 "$digest"</code> with the fork plan. For one member, use <code>bay fork</code> with <code>--member UUID</code>. Neither changes source ownership. <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md#inspect-a-workspace-group" target="_blank" rel="noopener">Group procedures</a></dd></div>
+            <div><dt>VM library → Copy</dt><dd><span class="edition">Go / Rust VM</span> With the eligible library stopped, <code>bay export --all --key "$key" --out "$archive"</code>. On the recipient use <code>bay import --key "$key" --fork-prefix restored- "$archive"</code> for Go; add <code>--vm</code> for Rust independent VMs. Use matching tools, not the other edition’s registry.</dd></div>
+            <div><dt>Retire → Review</dt><dd><span class="edition preview">Rust</span> <code>bay trash put demo -n</code> previews quarantine of a stopped Bay, not reclaimed space. <code>bay trash list</code> identifies retained data. <code>bay trash restore UUID -n</code> previews recovery; <code>bay trash purge UUID -n</code> previews permanent loss including pins. The original host folder is not the purge target. <span class="edition">Go</span> <code>bay destroy --confirm ID ID</code> permanently removes a stopped project. Verify an independent recovery copy first. To release memory, Stop instead.</dd></div>
+          </dl>
+        </div>
+        <div class="bay-topic" id="bay-sources">
+          <h3>Operator references <a href="#bay-commands">Map</a></h3>
+          <p>These links open Bay’s upstream documentation and command inventories online. Check the installed build before relying on any action. No sandbox here protects against other unrestricted programs running as the same host user.</p>
+          <dl>
+            <div><dt>Go release</dt><dd>
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/getting-started.md" target="_blank" rel="noopener">Install &amp; first project</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/runtime.md" target="_blank" rel="noopener">Runtime</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/guest.md" target="_blank" rel="noopener">Guest</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/profiles.md" target="_blank" rel="noopener">Profiles</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/network.md" target="_blank" rel="noopener">Network</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/workflows.md" target="_blank" rel="noopener">Checkpoints &amp; workers</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/transfer.md" target="_blank" rel="noopener">Transfer</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/internal/app/cli.go" target="_blank" rel="noopener">CLI inventory</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/internal/app/interactive.go" target="_blank" rel="noopener">Dashboard keys</a>
+            </dd></div>
+            <div><dt>Rust preview</dt><dd>
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/reference/rust.md" target="_blank" rel="noopener">Full operator reference</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/crates/bay-cli/src/main.rs" target="_blank" rel="noopener">CLI inventory</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/crates/bay-cli/src/dashboard.rs" target="_blank" rel="noopener">Library keys</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/crates/bay-cli/src/dashboard/history.rs" target="_blank" rel="noopener">History keys</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/acceptance.md#daily-agent-readiness" target="_blank" rel="noopener">Readiness</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/operator-boundaries.md" target="_blank" rel="noopener">Trust boundaries</a>
+            </dd></div>
+            <div><dt>Design, not CLI help</dt><dd>
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/console.md" target="_blank" rel="noopener">Console</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/workspace-contract.md" target="_blank" rel="noopener">Workspace contract</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/checkpoints.md" target="_blank" rel="noopener">Modes &amp; recovery</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/portable-workspaces.md" target="_blank" rel="noopener">Portability</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/workspace-groups.md" target="_blank" rel="noopener">Space moves</a> ·
+              <a href="https://github.com/sourcenetwork/bay/blob/main/docs/design/peer-channels.md" target="_blank" rel="noopener">Peer channels</a>
+            </dd></div>
+          </dl>
+        </div>
       </section>
       <footer><a href="#top">Back to top</a><a href="product.md" target="_blank" rel="noopener">Product design notes</a><a href="../README.md" target="_blank" rel="noopener">Research index</a></footer>
     </main>

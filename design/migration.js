@@ -23,7 +23,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
   const formats = Object.keys(sources).filter(id => id !== 'profile');
   let provider, agent, format = formats.includes(initial) ? initial : formats[0], reply = '';
   const scopes = new Set(['bindings']);
-  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'Startup & environment', navigation: 'Navigation' };
+  const scopeNames = { bindings: 'Shortcuts', appearance: 'Appearance', workspace: 'Startup & environment', bay: 'New Bay defaults', navigation: 'Navigation' };
 
   function account() {
     page('1 · Choose your subscription', `
@@ -70,6 +70,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
       `[appearance] may contain theme (${Object.keys(palettes).join(', ')}, Custom), background (${Object.keys(ambience.styles).join(', ')}) and motion (Still, Subtle, Expressive) as quoted strings. Missing fields use defaults. For Custom include [appearance.custom] with base, panel, accent, secondary as quoted #RRGGBB.`,
     );
     if (scopes.has('workspace')) lines.push('[workspace] with startup as a quoted string: ' + firstPane.choices.map(c => c.key).join(', ') + '. Optional environment: "Host" or "Bay"; auto_start is a boolean. Do not enable auto-start or change execution environment unless explicitly requested.');
+    if (scopes.has('bay')) lines.push('[bay] for new Bays only. Include only explicit preferences: mode = "inherit" (use the target machine’s Bay default, Live if unset), "original" (Live, edit original files) or "copy" (Draft, use a workspace copy); suggestions = true or false for optional hints. Never infer a mode from the terminal environment, grant permissions or include machine configuration.');
     if (scopes.has('navigation')) {
       const { options, timers } = navigationSettings;
       const clocks = Object.entries(timers).map(([key, label]) => `${key} (${label})`).join(' and ');

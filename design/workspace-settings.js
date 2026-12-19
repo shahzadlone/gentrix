@@ -51,7 +51,8 @@ const workspaceSettings = (() => {
     const selected = config.autoStart ? firstPane.stored(startup()) : null;
     const option = ({key, glyph, label}) => `<button class="row" data-start="${key}" aria-pressed="${selected?.key === key}">${icon(glyph)}${esc(label)}</button>`;
     const description = !selected ? 'Choose a tool after creating the space.' : selected.key === 'Changes' ?
-      'Open the Changes inspector without starting a tab.' : 'Open one tab with a single pane.';
+      'Open the Changes inspector without starting a tab.' : selected.key === 'Browser' ?
+      'Open one browser tab.' : 'Open one tab with a single pane. Review any new Bay first.';
     return `<summary class="row"><span>New spaces</span><strong class="row end">${selected ? icon(selected.glyph) + esc(selected.label) : icon('layers') + 'Show launcher'}${icon('down')}</strong>
         <small>${description}</small></summary>
       <div class="start-grid">
@@ -120,6 +121,9 @@ const workspaceSettings = (() => {
           </div>
         </div>
         <small id="environmentNote"></small>
+        <div class="workspace-links row">
+          <a class="row" href="spaces.html#bay-settings" target="_blank" rel="noopener">New Bay defaults ${icon('arrow')}</a>
+        </div>
       </div>
       <details id="deskLayout" name="workspaceGroup" ${inPresentation ? 'open' : ''}>
         <summary>Layout &amp; display<span id="layoutLabel" class="row end"></span></summary>
@@ -165,7 +169,7 @@ const workspaceSettings = (() => {
       $('layoutLabel').innerHTML = icon(layout === 'Custom' ? 'layers' : layout) + (layout === 'Focus' ? 'Single' : layout);
       const pinned = taskTabs.shortcuts.filter(([key]) => state.pins.includes(key));
       $('pinCount').innerHTML = pinned.slice(0, 3).map(([,label,glyph]) => `<span title="${esc(label)}">${icon(glyph)}</span>`).join('') + (pinned.length || 'None');
-      $('environmentNote').textContent = state.environment === 'Bay' ? 'Start shells and agents in a Bay by default.' : 'Run shells and agents directly on the machine.';
+      $('environmentNote').textContent = state.environment === 'Bay' ? 'Preselect Bay for shells and agents. Review a new Bay before launch.' : 'Run shells and agents directly on the machine.';
       if (!$('deskLayout').open) return;
     }
     frame.innerHTML = miniature(state, panels);

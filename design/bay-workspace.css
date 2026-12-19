@@ -1,0 +1,102 @@
+#modal:has(.baySetup) { width:min(690px,96vw); padding:12px clamp(14px,3vw,24px) 20px; }
+.baySetup,.bayPanel,.bayBlock,.bayResult,.bayCost,.baySetup label { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere; }
+.baySetup,.bayLibrary { font-size:13px; color:var(--text); }
+.baySetup strong,.bayLibrary strong,.bayLibrary h2 { color:var(--ink); }
+.baySetup p,.bayLibrary p { margin:0; }
+.baySetup .navSwitch,.bayFoot,.bayRow,.bayAdvice,.bayActions,.bayToolbar,.bayBar,.bayTitle,.baySections,.bayFact,.bayFact > div { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.bayRow,.bayTitle,.bayFact { justify-content:space-between; }
+.bayRow code { margin-right:auto; }
+.baySetup label { gap:5px; font-weight:550; }
+.baySetup input,#bayEnroll #bayName,.bayToolbar label { width:100%; min-width:0; border:1px solid var(--edge); background:var(--base); color:var(--ink); padding:10px 12px; font:14px Inter,sans-serif; border-radius:10px; margin:0; }
+.baySetup input:focus,.bayToolbar label:focus-within { outline:1px solid var(--accent); box-shadow:var(--ring); }
+.baySetup .navSwitch button,.bayLibrary button,.bayLibrary a,.baySetup button:not([data-file-mode]),.baySetup a { font-size:12px; padding:8px 10px; border-radius:9px; gap:6px; }
+.baySetup summary { display:flex; align-items:center; gap:8px; width:fit-content; padding:5px 0; cursor:pointer; }
+.baySetup summary:hover,.bayFoot a,.bayLibrary a,.baySetup a,.bayWhy,.baySetup .bayResult strong { color:var(--accent); }
+.baySetup details > small { padding-block:6px; }
+.baySetup pre { padding:10px 14px; background:var(--base); border:1px solid var(--line); border-radius:10px; margin:5px 0; }
+.bayBlock,.bayCost,.bayPair button { padding:14px; border:1px solid var(--line); border-radius:13px; background:var(--base); gap:6px; }
+.bayBlock .bayRow { margin-bottom:8px; }
+.bayResult { gap:5px; }
+.bayPair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.bayPair button { display:grid; align-content:start; justify-items:start; border-color:var(--edge); }
+.bayPair button:hover,.bayPair button[aria-pressed=true] { border-color:var(--accent); background:var(--wash); }
+.bayPair button[aria-pressed=true] strong { color:var(--accent); }
+.bayDiagram { display:flex; align-items:center; justify-content:center; width:100%; min-height:65px; padding:5px 0; color:var(--accent); font:11px var(--mono); }
+.bayDiagram span { display:grid; gap:3px; justify-items:center; text-align:center; }
+.bayDiagram svg { width:23px; height:23px; }
+.bayDiagram i { position:relative; height:1px; flex:1; min-width:15px; max-width:84px; background:var(--edge); margin:0 7px 15px; }
+.bayDiagram i::after { content:''; position:absolute; top:-2px; width:5px; height:5px; background:currentColor; border-radius:50%; left:70%; }
+.bayDiagram b { margin:0 6px 15px; font-weight:400; color:var(--sub); }
+.bayDiagram.copyMode span:last-child { color:var(--sub); }
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=Still]) :is(.bayBlock,.bayPair [aria-pressed=true]) .bayDiagram i::after { animation:bayFile 2.5s ease-in-out infinite; }
+  @keyframes bayFile { 0% { left:0; opacity:0 } 25%,65% { opacity:1 } 85%,100% { left:95%; opacity:0 } }
+}
+.bayAdvice { color:var(--sub); font-size:12px; }
+.bayAdvice span { flex:1 1 160px; }
+.bayAdvice svg,.bayAdvice button { color:var(--accent); }
+.bayCost { background:color-mix(in srgb,var(--amber) 6%,var(--base)); }
+.bayCost strong,#bayIssue,.bayAlert { color:var(--amber); }
+#bayIssue:empty { display:none; }
+.bayMeter { display:flex; gap:3px; height:5px; margin:4px 0; }
+.bayMeter i { border-radius:4px; background:var(--accent); flex:4; }
+.bayMeter i+i { flex:1; background:var(--amber); }
+.bayFoot { margin-top:3px; border-top:1px solid var(--line); padding-top:14px; justify-content:flex-end; }
+.bayFoot > :first-child { margin-right:auto; }
+.baySetup :is(.bayFoot,.bayAdvice,.bayRow) > button:not(.primary),.bayLibrary :is(.bayActions,.bayFact,.bayToolbar) button:not(.primary,.help-dot),.baySession { background:var(--raised); border:1px solid var(--edge); }
+.baySetup :is(.bayFoot,.bayAdvice,.bayRow) > button:not(.primary):hover,.bayLibrary :is(.bayActions,.bayFact,.bayToolbar) button:not(.primary):hover,.baySession:hover { background:var(--wash); border-color:var(--selected-edge); color:var(--accent); }
+.baySelect [data-library] { font-size:12px; color:var(--accent); margin-top:9px; }
+#layout article header button.bayTag { color:var(--accent); padding:4px 7px; gap:5px; border:1px solid var(--selected-edge); border-radius:7px; }
+#layout article header .bayTag svg { width:14px; height:14px; }
+.bayLibrary { flex:1; min-height:0; overflow:auto; padding:clamp(10px,2cqi,22px); scrollbar-width:thin; }
+.bayLibrary img.glyph { width:16px; height:16px; }
+.bayLibrary .primary img.glyph { background:var(--on-accent); }
+.bayPanel { gap:8px; }
+.bayPanel .bayBlock { padding:10px 14px; }
+.bayPanel .bayDiagram { min-height:50px; }
+.bayPanel .bayFact { padding-block:3px; }
+.bayToolbar,.bayGrid,.bayBar { max-width:1020px; margin:auto; }
+.bayToolbar { margin-bottom:14px; }
+.bayToolbar label { display:flex; align-items:center; flex:1 1 140px; padding:8px 10px; gap:8px; }
+.bayToolbar input { background:none; outline:none; border:0; color:var(--ink); font:inherit; min-width:0; flex:1; }
+.bayToolbar .help-dot { padding:0; }
+.bayToolbar kbd { color:var(--sub); }
+.bayGrid { display:grid; grid-template-columns:minmax(185px,25%) minmax(0,1fr); border:1px solid var(--line); border-radius:15px; background:var(--panel); overflow:hidden; }
+.bayList { padding:10px; border-right:1px solid var(--line); background:color-mix(in srgb,var(--base) 65%,transparent); }
+.bayList .bayRow { padding-left:9px; }
+.bayRows { display:grid; gap:6px; max-height:52vh; overflow:auto; }
+.bayRows button { width:100%; gap:10px; padding:12px 9px; overflow-wrap:anywhere; border:1px solid transparent; font-size:13px; }
+.bayRows small,.baySession small { margin-top:4px; }
+.bayRows button[aria-pressed=true],.baySections button[aria-pressed=true],.bayTitle > span { color:var(--accent); background:var(--wash); border-color:var(--selected-edge); }
+.bayDetail { padding:clamp(10px,1.5cqi,18px); min-width:0; overflow-wrap:anywhere; }
+.bayTitle h2 { margin:5px 0; font:500 clamp(19px,3.3cqi,28px)/1.2 var(--display); letter-spacing:-.03em; }
+.bayTitle > span { padding:6px 9px; font:12px var(--mono); border-radius:8px; }
+.baySections { margin:13px 0; border-block:1px solid var(--line); padding:7px 0; gap:2px; }
+.baySections button { color:var(--sub); }
+.bayFact { gap:5px 14px; padding:5px 0; }
+.bayFact > span { min-width:0; }
+.bayFact > small { min-width:110px; }
+.bayLibrary code,.baySetup code { font:12px/1.6 var(--mono); overflow-wrap:anywhere; }
+.baySession span { flex:1; }
+.bayActions { padding-top:6px; }
+.bayActions button[hidden] { display:none; }
+.bayBar { padding-top:8px; color:var(--sub); font-size:12px; }
+.bayBar span { margin-right:auto; }
+@container (width < 705px) {
+  .bayGrid { grid-template-columns:minmax(0,1fr); }
+  .bayList { border-right:0; border-bottom:1px solid var(--line); }
+  .bayRows { display:flex; overflow-x:auto; }
+  .bayRows button { flex:none; width:160px; }
+  .bayToolbar label { flex-basis:100%; }
+  .baySections button { padding:7px; }
+}
+@media (max-width:570px) {
+  .bayPair { grid-template-columns:minmax(0,1fr); }
+  .bayPair button { padding:10px; }
+  .baySetup { gap:9px; }
+  .baySetup .bayFoot { position:sticky; bottom:-20px; background:var(--panel); padding:10px 0 16px; }
+  .bayPair .bayDiagram { min-height:42px; }
+  .baySetup .navSwitch { max-width:100%; flex-wrap:wrap; }
+  .baySetup .navSwitch button { padding:6px; }
+  .bayFoot > :first-child { width:100%; }
+}

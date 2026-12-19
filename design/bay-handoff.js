@@ -299,7 +299,7 @@ window.openBayHandoff = (() => {
         next('review', whole ? 'Review whole Space →' : 'Include Checks & review →'));
       case 'review': return sheet('02 / Preflight', 'Check Studio → Lab', `${plan.tabs} · owner matched · IDs free · ${plan.bays} ${whole ? 'Bays' : 'Bay'}. No destination started.`,
         item(saved ? 'check' : 'edit', saved ? '4 changes saved · still uncommitted' : 'Save NOTES.md first', saved ? 'Index and working tree stay separate.' : 'The unsaved editor buffer isn’t on disk.') +
-        change + checks + `<details><summary>Permissions, identity &amp; capacity</summary>${policy}
+        change + checks + `<details><summary>File mode · Draft stays Draft</summary><small>This example preserves the private copy without Apply. A Live move must verify the destination’s original folder and exclude other writers. Staging can be private. If the final mode must change, review a conversion separately or cancel.</small></details><details><summary>Permissions, identity &amp; capacity</summary>${policy}
           <small>Lab owner · ${owner}<br>No conflicting registration or receipt. Vault has 2 TiB free for the independent backup. No image download. Only matching objects in this protection domain are reusable.</small></details>` + manifest,
         action('back', 'Back') + (saved ? next('stop', 'Review stop →') : next('save', 'Save draft')));
       case 'stopped': return sheet('03 / Protect', 'Studio is locked', 'All writers stopped. Leases drained, writes flushed and history checked. Studio still owns generation 7.',

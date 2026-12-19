@@ -158,6 +158,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
 // A single popover follows the active parent control, including inside a modal dialog.
 (() => {
   const topics = {
+    'bay-settings': ['New Bay preferences', 'Follow the target machine’s Bay setting or override the initial choice. Existing Bays never change mode here.'],
+    'bay-console': ['Bay console · bay -i', 'Find a Bay, inspect its files, resume a session or review a checkpoint. Closing the console leaves your work alone.'],
     appearance: ['Customize workspace', 'Choose a palette or background independently. Navigation lets you preview and save your tab and agent views.'],
     checkout: ['Files & Changes', 'Browse the active checkout beside your work. The two buttons share one inspector. Switch between the tree and Git review without leaving the current tab.'],
     'peer-messages': ['Ask from the prompt', 'Name an existing task to reach its agent, or request separate reviews from named harnesses. Ambiguous matches need your choice. No keyboard access is shared.'],
@@ -174,6 +176,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     machines: ['Machine routes', 'Map and List show the same machines. The local switch affects new work only. Connection changes here are examples, not real connections.'],
   };
   const answers = {
+    'bay-settings': ['Which setting wins?', 'For a new Bay: your explicit choice, then a Gentrix override, then the target machine’s Bay preference. Live is preselected only when no preference exists. Unreadable settings need repair.', 'What changes?', 'Live edits the original immediately. Draft adds a persistent copy and history. Suggestions never switch modes for you. Save defaults changes Gentrix only; the machine example lasts until reload.'],
+    'bay-console': ['Is this a second registry?', 'No. This study uses sample Bays. In production, the selected machine’s Bay installation owns its inventory, policy and sessions.', 'What can I try?', 'Select a Bay, then use Sessions, Changes, History or More. Use / to find a Bay and ? for shortcuts. Operations here affect page examples only.'],
     appearance: ['Does a theme reset my background?', 'No. The same animation takes the new colors immediately. Your system’s reduced-motion setting takes precedence.', 'Choose a default', 'Open Navigation to try Mini maps or Detailed maps and switch between Nested sub-agents and Inbox. Save defaults to keep them on this device.'],
     checkout: ['Where is this file?', 'Files follows the current space. Expand a directory and select a file to preview it. Keep preserves the preview while you explore other files.', 'Review changes', 'Switch to Changes and inspect the staged and unstaged groups separately. Review what you intend to commit. These examples never change your disk.'],
     'peer-messages': ['Can two independent agents talk?', 'Try “Ask Index rebuild on Studio to check the cold run” from Gents. Use an existing task name, not a new delegate. Ambiguous names need clarification.', 'Follow delivery', 'A draft can hold delivery. Follow the receipt to the recipient and reply in the same composer. To start new reviewers, ask “Review the trail hero with Codex, Pi, Claude Code and OMP.” These are local examples.'],

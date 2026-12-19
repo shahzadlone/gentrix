@@ -118,13 +118,17 @@ focus_pane_up = "prefix+k"
 focus_pane_right = "prefix+l"
 resize_pane_left = "prefix+shift+h"
 resize_pane_right = "prefix+shift+l"`],
-    profile: ['Gentrix', 'gentrix.toml · review shortcuts, navigation, appearance and startup independently', `schema = 1
+    profile: ['Gentrix', 'gentrix.toml · review shortcuts, navigation, appearance, startup and Bay defaults independently', `schema = 1
 preset = "daily-1"
 
 [workspace]
 auto_start = false
 startup = "Plain shell"
 environment = "Host"
+
+[bay]
+mode = "inherit"
+suggestions = true
 
 [navigation]
 tabs = "mini_maps"
@@ -443,13 +447,15 @@ background = "Matrix"
     const { custom, ...look } = appearance.profile();
     const layout = paneWorkspace.profile();
     return ['schema = 1\npreset = "daily-1"', table('workspace', { auto_start: workspaceSettings.autoStart(), startup: workspaceSettings.startup(), environment: workspaceSettings.environment() }),
-      table('navigation', navigationSettings.read()), table('appearance', look), custom && table('appearance.custom', custom),
+      table('bay', bayPreferences.read()), table('navigation', navigationSettings.read()),
+      table('appearance', look), custom && table('appearance.custom', custom),
       layout && table('layout.current', layout), '[bindings]\n' + active.map(pair => entry(...pair)).join('\n')].filter(Boolean).join('\n\n') + '\n';
   }
   function mergeProfile(text) {
     const doc = toml(text, 'profile');
     if (!doc.schema) throw Error('Use an existing schema = 1 profile, or create a new profile.');
     if (doc.navigation) navigationSettings.validate(doc.navigation);
+    if (doc.bay) bayPreferences.validate(doc.bay);
     const extra = [];
     const existing = new Map([...doc.entries.keys()].map(key => [physical(key), key]));
     let changed = 0;
@@ -583,7 +589,7 @@ background = "Matrix"
         settings = profileSettings(doc);
       }
     } else jsonRows(text, kind, add);
-    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, navigation, appearance or workspace settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
+    if (!rows.length && !settings.length) throw Error(kind === 'profile' ? 'No supported bindings, navigation, appearance, workspace or Bay settings found.' : 'No shortcut rows found. Check the source format or load the starter.');
     if (rows.some(r => r.action && r.action !== 'remove' && r.key.startsWith('leader ')) && !rows.some(r => r.action === 'leader')) {
       if (rows.length >= 512) throw Error(budgetError);
       rows.unshift({ raw: 'Default prefix · change if needed', key: 'ctrl+b', action: 'leader', checked: true });
@@ -633,16 +639,25 @@ background = "Matrix"
         apply: () => appearance.install(next),
       };
     });
-    if (doc.navigation) section('kbNavigation', 'Navigation', () => {
-      const current = navigationSettings.read();
-      const next = navigationSettings.resolve(doc.navigation, current);
-      return {
-        summary: Object.keys(doc.navigation).map(k => navigationSettings.choices[k]?.[next[k]] ?? `${navigationSettings.timers[k]}: ${navigationSettings.duration(next[k])}`).join(' · '),
-        detail: 'On the next Spaces + Agents load. Other defaults stay unchanged.',
-        differences: Object.keys(doc.navigation).filter(k => current[k] !== next[k]).map(k => k + ': ' + current[k] + ' → ' + next[k]),
-        apply: () => navigationSettings.save(doc.navigation),
-      };
-    });
+    function preferences(id, label, input, settings, describe, detail) {
+      section(id, label, () => {
+        const current = settings.read();
+        const next = settings.resolve(input, current);
+        const fields = Object.keys(input);
+        return {
+          summary: fields.map(k => describe(k, next[k])).join(' · '),
+          detail,
+          differences: fields.filter(k => current[k] !== next[k]).map(k => k + ': ' + current[k] + ' → ' + next[k]),
+          apply: () => settings.save(input),
+        };
+      });
+    }
+    if (doc.navigation) preferences('kbNavigation', 'Navigation', doc.navigation, navigationSettings,
+      (k, value) => navigationSettings.choices[k]?.[value] ?? `${navigationSettings.timers[k]}: ${navigationSettings.duration(value)}`,
+      'On the next Spaces + Agents load. Other defaults stay unchanged.');
+    if (doc.bay) preferences('kbBay', 'New Bay defaults', doc.bay, bayPreferences,
+      (k, value) => k === 'mode' ? bayPreferences.modes[value] : `Suggestions ${value ? 'on' : 'off'}`,
+      'Live edits the original files. Draft needs space for a copy. Suggestions never switch modes. Existing Bays and Bay configuration stay unchanged.');
     if (doc.environment !== undefined) section('kbEnvironment', 'Terminal default', () => {
       const next = workspaceSettings.validateEnvironment(doc.environment);
       return {
@@ -655,7 +670,7 @@ background = "Matrix"
       if (typeof doc.autoStart !== 'boolean') throw Error('Use true or false for workspace.auto_start, without quotes.');
       return {
         summary: doc.autoStart ? 'Open the startup tool' : 'Show launcher',
-        detail: 'The startup tool and terminal default can be imported separately.',
+        detail: 'Choose the startup tool and terminal default separately. A new Bay always requires review.',
         apply: () => workspaceSettings.installAutoStart(doc.autoStart),
       };
     });
@@ -771,7 +786,7 @@ background = "Matrix"
   function start(message = '') {
     const count = active.length;
     page('Bring your setup', `<button class="kb-assist" id="kbAssist">${icon('agent')}
-      <span><strong>Migrate with an agent</strong><small>Use your subscription to translate shortcuts, navigation, appearance or startup.</small></span>
+      <span><strong>Migrate with an agent</strong><small>Use your subscription to translate shortcuts, navigation, appearance, startup or Bay defaults.</small></span>
       ${icon('right')}</button>
       <div class="kb-tools"><strong>Import directly</strong><select aria-label="Shortcut format" id="kbFormat">${Object.entries(sources).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join('')}</select>
       ${btn('kbStarter', 'Load starter')}${file('kbFile')}</div>
@@ -993,7 +1008,7 @@ background = "Matrix"
     function update() {
       const merge = select.value === 'update';
       base.hidden = !merge;
-      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, startup and terminal defaults and the current split, if any. No pasted config or local approvals.';
+      $('kbExportHint').textContent = merge ? 'Downloads a copy. Only matching [bindings] values change; other keys and sections remain. Review private data before sharing.' : 'Includes active keys, navigation, appearance, startup, terminal and new Bay defaults and the current split, if any. No pasted config or local approvals.';
       $('kbError').textContent = ''; $('kbDiff').textContent = ''; text = '';
       try {
         if (merge) {

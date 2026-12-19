@@ -95,7 +95,7 @@
   }
   const hostOf = p => p.tab.space.host;
   const source = p => `${hostOf(p).name} / ${p.tab.space.name} / ${p.tab.name}`;
-  const mark = p => p.kind === 'Browser' ? icon('globe') : `<img alt="" class="tool" src="${p.state ? 'harnesses/' + harnessMarks.get(p.kind) : 'trace.svg'}">`;
+  const mark = p => p.kind === 'Bay console' ? icon('cube') : p.kind === 'Browser' ? icon('globe') : `<img alt="" class="tool" src="${p.state ? 'harnesses/' + harnessMarks.get(p.kind) : 'trace.svg'}">`;
   const flag = p => !hostOf(p).online ? 'Offline' : p.atShell ? 'At shell' : p.state;
   const waiting = p => flag(p) === 'Needs you';
   const previous = [];
@@ -196,7 +196,12 @@
       e.preventDefault();
       const line = input.value.trim();
       if (!line) return;
-      p[log] = line === 'clear' ? '' : p[log] + '\n$ ' + line + '\n' + runLine(line, p.tab.checkout) + '\n';
+      if (!p.bay && (line === 'bay -i' || line === 'bay --interactive')) {
+        input.value = p.line = '';
+        return openConsole();
+      }
+      const output = line === 'pwd' && p.bay ? p.bay.root : runLine(line, p.tab.checkout);
+      p[log] = line === 'clear' ? '' : p[log] + '\n$ ' + line + '\n' + output + (line === 'help' && !p.bay ? ' · bay -i' : '') + '\n';
       pre.textContent = p[log];
       pre.scrollTop = pre.scrollHeight;
       input.value = p.line = '';
@@ -275,6 +280,8 @@
     const tab = side === 'tab' ? newTab(active.tab.space, name || item[1], [item]) : active.tab;
     const p = side === 'tab' ? tab.last : makePane(tab,item);
     if (bay) {
+      bay.startedEmpty = false;
+      if (kind === 'Shell') p.prompt = '$ pwd\n' + bay.root;
       p.bay = bay;
       tab.checkout = binding;
       tab.space.lastBay = bay;
@@ -287,17 +294,16 @@
   }
   function addSpace(name, host, {autoStart, starter, environment} = firstPane.saved()) {
     const space = {name:esc(name),host,branch:'~',tabs:[]};
-    if (!autoStart || starter.key === 'Changes') space.last = landing(space);
+    const needsReview = autoStart && starter.key !== 'Changes' && starter.kind !== 'Browser' && environment === 'Bay';
+    if (!autoStart || starter.key === 'Changes' || needsReview) space.last = landing(space);
     else {
       const first = fixture(starter.kind,space);
       space.last = newTab(space,first[1],[first]);
-      if (starter.kind !== 'Browser' && environment === 'Bay') {
-        space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Dev');
-      }
     }
     host.spaces.push(space);
     visit(space.last.last);
     if (autoStart && starter.key === 'Changes') checkout.show('changes');
+    if (needsReview) bayUI.enroll(space,{kind:starter.kind});
     return space;
   }
   function startDesk(space) {
@@ -341,7 +347,7 @@
   function updateNavigation() {
     const {space} = active.tab;
     const binding = (current() || active).tab.checkout;
-    checkout.render(binding);
+    checkout.render((current() || active).bay?.files || binding);
     deskTabs.render(active,inFocus);
     $('tabTools').hidden = inFocus;
     $('splitTool').disabled = !!active.web || !!active.tab.empty;
@@ -371,7 +377,7 @@
     node.tabIndex = -1;
     const grip = `<button class="grip" aria-label="Arrange ${p.name}" title="Click to arrange · Hold to drag">${icon('move')}</button>`;
     const remove = original ? `<button data-hide-original="${p.id}" aria-label="Hide original ${p.name}">${icon('close')}</button>` : `<button data-remove="${p.id}" aria-label="Remove ${p.name} from Focus">${icon('close')}</button>`;
-    const badge = p.bay ? `<span class="bayTag" title="${p.bay.host.name} · Bay ${esc(p.bay.name)}">Bay · ${esc(p.bay.name)}</span>` : '';
+    const badge = p.bay ? `<button class="bayTag" data-manage-bay="${p.id}" title="Bay console · ${p.bay.host.name} · ${bayUI.modes[p.bay.mode]}" ${original && online ? '' : 'disabled'}>${icon('cube')}${esc(p.bay.name)} · ${p.bay.mode === 'copy' ? 'Draft' : 'Live'}</button>` : '';
     node.innerHTML = `<header>${reviewing ? '' : grip}${mark(p)}<strong>${p.state ? p.kind : p.name}</strong>${badge}<small class="${waiting(p) ? 'ask' : ''}">${p.state ? flag(p) : 'Shell'}</small>${!reviewing && (!original || (linked && !canType && !p.hiddenOriginal && online)) ? remove : ''}</header>`;
     if (original && online && !linked && p.tab.panes.length > 1) node.querySelector('header').insertAdjacentHTML('beforeend',`<button data-pane-close="${p.id}" title="Remove only this pane…" aria-label="Remove pane · ${p.name}">${icon('close')}</button>`);
     if (!original) node.insertAdjacentHTML('beforeend', `<button class="origin" data-open="${p.id}">${source(p)} ↗</button>`);
@@ -382,6 +388,10 @@
     if (p.hiddenOriginal && original) {
       node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original hidden</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
       return node;
+    }
+    if (p.kind === 'Bay console') {
+      node.querySelector('header small').textContent = 'bay -i · Simulation';
+      return library.mount(p,node);
     }
     if (p.kind === 'Browser') return browserPane(p,node);
     if (!p.state) return shellPane(p,node);
@@ -688,7 +698,7 @@
       ? 'This shell and OMP share the Aurora Bay.\nThe browser is a local view, not a third guest session.\n\nChange the trail in the browser. Park Pulse using its tray icon,\nthen recover the tab to return to the same page.'
       : 'One terminal in this sample Bay.\nPark the tab to start recovery. Choose Terminal → Bay → Aurora to share it.\nTry 5-second timers in Customize navigation → Recovery → Try in a new sample Bay.';
     space.last = newTab(space,'Pulse',[['Shell','Pulse shell','','$ pwd\n/work/aurora\n\n'+intro]]);
-    space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Aurora');
+    space.last.last.bay = space.lastBay = deskTabs.newBay(space,'Aurora'+suffix,'copy','/work/aurora');
     visit(space.last.last);
     if (mixed) {
       create('OMP','right',{runtime:space.lastBay});
@@ -811,6 +821,7 @@
     if ('clearFocus' in data) focus.clear();
     if ('delegate' in data) crew.open(current());
     if (data.paneClose) deskTabs.closePane(panes.get(+data.paneClose));
+    if (data.manageBay) openConsole(panes.get(+data.manageBay).bay);
     if (data.start === 'terminal') flow.launch('tab',true);
     if (data.start === 'browser') create('Browser','tab');
     if (data.start === 'files' || data.start === 'changes') checkout.show(data.start);
@@ -836,7 +847,16 @@
     if (data.hideOriginal) focus.hideOriginal(panes.get(+data.hideOriginal));
     if (data.restore) { const p = panes.get(+data.restore); p.hiddenOriginal = false; render(p); }
   });
-  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs});
+  function openConsole(target) {
+    const space = active.tab.space;
+    let tool = space.tabs.flatMap(tab=>tab.panes).find(p=>p.kind === 'Bay console');
+    if (!tool) tool = newTab(space,'Bay console',[['Bay console','Bay console','']]).last;
+    if (target) tool.library = {selected:target};
+    visit(tool);
+  }
+  const bayUI = bayWorkspace({dialog,deskTabs,hosts,current,openConsole,create});
+  const library = bayConsole({bayUI,deskTabs,panes,dialog,create,visit,checkout,bay,render});
+  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs,bayUI,openConsole});
   let sampleSpace;
   function demo() {
     if ($('modal').open) $('modal').close();
@@ -859,6 +879,20 @@
       crew.open(trailAgent);
     }
     if (kind === 'bay') bay();
+    if (kind === 'bay-settings') bayUI.settings();
+    if (kind === 'bay-new') bayUI.enroll(active.tab.space);
+    if (kind === 'bay-console') {
+      const space = active.tab.space;
+      if (!deskTabs.library(space.host).length) {
+        const root = bayUI.rootOf(space) || '/work/demo';
+        const sample = deskTabs.newBay(space,'Sidebar experiment','copy',root);
+        checkout.writeNote(sample.files,'Make the active space easier to spot.');
+        const live = deskTabs.newBay(space,'Daily work','original',root);
+        live.stopped = false;
+        live.startedEmpty = true;
+      }
+      openConsole(deskTabs.library(space.host)[0]);
+    }
     if (kind === 'terminal') flow.launch(choice === 'split' ? 'right' : 'tab',true,true);
     if (kind === 'parked') flow.allTabs(false,true);
     if (kind === 'shelf') {

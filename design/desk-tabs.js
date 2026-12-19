@@ -42,7 +42,7 @@ function createDeskTabs(options) {
     render(p,false);
   };
   function confirm(title, tab, description, action, accept) {
-    const issues = checkout.inspect(tab.checkout);
+    const issues = [...new Set(tab.panes.map(p=>p.bay?.files || tab.checkout))].map(s=>checkout.inspect(s)).filter(Boolean).join(' · ');
     dialog(title, `<div class="reviewTab"><small>${tab.space.host.name} / ${tab.space.name} / ${tab.name}</small>
       ${tab.panes.map(p => `<div>${mark(p)}<strong>${p.name}</strong><small>${p.web ? 'Handbook' : flag(p) || (p.kind === 'Shell' ? 'Shell open' : 'Preview')}${dirty(p) ? ' · Unsent draft' : ''}${p.writer === 'focus' ? ' · Editing in Focus' : ''}</small></div>`).join('')}
       ${issues ? `<p class="tabWarn">${tab.checkout.name} · ${issues}</p>` : ''}<p>${description}</p>

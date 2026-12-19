@@ -382,7 +382,7 @@ test('identifies the host', () => {
     view = state.views[state.mode];
     fit();
     const context = $('#checkoutRoot');
-    context.title = context.textContent = `${space.host.name} / ${space.project ? `${space.name} · ${space.branch}` : space.branch}`;
+    context.title = context.textContent = `${space.host.name} / ${space.project ? `${space.name} · ${space.branch}` : space.folder || space.branch}${space.draftBay ? ' · Draft · ' + space.draftBay.name : ''}`;
     const count = state.files.filter(f => sides(f).length).length;
     $('#checkoutCount').textContent = count && online ? count : '';
     drawBody();
@@ -574,5 +574,41 @@ test('identifies the host', () => {
     const dirty = files.filter(f => sides(f).length).length;
     return [dirty && `${dirty} uncommitted file${dirty === 1 ? '' : 's'}`, draft && 'Unsent commit message'].filter(Boolean).join(' · ');
   }
-  return {render, toggle, show, inspect, hasDraft: () => [...states.values()].some(s => s.draft)};
+  function project(binding,root) {
+    if (binding.branch !== '~') return binding;
+    const folders = binding.host.folders ??= new Map();
+    if (!folders.has(root)) folders.set(root,{name:root,host:binding.host,branch:'~',folder:root});
+    return folders.get(root);
+  }
+  function copy(original,bay) {
+    const draft = {name:original.name,host:original.host,project:original.project,branch:original.branch,folder:original.folder,draftBay:bay};
+    const snapshot = forSpace(draft);
+    snapshot.files = structuredClone(forSpace(original).files);
+    return draft;
+  }
+  // The console rehearses exchange on one text file. Keep its Git index independent of file transfers.
+  function note(target) {
+    const row = forSpace(target).files.find(f=>f.path === 'review.txt');
+    return row ? row.parts.at(-1).after ?? row.parts.at(-1) : null;
+  }
+  function writeNote(target,value) {
+    const data = forSpace(target);
+    let row = data.files.find(f=>f.path === 'review.txt');
+    if (!row) {
+      row = file('review.txt');
+      data.files.push(row);
+    }
+    const staged = row.parts.find(part=>part.side === 'staged');
+    const before = staged?.after ?? row.parts[0]?.before ?? (typeof row.parts[0] === 'string' ? row.parts[0] : null);
+    row.parts = staged ? [staged] : [];
+    if (value !== before) row.parts.push(change(before === null ? 'untracked' : 'unstaged',before,value));
+    else if (!staged) row.parts.push(value);
+    data.review = false;
+    if (space === target) paint();
+  }
+  function sameFiles(a,b) {
+    const left = forSpace(a), right = forSpace(b);
+    return !left.draft && !right.draft && JSON.stringify(left.files) === JSON.stringify(right.files);
+  }
+  return {render, toggle, show, inspect, project, copy, note, writeNote, sameFiles, hasDraft: () => [...states.values()].some(s => s.draft)};
 }

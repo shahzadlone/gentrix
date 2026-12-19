@@ -15,7 +15,8 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
   const linked = p => focus.tab.panes.includes(p);
   const dirty = p => !!(p.line || p.draft);
   const risk = group => group.some(p => linked(p) || mail.pending(p));
-  const signature = tab => JSON.stringify([checkout.inspect(tab.checkout), ...tab.panes.map(p => [p.id,p.state,p.atShell,p.draft,p.line,p.notes?.length,p.evidence?.length])]);
+  const issuesFor = group => [...new Set(group.map(p=>p.bay?.files || p.tab.checkout))].map(s=>checkout.inspect(s)).filter(Boolean).join(' · ');
+  const signature = tab => JSON.stringify([issuesFor(tab.panes), ...tab.panes.map(p => [p.id,p.state,p.atShell,p.draft,p.line,p.notes?.length,p.evidence?.length])]);
   const label = tab => tab.shelved.blocked || clock(tab.shelved.deadline);
   function parkedCard(tab, global = false) {
     const id = tab.last.id, online = tab.space.host.online;
@@ -48,10 +49,18 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     if (bay.stopAt != null) return bay.stopAt === Infinity ? 'Empty · keep running' : `Empty · checkpoint & stop in ${clock(bay.stopAt)}`;
     return 'Running · occupied';
   }
-  function newBay(binding, name) {
-    const bay = {checkout:binding, name, host:binding.host, stopped:true};
+  function newBay(binding, name, mode, root) {
+    const bay = {id:crypto.randomUUID(), checkout:binding, name, host:binding.host, stopped:true, mode, root,
+      grace:preferences.bay_empty_seconds, history:[], receipts:[]};
+    bay.original = checkout.project(binding,root);
+    bay.files = mode === 'copy' ? checkout.copy(bay.original,bay) : bay.original;
+    bay.base = checkout.note(bay.original);
+    checkpoint(bay,'Beginning');
     bays.add(bay);
     return bay;
+  }
+  function checkpoint(bay,label) {
+    bay.history.unshift({label, value:checkout.note(bay.files), seq:bay.history.length});
   }
   function environments(binding) {
     return [...bays].filter(bay => bay.checkout === binding);
@@ -65,10 +74,11 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
         bay.grace = preferences.bay_empty_seconds;
         bay.stopped = false;
       }
-      if (!bay.host.online || live.has(bay) || bay.stopped) bay.stopAt = null;
+      if (!bay.host.online || live.has(bay) || bay.stopped || bay.startedEmpty) bay.stopAt = null;
       else {
         bay.stopAt ??= until(bay.grace);
         if (performance.now() >= bay.stopAt) {
+          checkpoint(bay,'Empty stop');
           bay.stopped = true;
           bay.stopAt = null;
         }
@@ -187,7 +197,7 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
     const {space} = tab;
     if (!space.host.online) return dialog('Machine offline','<p>Reconnect to verify the session before closing this view.</p>','machines');
     const group = pane ? [pane] : tab.panes;
-    const issues = checkout.inspect(tab.checkout);
+    const issues = issuesFor(group);
     const defaultTime = preferences.park_seconds;
     const parking = !pane && !ending;
     const hasBrowser = group.some(p => p.kind === 'Browser');
@@ -249,6 +259,6 @@ function createRecovery({panes, workers, preferences, checkout, focus, mail, vis
       visit(p);
     }
   });
-  return {cards, parkedCard, restore, newBay, environments, schedule,
+  return {cards, parkedCard, restore, newBay, environments, checkpoint, schedule, library:host=>[...bays].filter(bay=>bay.host===host),
     park:tab=>review(tab), closePane:p=>review(p.tab,p.tab.panes.length > 1 ? p : null), refresh() { checkBays(); schedule(); }};
 }

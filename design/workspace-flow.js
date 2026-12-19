@@ -1,6 +1,6 @@
 'use strict';
 
-function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs }) {
+function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs, bayUI, openConsole }) {
   const root = document.documentElement;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const { storage, preferences } = deskTheme;
@@ -20,7 +20,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     const fields = preferences();
     const options = section === 'Themes' ? Object.keys(palettes) : Object.keys(ambience.styles);
     dialog('Customize workspace', `<div id="flowSettings"><div class="navSwitch">
-      ${['Themes','Background','Navigation'].map(name => `<button data-page="${name}" aria-pressed="${name === section}">${name}</button>`).join('')}</div>
+      ${['Themes','Background','Navigation','Bay'].map(name => `<button data-page="${name}" aria-pressed="${name === section}">${name}</button>`).join('')}</div>
       <p>${section === 'Themes' ? 'Change the palette without changing your background.' : 'Preview motion in the current palette. Reduced motion takes priority.'}</p>
       <div id="flowOptions">${options.map(key => {
         const tone = palettes[key];
@@ -46,6 +46,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     $('flowSettings').onclick = e => {
       const btn = e.target.closest('button');
       if (!btn) return;
+      if (btn.dataset.page === 'Bay') return bayUI.settings(undefined,()=>customize(section));
       if (btn.dataset.page) return btn.dataset.page === 'Navigation' ? settings('tabs') : customize(btn.dataset.page);
       fields[at] = btn.dataset.look;
       const defaults = ['Prism','Source','Expressive','Outline','Roomy','Work','Weave','Matrix'];
@@ -111,7 +112,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     // Undefined follows the profile; null explicitly selects Host. A Bay is bound to its checkout.
     const pinned = space.defaultRuntime;
     let useBay = showBay || (pinned === undefined ? profile === 'Bay' : !!pinned);
-    let selected, policy, draft, creating = false;
+    let selected, policy, creating = false;
     const savedLabel = pinned === undefined ? profile : pinned ? `Bay · ${esc(pinned.name)}` : 'Host';
     function policyControls(matchesSpace) {
       if (policy === 'profile') return `<small>On launch, remove the space default and use ${profile === 'Bay' ? 'Bay without pinning a name' : 'Host'}.</small><button data-policy="undo">Undo</button>`;
@@ -152,8 +153,8 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
           ${useBay ? `<div class="baySelect"><small>${binding.name} · ${binding.branch}</small>
             <div>${bays.map((bay,i)=>`<button data-runtime-id="${i}" aria-pressed="${!creating && selected === bay}">${icon('cube')}${esc(bay.name)}<small>${bay.stopped ? 'Stopped' : bay.stopAt != null ? 'Empty' : 'Running'}</small></button>`).join('')}
             ${bays.length ? `<button data-new-bay aria-pressed="${creating}">${icon('plus')}New Bay</button>` : '<strong>New Bay</strong>'}</div>
-            ${needsName ? '<input id="bayName" maxlength="34" aria-label="New Bay name" placeholder="Name your Bay" autocomplete="off" autofocus>' : ''}
-            <small id="runtimeHint">${needsName ? 'Choose a shell or agent below to create this Bay' : selected.stopped ? 'Start this Bay from saved files' : 'Join this Bay with a separate session'}. Isolated from the host · No inherited credentials.</small></div>` :
+            <small id="runtimeHint">${needsName ? 'Choose a shell or agent, then review the folder and file mode.' : `${bayUI.modes[selected.mode]} · ${selected.stopped ? 'Start from saved files' : 'Separate session, shared files'}.`}</small>
+            <button data-library>${icon('cube')}Bay console <code>bay -i</code>${icon('arrow')}</button></div>` :
             `<small class="hostHint">Run directly on ${space.host.name} · ${binding.name} / ${binding.branch}</small>`}
           ${canPin ? `<div class="runtimePolicy">${policyControls(matchesSpace)}</div>` :
             '<small class="hostHint">This tab kept its original checkout. Choose the environment for this split only.</small>'}
@@ -161,18 +162,9 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
           `<div class="launchChoices">
           <button data-group="terminal">${icon('Terminal')}<span>Terminal<small>Shell or agent · Host or Bay</small></span>${icon('right')}</button>
           <button data-kind="Browser" ${disabled ? 'disabled' : ''}>${icon('Preview')}Browser</button></div>
-          <div class="advanced"><button id="openTrail">${icon('mountain')}Trail workspace</button><button id="openHandbook">${icon('map')}Handbook</button></div>`}
+          <div class="advanced"><button data-library>${icon('cube')}Bay console</button><button id="openTrail">${icon('mountain')}Trail workspace</button><button id="openHandbook">${icon('map')}Handbook</button></div>`}
         <small>${disabled ? 'Machine offline · Reconnect before launching.' : 'Local study · no commands, sandboxes or models run.'}</small></div>`, 'launcher');
-      const root = $('launchTools'), input = $('bayName');
-      if (input) {
-        input.value = draft ?? (bays.length ? '' : 'Dev');
-        input.oninput = () => {
-          draft = input.value;
-          input.setCustomValidity(!draft.trim() ? 'Give the Bay a name.' : bays.some(b=>b.name.toLowerCase()===draft.trim().toLowerCase()) ? 'Choose the existing Bay above or use another name.' : '');
-        };
-        input.oninput();
-        input.focus();
-      }
+      const root = $('launchTools');
       root.onclick = e => {
         const b = e.target.closest('button');
         if (!b) return;
@@ -203,16 +195,20 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
           }
           policy = undefined;
         } else {
-          if (input && !input.reportValidity()) return;
           $('modal').close();
+          if ('library' in b.dataset) return openConsole(useBay && !needsName ? selected : null);
           if (b.id === 'openTrail') return openTrail();
           if (b.id === 'openHandbook') return openBook();
-          const runtime = terminal && useBay ? (needsName ? deskTabs.newBay(binding,draft.trim()) : selected) : null;
-          if (terminal && canPin) {
-            if (policy === 'space') space.defaultRuntime = runtime;
-            if (policy === 'profile') delete space.defaultRuntime;
+          const kind = b.dataset.kind;
+          function launchTool(runtime) {
+            if (terminal && canPin) {
+              if (policy === 'space') space.defaultRuntime = runtime;
+              if (policy === 'profile') delete space.defaultRuntime;
+            }
+            return create(kind,side,{runtime});
           }
-          return create(b.dataset.kind,side,{runtime});
+          if (terminal && useBay && needsName) return bayUI.enroll(binding,{kind, name:bays.length ? '' : 'Dev', back:paint, launch:launchTool});
+          return launchTool(terminal && useBay ? selected : null);
         }
         paint();
       };
