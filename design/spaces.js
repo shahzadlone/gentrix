@@ -924,4 +924,22 @@
   render();
   window.onhashchange = demo;
   demo();
+  // The review page replaces its iframe between studies. Only load the chosen experiment.
+  const study = new URLSearchParams(location.search).get('review');
+  if (/^[ABC][123]$/.test(study)) {
+    const [section, variant] = study;
+    const name = {A:'launch', B:'palette', C:'attention'}[section];
+    const style = document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = `review-${name}.css`;
+    const script = document.createElement('script');
+    script.src = `review-${name}.js`;
+    script.onload = () => {
+      const start = {A:window.reviewLaunch, B:window.reviewPalette, C:window.reviewAttention}[section];
+      start({variant,hosts,workers,panes,current,visit,dialog,mark,source,flag,waiting,
+        map,showAgents,expandTeam,render,devices,settings,flow,checkout,openConsole,
+        openBook,create,deskTabs,home,studio,sideOpen,openTrail,addSpace,newTab,previous});
+    };
+    document.head.append(style, script);
+  }
 })();

@@ -1,0 +1,133 @@
+#reviewPalette {
+  --rp-width: 570px;
+  --rp-height: 390px;
+  width: min(var(--rp-width), 100vw - 24px);
+  height: min(var(--rp-height), 100dvh - 28px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  font-size: 13px;
+  background: var(--panel);
+}
+#reviewPalette[open] { display: flex; flex-direction: column; }
+#reviewPalette::backdrop { backdrop-filter: blur(2px); }
+#reviewPalette :is(.rp-bar, .rp-bar label, .rp-foot, .rp-foot > span, .rp-kind, .rp-location, #rpCaption, [role=option]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#reviewPalette .rp-bar { padding: 0 15px; min-height: 57px; flex: none; border-bottom: 1px solid var(--line); }
+#reviewPalette .rp-bar label { min-width: 0; flex: 1; }
+#reviewPalette .rp-bar label svg { color: var(--accent); width: 20px; height: 20px; }
+#rpQuery { width: 100%; padding: 9px 0; font: 15px Inter, sans-serif; border: 0; outline: none; color: var(--ink); background: none; caret-color: var(--accent); }
+#reviewPalette .rp-bar:focus-within { border-bottom-color: var(--selected-edge); }
+#reviewPalette kbd, #rpClose {
+  flex: none;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font: 11px/1.1 var(--mono);
+  border: 1px solid var(--line);
+  color: var(--sub);
+  background: var(--raised);
+}
+#rpBack { padding: 6px; margin-left: -6px; }
+#rpClose { padding: 6px 8px; }
+#rpClose:hover { background: var(--hover); color: var(--ink); }
+#reviewPalette .rp-body { display: flex; min-height: 0; flex: 1; }
+#reviewPalette .rp-results { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#rpCaption { min-height: 37px; padding: 0 17px; text-transform: uppercase; letter-spacing: .08em; color: var(--sub); font: 11px var(--mono); }
+#rpList, #rpDetail, #rpScopes { overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+#rpList { padding: 0 7px 7px; outline: none; flex: 1; }
+#rpList [role=option] { cursor: pointer; padding: 8px 10px; min-height: 38px; border-radius: 8px; color: var(--text); min-width: 0; }
+#rpList [aria-selected=true] { background: var(--wash); color: var(--ink); box-shadow: inset 0 0 0 1px var(--selected-edge); }
+#rpList [aria-selected=true] > svg:first-of-type { color: var(--accent); }
+#reviewPalette .rp-copy { display: flex; gap: 11px; align-items: baseline; flex: 1; min-width: 0; }
+#reviewPalette .rp-copy :is(strong,small), #reviewPalette .rp-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#reviewPalette .rp-copy strong { flex-shrink: 0; max-width: 64%; }
+#reviewPalette .rp-meta { font-size: 11px; color: var(--sub); max-width: 31%; }
+#reviewPalette .rp-ask { color: var(--amber); }
+#reviewPalette .rp-empty { color: var(--sub); padding: 25px 12px; text-align: center; }
+#reviewPalette .rp-foot { justify-content: space-between; padding: 0 15px; min-height: 40px; border-top: 1px solid var(--line); color: var(--sub); font-size: 11px; }
+#reviewPalette .rp-foot > span { gap: 5px; white-space: nowrap; }
+#reviewPalette .rp-foot > span:last-child { color: var(--text); }
+
+/* Preview keeps the selected destination and the action in view independently of list scroll. */
+#reviewPalette[data-variant="2"] { --rp-width: 832px; --rp-height: 497px; }
+#rpScopes { display: flex; gap: 3px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex: none; }
+#rpScopes button { white-space: nowrap; color: var(--sub); font-size: 12px; padding: 6px 10px; }
+#rpScopes [aria-pressed=true] { color: var(--ink); background: var(--hover); }
+#reviewPalette[data-variant="2"] .rp-copy, #reviewPalette:not(.rp-root)[data-variant="3"] .rp-copy { display: block; }
+#reviewPalette[data-variant="2"] .rp-copy strong, #reviewPalette[data-variant="3"] .rp-copy strong { max-width: 100%; display: block; }
+#reviewPalette[data-variant="2"] .rp-copy small { margin-top: 1px; }
+#rpPreview:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 49%;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+  min-height: 0;
+  padding: 22px;
+  gap: 14px;
+  background: linear-gradient(155deg, var(--wash), transparent 60%), var(--base);
+}
+#rpDetail { overflow-wrap: anywhere; flex: 1; }
+#rpDetail .rp-kind { color: var(--text); font: 12px var(--mono); }
+#rpDetail .rp-kind > span { margin-left: auto; }
+#rpDetail .rp-kind :is(svg, img) { width: 22px; height: 22px; }
+#rpDetail h2 { margin: 16px 0 6px; font-size: 25px; letter-spacing: -.025em; }
+#rpDetail > strong { font-size: 14px; display: block; margin-top: 20px; }
+#rpDetail p { white-space: pre-line; margin: 10px 0 16px; }
+#rpDetail .rp-location { border-top: 1px solid var(--line); padding-top: 15px; font-size: 12px; }
+#rpDetail .map { width: 55px; height: 37px; color: var(--accent); }
+#rpGo { align-self: flex-end; padding: 8px 13px; }
+
+/* Leader mode is a key map until the user explicitly switches to text input. */
+#reviewPalette[data-variant="3"] { --rp-width: 580px; --rp-height: 410px; }
+#reviewPalette.rp-keys #rpCaption { color: var(--text); min-height: 44px; }
+#reviewPalette.rp-root #rpList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 0 13px 13px; }
+#reviewPalette.rp-root [role=option] { background: var(--raised); border: 1px solid var(--line); min-height: 48px; }
+#reviewPalette.rp-root [role=option][aria-selected=true] { background: var(--wash); border-color: var(--selected-edge); }
+#reviewPalette.rp-root [role=option] > svg:last-child { color: var(--sub); width: 13px; }
+#reviewPalette.rp-keys :is([role=option],#rpCaption) kbd {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: var(--panel);
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--edge);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  font: 14px var(--mono);
+}
+#reviewPalette.rp-keys :is([aria-selected=true],#rpCaption) kbd { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+#reviewPalette.rp-keys #rpList:focus-visible [aria-selected=true] { outline: 1px solid var(--accent); outline-offset: -1px; }
+@media (max-width: 660px) {
+  #reviewPalette { width: calc(100vw - 14px); height: min(var(--rp-height), 100dvh - 14px); }
+  #reviewPalette .rp-bar { padding: 0 11px; min-height: 50px; gap: 6px; }
+  #reviewPalette .rp-bar label { gap: 7px; }
+  #rpQuery { font-size: 14px; }
+  #rpCaption { min-height: 30px; padding-inline: 13px; }
+  #reviewPalette .rp-copy { display: block; }
+  #reviewPalette .rp-copy strong { display: block; max-width: 100%; }
+  #reviewPalette .rp-copy small { font-size: 11px; }
+  #reviewPalette .rp-foot { min-height: 35px; padding-inline: 10px; }
+  #reviewPalette:not(.rp-keys) #rpHint { display: none; }
+  #reviewPalette[data-variant="2"] .rp-body { flex-direction: column; }
+  #rpPreview:not([hidden]) { flex: 0 0 42%; padding: 11px 14px; border-top: 1px solid var(--line); border-left: 0; position: relative; gap: 5px; }
+  #rpDetail .rp-kind, #rpDetail > strong, #rpDetail .rp-location { display: none; }
+  #rpDetail h2 { font-size: 17px; margin: 2px 105px 3px 0; }
+  #rpDetail p { font-size: 12px; line-height: 1.5; margin: 9px 0 0; }
+  #rpGo { position: absolute; right: 12px; top: 9px; padding: 7px; font-size: 11px; gap: 5px; }
+  #rpGo svg { width: 13px; height: 13px; }
+  #reviewPalette.rp-root #rpList { padding-inline: 8px; gap: 5px; }
+  #reviewPalette.rp-root [role=option] { gap: 7px; padding: 6px; }
+  #reviewPalette.rp-root [role=option] > :is(svg,.rp-meta) { display: none; }
+  #reviewPalette.rp-root .rp-copy strong { white-space: normal; font-size: 12px; }
+}
+@media (max-height: 390px) {
+  #reviewPalette .rp-foot, #reviewPalette:not(.rp-keys) #rpCaption { display: none; }
+  #reviewPalette .rp-bar, #reviewPalette.rp-keys #rpCaption { min-height: 40px; }
+}

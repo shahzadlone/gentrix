@@ -54,6 +54,7 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 
 | Start here | Try this |
 | :--- | :--- |
+| [Design review](http://localhost:8080/design/review.html#A1) | Compare first launch, keyboard search and alerts in nine interactive workspaces. Post comments, mark favorites, then **Review & copy** to share a single recap. Feedback stays in this browser, not the repository. |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
 | [New space](http://localhost:8080/design/spaces.html#new-space) | Type “Notes”, switch from Laptop to Studio and create the space there. In the [empty space](http://localhost:8080/design/spaces.html#start), pick Terminal → Host or Bay → shell or agent, Browser, Files or More tools. **Alt+N** opens the same picker. **Machines → Next space** preselects a machine once. |
 | [Park a tab](http://localhost:8080/design/spaces.html#shelf) | Keep your default, choose Unlimited like detaching a terminal, or set a custom time for this tab only. Search **All tabs → Parked** to recover it. |

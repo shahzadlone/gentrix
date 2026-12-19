@@ -1,0 +1,115 @@
+/* Keep the event controls in the workspace status line, independent of the active pane. */
+main > footer:has(#ra-bar) { min-height: 44px; }
+#ra-bar ~ a { display: none; }
+#ra-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+#ra-bar button, #ra-panel button { font-size: 12px; gap: 6px; min-height: 32px; padding: 6px 8px; }
+#ra-bar svg, #ra-panel button:not([data-ra=inspect]) svg { width: 15px; height: 15px; }
+#ra-bar [data-ra-scope] { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
+#ra-bar :is([aria-expanded=true], [aria-pressed=true]), #ra-panel [data-ra=jump] {
+  background: var(--wash);
+  color: var(--accent);
+  border-color: var(--selected-edge);
+}
+#ra-bar b { border-radius: 5px; padding: 2px 5px; font: 12px var(--mono); color: var(--accent); background: var(--wash); }
+#ra-bar [data-ra-scope=requests] b { color: var(--amber); background: color-mix(in srgb, currentColor 12%, transparent); }
+#ra-bar button:hover, #ra-panel button:hover:enabled { background: var(--hover); color: var(--ink); }
+#agents .ra-dot { flex: none; padding: 0 9px; height: 32px; color: var(--accent); }
+#agents .ra-dot[data-pending=true] { color: var(--amber); }
+#agents .ra-dot::before, #ra-panel [data-unread=true] [data-ra=inspect] > small::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#ra-panel, #ra-toast {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  overflow: hidden;
+  color: var(--ink);
+}
+#ra-toast, #ra-panel.ra-pop {
+  position: absolute;
+  right: 0;
+  z-index: 3;
+  width: min(362px, 100%);
+  box-shadow: var(--shadow);
+}
+#ra-toast:not([hidden]) { display: flex; align-items: center; top: 8px; background: var(--raised); padding: 5px; }
+#ra-preview { flex: 1; min-width: 0; gap: 12px; padding: 9px 12px; }
+#ra-preview svg { width: 23px; height: 23px; color: var(--amber); }
+#ra-preview small { margin-top: 3px; }
+#ra-dismiss { color: var(--sub); }
+#ra-panel:not([hidden]) { display: flex; flex-direction: column; }
+#ra-panel.ra-queue { flex: none; width: clamp(300px, 30vw, 358px); margin-left: 10px; border-color: var(--line); }
+#ra-panel.ra-pop { bottom: 0; max-height: min(510px, 100dvh - 60px); }
+#ra-panel .ra-head {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 8px 10px 14px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+}
+#ra-panel .ra-head div { margin-right: auto; }
+#ra-title { font-size: 15px; letter-spacing: -.02em; }
+#ra-read, #ra-close { color: var(--sub); }
+#ra-list { overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; padding: 0 6px 6px; }
+#ra-panel h3 { margin: 0; padding: 12px 8px 5px; text-transform: uppercase; letter-spacing: .06em; font: 11px var(--mono); color: var(--sub); }
+#ra-panel .ra-group[data-waiting=true] h3 { color: var(--amber); }
+#ra-panel .ra-row { border-radius: 9px; }
+#ra-panel .ra-row:has(.ra-detail) { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+#ra-panel [data-ra=inspect] { width: 100%; gap: 8px; padding: 9px 8px; }
+#ra-panel [data-ra=inspect] > span { flex: 1; min-width: 0; }
+#ra-panel [data-ra=inspect] strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+#ra-panel [data-ra=inspect] small { font-size: 11px; }
+#ra-panel [data-ra=inspect] span small { margin-top: 2px; overflow-wrap: anywhere; }
+#ra-panel [data-ra=inspect] > small { display: flex; align-items: center; gap: 6px; }
+#ra-panel [data-ra=inspect] svg:last-child { width: 13px; height: 13px; color: var(--sub); }
+#ra-panel [data-unread=true] [data-ra=inspect] > small { color: var(--accent); }
+#ra-panel [data-unread=true][data-pending=true] [data-ra=inspect] > small { color: var(--amber); }
+#ra-panel .ra-detail { padding: 0 10px 10px; }
+#ra-panel .ra-detail p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; }
+#ra-panel .ra-detail > div { display: flex; gap: 5px; flex-wrap: wrap; }
+#ra-panel .ra-detail button { margin-top: 9px; border: 1px solid var(--line); }
+#ra-panel .ra-detail [data-ra=hold] { color: var(--text); }
+
+/* On a narrow desk, let the queue float until a pane is chosen. */
+#workArea:has(#checkout:not([hidden])) #ra-panel.ra-queue {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(350px, 100%);
+  z-index: 3;
+  box-shadow: var(--shadow);
+}
+@media (max-width: 930px) and (min-width: 761px), (max-width: 640px) {
+  #ra-panel.ra-queue { position: absolute; inset: 0 0 0 auto; width: min(330px, 100%); z-index: 3; box-shadow: var(--shadow); }
+}
+@media (max-width: 510px) {
+  main > footer:has(#ra-bar) #status { display: none; }
+  #ra-bar { width: 100%; justify-content: space-between; gap: 2px; }
+  #ra-bar button { font-size: 12px; padding-inline: 5px; gap: 4px; min-height: 36px; }
+  #ra-panel button { min-height: 36px; }
+}
+@media (max-width: 407px) {
+  #ra-bar:has([data-ra-scope=requests]) svg { display: none; }
+}
+@media (max-width: 355px) {
+  #ra-bar button { font-size: 11px; padding-inline: 3px; }
+  #ra-bar b { padding-inline: 3px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=Still]) #ra-toast:not([hidden]) { animation: ra-enter .18s ease-out; }
+  @keyframes ra-enter { from { opacity: 0; transform: translateY(-5px); } }
+}

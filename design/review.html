@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gentrix · Design review</title>
+  <link rel="icon" href="marks/weave.svg">
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="desk-theme.css">
+  <link rel="stylesheet" href="review.css">
+  <script defer src="study-tools.js"></script>
+  <script defer src="palettes.js"></script>
+  <script defer src="desk-theme.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wordmark"><span></span>Design review</div>
+    <nav id="chapters" aria-label="Review topics"></nav>
+    <button id="recap" aria-haspopup="dialog">Review &amp; copy <span id="count">0</span></button>
+  </header>
+  <main>
+    <section id="stage" aria-label="Interactive workspace example">
+      <div class="bar">
+        <span id="step"></span><h1 id="name"></h1>
+        <small>Interactive study</small>
+        <button id="replay" title="Restart this example without changing feedback"></button>
+        <button id="expand" title="Expand workspace" aria-label="Expand workspace" aria-pressed="false"></button>
+      </div>
+      <div id="frame"></div>
+    </section>
+    <aside aria-label="Review an option">
+      <div id="panel">
+        <div class="row"><h2 id="topic"></h2><button id="favorite" aria-pressed="false"></button></div>
+        <nav id="variants" aria-label="Compare options"></nav>
+        <p id="pitch"></p>
+        <div id="try"></div>
+        <div class="row"><label for="text" id="label"></label><small id="saveState"></small></div>
+        <form id="composer">
+          <textarea rows="3" id="text" placeholder="What would you keep, change or combine?"></textarea>
+          <div class="row"><small id="shortcut"></small><button type="submit" id="post" disabled>Post comment</button></div>
+        </form>
+        <div id="comments" aria-label="Posted comments"></div>
+        <div id="undo" role="status" hidden>Comment removed.<button>Undo</button></div>
+        <small id="privacy">Private to this browser. Nothing is sent.</small>
+      </div>
+      <footer><button id="prev"></button><small id="progress"></small><button id="writeNote">Comment</button><button class="primary" id="next"></button></footer>
+    </aside>
+  </main>
+  <dialog id="summary" aria-labelledby="summaryTitle">
+    <div class="row"><h2 id="summaryTitle">Your feedback</h2><button id="close" aria-label="Close review"></button></div>
+    <p id="overview"></p>
+    <nav id="jump" aria-label="Edit feedback by option"></nav>
+    <label id="drafts"><input type="checkbox" id="include"> <span></span></label>
+    <textarea id="output" rows="12" readonly aria-label="Feedback to copy"></textarea>
+    <div class="row"><small id="receipt" role="status"></small><button id="copy" class="primary">Copy all feedback</button></div>
+  </dialog>
+</body>
+</html>
