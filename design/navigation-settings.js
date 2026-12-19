@@ -33,16 +33,23 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     detailed_maps: 'Scan larger layouts, tool icons and pane counts together.',
     nested_sub_agents: 'Follow a team. Gents has two workers. Fold the branch and Linux checks stays visible until answered.',
     inbox: 'Answer first. Linux checks and Retention policy move together. Only Linux checks has a Sub-agent badge in Needs you.',
+    badges: 'See counts beside your work. Open Requests or Updates when you’re ready. No pop-ups.',
+    grouped: 'Keep the badges and show one brief summary for a burst. Hover or focus to hold it open.',
   };
   const pair = '<span class="samplePair"><i></i><i></i></span>';
   const grid = '<span class="sampleGrid"><i></i><i></i><i></i></span>';
   const samples = {
+    badges: `<span class="sampleAlert">${icon('inbox')}Linux checks <small>Needs you</small></span>
+      <span class="sampleNotices">Requests <b>2</b> Updates <b>3</b></span>`,
+    grouped: `<span class="sampleAlert burst">${icon('inbox')}<span>2 need you · 3 updates<small>Linux checks + 4 more</small></span>${icon('close')}</span>
+      <span class="sampleNotices">Requests <b>2</b> Updates <b>3</b></span>`,
     mini_maps: `<span class="sampleStrip"><b>${pair}Design</b><span>${grid}Build</span></span><span class="sampleDesk">${pair}</span>`,
     detailed_maps: `<span class="sampleStrip"><b>${pair}<span>Design<small><img class="tool" src="harnesses/gents.png" alt=""><img class="tool" src="trace.svg" alt="">2 panes</small></span></b><span>${grid}<span>Build<small><img class="tool" src="trace.svg" alt="">3 panes</small></span></span></span><span class="sampleDesk">${pair}</span>`,
   };
   dialog('Customize navigation', `<div id="navSetup">
     <div class="navSwitch" role="group" aria-label="Navigation settings">
       <button data-section="tabs">${icon('side')}Tabs</button><button data-section="agents">${icon('nested_sub_agents')}Agents</button>
+      <button data-section="alerts">${icon('inbox')}Alerts</button>
       <button data-section="recovery">${icon('clock')}Recovery</button>
     </div>
     <div id="navCards"></div>
@@ -89,7 +96,11 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     $('navCards').innerHTML = Object.entries(choices[key]).map(([id,label]) => `<div class="navCard">
       <div class="navSample${key === 'agents' ? ' sampleAgents' : ''}" inert>${samples[id] ?? sample(id)}</div>
       <button data-choice="${id}"><strong>${label}${id === saved[key] ? '<small>Default</small>' : ''}</strong><span>${captions[id]}</span></button></div>`).join('');
-    $('navDetail').textContent = key === 'tabs' ? 'Both maps follow the active pane as you resize. Focus has its own layout.' : 'Same four agents, different order. Use the icons beside Agents to switch temporarily. Needs you filters either view.';
+    $('navDetail').textContent = {
+      tabs:'Both maps follow the active pane as you resize. Focus has its own layout.',
+      agents:'Same four agents, different order. Use the icons beside Agents to switch temporarily. Needs you filters either view.',
+      alerts:'Either way, Review queue opens a tab in this space. Reading a request never answers it. Try now previews grouped alerts with sample activity.',
+    }[key];
     update();
   }
   root.oninput = e => {
@@ -145,7 +156,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
       if (!root.isConnected || !$('modal').open) return;
       const doc = studyProfile.parse(text);
-      if (!doc.schema || !doc.navigation) throw Error('Include schema = 1 and [navigation] with tabs, agents, park_seconds or bay_empty_seconds.');
+      if (!doc.schema || !doc.navigation) throw Error('Include schema = 1 and [navigation] with tabs, agents, alerts, park_seconds or bay_empty_seconds.');
       Object.assign(draft, resolve(doc.navigation, draft));
       show(Object.keys(doc.navigation).some(k => Object.hasOwn(timers,k)) ? 'recovery' : Object.keys(doc.navigation)[0]);
     } catch (error) {
@@ -168,7 +179,8 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     spaces: ['Spaces & machines', 'New space (Alt+N) needs a name and machine. Choose what to open inside the space. Each miniature shows the last tab and active pane.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
     'space-tabs': ['Tabs, Projects & Focus', 'Use the tray to park a tab. Accept your default time, pick Unlimited or set a one-time duration. Recover in All tabs → Parked. × there asks to end it early.'],
-    'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers both views and recovery timers. Open Profile to review or download the same settings in gentrix.toml.'],
+    'navigation-settings': ['Choose a starting view', 'Select a card to stage it. Try now changes only this session. Save defaults remembers your views, alerts and recovery timers. Open Profile to review or download the same settings in gentrix.toml.'],
+    attention: ['Review queue', 'Inspect requests and updates across machines. The queue is a tab in this space, not a second session. Open an agent to reply, then use Back to return.'],
     projects: ['Find work or gather it', 'Search across machines, then pick a project or All projects. Gather compares the online agents in that result without moving them. Opening a pane goes straight to its original.'],
     gather: ['Temporary review', 'This view never accepts input for an agent. Presets replace the selection across projects. Choose toggles individuals. Release returns to your desk; Add to Focus keeps the selection.'],
     focus: ['One agent, one editor', 'New links are read-only. Edit here moves control only when safe. Exit keeps the set and its editors. Clear returns control and restores hidden originals. Drafts stay with the editor.'],
@@ -201,9 +213,15 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
       'What stays running?',
       'Only tabs park. Unlimited is like detaching from a terminal session: work continues without a parking deadline. Timed parking adds automatic termination. Your choice applies once; change the default under Customize navigation → Recovery. Recover via All tabs → Parked. × there asks to end the tab. × inside a split removes just that pane. Browser views alone do not keep a Bay running.',
     ],
+    attention: [
+      'Does reading resolve a request?',
+      'No. Read all clears unread indicators for the visible results. Requests counts outstanding decisions, including ones you’ve read. Snooze hides a count for one minute, not the original question.',
+      'How do I control interruptions?',
+      'Choose Customize navigation → Alerts. Quiet badges never show pop-ups. Grouped alerts show one brief summary. Dismiss the summary without dismissing the work.',
+    ],
     'navigation-settings': [
       'When does my choice take effect?',
-      'Pick Tabs and Agents separately. The accent outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps, Nested sub-agents and both 10-minute timers; close without saving to discard your changes.',
+      'Pick Tabs, Agents and Alerts separately. The accent outline marks your draft. Default identifies the saved choice. Use built-ins stages Mini maps, Nested sub-agents, Quiet badges and both 10-minute timers; close without saving to discard your changes.',
       'Try it before saving',
       'Try now lasts until reload. Save defaults stores navigation and recovery on this device. Open a profile to review those keys only. Existing deadlines do not change. Download gentrix.toml to carry the settings to a different machine.',
     ],

@@ -54,7 +54,10 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 
 | Start here | Try this |
 | :--- | :--- |
-| [Design review](http://localhost:8080/design/review.html#A1) | Compare first launch, keyboard search and alerts in nine interactive workspaces. Post comments, mark favorites, then **Review & copy** to share a single recap. Feedback stays in this browser, not the repository. |
+| [First launch](http://localhost:8080/design/spaces.html#welcome) | Pick **Quiet start** or [Guided setup](http://localhost:8080/design/spaces.html#guided). Reopen the walkthrough from **Customize** without starting over in a new workspace. |
+| [Search with preview](http://localhost:8080/design/spaces.html#search) | Find **Linux checks** and inspect its split on Studio before jumping. Or open [Leader keys](http://localhost:8080/design/spaces.html#leader) and press **A**, then **L**. |
+| [Review queue](http://localhost:8080/design/spaces.html#queue) | Filter to **Linux checks**, open the agent, reply and use **Back**. This tab spans machines. [Alerts](http://localhost:8080/design/spaces.html#settings/alerts) adds optional grouped summaries to quiet badges. |
+| [Original design review](http://localhost:8080/design/review.html#A1) | Compare the nine earlier alternatives. Post comments and use **Review & copy** to share a recap. Feedback stays in this browser, not the repository. |
 | [Full desktop](http://localhost:8080/design/desktop.html) | Inspect the Ridgeline page, review the adjacent agent’s patch, split another browser and follow the live tab map. Customize changes the palette, background and navigation. |
 | [New space](http://localhost:8080/design/spaces.html#new-space) | Type “Notes”, switch from Laptop to Studio and create the space there. In the [empty space](http://localhost:8080/design/spaces.html#start), pick Terminal → Host or Bay → shell or agent, Browser, Files or More tools. **Alt+N** opens the same picker. **Machines → Next space** preselects a machine once. |
 | [Park a tab](http://localhost:8080/design/spaces.html#shelf) | Keep your default, choose Unlimited like detaching a terminal, or set a custom time for this tab only. Search **All tabs → Parked** to recover it. |
@@ -69,7 +72,7 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 | [Video walkthrough](http://localhost:8080/design/handbook.html#desktop-film) | Jump to a chapter: Gents at 0:11, Parked at 0:40, moving a tab at 0:50, peer messages at 1:02, Files at 1:26, machine links at 1:45 or Bay at 1:51. |
 | [Files](http://localhost:8080/design/files.html) · [Changes](http://localhost:8080/design/changes.html) · [Walkthrough](http://localhost:8080/design/file-guide.html) | Keep a preview, compare both sides of sidebar.ts and review a simulated commit. Return from a handbook tab without closing it. |
 | [Ask a peer](http://localhost:8080/design/messages.html) | Press Enter in Gents to ask Index rebuild on Studio. Follow the receipt and reply from Pi. Also try “Open a browser on the right” from a normal agent prompt. |
-| [Spaces + Agents](http://localhost:8080/design/spaces.html) | Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
+| [Spaces + Agents](http://localhost:8080/design/spaces.html#desk) | Write a draft in Gents. Hover over **Linux checks** to locate the split on Studio. Click to jump, then return to the draft with **Back**. |
 | [Gather and Release](http://localhost:8080/design/spaces.html#gather) | Open **Projects → Gather** or use the direct link. Switch from the sidebar reviewers to **Needs you** or **All agents**. Choose individuals, then **Release**. The original layout and draft stay intact. |
 | [Focus](http://localhost:8080/design/spaces.html#focus) | Three agents, three machines, initially read-only. **Edit here** takes control if the other view is clean. Leave a draft and try **Clear Focus**. |
 | [Arrange panes](http://localhost:8080/design/spaces.html#arrange) | Hold a header and drag to another pane, drag a seam, or click the grip for precise arrangement. |

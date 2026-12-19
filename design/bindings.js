@@ -133,6 +133,7 @@ suggestions = true
 [navigation]
 tabs = "mini_maps"
 agents = "nested_sub_agents"
+alerts = "badges"
 park_seconds = 600
 bay_empty_seconds = 600
 

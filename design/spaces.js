@@ -95,13 +95,14 @@
   }
   const hostOf = p => p.tab.space.host;
   const source = p => `${hostOf(p).name} / ${p.tab.space.name} / ${p.tab.name}`;
-  const mark = p => p.kind === 'Bay console' ? icon('cube') : p.kind === 'Browser' ? icon('globe') : `<img alt="" class="tool" src="${p.state ? 'harnesses/' + harnessMarks.get(p.kind) : 'trace.svg'}">`;
+  const mark = p => p.kind === 'Review queue' ? icon('inbox') : p.kind === 'Bay console' ? icon('cube') : p.kind === 'Browser' ? icon('globe') : `<img alt="" class="tool" src="${p.state ? 'harnesses/' + harnessMarks.get(p.kind) : 'trace.svg'}">`;
   const flag = p => !hostOf(p).online ? 'Offline' : p.atShell ? 'At shell' : p.state;
   const waiting = p => flag(p) === 'Needs you';
   const previous = [];
   let active = gents, inFocus = false, needsOnly = false;
   const sideOpen = open => document.body.classList.toggle('show', open);
   const preferences = navigationSettings.read();
+  let attention, guideSteps, palette;
   const engine = arrangeDesk($('layout'), {dialog, icon, previewSize() {
     if (inFocus) return;
     const boxes = engine.geometry(active.tab);
@@ -389,6 +390,11 @@
       node.insertAdjacentHTML('beforeend', `<div class="offline"><h2>Original hidden</h2><p>${p.name} · Editing in Focus. This slot will reopen when control returns.</p><button data-restore="${p.id}">Show original</button><button data-focus-pane="${p.id}">Open Focus</button></div>`);
       return node;
     }
+    if (p.kind === 'Review queue') {
+      node.querySelector('header small').textContent = 'All machines';
+      attention.mount(node,p);
+      return node;
+    }
     if (p.kind === 'Bay console') {
       node.querySelector('header small').textContent = 'bay -i · Simulation';
       return library.mount(p,node);
@@ -509,6 +515,7 @@
   }
   function render(target) {
     rememberView();
+    attention?.unmount();
     preview(null);
     if (target) select(target);
     sidebar();
@@ -677,6 +684,7 @@
   $('machines').onclick = devices;
   function setViews(next) {
     Object.assign(preferences, next);
+    attention?.configure();
     preview(null);
     sidebar();
     updateNavigation();
@@ -848,7 +856,7 @@
     if (data.restore) { const p = panes.get(+data.restore); p.hiddenOriginal = false; render(p); }
   });
   function openConsole(target) {
-    const space = active.tab.space;
+    const space = target?.checkout || active.tab.space;
     let tool = space.tabs.flatMap(tab=>tab.panes).find(p=>p.kind === 'Bay console');
     if (!tool) tool = newTab(space,'Bay console',[['Bay console','Bay console','']]).last;
     if (target) tool.library = {selected:target};
@@ -856,12 +864,21 @@
   }
   const bayUI = bayWorkspace({dialog,deskTabs,hosts,current,openConsole,create});
   const library = bayConsole({bayUI,deskTabs,panes,dialog,create,visit,checkout,bay,render});
-  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs,bayUI,openConsole});
+  function openQueue() {
+    const space = active.tab.space;
+    if (!space.host.online) return devices();
+    const existing = space.tabs.flatMap(tab=>tab.panes).find(p=>p.kind==='Review queue');
+    const target = existing || newTab(space,'Review queue',[['Review queue','Review queue','']]).last;
+    if (current() !== target || inFocus) visit(target);
+  }
+  const flow = workspaceFlow({dialog,settings,create,visit:id=>visit(panes.get(id)),current,hosts,mark,map,addSpace,openTrail,openBook,deskTabs,bayUI,openConsole,
+    walkthrough:()=>guideSteps?.start()});
   let sampleSpace;
   function demo() {
     if ($('modal').open) $('modal').close();
     if (review.open) review.close();
     const [kind, choice] = location.hash.slice(1).split('/');
+    if (kind === 'desk') visit(gents,false);
     if (kind === 'workspace') openTrail();
     if (kind === 'new-space') flow.newSpace();
     if (kind === 'start') {
@@ -903,7 +920,16 @@
     if (kind === 'files' || kind === 'changes') checkout.show(kind);
     if (kind === 'messages') mail.demo();
     if (kind === 'projects') $('browseProjects').click();
-    if (kind === 'settings') settings(['agents','recovery'].includes(choice) ? choice : 'tabs');
+    if (kind === 'settings') settings(['agents','alerts','recovery'].includes(choice) ? choice : 'tabs');
+    if (kind === 'search' || kind === 'leader') palette?.open(kind === 'leader');
+    if (kind === 'guided') guideSteps?.start();
+    if (kind === 'welcome') guideSteps?.welcome();
+    if (kind === 'queue' || kind === 'attention') {
+      expandTeam();
+      render();
+      attention?.sample();
+      if (kind === 'queue') openQueue();
+    }
     if (kind === 'lifetime' || kind === 'bay-desk') startAurora(kind === 'bay-desk');
     if (kind === 'tabs') {
       if (Object.hasOwn(navigationSettings.choices.tabs, choice)) setViews({tabs:choice});
@@ -921,25 +947,22 @@
       $('machineBook').querySelector('[data-view="map"]').click();
     }
   }
-  render();
-  window.onhashchange = demo;
-  demo();
-  // The review page replaces its iframe between studies. Only load the chosen experiment.
   const study = new URLSearchParams(location.search).get('review');
+  const context = {hosts,workers,panes,current,visit,dialog,mark,source,flag,waiting,
+    map,expandTeam,render,devices,settings,flow,checkout,openConsole,openQueue,preferences,
+    openBook,create,deskTabs,home,sideOpen,newTab,previous};
   if (/^[ABC][123]$/.test(study)) {
-    const [section, variant] = study;
-    const name = {A:'launch', B:'palette', C:'attention'}[section];
-    const style = document.createElement('link');
-    style.rel = 'stylesheet';
-    style.href = `review-${name}.css`;
-    const script = document.createElement('script');
-    script.src = `review-${name}.js`;
-    script.onload = () => {
-      const start = {A:window.reviewLaunch, B:window.reviewPalette, C:window.reviewAttention}[section];
-      start({variant,hosts,workers,panes,current,visit,dialog,mark,source,flag,waiting,
-        map,showAgents,expandTeam,render,devices,settings,flow,checkout,openConsole,
-        openBook,create,deskTabs,home,studio,sideOpen,openTrail,addSpace,newTab,previous});
-    };
-    document.head.append(style, script);
+    // Preserve the original alternatives only for the comparison walkthrough.
+    render();
+    ({A:reviewLaunch, B:reviewPalette, C:reviewAttention})[study[0]]({...context,variant:study[1]});
+  } else {
+    const fresh = !location.hash || ['#welcome','#guided'].includes(location.hash);
+    guideSteps = reviewLaunch({...context,fresh});
+    attention = reviewAttention(context);
+    palette = reviewPalette({...context,walkthrough:guideSteps.start});
+    if (!fresh) render();
+    window.onhashchange = demo;
+    if (location.hash) demo();
+    else guideSteps.firstVisit();
   }
 })();

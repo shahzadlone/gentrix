@@ -74,7 +74,7 @@ function shortcutMigration({ page, start, sources, initial, actions, review }) {
     if (scopes.has('navigation')) {
       const { options, timers } = navigationSettings;
       const clocks = Object.entries(timers).map(([key, label]) => `${key} (${label})`).join(' and ');
-      lines.push(`[navigation] with tabs set to ${options('tabs')} and agents set to ${options('agents')}. Only if explicitly specified, include ${clocks} as positive whole seconds or "unlimited". Never infer a termination policy. Omit unknown fields.`);
+      lines.push(`[navigation] with tabs set to ${options('tabs')} and agents set to ${options('agents')}. Only if explicitly specified, include alerts set to ${options('alerts')} or ${clocks} as positive whole seconds or "unlimited". Never infer a termination policy. Omit unknown fields.`);
     }
     return lines.join('\n\n');
   }

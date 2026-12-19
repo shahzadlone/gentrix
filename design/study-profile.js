@@ -183,7 +183,7 @@ const bayPreferences = (() => {
 
 const navigationSettings = (() => {
   const timers = { park_seconds:'Keep parked tabs', bay_empty_seconds:'Stop an empty Bay' };
-  const defaults = { tabs:'mini_maps', agents:'nested_sub_agents', park_seconds:600, bay_empty_seconds:600 };
+  const defaults = { tabs:'mini_maps', agents:'nested_sub_agents', alerts:'badges', park_seconds:600, bay_empty_seconds:600 };
   function duration(value) {
     if (value === 'unlimited') return 'Unlimited';
     if (value % 3600 === 0) return value / 3600 + ' h';
@@ -192,6 +192,7 @@ const navigationSettings = (() => {
   const choices = {
     tabs: { mini_maps: 'Mini maps', detailed_maps: 'Detailed maps' },
     agents: { nested_sub_agents: 'Nested sub-agents', inbox: 'Inbox' },
+    alerts: { badges: 'Quiet badges', grouped: 'Grouped alerts' },
   };
   function options(field) {
     return Object.entries(choices[field]).map(([id, label]) => `"${id}" (${label})`).join(' or ');

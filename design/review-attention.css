@@ -1,6 +1,6 @@
 /* Keep the event controls in the workspace status line, independent of the active pane. */
 main > footer:has(#ra-bar) { min-height: 44px; }
-#ra-bar ~ a { display: none; }
+#ra-bar:has(#ra-replay) ~ a { display: none; }
 #ra-bar {
   flex: none;
   display: flex;
@@ -20,6 +20,7 @@ main > footer:has(#ra-bar) { min-height: 44px; }
 #ra-bar b { border-radius: 5px; padding: 2px 5px; font: 12px var(--mono); color: var(--accent); background: var(--wash); }
 #ra-bar [data-ra-scope=requests] b { color: var(--amber); background: color-mix(in srgb, currentColor 12%, transparent); }
 #ra-bar button:hover, #ra-panel button:hover:enabled { background: var(--hover); color: var(--ink); }
+#agents .agent:has(.ra-dot) .rail-status::before { display: none; }
 #agents .ra-dot { flex: none; padding: 0 9px; height: 32px; color: var(--accent); }
 #agents .ra-dot[data-pending=true] { color: var(--amber); }
 #agents .ra-dot::before, #ra-panel [data-unread=true] [data-ra=inspect] > small::before {
@@ -85,6 +86,45 @@ main > footer:has(#ra-bar) { min-height: 44px; }
 #ra-panel .ra-detail button { margin-top: 9px; border: 1px solid var(--line); }
 #ra-panel .ra-detail [data-ra=hold] { color: var(--text); }
 
+#ra-open { color:var(--accent); }
+#ra-bar:has(#ra-open) ~ a { margin-left:0; }
+#ra-panel.ra-tab {
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+  border: none;
+  border-radius: 0;
+  background: linear-gradient(165deg, var(--wash), transparent 52%);
+}
+#ra-panel.ra-tab > * { width: min(100%, 880px); margin-inline: auto; }
+#ra-panel.ra-tab .ra-head { background: transparent; border: 0; padding: 20px 16px 8px; }
+.ra-tab #ra-title { font: 24px var(--display); }
+.ra-tab #ra-close, .ra-pop .ra-tools { display: none; }
+.ra-tools, .ra-options, .ra-tools label { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ra-tools { padding: 6px 16px 10px; }
+.ra-tools label { flex: 1 1 215px; flex-wrap: nowrap; padding: 8px 10px; background: var(--base); border: 1px solid var(--line); border-radius: 10px; color: var(--sub); }
+.ra-tools label:focus-within { border-color: var(--accent); }
+#ra-search { flex: 1; font: inherit; font-size: 13px; color: var(--ink); background: transparent; border: none; outline: none; min-width: 0; }
+.ra-options { border-top: 1px solid var(--line); padding: 7px; color: var(--sub); gap: 2px; }
+#ra-settings { margin-left: auto; }
+#ra-quiet[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+#ra-panel .help-dot { padding: 0; min-height: 0; }
+.ra-tab #ra-list { flex: 1; padding: 0 16px 16px; }
+.ra-tab .ra-group { padding-bottom: 10px; }
+#ra-panel.ra-tab [data-ra=inspect] { padding: 12px; gap: 12px; }
+#ra-panel.ra-tab [data-ra=inspect] strong { font-size: 14px; }
+#ra-panel.ra-tab [data-ra=inspect] small { font-size: 12px; }
+#ra-panel.ra-tab .ra-detail { padding: 0 14px 16px 42px; max-width: 76ch; }
+.ra-empty { text-align: center; font-size: 13px; padding: 12px; }
+@container (max-width: 440px) {
+  #ra-panel.ra-tab [data-ra=inspect] { padding: 9px 6px; gap: 7px; }
+  #ra-panel.ra-tab .ra-detail { padding: 0 10px 12px; }
+  .ra-tab #ra-list { padding: 0 6px; }
+  .ra-tab .ra-options button { padding: 5px; }
+}
+@media (max-width: 950px) {
+  #ra-bar:has(#ra-open) ~ a { display: none; }
+}
 /* On a narrow desk, let the queue float until a pane is chosen. */
 #workArea:has(#checkout:not([hidden])) #ra-panel.ra-queue {
   position: absolute;

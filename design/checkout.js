@@ -610,5 +610,6 @@ test('identifies the host', () => {
     const left = forSpace(a), right = forSpace(b);
     return !left.draft && !right.draft && JSON.stringify(left.files) === JSON.stringify(right.files);
   }
-  return {render, toggle, show, inspect, project, copy, note, writeNote, sameFiles, hasDraft: () => [...states.values()].some(s => s.draft)};
+  const paths = binding => forSpace(binding).files.map(f => f.path);
+  return {render, toggle, show, reveal, inspect, paths, project, copy, note, writeNote, sameFiles, hasDraft: () => [...states.values()].some(s => s.draft)};
 }

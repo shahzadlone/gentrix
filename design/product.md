@@ -4,7 +4,11 @@ Working name, not cleared branding. **Open a shell in one action. Come back to t
 
 [Try the interactive study](studio.html) · [Capability inventory](../FEATURES.md) · [System contract](architecture.md) · [Release gates](../PLAN.md). The study uses fictional work, never executes a command and resets on reload. Everything below is a proposed product contract.
 
-### The studio layout
+### The selected workspace
+
+[Spaces + Agents](spaces.html) combines the [first-launch choice](spaces.html#welcome), preview search with leader keys and quiet request badges. Guided setup can be replayed without a new account or workspace. Open [Review queue](spaces.html#queue) in the current space to follow activity across machines. It points back to the original sessions. See the [selected interactions](decisions.md#first-launch-commands-and-attention--selected) for defaults and the [implementation plan](../PLAN.md#guided-setup-after-the-first-working-slice) for the guided exercises.
+
+### The earlier Studio layout study
 
 Start with a single terminal in **Focus**. The + menu (Alt T) adds independent shells, browser tabs, review notes, agent notebooks and task tools. **All tabs** (Alt O) searches across tasks. Rename a tab or close it there; reopen the last closed tab for that task. A tab selects a view of the work, not a second checkout. In the lab, agent names are notebook labels, not executable commands.
  

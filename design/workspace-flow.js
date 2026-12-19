@@ -1,6 +1,6 @@
 'use strict';
 
-function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs, bayUI, openConsole }) {
+function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, map, addSpace, openTrail, openBook, deskTabs, bayUI, openConsole, walkthrough }) {
   const root = document.documentElement;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const { storage, preferences } = deskTheme;
@@ -19,7 +19,9 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   function customize(section = 'Themes') {
     const fields = preferences();
     const options = section === 'Themes' ? Object.keys(palettes) : Object.keys(ambience.styles);
-    dialog('Customize workspace', `<div id="flowSettings"><div class="navSwitch">
+    dialog('Customize workspace', `<div id="flowSettings">
+      ${comparing ? '' : `<button id="startWalkthrough">${icon('map')}Guided setup ${icon('right')}</button>`}
+      <div class="navSwitch">
       ${['Themes','Background','Navigation','Bay'].map(name => `<button data-page="${name}" aria-pressed="${name === section}">${name}</button>`).join('')}</div>
       <p>${section === 'Themes' ? 'Change the palette without changing your background.' : 'Preview motion in the current palette. Reduced motion takes priority.'}</p>
       <div id="flowOptions">${options.map(key => {
@@ -46,6 +48,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     $('flowSettings').onclick = e => {
       const btn = e.target.closest('button');
       if (!btn) return;
+      if (btn.id === 'startWalkthrough') { $('modal').close(); return walkthrough(); }
       if (btn.dataset.page === 'Bay') return bayUI.settings(undefined,()=>customize(section));
       if (btn.dataset.page) return btn.dataset.page === 'Navigation' ? settings('tabs') : customize(btn.dataset.page);
       fields[at] = btn.dataset.look;
@@ -105,13 +108,19 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     if (e.target.closest('[data-find-parked]')) allTabs(false,true);
   };
 
+  const usesBay = (space, profile) => space.defaultRuntime === undefined ? profile === 'Bay' : !!space.defaultRuntime;
+  function split(side) {
+    const pane = current();
+    if (pane.bay || usesBay(pane.tab.space, firstPane.saved().environment)) return launch(side,true);
+    create('Shell',side,{runtime:null});
+  }
   function launch(side = 'tab', terminal = false, showBay = false) {
     const positions = {tab:'New tab',left:'Left',right:'Right',top:'Above',bottom:'Below'};
     const pane = current(), {space,checkout} = pane.tab;
     const profile = firstPane.saved().environment;
     // Undefined follows the profile; null explicitly selects Host. A Bay is bound to its checkout.
     const pinned = space.defaultRuntime;
-    let useBay = showBay || (pinned === undefined ? profile === 'Bay' : !!pinned);
+    let useBay = showBay || usesBay(space,profile);
     let selected, policy, creating = false;
     const savedLabel = pinned === undefined ? profile : pinned ? `Bay · ${esc(pinned.name)}` : 'Host';
     function policyControls(matchesSpace) {
@@ -270,17 +279,18 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   $('splitTool').onclick = () => launch('right');
   $('customize').onclick = () => customize();
   $('allTabs').onclick = () => allTabs();
-  $('findSpace').onclick = () => allTabs(true);
+  const comparing = new URLSearchParams(location.search).has('review');
+  if (comparing) $('findSpace').onclick = () => allTabs(true);
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase();
     if (key === 'f1') openBook();
-    else if (e.ctrlKey && key === 'k') allTabs(true);
+    else if (comparing && e.ctrlKey && key === 'k') allTabs(true);
     else if (e.altKey && key === 'n') newSpace();
     else if (e.altKey && key === 'o') allTabs();
     else if (e.altKey && key === 't' && !$('tabTools').hidden) launch();
     else return;
     e.preventDefault();
   });
-  return { customize, apply, allTabs, launch, newSpace };
+  return { customize, apply, allTabs, launch, split, newSpace };
 }

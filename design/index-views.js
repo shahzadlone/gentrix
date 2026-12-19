@@ -38,6 +38,12 @@ function createIndexes({ hosts, workers, icon, mark, flag, source, hostOf, map, 
     }).join('');
     tabsNav.children[tabs.indexOf(active.tab)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+  // A narrower desk can hide the selected tab without a navigation event.
+  new ResizeObserver(() => {
+    if (tabsNav.scrollWidth > tabsNav.clientWidth) {
+      tabsNav.querySelector('[aria-current=true]')?.parentElement.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }).observe(tabsNav);
   tabsNav.addEventListener('keydown', e => {
     if (!e.target.matches('.space-tab')) return;
     moveFocus(e, [...tabsNav.querySelectorAll('.space-tab')]);

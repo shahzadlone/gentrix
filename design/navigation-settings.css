@@ -68,6 +68,13 @@ button.help-dot:is(:hover, [aria-expanded=true]) { color: var(--accent); border-
 .navSample { display: grid; align-content: center; justify-content: stretch; gap: 9px; min-height: 118px; background: var(--base); padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; color: var(--text); margin-bottom: 4px; }
 .navSample.sampleAgents { display: block; min-height: 282px; color: var(--ink); padding: 7px; font-size: 13px; }
 .sampleAgents [data-status="Needs you"] { color: var(--amber); }
+.sampleAlert { padding: 10px; color: var(--text); min-height: 60px; }
+.sampleAlert.burst { border: 1px solid var(--edge); background: var(--raised); border-radius: 9px; }
+.sampleAlert > :last-child { margin-left: auto; }
+.sampleAlert > svg:first-child, .sampleAlert > small { color: var(--amber); }
+.sampleNotices { justify-content: flex-end; padding: 4px 8px; }
+.sampleNotices b { font: 11px var(--mono); border-radius: 4px; padding: 3px 5px; color: var(--accent); background: var(--wash); }
+.sampleNotices b:first-of-type { color: var(--amber); background: color-mix(in srgb, currentColor 12%, transparent); }
 .sampleAgents .agent .parent-task { display: block; color: var(--secondary); margin-top: 2px; }
 .navSample > span, .sampleStrip > *, .sampleStrip small { display: flex; align-items: center; gap: 7px; }
 .sampleStrip .tool { width: 14px; height: 14px; }

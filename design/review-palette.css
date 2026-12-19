@@ -34,6 +34,8 @@
 }
 #rpBack { padding: 6px; margin-left: -6px; }
 #rpClose { padding: 6px 8px; }
+#rpMode { flex: none; gap: 7px; font-size: 12px; color: var(--text); padding: 5px 7px; }
+#rpMode[aria-pressed=true] { background: var(--wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--selected-edge); }
 #rpClose:hover { background: var(--hover); color: var(--ink); }
 #reviewPalette .rp-body { display: flex; min-height: 0; flex: 1; }
 #reviewPalette .rp-results { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -55,7 +57,7 @@
 
 /* Preview keeps the selected destination and the action in view independently of list scroll. */
 #reviewPalette[data-variant="2"] { --rp-width: 832px; --rp-height: 497px; }
-#rpScopes { display: flex; gap: 3px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex: none; }
+#rpScopes:not([hidden]) { display: flex; gap: 3px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex: none; }
 #rpScopes button { white-space: nowrap; color: var(--sub); font-size: 12px; padding: 6px 10px; }
 #rpScopes [aria-pressed=true] { color: var(--ink); background: var(--hover); }
 #reviewPalette[data-variant="2"] .rp-copy, #reviewPalette:not(.rp-root)[data-variant="3"] .rp-copy { display: block; }
@@ -108,7 +110,9 @@
   #reviewPalette { width: calc(100vw - 14px); height: min(var(--rp-height), 100dvh - 14px); }
   #reviewPalette .rp-bar { padding: 0 11px; min-height: 50px; gap: 6px; }
   #reviewPalette .rp-bar label { gap: 7px; }
-  #rpQuery { font-size: 14px; }
+  #rpQuery { font-size: 14px; min-width: 0; text-overflow: ellipsis; }
+  #rpMode kbd { display: none; }
+  #rpMode { padding-block: 8px; }
   #rpCaption { min-height: 30px; padding-inline: 13px; }
   #reviewPalette .rp-copy { display: block; }
   #reviewPalette .rp-copy strong { display: block; max-width: 100%; }

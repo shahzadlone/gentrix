@@ -12,6 +12,15 @@ Start in a Linux folder with zero config. Open a shell and a long-running build 
 
 This vertical slice forces the important seams early. It is not the full release. Do not declare parity while a feature depends on an untested platform, a mock adapter, a project-specific shortcut or an unapproved license.
 
+### Guided setup after the first working slice
+
+Ship the usable shell first. Keep **Quiet start** and **Guided setup** side by side on first launch. The [interactive study](design/spaces.html#welcome) establishes the choice and teaching style, not a second simulated product to ship. After the real controls and capability checks exist, build and qualify the guide against them:
+
+1. **Teach by doing.** Start in a disposable practice tab with private sample data. Teach one goal at a time: split a shell, follow a request to its exact pane, return, search by name, then repeat by keyboard. Show the target and the expected result. Advance on the resulting workspace state, not a coordinate, elapsed time or button click. Accept alternate bindings, menus and assistive input.
+2. **Branch rather than block.** Offer optional chapters for installed harnesses, shortcut import, a remote machine and a Bay. If unavailable, explain the missing prerequisite and offer a local example or skip. Never connect, grant, modify a profile, submit to a provider or run a command on the user's behalf. Use the real approval flow outside practice.
+3. **Respect interruptions.** Pause for a dialog, missing target, offline host or layout change. Reveal a collapsed target without trapping focus. Offer retry, back, skip, pause and restart from Customize or Search. Store a versioned goal ID and completed goals locally, never terminal content. Revalidate the target when resuming; fall back to the chapter list if a goal was removed.
+4. **Prove a clean exit.** Restore original pane, focus, scroll, folds and draft on exit; remove only unmodified practice views. Confirm before losing edits or running work. Test first and repeat launches, crash recovery mid-step, changed bindings, reduced motion, screen readers, narrow screens and keyboard-only input. Observe new users complete the same task unaided afterwards before freezing the sequence.
+
 ## Delivery sequence
 
 Milestones are dependency and evidence gates, not calendar estimates. Every capability family has a home. The first daily-use release requires stages 0–4 with their applicable gates; optional integrations remain explicit deliverables, not silently assumed dependencies. Claims of all-platform/full parity require all applicable stages. A feature may have an early thin path and later qualification.
