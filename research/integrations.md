@@ -68,6 +68,44 @@ Adopt [Gents' staged admission pattern](https://github.com/gents-ai/gents/blob/b
 
 **Candidate B, the counterexample to measure.** One private SQLite database on local disk, short serialized `BEGIN IMMEDIATE` writes, conditional revision updates and unique operation bindings with an outbox in the **same** transaction. [WAL](https://sqlite.org/wal.html#concurrency) allows concurrent snapshot readers, still one writer; long readers pin checkpoint progress. Use [FULL synchronization](https://sqlite.org/wal.html#performance_considerations), bounded busy handling, short pages and separate checkpoint accounting. Hold privacy, encryption/key-loss requirements and conflict tests constant; plain SQLite alone is not encrypted storage. This path needs its own authorization and migration logic and supplies no Defra policy or replication. If A meets Stage 0 budgets, prefer its single model. If only B qualifies locally, propose B as local authority and A as an optional, rebuildable projection of admitted documents with explicit incoming proposals. No dual authoritative writes, silent database fallback or claim of Stage 5 parity.
 
+### Paired catalog probe
+
+**Observed, not a selection.** [The experiment](../lab/catalogs.py) uses the actual Rust [v0.20.0 lean FFI release](https://github.com/sourcenetwork/defradb.rs/releases/tag/v0.20.0) at `27342659`, not Go Defra, the newer Rust pins above, or a simulation. This is a readily reproducible baseline, **not** a proposed version to ship. The direct-grant incompatibility above still applies. No Gents or Bay data, provider, application account or peer is involved.
+
+Run on Linux x86-64 with `uv`. Fetch the release explicitly, verify its published archive digest and extract into a disposable directory. The script checks the exact header and library digests before loading the native code. After first dependency installation add `--offline` to `uv run`. No package is vendored in Gentrix.
+
+```sh
+dir=$(mktemp -d)
+curl -fL https://github.com/sourcenetwork/defradb.rs/releases/download/v0.20.0/defra-ffi-lean_v0.20.0_linux_amd64.tar.gz -o "$dir/ffi.tgz" &&
+  echo "313ce4e0b69e95ccb9d18262065a8df056db7ab5d1001a859eb14cb6e08fd6b4  $dir/ffi.tgz" | sha256sum -c - &&
+  tar -xzf "$dir/ffi.tgz" -C "$dir" &&
+  uv run lab/catalogs.py "$dir"
+```
+
+The default scratch area is `/dev/shm` for a quick process-loss test. Use `--scratch /path/on/local/disk` for filesystem behavior. Each engine gets an independent temporary directory. SQLite uses WAL, FULL and `BEGIN IMMEDIATE`; Defra uses a [persistent store](https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/crates/ffi/src/node.rs#L76-L105) with [Regolith defaults](https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/crates/storage/src/backends/regolith/config.rs#L28-L39). One owner checks operation identity and revision, then commits the split ratio, new revision and receipt in one transaction.
+
+| Failure or action | Result on both stores |
+|---|---|
+| Two incompatible edits based on the same revision, in both serial orders | First accepted, second stale. Identical retry returned duplicate. Reuse with changed split or expected revision conflicted. This tests the owner contract, not competing database writers. |
+| Explicit rollback after changing layout and adding receipt | Neither change persisted. Prior committed layout and receipt remained. |
+| Kill the disposable writer after updating layout, then in a separate run after adding receipt, before commit | Reopen returned the prior pair in each case. The original operation could then commit once. |
+| Kill after commit returned but before acknowledging the edit | Reopen found both changes. Resubmission found the existing receipt; no second edit. |
+| Hold an open read transaction during a commit | The pinned read stayed on revision 0. A fresh read saw revision 1. This additional case ran on tmpfs. |
+| Reopen after 105 successive edits | Exact final split and revision, all 105 receipts matched, not just a count. |
+
+One exploratory run per filesystem on Linux 7.3.8-1-cachyos x86-64, Python 3.14.10, cffi 2.0.0, SQLite 3.54.1. Five warmups followed by 100 timed edits per store. Milliseconds from entering the serial operation through commit return. Excludes opening, schema creation, shutdown and final verification. The disk run preceded the separate pinned-reader fixture.
+
+| Scratch / interface | Median ms | p95 ms |
+|---|---:|---:|
+| Local Btrfs · SQLite Python API | 34.703 | 648.604 |
+| Local Btrfs · Defra GraphQL over C FFI | 33.460 | 1484.029 |
+| tmpfs · SQLite Python API | 0.020 | 0.030 |
+| tmpfs · Defra GraphQL over C FFI | 0.526 | 0.650 |
+
+**What to build differently:** drag and resize locally, commit a deliberate layout change, show its pending state and wait for a durable acknowledgement before calling it saved. Keep UI rendering, terminal IO and emergency stop independent of catalog latency. Never coalesce approvals, launch receipts or other non-repeatable actions into replaceable layout paints.
+
+**What this cannot decide:** SQL vs GraphQL/JSON/FFI overhead, unequal indexing and history costs, filesystem stalls, cache state and fixed run order confound rankings. A process kill does not simulate power loss or a failure inside commit. No simultaneous writers, migration, encryption, replication, full disk, PTY latency or external side effect was tested here. Before choosing, run the [remaining qualification matrix](../PLAN.md#measurements-to-collect-not-results) with the intended Rust interfaces, randomized order, matched durability and privacy settings, failure injection and the newer Defra pins. Report both failures and the cost of implementing missing policy and sync behavior. Neither store has passed the production gate.
+
 ## Bay · split the adapter at the actual boundaries
 
 [Execution design](https://github.com/sourcenetwork/bay/blob/33415288cbfaa8509706a306b2a5dbbddd064335/docs/design/execution-and-trials.md#L45-L66) wants one typed host surface. [W4/W7, R1/R3 and X3](https://github.com/sourcenetwork/bay/blob/33415288cbfaa8509706a306b2a5dbbddd064335/docs/planning/README.md#L43-L91) are delivery gates, not capabilities. Qualify a private kit on [unprivileged x86-64 Linux, Bubblewrap, user namespaces, seccomp, delegated cgroup v2 and local storage](https://github.com/sourcenetwork/bay/blob/33415288cbfaa8509706a306b2a5dbbddd064335/docs/reference/rust.md#L61-L65). [preflight_image](https://github.com/sourcenetwork/bay/blob/33415288cbfaa8509706a306b2a5dbbddd064335/crates/bay-sandbox/src/lib.rs#L61-L88) checks a command without the project or home; not proof the selected tools, provider and paths will launch. A different viewing platform can use a qualified host; never silently run locally.

@@ -1,6 +1,6 @@
 # Runtime contract · Gentrix
 
-Proposed engineering specification, not APIs claimed to exist upstream. [Architecture decisions and open gates](../research/architecture.md) · [Source research, exact pins and seams](../research/source.md) · [Portable profiles](profiles.md) · [Validation](../PLAN.md). Freeze the user-visible semantics before library choices. Rust, the terminal engine, desktop toolkit and catalog must earn their place in the same Linux slice.
+**Selected:** build Gentrix's own multiplexer runtime in Rust, starting with engineering prototypes. **Open:** the desktop toolkit, terminal library and catalog. The following is a proposed engineering specification, not APIs claimed to exist upstream. [Decision record](../PLAN.md#technical-planning-baseline) · [Architecture research](../research/architecture.md) · [Source integrations](../research/integrations.md) · [Portable profiles](profiles.md).
 
 ## Ownership before features
 
@@ -21,7 +21,7 @@ flowchart TD
 
 The arrow from keeper to client is a logical data stream over an admitted connection, not a public keeper socket. Keep data, control and bulk files separately flow-controlled. The node is not inside every shell write. A disconnected database must not block PTY draining, an emergency stop or locally authorized detachment; freeze new privileged operations and surface unsaved state. If first startup cannot open storage offer an explicitly temporary local shell, not silent replacement of a missing library.
 
-**Rust package direction:** `protocol` (types, capability negotiation, operation schemas) ← `terminal` (PTY and VT-independent state contract), `catalog` (Defra bindings, migrations and projection), `policy` (typed ACP queries), `adapters` (Git, Gents, Bay, provider clients) ← `node` (only composition root) ← presentation and operator commands. Keep reference parsers, golden protocol fixtures and UI rendering independent. Do not create a repository per module. Keep 60 Hz rendering and token streaming out of transactional storage.
+**Rust package direction:** `protocol` (types, capability negotiation, operation schemas) ← `terminal` (PTY and VT-independent state contract), `catalog` (transactions, migrations and projections), `policy` (typed policy queries), `adapters` (Git, Gents, Bay, provider clients) ← `node` (only composition root) ← presentation and operator commands. Keep reference parsers, golden protocol fixtures and UI rendering independent. Do not create a repository per module. Keep 60 Hz rendering and token streaming out of transactional storage.
 
 ## Identity and storage
 
@@ -38,7 +38,7 @@ The arrow from keeper to client is a logical data stream over an admitted connec
 | View state, selection, clipboard, history cursor, draft | Device/user, local encrypted if retained. | Private. Explicit follow mode references a remote cursor, never silently writes it. |
 | PTY bytes, emulator snapshots, raw agent events | Keeper/adapter; bounded local retention, encryption at rest where persisted, never searchable by default across peers. | Live stream to authorized clients; explicit redacted export only. Never store secrets or raw keystrokes in sync docs or telemetry. |
 
-K08 targets a private Defra **control catalog**, not a distributed lock. Compare its embedded, offline configuration against a local SQLite control before freezing that dependency. Qualify one authoritative write path, not a dual-write pair or automatic fallback. A different production store would require revisiting K08 and K09 explicitly. Content-addressed history means deletion and retention need an explicit lifecycle; default to not recording sensitive content. Separate documents when writers differ. User/Node/Agent DIDs are different from transport peer IDs, provider identities and OS users. Test local ACP in personal mode and a qualified shared policy domain when needed. One policy owner per resource; approval of an action cannot grant a capability the owner lacks. A policy change closes revoked streams and invalidates pending commands. Define a short maximum offline authorization lifetime for shared control; never silently broaden it. A disconnected viewer may retain what they have already seen.
+K08 targets a private **control catalog**, not a distributed lock. Compare embedded DefraDB.rs and SQLite under the same offline contract. Qualify one authoritative write path, not a dual-write pair or automatic fallback. Evaluate the cost of K09 separately, including policy, replication and the lifecycle of content-addressed history. Default to not recording sensitive content. Separate documents when writers differ. User/Node/Agent DIDs are different from transport peer IDs, provider identities and OS users. Test local ACP in personal mode and a qualified shared policy domain when needed. One policy owner per resource; approval of an action cannot grant a capability the owner lacks. A policy change closes revoked streams and invalidates pending commands. Define a short maximum offline authorization lifetime for shared control; never silently broaden it. A disconnected viewer may retain what they have already seen.
 
 ### Focus control
 

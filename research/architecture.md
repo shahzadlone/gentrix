@@ -4,9 +4,11 @@
 
 **Build the first proof around an unfinished command.** Type half a command in a real Linux terminal. Open the same work in the TUI, leave a slow reader attached, park the tab, close the desktop, replace the control service and recover. The original shell and cursor must still be there. Neither the closing window nor the new client may submit that line. A different experiment kills the terminal owner: now the answer must be **interrupted or unknown**, not a convincing imitation of a running session.
 
-That distinction determines more of the architecture than the choice of UI toolkit. Treat the accepted interface as the target, not a requirement to reuse the browser study's code. This is a recommendation for **what to prove before implementation expands**. The only new runtime results here are the three [small Linux probes](platforms.md#what-was-measured). No Gentrix daemon, renderer, interoperability or performance result is implied.
+That distinction determines more of the architecture than the choice of UI toolkit. Treat the accepted interface as the target, not a requirement to reuse the browser study's code. This is a recommendation for **what to prove before implementation expands**. See the [small Linux probes](platforms.md#what-was-measured) and [paired store experiment](integrations.md#paired-catalog-probe) for results so far. No Gentrix daemon, renderer, interoperability or performance result is implied.
 
 ## Decisions and their cost of reversal
+
+The [decision record](../PLAN.md#technical-planning-baseline) takes precedence over earlier recommendations. Rust and Gentrix ownership are settled; the process split, VT library and wire format are testable hypotheses. Compare both stores before choosing one. The desktop shortlist is a discussion aid, not a selection or an exclusion of other candidates.
 
 | Decide now | First implementation to compare | What could change the choice |
 |---|---|---|
@@ -56,6 +58,18 @@ flowchart LR
 
 **Why not just wrap tmux?** Support attaching to existing tools where their public contracts suffice. Do not make them a mandatory nested parser, authorization model and lifecycle manager for every pane. A browser, a review request, an externally hosted agent and a Bay guest are not interchangeable tmux panes. Likewise a worktree is not a sandbox, an agent event log is not a terminal and a replicated document is not a job supervisor.
 
+### Component reuse policy
+
+For each prototype record the upstream pin, public boundary, behavior to preserve, counterexample and fallback. Prefer a supported library for a self-contained job, an adapter for independently owned work, and an independently specified regression fixture for a useful implementation idea. Do not copy private stores or promote an internal module to a stable public dependency by accident.
+
+| Upstream | What to try | Failure to rule out |
+|---|---|---|
+| [Ghostty VT](terminal-engines.md) | Use the public VT library for parsing, encoding input and reporting screen state. Keep the renderer and attachment protocol replaceable. | Replay a partial sequence and a resize during history restore; detect diverging cells, stalled input and duplicate replies. |
+| [tmux](multiplexers.md) | Preserve link-before-unlink moves and independent exit/drain observations. Support nested sessions as real workloads, not an invisible extra owner. | Move the last tab while a child exits and a replacement starts. The old exit must not complete the replacement's wait. |
+| [Zellij](multiplexers.md) | Separate watcher, mirror, live attach and layout resurrection. Keep serialized layout distinct from permission to launch. | A narrow observer cannot resize a writer; restoring the layout cannot run a command. |
+| [WezTerm and shpool](multiplexers.md) | Compare deferred history and an exclusive lightweight attach against the keeper projection. | Reject stale line fetches after reflow. A stalled reader must not be able to block the producer or another viewer. |
+| [Gents](integrations.md) | Learn from the client host, staged store migration, delivery receipts and typed session targets. Use the actual installed helper for Gents operations only after capability discovery and consent. | Restart after a retained send, reconnect with different capabilities and observe a decision taken elsewhere. Do not duplicate a turn, revive a stale approval, or modify Gents' home as part of ordinary shell startup. |
+
 ### Five races the design must settle
 
 1. **Join while output arrives.** Pin the viewport and next record together. A byte offset alone cannot order a resize with no output. Distinguish read, parsed and published progress. An observer applies a change only to the advertised base; on overflow renew the viewport, not the command. Keep independent event and capture gaps visible. [Terminal contract](../design/architecture.md#terminal-transport-join-a-committed-viewport).
@@ -90,7 +104,7 @@ The keeper is authoritative for live terminal ownership. The provider is authori
 
 | Candidate | Why compare it | Acceptance boundary |
 |---|---|---|
-| Embedded DefraDB.rs, private node | K08's selected direction. Document identity, history and optional policy-aware replication fit shared definitions better than building a sync engine immediately. [Pinned analysis](integrations.md) and [Source assumptions](source.md). | Demonstrate isolated no-peer startup, single-owner conditional decisions, bounded history, recovery, upgrades and redistribution. No cross-writing the Gents home, indexing terminal bytes or use of merge order as a lease. |
+| Embedded DefraDB.rs, private node | K08 candidate. Document identity, history and optional policy-aware replication fit shared definitions better than building a sync engine immediately. [Pinned analysis](integrations.md) and [Source assumptions](source.md). | Demonstrate isolated no-peer startup, single-owner conditional decisions, bounded history, recovery, upgrades and redistribution. No cross-writing the Gents home, indexing terminal bytes or use of merge order as a lease. |
 | Local SQLite WAL | Simple control for durable transactions, conditional updates and disposable projections. [Isolation](https://www.sqlite.org/isolation.html) explains the stale-reader probe. | One write path, short transactions, explicit durability, bounded busy handling and reader lifetime. [WAL](https://www.sqlite.org/wal.html) requires local storage and checkpoints; pin a version with upstream WAL fixes. Never copy only the main file while live; validate a [consistent backup](https://www.sqlite.org/backup.html). Does not implement K09 by itself. |
 | Files and append-only records | Appropriate for an exported profile, bounded traces or a complete checkpoint generation. A simple file is tempting for the whole catalog. | Publication, compaction, indexes, conflicting writers and migrations then become our database implementation. For Linux generation publication verify contents, sync files, [rename](https://man7.org/linux/man-pages/man2/rename.2.html) on the same filesystem and [sync the parent directory](https://man7.org/linux/man-pages/man2/fsync.2.html). Test each platform independently. |
 | Hosted/shared SQL or mandatory replicated service | Could simplify a team control service later. | Reject on the basic path: account, partition and operational dependencies conflict with a first-run offline shell. A network filesystem does not turn a private store into a safe fleet catalog. |

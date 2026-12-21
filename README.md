@@ -102,7 +102,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction decisions](design/decisions.md)** — selected defaults, small behaviors to preserve, open questions and regression walkthroughs. [Studio](design/decisions-studio.md) · [Sessions and machines](design/decisions-sessions.md).
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 87 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
-- **[Architecture research](research/architecture.md)** — which choices to make now, what could overturn them and the first Linux experiment. [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
+- **[Technical decisions](PLAN.md#technical-planning-baseline)** — a Rust runtime owned by Gentrix, engineering prototypes first. Desktop and storage remain open. [Architecture research](research/architecture.md) · [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
 - **[Implementation plan](PLAN.md)** — eight stages, 77 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 
@@ -156,5 +156,7 @@ python3 lab/continuity.py
 Six checks cover actual Linux PTY descriptor lifetime, Git worktree file/registry behavior, loopback port collision and profile comparison/validation. The finite model covers 12 competing decision orderings and 1,024 snapshot cut/chunk split pairs. The ID-only model accepted conflicting or stale effects in all 12 cases; the serialized revision check admitted none of those invalid outcomes. The replay model preserved the original bytes and refused a gap. These are bounded design results, not measurements of a production terminal, real peer consensus or two physical machines. See [experiment limits](PLAN.md#experiments-supplied-in-this-project).
 
 Three [continuity probes](research/platforms.md#what-was-measured) exercise pending terminal input, a stalled viewer during output and a stale SQLite decision. They test OS and database behavior, not an implemented Gentrix host.
+
+The [paired catalog experiment](research/integrations.md#paired-catalog-probe) runs the same edits, conflicts and forced restarts against SQLite and a released DefraDB.rs library. Includes artifact verification, first measurements and remaining decision gates.
 
 </details>

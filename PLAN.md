@@ -8,6 +8,15 @@
 
 ## Technical planning baseline
 
+**Decisions before Stage 0** · [Rationale and alternatives](research/architecture.md)
+
+| Area | Status | Consequence |
+|---|---|---|
+| Runtime | **Selected: Rust, Gentrix-owned multiplexer** | Gentrix owns addressing, session lifecycle, placement, control and recovery semantics. Reuse proven components under those contracts; no other multiplexer is a required runtime. |
+| Database | **Selected: comparative experiments, not a winner** | Exercise real DefraDB.rs and SQLite on the same operations, failures and host. K08 requires one private catalog, not a specific engine. Require a review of the evidence and K09 consequences before adopting either. |
+| Development | **Selected: engineering prototypes first** | Build falsifiable experiments with real processes and stores before committing to the production stack. Preserve fixtures and failure transcripts. Promote code only after the corresponding correctness, performance, portability and distribution checks. |
+| Desktop technology | **Open for a separate decision** | No preference assumed for native Rust, Electron or a system webview. Rust is the host decision, not the desktop decision. Keep the approved interactions and the headless boundary fixed during comparison. |
+
 Keep the [approved interaction baseline](design/decisions.md). Linux first; design the platform boundaries now. Desktop, TUI and CLI use one host runtime and one operation contract. With the network off and no providers, Gents, Bay, Git or project metadata installed, the ordinary shell, local layouts and recovery must still work. Gents and Bay are first-class integrations, not dependencies of shell startup. Correct terminal behavior, responsiveness and session continuity outrank presentation effects. Open the [architecture research and decision gates](research/architecture.md) before selecting a toolkit, transport, catalog or terminal library. The existing [runtime contract](design/architecture.md) is a proposal, not a mandate to ship any specific dependency.
 
 ## The first experience to build
@@ -60,6 +69,7 @@ Milestones are dependency and evidence gates, not calendar estimates. Every capa
 | Host mechanics | `python3 lab/probes.py HostProbes` | Real Linux PTY child survives closing a duplicate view descriptor while master retained; two Git worktrees keep separate files but share registry; loopback collision leaves the first socket intact. No transport, terminal emulator, Bay, production supervisor or tunnel is exercised. Uses a temporary Git repository with orphan worktrees, not the working project. |
 | Ordering model | `python3 lab/interleavings.py` | Enumerates two competing decisions, one replay and replacement. Compares ID-only deduplication with serial revision check. Checks every snapshot cut and chunk split of a small UTF-8/VT byte stream with repeated chunks and an explicit gap. Not proof of a distributed lock, emulator semantics or network correctness. |
 | Linux continuity | `python3 lab/continuity.py` | Canonical input on newline + EOF, stalled viewer loss during PTY output, resize after reattach and two local SQLite WAL snapshots racing a decision. [Observed results and limits](research/platforms.md#what-was-measured). Not a Rust wrapper, parser, remote keeper, Defra or power-loss test. |
+| Paired local catalogs | `uv run lab/catalogs.py /path/to/defra-ffi-lean` | [Artifact, procedure and first results](research/integrations.md#paired-catalog-probe). Run the identical serialized layout and receipt workload against SQLite and a released Rust Defra library. Includes a pinned reader, rollback, conflicting operations, forced process loss and recovery. Not the production Rust adapter or storage selection. |
 | Interaction study | Open [studio.html](design/studio.html) in a browser, no build. | Inspect two waiting tasks, allow/decline/undo a study choice, review a Draft, search, regroup, switch layout, inspect collision and read stale output. Synthetic scenarios only. No command, network request, provider action, Git change or authorization is sent. |
 | Plan coverage | `python3 lab/build_map.py --check` | Check per-record decisions, stage order, dependency cycles, valid scenario references and the generated offline data. Does not verify the proposed product. |
 
