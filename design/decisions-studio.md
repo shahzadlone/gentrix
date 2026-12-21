@@ -160,7 +160,7 @@
 
 ## ST09 · Browser lab, evidence and temporary control
 
-[Browser lab](browser.html) · [Mobile inspection walkthrough](handbook.html#browsers) · [Browser FAQ](studio.html#/help/D06) · Features D06–D07, K11 · Scenarios W03, A04–A05, R06
+[Browser lab](browser.html) · [Mobile inspection walkthrough](handbook.html#browsers) · [Browser FAQ](studio.html#/help/D06) · Features D06–D07, K11 · Scenarios W03, W14, A04–A05, R06
 
 **Study:** Ridgeline is a local illustration with real in-page controls, not an embedded general-purpose browser. No arbitrary URL visits, cookies from your normal browser, sign-in sharing, actual agent or OS control.
 
@@ -171,7 +171,9 @@
 5. **Attach to Work** remeasures and adds dated evidence to this task: host, branch, profile, address, selector, text, dimensions, typography, color, overflow/tap checks, override and optional feedback (240 characters). The receipt offers View Work or Undo attachment. It is a local measurement, not a screenshot, file upload, model message or proof tied to an immutable commit.
 6. **Agent control** selects Gents or OMP and exactly one visible plan: Next → open guide → read, or compare all three distances → return to shortest → open guide. Read the scope, cancel or **Allow once**. A local sequence uses the sample's own controls, highlights steps and changes this profile's history. Use Temporary first if the remembered page should not move. Ordinary page control is restricted during the sequence. **Take back** or Esc interrupts or acknowledges completion; **Review** shows the steps and result/revocation. A finished message still offers Take back. Loss of visibility stops active stepping; removing the page cancels its timers. No grant transfers to another tab.
 
-**Product:** keep remembered and disposable profiles distinct. Require bounded visible control, clear revocation and reviewable destination/revision for evidence. Real browser isolation, screenshots and device control require separate qualification; a simulated click sequence grants none of those capabilities.
+**Product decision · B, integrated browser.** Multiple live pages, named profiles with persistent sign-ins where supported, disposable browsing, downloads, developer tools and explicitly authorized automation of the page in view. Always show who has control, allow immediate revocation and review the destination/revision before sharing evidence. A changed profile opens a different context; never relabel an existing signed-in page. A parked page is not a renewed grant. Real isolation, screenshots and device control need separate qualification; a simulated click sequence grants none of those capabilities.
+
+**Future C, daily browser:** leave room for bookmarks, searchable history, password-manager integration, extensions and OS default-browser handling. Do not expose a user's personal browser profile, require an extension store or promise Chrome compatibility to deliver B. See [desktop research](../research/desktop.md).
 
 **Check:** visit `/mist#guide` in the first browser, open a second, change width there, attach a measurement and undo it. Try the shortest-trail mission in Temporary; take back mid-run, then finish one and inspect the log. Return to Ridgeline and verify its page and units. Clear the profile and ensure independent Work notes survive.
 
