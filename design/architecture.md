@@ -1,6 +1,6 @@
 # Runtime contract · Gentrix
 
-Proposed engineering specification, not APIs claimed to exist upstream. [Source research, exact pins and seams](../research/source.md) · [Portable profiles](profiles.md) · [Validation](../PLAN.md).
+Proposed engineering specification, not APIs claimed to exist upstream. [Architecture decisions and open gates](../research/architecture.md) · [Source research, exact pins and seams](../research/source.md) · [Portable profiles](profiles.md) · [Validation](../PLAN.md). Freeze the user-visible semantics before library choices. Rust, the terminal engine, desktop toolkit and catalog must earn their place in the same Linux slice.
 
 ## Ownership before features
 
@@ -10,10 +10,10 @@ One local Rust node per user/host, independent of windows. Start on demand over 
 flowchart TD
   A[Desktop · TUI · Web · Phone · CLI] -->|intent + revision| B[Node: versioned operations]
   G[Gents pack or custom tool] -->|scoped intent| B
-  B --> C[DefraDB.rs: documents and receipts]
+  B --> C[Private catalog: documents and receipts]
   C -->|selected documents| D[Authorized peers via PINC]
   B --> E[PTY keeper and terminal state]
-  E -->|snapshot + ordered stream| A
+  E -->|viewport and ordered damage| A
   B --> F[Git · Bay · Gents adapters]
   B --> H[Bounded capability packs]
   H -->|proposal only| B
@@ -38,7 +38,7 @@ The arrow from keeper to client is a logical data stream over an admitted connec
 | View state, selection, clipboard, history cursor, draft | Device/user, local encrypted if retained. | Private. Explicit follow mode references a remote cursor, never silently writes it. |
 | PTY bytes, emulator snapshots, raw agent events | Keeper/adapter; bounded local retention, encryption at rest where persisted, never searchable by default across peers. | Live stream to authorized clients; explicit redacted export only. Never store secrets or raw keystrokes in sync docs or telemetry. |
 
-Defra is the durable **control catalog**, not a distributed lock. Its content-addressed history means deletion and retention need an explicit lifecycle; default to not recording sensitive content. Separate documents when writers differ. User/Node/Agent DIDs are different from transport peer IDs, provider identities and OS users. Use local ACP in personal mode, a qualified shared policy domain when needed. One policy owner per resource; approval of an action cannot grant a capability the owner lacks. A policy change closes revoked streams and invalidates pending commands. Define a short maximum offline authorization lifetime for shared control; never silently broaden it. A disconnected viewer may retain what they have already seen.
+K08 targets a private Defra **control catalog**, not a distributed lock. Compare its embedded, offline configuration against a local SQLite control before freezing that dependency. Qualify one authoritative write path, not a dual-write pair or automatic fallback. A different production store would require revisiting K08 and K09 explicitly. Content-addressed history means deletion and retention need an explicit lifecycle; default to not recording sensitive content. Separate documents when writers differ. User/Node/Agent DIDs are different from transport peer IDs, provider identities and OS users. Test local ACP in personal mode and a qualified shared policy domain when needed. One policy owner per resource; approval of an action cannot grant a capability the owner lacks. A policy change closes revoked streams and invalidates pending commands. Define a short maximum offline authorization lifetime for shared control; never silently broaden it. A disconnected viewer may retain what they have already seen.
 
 ### Focus control
 
@@ -76,14 +76,16 @@ On layout changes and bounded dirty-output intervals, stage a versioned local ch
 
 After a host reboot, fence the old local incarnations. Rebuild views without executing them, revalidate directories, policy, adapter and account, and reconcile pending receipts against their issuers. A surviving remote keeper needs fresh proof. A resumed provider or approved restart gets a new attempt and stream boundary; never replay pending input, decisions or launches from the snapshot. The checkpoint is neither a filesystem backup nor a process memory image.
 
-## Terminal transport: join exactly once at a byte boundary
+## Terminal transport: join a committed viewport
 
-1. Negotiate protocol major/minor, supported VT state formats, feature flags, role, pane epoch and dimensions. A new viewer asks for an immutable snapshot of emulator state at offset `B` and registers for bytes **after** `B` atomically. Include parser continuation state, character sets, scroll regions, alternate screen, wrap flags, modes, hyperlinks, cursor, palette and graphics references. An arbitrary suffix of escape sequences is not a snapshot.
-2. Send the visible screen and ready marker first; older scrollback is an independently pageable stream anchored at stable IDs. Retain a bounded ordered journal of byte and resize records. The receiver applies contiguous records once, drops known duplicates, and asks for a fresh snapshot on unknown gaps, version change, checksum disagreement or evicted history. Preserve partial UTF-8 and incomplete escape sequences across every split. No duplicated bells, terminal replies, notifications, clipboard writes or file opens on replay. Only the authoritative side answers terminal queries.
-3. Native clients render per pane. Prefer a **libghostty VT feasibility spike**, not a commitment that Rex's private snapshot format or parking code is public. Compare available APIs, license, bindings, graphics, Unicode widths, CPU, invalid streams and snapshot fidelity. If lossless export is unavailable, use a server-emulated grid delta protocol with explicit modes, styles, damage rectangles and history cursors; clients must not pretend a screen dump is raw VT. TUI fallback composites a bounded grid over the user's existing terminal. Test nested mux and unsupported capabilities with visible degradation.
-4. Size belongs to the current input controller. Each observer has its own selection, scroll, search, find marks, folds, zoom and viewport. Coalesce resize with sequence numbers, preserve ordering against output. Explicit takeover advances an input generation and invalidates old input immediately. Keep a viewer read-only until receipt. Simultaneous writers require an intentionally shared session with visible attribution and serialized input; off by default.
-5. Never let a disconnected client stall the PTY. Per-client queue budget and lag limit; move slow clients to resnapshot, coalesce inactive panes, page images lazily and keep foreground input ahead of history/file loads. An unobserved process still drains. A `wait` watches an exit record retained beyond UI closure; return code, signal, truncation and capture cursor, not a guessed prompt.
-6. Test parking separately from detachment. Compress cold history and park **emulator state**, not the child. Wake on output/query/attach/resize without losing data or double reads. Compare a readiness loop versus dedicated hot readers before migrating descriptors. Quota, disk-full, key loss or unsupported snapshot version must disable parking safely, not lose the active process or spill plaintext. Do not promise another product's memory results.
+The first path is a keeper-owned VT and a versioned grid, not reconstructed escape sequences. See [mux evidence](../research/multiplexers.md), [engine feasibility](../research/terminal-engines.md) and [PTY lifecycle experiments](../research/platforms.md). A later raw mirror is an optimization with a higher proof burden.
+
+1. Negotiate protocol, grid features and limits, reader rights, terminal incarnation and size. The keeper orders output chunks and applied geometry changes. Track **read through**, **parsed through** and **published through** separately. A snapshot identifies the published prefix by incarnation, record sequence, parsed byte position at that prefix, geometry revision and frame ID. Two resizes can have the same byte position. A synchronized update can withhold paint while the parser still owes a query response.
+2. Subscribe and pin the same cut before returning the first viewport. Include row IDs, cell runs, wide-cell continuations, styles, cursor, visible buffer, wrap state, palette and bounded link/image references. Deliver history by range and revision; reject a stale page after reflow. Each damage batch identifies its base and result. Ignore duplicates; on a missing base request a fresh viewport. A successful repaint never heals a capture gap. No client-side parsing of a raw suffix after a screen dump.
+3. Answer terminal queries at the keeper once. Keep a single serialized input writer **for the terminal lifetime**, not per view or current editor. A writer object's destructor can send bytes. Ordinary detach, parking, Focus and renderer loss must not submit a draft or generate EOF. Keep paste, key, literal input, protocol reply and peer mail distinct. Encode input using the agreed terminal modes; fence stale generations and mouse coordinates. Do not re-emit clipboard, notification, bell, link or file effects on replay.
+4. Initially give home both input and size control. **Fence the grants independently**: Edit here alone does not resize. Without a size owner keep the last committed dimensions. Optional smallest-viewer sizing requires explicit participants. Pan, selection, zoom, scrollback and find are private. Revalidate layout revision and occupant before applying resize; distinguish requested, applied and observed redraw. One writer by default; approval authority never follows keyboard focus.
+5. Never wait for a viewer in the PTY read loop. Bound bytes, age, work per terminal and outstanding history pages. Coalesce presentation, not parser input. Reserve capacity for writer fencing, stop and disconnect. A `wait` reports an attempt's observed exit independent of EOF, descendant occupancy, output drain and retained tabs. A failed or partial write needs its own receipt; never buffer typing across reconnection.
+6. User parking holds a **tab**; evicting cold renderer state is independent. Continue parsing hidden output. Retire history and decoded images before considering parser eviction. Require a proven continuation snapshot (both screens, partial UTF-8/VT, modes, tabs, margins, pending wraps, character sets, synchronized updates and graphics state) and detached reply progress before allowing engine hibernation or live raw replay. Otherwise keep the authoritative parser alive, bound retention and expose measured limits. Never spill plaintext to meet a memory target.
 
 ## One operation contract
 

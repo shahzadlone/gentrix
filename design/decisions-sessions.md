@@ -216,7 +216,7 @@ Compare [Herdr](../research/herdr-audit.md), [T3](../research/t3-audit.md), [Orc
 
 For a live attachment, negotiate role, dimensions, protocol, epoch and terminal state format. Join a consistent screen at a byte boundary and apply only subsequent ordered output and resize records. Show the usable screen first; page old history separately. Preserve partial characters, parser state, modes and alternate screen. Duplicates must not replay bells, clipboard changes, notifications, terminal replies or opens. On incompatible state, checksum failure or a gap, request a fresh snapshot and disclose missing history. A slow reader must not freeze the running command. Parking an idle emulator is not stopping the child.
 
-Restore only confirmed control. Old-generation input is invalid after takeover. Do not resend an uncertain paste tail. Keep selections, scroll and viewport private across observers. Recheck the listener and audience before restoring a route. A process wait uses retained exit evidence even after its view closed. [Terminal transport](architecture.md#terminal-transport-join-exactly-once-at-a-byte-boundary).
+Restore only confirmed control. Old-generation input is invalid after takeover. Do not resend an uncertain paste tail. Keep selections, scroll and viewport private across observers. Recheck the listener and audience before restoring a route. A process wait uses retained exit evidence even after its view closed. [Terminal transport](architecture.md#terminal-transport-join-a-committed-viewport).
 
 ### S09b · Morning after a reboot
 

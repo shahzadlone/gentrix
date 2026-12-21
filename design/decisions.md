@@ -2,6 +2,8 @@
 
 Use this register before changing a surface or building its runtime counterpart. A feature name like “tabs” is not a complete requirement. The defaults, exceptions, return paths and information that must survive each action are part of the design.
 
+**Baseline for technical planning:** the [integrated workspace at 28bb984](https://github.com/shahzadlone/gentrix/tree/28bb984821e137d5d46fc036f65e0cdd5cbdfb0d/design) and the selected behaviors here take precedence over earlier alternatives. In particular: first app launch offers Quiet start or a Next-only demonstration; **creating another space** asks for name and machine and normally opens an empty launcher. New tab starts with tools; Split starts with the four layout previews. Preserve the result, not the HTML implementation. Revisit a decision when a host constraint, accessibility test or user trial supplies a reason. Mobile input, live delegation limits, transfer recovery, presentation, app embedding and the final guided tour need real platform evidence, not another preference vote.
+
 | Scope | Reference | Where to try it |
 | --- | --- | --- |
 | Navigation, defaults, live maps, agent lineage, Projects, Gather, Focus, moving and resizing | This page | [Workspace](spaces.html) · [Settings](spaces.html#settings) · [Walkthroughs](handbook.html#spaces) |

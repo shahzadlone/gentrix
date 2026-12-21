@@ -102,8 +102,8 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction decisions](design/decisions.md)** — selected defaults, small behaviors to preserve, open questions and regression walkthroughs. [Studio](design/decisions-studio.md) · [Sessions and machines](design/decisions-sessions.md).
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 87 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
-- **[Architecture](design/architecture.md)** — who owns the terminal, how control moves between devices and what recovery can honestly promise after a reboot.
-- **[Implementation plan](PLAN.md)** — eight stages, 70 acceptance scenarios and proposed performance gates.
+- **[Architecture research](research/architecture.md)** — which choices to make now, what could overturn them and the first Linux experiment. [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
+- **[Implementation plan](PLAN.md)** — eight stages, 77 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 
 ## Weave
@@ -134,6 +134,8 @@ The [interactive feature map](http://localhost:8080/design/feature-map.html) con
 
 **Source deep dives:** [Herdr](research/herdr-audit.md) · [Orca](research/orca-audit.md) · [T3 Code](research/t3-audit.md) · [Rex](research/rex-audit.md). These follow existing records down to file trees, Git review, peer delivery and agent-controlled layouts. The [agent and recovery cases](PLAN.md#agents-and-human-attention) distinguish message receipts from work completion, stopping a wait from stopping an agent, and reachable reviewers from the full requested roster. Rex evidence is limited to published contracts and public adapter source. The desktop exercises use in-memory examples, not a real repository or agent transport.
 
+**Engineering studies** (separate from the feature counts): [Herdr, Orca, T3 and Rex](research/workbenches.md) · [tmux, Zellij, WezTerm and shpool](research/multiplexers.md) · [Ghostty VT and alternatives](research/terminal-engines.md) · [Gents, DefraDB and Bay](research/integrations.md). Source inspection and small host experiments are not product benchmarks.
+
 **Method and limits.** The 53 distinct reviewed videos were examined through time-distributed decoded frames and available captions/transcripts, chapters and selected detail frames. Not 53 uninterrupted audiovisual watches. OV08, OV10 and HV15 lacked usable captions. RV14 is a separate inaccessible livestream, not counted. [Rex RV01–RV06](research/rex.md#video-evidence) are six Mitchell Hashimoto uploads, including the earlier Superlogical name; RV07 is an interview featuring him, not a seventh upload by him. Each dossier has video IDs, evidence levels, links and observations. Public docs, changelogs, releases, published protocols and available code anchor the claims. No commercial product was installed or independently benchmarked here. Source revisions can be ahead of releases; comparisons can lag current features. This is a broad, dated inventory, not proof that every undocumented option or future behavior has been discovered.
 
 </details>
@@ -148,8 +150,11 @@ The [example profile](examples/gentrix.toml) shows portable navigation, appearan
 ```sh
 python3 lab/probes.py
 python3 lab/interleavings.py
+python3 lab/continuity.py
 ```
 
 Six checks cover actual Linux PTY descriptor lifetime, Git worktree file/registry behavior, loopback port collision and profile comparison/validation. The finite model covers 12 competing decision orderings and 1,024 snapshot cut/chunk split pairs. The ID-only model accepted conflicting or stale effects in all 12 cases; the serialized revision check admitted none of those invalid outcomes. The replay model preserved the original bytes and refused a gap. These are bounded design results, not measurements of a production terminal, real peer consensus or two physical machines. See [experiment limits](PLAN.md#experiments-supplied-in-this-project).
+
+Three [continuity probes](research/platforms.md#what-was-measured) exercise pending terminal input, a stalled viewer during output and a stale SQLite decision. They test OS and database behavior, not an implemented Gentrix host.
 
 </details>
