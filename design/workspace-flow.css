@@ -44,12 +44,32 @@
 #modal:has(#launchTools, .flowChooser) { width:min(600px,95vw); color:var(--ink); }
 #launchTools > p { color:var(--sub); margin:12px 0; font:13px var(--mono); }
 #launchTools .runtimeRow button { white-space:nowrap; }
+.splitChoices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; margin:14px 0; }
+#launchTools [data-side] { border:1px solid var(--line); border-radius:12px; background:var(--raised); padding:13px; gap:10px; }
+.splitChoices button { flex-direction:column; font-weight:550; }
+#launchTools [data-side]:is(:hover,:focus-visible) { background:var(--wash); border-color:var(--accent); color:var(--accent); }
+#launchTools .splitDestination { width:100%; color:var(--accent); font-size:13px; margin:10px 0 14px; }
+.splitDestination > span:not(.map) { flex:1; text-align:left; overflow-wrap:anywhere; color:var(--ink); }
+.splitDestination small { margin-top:4px; }
+#launchTools [data-side] .map { width:100%; height:auto; aspect-ratio:1.5; color:var(--edge); }
+#launchTools .splitDestination .map { width:64px; }
+#launchTools [data-side] .map i { transform:none; border:2px solid var(--raised); background:var(--line); border-radius:5px; opacity:1; }
+#launchTools [data-side] .map .target { background:color-mix(in srgb,var(--sub) 45%,var(--raised)); }
+#launchTools .splitLegend { display:flex; align-items:center; gap:7px; overflow-wrap:anywhere; }
+.splitLegend::before, [data-side] .map .target::after { content:''; background:var(--accent); border-radius:3px; }
+.splitLegend::before { width:10px; height:10px; flex:none; }
+[data-side] .map .target::after { position:absolute; inset:0; box-shadow:0 0 0 1px var(--raised); }
+[data-side=left] .map .target::after { right:50%; }
+[data-side=right] .map .target::after { left:50%; }
+[data-side=top] .map .target::after { bottom:50%; }
+[data-side=bottom] .map .target::after { top:50%; }
 #launchTools .launchChoices { grid-template-columns:repeat(3,minmax(0,1fr)); }
 #launchTools .launchChoices:has([data-group]) { grid-template-columns:3fr 2fr; }
 #launchTools .launchChoices button { min-width:0; padding:11px; text-align:left; }
 #launchTools [data-runtime-id] { overflow-wrap:anywhere; text-align:left; }
 @media(max-width:560px) {
-  #launchTools .launchChoices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #launchTools .launchChoices, .splitChoices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #launchTools .splitChoices .map { max-width:112px; }
   #launchTools .launchChoices button { font-size:13px; padding:8px; }
   #modal:has(#launchTools, .flowChooser) { padding-inline:12px; }
 }

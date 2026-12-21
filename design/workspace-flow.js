@@ -115,8 +115,26 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
     create('Shell',side,{runtime:null});
   }
   function launch(side = 'tab', terminal = false, showBay = false) {
-    const positions = {tab:'New tab',left:'Left',right:'Right',top:'Above',bottom:'Below'};
+    const positions = {left:'Left',right:'Right',top:'Above',bottom:'Below'};
     const pane = current(), {space,checkout} = pane.tab;
+    const newTab = side === 'tab';
+    const layout = newTab ? '' : map(pane);
+    function chooseSide() {
+      dialog('Split pane', `<div id="launchTools">
+        <p>${space.host.name} / ${space.name} / ${esc(pane.tab.name)}</p>
+        <strong>Where should the new pane go?</strong>
+        <div class="splitChoices" role="group" aria-label="Split ${esc(pane.name)}">
+          ${Object.entries(positions).map(([key,label])=>`<button data-side="${key}">${layout}${label}</button>`).join('')}
+        </div>
+        <small class="splitLegend">New pane · Splitting ${esc(pane.name)} only</small>
+      </div>`, 'launcher');
+      $('launchTools').onclick = e => {
+        const choice = e.target.closest('[data-side]');
+        if (!choice) return;
+        side = choice.dataset.side;
+        paint();
+      };
+    }
     const profile = firstPane.saved().environment;
     // Undefined follows the profile; null explicitly selects Host. A Bay is bound to its checkout.
     const pinned = space.defaultRuntime;
@@ -143,7 +161,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
         ${policy === 'space' ? '<small>Opening a shell or agent saves this choice for future tabs and splits.</small>' : ''}`;
     }
     function paint() {
-      const binding = side === 'tab' ? space : checkout;
+      const binding = newTab ? space : checkout;
       const bays = terminal && useBay ? deskTabs.environments(binding) : [];
       const needsName = creating || !bays.length;
       if (bays.length && !bays.includes(selected)) {
@@ -151,12 +169,13 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       }
       const canPin = binding === space;
       const matchesSpace = useBay ? !needsName && selected === pinned : pinned === null;
-      const placement = pane.tab.empty ? 'First tab' : side === 'tab' ? 'New tab' : 'Split pane';
-      const target = side === 'tab' ? 'Separate tab' : `${positions[side]} of ${esc(pane.name)} · ${esc(pane.tab.name)} tab`;
+      const placement = pane.tab.empty ? 'First tab' : newTab ? 'New tab' : 'Open in new pane';
       const disabled = !space.host.online;
       dialog(terminal ? `${placement} · Terminal` : placement, `<div id="launchTools">
-        ${pane.tab.empty || pane.web ? '' : `<div class="navSwitch" role="group" aria-label="Placement">${Object.entries(positions).map(([key,name]) => `<button data-side="${key}" aria-pressed="${side === key}">${name}</button>`).join('')}</div>`}
-        <p>${space.host.name} / ${space.name}${pane.tab.empty ? '' : ` · ${target}`}</p>
+        ${newTab ? `<p>${space.host.name} / ${space.name}</p>` :
+          `<button class="splitDestination" data-side="${side}" title="Change split direction">${layout}
+            <span>${positions[side]}${side==='left' || side==='right' ? ' of' : ''} ${esc(pane.name)}<small>${space.host.name} / ${space.name} / ${esc(pane.tab.name)}</small></span>
+            Change ${icon('right')}</button>`}
         ${terminal ? `<div class="runtimeRow"><button data-group="root">← All tools</button>
           <div class="navSwitch" role="group" aria-label="Run in"><button data-runtime="host" aria-pressed="${!useBay}">${icon('Terminal')}Host</button>
           <button data-runtime="bay" aria-pressed="${useBay}">${icon('cube')}Bay</button></div></div>
@@ -172,16 +191,14 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
           `<div class="launchChoices">
           <button data-group="terminal">${icon('Terminal')}<span>Terminal<small>Shell or agent · Host or Bay</small></span>${icon('right')}</button>
           <button data-kind="Browser" ${disabled ? 'disabled' : ''}>${icon('Preview')}Browser</button></div>
-          <div class="advanced"><button data-library>${icon('cube')}Bay console</button><button id="openTrail">${icon('mountain')}Trail workspace</button><button id="openHandbook">${icon('map')}Handbook</button></div>`}
+          ${newTab ? `<div class="advanced"><button data-library>${icon('cube')}Bay console</button><button id="openTrail">${icon('mountain')}Trail workspace</button><button id="openHandbook">${icon('map')}Handbook</button></div>` : ''}`}
         <small>${disabled ? 'Machine offline · Reconnect before launching.' : 'Local study · no commands, sandboxes or models run.'}</small></div>`, 'launcher');
       const root = $('launchTools');
       root.onclick = e => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.side) {
-          side = b.dataset.side;
-          if (space !== checkout) policy = undefined;
-        } else if (b.dataset.policy) {
+        if (b.dataset.side) return chooseSide();
+        if (b.dataset.policy) {
           policy = b.dataset.policy;
           if (policy === 'profile' || policy === 'undo') {
             useBay = policy === 'profile' ? profile === 'Bay' : !!pinned;
@@ -223,7 +240,8 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
         paint();
       };
     }
-    paint();
+    if (side === 'split') chooseSide();
+    else paint();
   }
   function newSpace() {
     const activeHost = current()?.tab.space.host;
@@ -277,7 +295,7 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
   }
   $('newSpace').onclick = newSpace;
   $('newTool').onclick = () => launch();
-  $('splitTool').onclick = () => launch('right');
+  $('splitTool').onclick = () => launch('split');
   $('customize').onclick = () => customize();
   $('allTabs').onclick = () => allTabs();
   const comparing = new URLSearchParams(location.search).has('review');
