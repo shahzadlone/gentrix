@@ -33,7 +33,7 @@ function reviewPalette({variant, hosts, workers, current, visit, mark, source, f
     checkout.show('files');
     checkout.reveal('files',path);
   }
-  function catalog() {
+  function catalog(destination) {
     const result = [], active = current();
     const workspace = active && !$('tabTools').hidden;
     const bayHost = workspace && active.tab.space.host.online ? active.tab.space.host : null;
@@ -57,7 +57,7 @@ function reviewPalette({variant, hosts, workers, current, visit, mark, source, f
     for (const p of workers) paneEntry(p);
     if (integrated) {
       add('A','Review queue',icon('inbox'),'All machines',openQueue, {key:'Q', priority:9, tags:'attention alerts notifications requests', description:'Review agent requests and updates from every machine in a dedicated tab.'});
-      add('?','Guided setup',icon('map'),'Workspace',walkthrough, {key:'G', tags:'tour walkthrough onboarding getting started', description:'Walk through the workspace one action at a time.'});
+      if (walkthrough) add('?','Guided setup',icon('map'),'Workspace',walkthrough, {key:'G', tags:'tour walkthrough onboarding getting started', description:'Choose Next to see a split, Git changes, agent navigation and search. No typing required.'});
     }
     if (workspace && !$('splitTool').disabled) {
       for (const [side, name, key, glyph] of [['right','right','R','Pair'],['bottom','below','D','Stack']]) {
@@ -99,7 +99,7 @@ function reviewPalette({variant, hosts, workers, current, visit, mark, source, f
         for (const tab of space.tabs) {
           // The queue command already finds or restores its tab in the current space.
           if (!tab.panes.some(p => p.kind === 'Review queue')) add('T',tab.name,icon('layers'),`${host.name} / ${space.name}`,() => visit(tab.last), {
-            pane:tab.last, state:tab.shelved ? 'Parked' : `${tab.panes.length} ${tab.panes.length === 1 ? 'pane' : 'panes'}`,
+            pane:tab.last, tourTab:tab === destination, state:tab.shelved ? 'Parked' : `${tab.panes.length} ${tab.panes.length === 1 ? 'pane' : 'panes'}`,
             description:tab.panes.map(p => p.name).join(' · '), priority:tab === active?.tab ? 3 : 15,
           });
           for (const p of tab.panes) {
@@ -138,17 +138,19 @@ function reviewPalette({variant, hosts, workers, current, visit, mark, source, f
       if (!terms.every(term => item.text.includes(term))) continue;
       const rank = terms.length ? terms.reduce((score, t) => score + (item.title === t ? 0 : item.title.startsWith(t) ? 1 : item.title.includes(t) ? 2 : 3), 0) : 0;
       const recency = recent.indexOf(item.id);
-      item.score = rank * 100 + (recency >= 0 ? recency - recent.length : item.priority ?? 30);
+      // Only the original tab, never a same-named pane, leads a matching tour search.
+      item.score = item.tourTab ? -Infinity : rank * 100 + (recency >= 0 ? recency - recent.length : item.priority ?? 30);
       results.push(item);
     }
     return results.sort((a,b) => a.score - b.score);
   }
   function option(item, i) {
     const meta = item.items ? `${item.items.length}` : item.state || item.shortcut || item.category.name;
-    return `<div role="option" id="rpOption${i}" aria-selected="false" data-rp-index="${i}">
+    const guided = item.tourTab && !keys;
+    return `<div role="option" id="rpOption${i}" aria-selected="false" data-rp-index="${i}"${guided ? ' data-tour-tab' : ''}>
       ${keys && item.key ? `<kbd>${esc(item.key)}</kbd>` : ''}${item.art}
       <span class="rp-copy"><strong>${esc(item.name)}</strong>${item.context ? `<small>${esc(item.context)}</small>` : ''}</span>
-      <span class="rp-meta${item.state === 'Needs you' ? ' rp-ask' : ''}">${esc(meta)}</span>${item.items ? icon('right') : ''}
+      ${guided ? '<span class="rp-tour-label">Your tab</span>' : `<span class="rp-meta${item.state === 'Needs you' ? ' rp-ask' : ''}">${esc(meta)}</span>`}${item.items ? icon('right') : ''}
     </div>`;
   }
   function detail(item) {
@@ -246,13 +248,13 @@ function reviewPalette({variant, hosts, workers, current, visit, mark, source, f
     else if (back.hidden) panel.close();
     else toggleKeys();
   }
-  function open(leader = false) {
+  function open(leader = false, destination) {
     if (document.querySelector('dialog[open]:not(#reviewPalette)')) return;
     sideOpen(false);
     previousSearch = null;
     searchFromKeys = false;
-    entries = catalog();
-    show(null,integrated ? leader : variant === '3');
+    entries = catalog(destination);
+    show(null,integrated ? leader : variant === '3',destination?.name);
   }
   if (integrated) $('rpMode').onclick = toggleKeys;
   back.onclick = escape;

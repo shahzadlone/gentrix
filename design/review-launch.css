@@ -45,7 +45,16 @@ main > footer [data-intro]:hover { color:var(--accent); }
   main > footer [data-intro] { font-size:11px; }
 }
 
-/* Keep the choice in the normal dialog; the guide itself never covers a pane. */
+/* The sample fills the available space above a stable, keyboard-accessible Next button. */
+#walkStage[open] {
+  display:flex; flex-direction:column; padding:0; margin:0; border:0; border-radius:0;
+  width:100%; height:100dvh; max-width:none; max-height:none; background:var(--base);
+}
+#walkStage iframe { flex:1; min-height:0; width:100%; border:0; pointer-events:none; }
+#walkStage #walkthrough { margin:0 10px 10px; flex:none; }
+#walkStage .walkActions { width:180px; }
+#walkStage .walkActions .primary { min-height:38px; }
+#walkStage .walkActions .primary svg { width:16px; height:16px; }
 #modal:has(#walkWelcome) { width:min(488px,94vw); padding:14px clamp(15px,4vw,25px) 22px; }
 #walkWelcome { display:grid; gap:12px; }
 #walkWelcome p { margin:0 0 3px; }
@@ -74,7 +83,7 @@ main > footer [data-intro]:hover { color:var(--accent); }
 }
 #walkthrough .walkRoute { flex:none; }
 #walkthrough .walkRoute small { font:12px var(--mono); margin-bottom:10px; }
-#walkthrough nav, .walkActions, .walkCopy small { display:flex; align-items:center; gap:5px; }
+#walkthrough nav, .walkActions { display:flex; align-items:center; gap:5px; }
 #walkthrough nav { background:linear-gradient(var(--edge),var(--edge)) left center / 100% 1px no-repeat; }
 #walkthrough nav button {
   width:31px; height:31px; border-radius:50%; border:1px solid var(--edge);
@@ -88,29 +97,22 @@ main > footer [data-intro]:hover { color:var(--accent); }
   color:var(--accent); background:var(--raised);
 }
 .walkCopy { flex:1; min-width:0; }
-.walkCopy small { font-weight:550; margin-bottom:3px; }
-.walkCopy small svg { width:14px; height:14px; }
 .walkCopy h2 { margin:0 0 4px; font:550 21px/1.2 var(--display); letter-spacing:-.02em; }
 #walkTask { color:var(--text); line-height:1.55; overflow-wrap:anywhere; }
-#walkTask :is(kbd,code) { border-radius:5px; padding:1px 4px; font:12px var(--mono); color:var(--accent); border:1px solid var(--selected-edge); background:var(--raised); white-space:nowrap; }
 .walkActions { flex-wrap:wrap; justify-content:flex-end; max-width:192px; gap:3px; }
 .walkActions button { justify-content:center; }
 .walkActions .primary { flex-basis:100%; }
 #walkthrough.walkPaused { padding:5px 10px; flex-wrap:wrap; gap:4px; }
 #walkthrough.walkPaused small { margin-right:auto; }
-#walkHint {
-  flex:none; margin:0 0 10px; padding:9px 12px; border-radius:10px;
-  font-size:13px; line-height:1.5; background:var(--wash); color:var(--ink);
-  border-left:3px solid var(--accent); overflow-wrap:anywhere;
+#rpList .rp-tour-label {
+  flex:none; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600;
+  color:var(--on-accent); background:var(--accent);
 }
-#reviewPalette #walkHint { border-radius:0; margin:0; }
-#sidebar #walkHint { margin:4px 0; }
-:is(#layout,#railTools,#agents,#launchTools,#tabTools,.location,#sections,#checkout,#reviewPalette) .walkTarget {
+#reviewPalette #rpList [data-tour-tab].walkTarget { animation:none; box-shadow:none; }
+:is(#layout,#tabs,#agents,#tabTools,.location,#checkout,#reviewPalette) .walkTarget {
   outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px;
   background:var(--wash); box-shadow:0 0 0 4px var(--wash);
 }
-#layout .flowShell input.walkTarget, #reviewPalette #rpQuery.walkTarget { padding-inline:9px; }
-button.walkTarget:focus-visible { text-decoration:underline; text-underline-offset:3px; }
 @media(prefers-reduced-motion:no-preference) {
   :root:not([data-motion=Still]) .walkTarget { animation:walkBeacon 1s ease-out 2; }
   :root:not([data-motion=Still]) .walkCopy { animation:locate .2s ease-out; }
@@ -135,7 +137,8 @@ button.walkTarget:focus-visible { text-decoration:underline; text-underline-offs
   #walkthrough .walkActions .primary { flex-basis:auto; margin-right:auto; }
   #walkthrough .walkRoute small { font-size:11px; }
   #walkthrough nav button { width:29px; height:29px; }
-  #walkthrough .walkCopy small { margin:0; }
+  #walkStage .walkActions { width:100%; max-width:none; justify-content:flex-end; }
+  #walkStage .walkActions .primary { order:1; margin:0 0 0 auto; min-width:104px; }
   #walkthrough .walkActions button { padding:7px; }
   #walkthrough.walkPaused { font-size:12px; }
 }
@@ -148,9 +151,8 @@ button.walkTarget:focus-visible { text-decoration:underline; text-underline-offs
 }
 @media(max-height:520px) {
   #walkthrough.walkPlay { max-height:32dvh; padding:7px 10px; align-items:start; }
-  #walkthrough .walkRoute, #walkthrough .walkCopy small { display:none; }
+  #walkthrough .walkRoute { display:none; }
   #walkthrough .walkCopy { grid-area:1/1; }
   #walkthrough .walkActions { grid-row:1; }
   #walkthrough .walkCopy h2 { font-size:16px; }
-  #sidebar #walkHint { padding:5px; margin:0; font-size:12px; }
 }

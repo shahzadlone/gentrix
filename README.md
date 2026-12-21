@@ -54,7 +54,7 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 
 | Start here | Try this |
 | :--- | :--- |
-| [First launch](http://localhost:8080/design/spaces.html#welcome) | Pick **Quiet start** or [Guided setup](http://localhost:8080/design/spaces.html#guided). Reopen the walkthrough from **Customize** without starting over in a new workspace. |
+| [First launch](http://localhost:8080/design/spaces.html#welcome) | Pick **Quiet start** or [Guided setup](http://localhost:8080/design/spaces.html#guided). Choose **Next** to tour a split, Git changes, agent navigation and search without typing. Reopen from **Customize**. |
 | [Search with preview](http://localhost:8080/design/spaces.html#search) | Find **Linux checks** and inspect its split on Studio before jumping. Or open [Leader keys](http://localhost:8080/design/spaces.html#leader) and press **A**, then **L**. |
 | [Review queue](http://localhost:8080/design/spaces.html#queue) | Filter to **Linux checks**, open the agent, reply and use **Back**. This tab spans machines. [Alerts](http://localhost:8080/design/spaces.html#settings/alerts) adds optional grouped summaries to quiet badges. |
 | [Original design review](http://localhost:8080/design/review.html#A1) | Compare the nine earlier alternatives. Post comments and use **Review & copy** to share a recap. Feedback stays in this browser, not the repository. |

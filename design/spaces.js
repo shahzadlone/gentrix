@@ -951,7 +951,9 @@
   const context = {hosts,workers,panes,current,visit,dialog,mark,source,flag,waiting,
     map,expandTeam,render,devices,settings,flow,checkout,openConsole,openQueue,preferences,
     openBook,create,deskTabs,home,sideOpen,newTab,previous};
-  if (/^[ABC][123]$/.test(study)) {
+  if (window !== parent && new URLSearchParams(location.search).has('tour')) {
+    previewWalkthrough(context,linux);
+  } else if (/^[ABC][123]$/.test(study)) {
     // Preserve the original alternatives only for the comparison walkthrough.
     render();
     ({A:reviewLaunch, B:reviewPalette, C:reviewAttention})[study[0]]({...context,variant:study[1]});

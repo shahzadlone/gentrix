@@ -12,15 +12,10 @@ function reviewLaunch({variant,fresh,hosts,workers,panes,home,newTab,visit,previ
     panes.clear();
     hosts[0].spaces.push(home);
   }
-  let shell;
-  function terminal(remember = true) {
-    if (!home.host.online) return devices();
-    if (!shell || shell.ended || shell.tab.shelved || shell.tab.space !== home || shell.line) {
-      shell = newTab(home,'Terminal', [['Shell','Plain shell','','$ pwd\n'+runLine('pwd',home)+'\n']]).last;
-    }
-    if (current() !== shell) visit(shell,remember);
+  if (fresh || !integrated) {
+    const shell = newTab(home,'Terminal', [['Shell','Plain shell','','$ pwd\n'+runLine('pwd',home)+'\n']]).last;
+    visit(shell,false);
   }
-  if (fresh || !integrated) terminal(false);
   const dock = document.createElement('section');
   dock.id = 'firstRun';
   dock.setAttribute('aria-label','Getting started');
@@ -107,7 +102,7 @@ function reviewLaunch({variant,fresh,hosts,workers,panes,home,newTab,visit,previ
     if (i===4) devices();
   }
   const tour = integrated && workspaceGuide({
-    dialog, current, panes, terminal, getShell:()=>shell, setupMenu,
+    dialog, firstInput,
     quick(show) {
       open = show;
       if (open) work.before(dock);
@@ -171,48 +166,89 @@ function reviewLaunch({variant,fresh,hosts,workers,panes,home,newTab,visit,previ
   firstInput()?.focus();
 }
 
-function workspaceGuide({dialog,current,panes,terminal,getShell,setupMenu,quick}) {
+// Render real workspace controls in an isolated sample. Back, pause and replay never
+// rearrange the user's panes, mark requests read or touch the live search history.
+function previewWalkthrough(context, agent) {
+  const {home,newTab,visit,checkout} = context;
+  const tab = newTab(home,'Terminal',[
+    ['Shell','Plain shell','',`$ pwd\n${runLine('pwd',home)}\n\n$ git branch --show-current\n${home.branch}`],
+    ['Shell','Terminal','','$ pnpm dev\n\n  Ready in 214 ms\n  Watching design/'],
+  ]);
+  const [shell,second] = tab.panes;
+  reviewAttention(context);
+  const palette = reviewPalette(context);
+  // Modal dialogs escape inherited inertness. Neither the shell nor search
+  // should take focus from Next or raise an on-screen keyboard.
+  document.body.inert = true;
+  $('reviewPalette').inert = true;
+  function show(step) {
+    if ($('reviewPalette').open) $('reviewPalette').close();
+    document.querySelectorAll('.walkTarget').forEach(node=>node.classList.remove('walkTarget'));
+    if (!step && tab.panes.length===2) tab.panes.pop();
+    if (step && tab.panes.length===1) tab.panes.push(second);
+    visit(step===3 || step===4 ? agent : step ? second : shell,false);
+    if (step===2) checkout.show('changes');
+    else if (!$('checkout').hidden) checkout.toggle('changes');
+    if (step===4) palette.open(false,tab);
+    const targets = [
+      '#layout .chosen header',
+      '#splitTool, #tabs [aria-current=true] .map',
+      '#changesButton, #checkout [data-inspect=changes]',
+      `#agents [data-open="${agent.id}"], #layout .chosen header`,
+      '#rpList [data-tour-tab]',
+      '#tabs [aria-current=true]',
+    ];
+    document.querySelectorAll(targets[step]).forEach(node=>node.classList.add('walkTarget'));
+  }
+  window.addEventListener('message',e=>{
+    if (e.source===parent && Number.isInteger(e.data?.lesson) && e.data.lesson>=0 && e.data.lesson<=5) show(e.data.lesson);
+  });
+}
+
+function workspaceGuide({dialog,firstInput,quick}) {
   const lessons = [
-    ['Terminal','Check your branch','Branch checked'],
-    ['Pair','Work side by side','Split explored'],
-    ['Changes','Inspect a change','Changes explored'],
-    ['agent','Jump to an agent','Agent found'],
-    ['search','Find your way back','Terminal found'],
+    ['Terminal','Your first terminal','The shell opens on Laptop. The path and Git branch show where you’re working.'],
+    ['Pair','Two panes, one tab','New tab starts a separate layout. Split keeps both panes in this tab. The filled side of its map shows which pane is active.'],
+    ['Changes','Review a change','Changes shows the Git diff for the selected file. Your terminals stay open while you review.'],
+    ['agent','Follow an agent','Linux checks needs a decision. Its Agents row leads straight to the original Codex pane on Studio.'],
+    ['search','Find your way back','Search finds tabs, shells and commands. The highlighted Terminal result marked “Your tab” brings back both panes.'],
   ];
-  const count = lessons.length;
-  const store = studyPreferences('gentrix.guide.1',{seen:false,step:0,earned:[]},(key,value)=>{
+  const store = studyPreferences('gentrix.guide.1',{seen:false,step:0},(key,value)=>{
     if (key==='seen' && typeof value==='boolean') return;
-    if (key==='step' && Number.isInteger(value) && value>=0 && value<=count) return;
-    if (key==='earned' && Array.isArray(value) && value.every(i=>Number.isInteger(i) && i>=0 && i<count)) return;
+    if (key==='step' && Number.isInteger(value) && value>=0 && value<=lessons.length) return;
     throw Error('Invalid guided setup progress');
   });
-  const saved = store.read();
-  const earned = new Set(saved.earned);
-  const mobile = matchMedia('(max-width:760px)');
+  let step = store.read().step;
   const guide = document.createElement('section');
   guide.id = 'walkthrough';
   guide.setAttribute('aria-label','Guided setup');
-  const hint = document.createElement('div');
-  hint.id = 'walkHint';
-  hint.setAttribute('role','status');
-  const observer = new MutationObserver(point);
-  let step = saved.step, listeners, target, original, otherShell, searchAction;
+  const stage = document.createElement('dialog');
+  stage.id = 'walkStage';
+  stage.setAttribute('aria-label','Guided setup · sample workspace');
+  const frame = document.createElement('iframe');
+  frame.title = 'Workspace demonstration';
+  frame.inert = true;
+  frame.src = 'spaces.html?tour';
+  let ready = false;
+  const preview = () => frame.contentWindow.postMessage({lesson:step},'*');
+  frame.onload = () => {
+    ready = true;
+    preview();
+  };
   const button = (action,label,cls='') => `<button class="${cls}" data-walk="${action}">${label}</button>`;
-  const input = () => document.querySelector('#layout .chosen.flowShell input');
-  const focusDesk = () => (input() || document.querySelector('#layout .chosen') || $('customize')).focus();
 
   function firstVisit() {
     if (!store.read().seen) welcome();
-    else input()?.focus();
+    else firstInput()?.focus();
   }
   function welcome() {
     store.save({seen:true});
-    const resume = step<count && (step || earned.size);
+    const resume = step>0 && step<lessons.length;
     dialog('Welcome to Gentrix',`<div id="walkWelcome">
       <p>How would you like to start?</p>
       ${button('quiet',icon('Terminal')+'<span><strong>Quiet start</strong><small>Go straight to a local shell with a few shortcuts you can hide.</small></span>'+icon('right'))}
-      ${button('start',icon('map')+`<span><strong>Guided setup</strong><small>${resume ? `Resume at step ${step+1} of ${count}: ${lessons[step][1]}.` : 'Try a split, visit an agent and find your way back in five hands-on steps.'}</small></span>`+icon('right'))}
-      <small>Offline practice · No commands or models run. Open Guided setup anytime from Customize or Search.</small>
+      ${button('start',icon('map')+`<span><strong>Guided setup</strong><small>${resume ? `Resume at step ${step+1} of ${lessons.length}: ${lessons[step][1]}.` : 'See a split, a Git diff and an agent in five steps. Just choose Next. No typing.'}</small></span>`+icon('right'))}
+      <small>Offline demo · No commands or models run. Reopen Guided setup from Customize or Search.</small>
     </div>`);
     const choices = $('walkWelcome');
     choices.onclick = e => {
@@ -220,228 +256,68 @@ function workspaceGuide({dialog,current,panes,terminal,getShell,setupMenu,quick}
       if (!choice) return;
       $('modal').close();
       if (choice.dataset.walk==='start') return start();
-      stop();
+      guide.remove();
       quick(true);
-      terminal();
-      input()?.focus();
+      firstInput()?.focus();
     };
     choices.querySelector('button').focus();
   }
 
-  function clearTarget() {
-    if (!target) return;
-    target.classList.remove('walkTarget');
-    if (original===null) target.removeAttribute('aria-describedby');
-    else target.setAttribute('aria-describedby',original);
-    target = null;
-  }
-  function stop() {
-    listeners?.abort();
-    listeners = null;
-    observer.disconnect();
-    clearTarget();
-    hint.remove();
-    guide.remove();
-  }
-  function start() {
-    stop();
-    quick(false);
-    if (step===count) { step = 0; earned.clear(); }
-    if (step<2 || !getShell() && step!==3) terminal();
-    $('workArea').after(guide);
-    listeners = new AbortController();
-    const {signal} = listeners;
-    const palette = $('reviewPalette');
-    // Follow the actual launcher, sidebar and pane DOM as the workspace replaces them.
-    for (const node of [$('layout'),$('agents'),$('content')]) observer.observe(node,{childList:true,attributes:true,attributeFilter:['hidden']});
-    for (const node of [palette,$('modal')]) observer.observe(node,{attributes:true,attributeFilter:['open']});
-    observer.observe(document.body,{attributes:true,attributeFilter:['class']});
-    observer.observe($('checkout'),{attributes:true,attributeFilter:['class','hidden']});
-    mobile.addEventListener('change',point,{signal});
-    $('layout').addEventListener('submit',e=>{
-      if (e.target!==target?.form) return;
-      const command = target.value.trim();
-      if (step===0 && command==='git status' || step===1 && otherShell && command==='pwd') advance();
-    },{capture:true,signal});
-    document.addEventListener('click',acted,{signal});
-    palette.addEventListener('keydown',e=>{
-      searchAction = e.key==='Enter' && !e.isComposing;
-    },{capture:true,signal});
-    palette.addEventListener('click',e=>{
-      searchAction = !!e.target.closest('[role=option],#rpGo');
-    },{capture:true,signal});
-    palette.addEventListener('close',()=>{
-      if (step===4 && searchAction && $('rpQuery').value.trim() && getShell() && current()?.tab===getShell().tab) advance();
-      searchAction = false;
-    },{signal});
-    show(step);
-  }
-  function acted(e) {
-    const b = e.target.closest('button');
-    if (!b || guide.contains(b)) return;
-    if (step===1 && b.dataset.kind==='Shell' && current()?.tab.panes.length>1 && current().tab===getShell()?.tab) advance();
-    else if (step===3 && e.composedPath().includes($('agents')) && current()?.id===Number(b.dataset.open)) advance();
-  }
-
-  function advance() {
-    earned.add(step);
-    show(step+1,lessons[step][2]);
-  }
-  function show(next,reward='') {
-    clearTarget();
-    hint.remove();
+  function show(next) {
     step = next;
-    // A replay should teach both panes without accumulating another split each time.
-    const shell = getShell();
-    otherShell = step===1 && shell?.tab.panes.find(p=>p!==shell && p.kind==='Shell' && !p.line);
-    searchAction = false;
-    store.save({seen:true,step,earned:[...earned]});
-    const finished = step===count;
+    const finished = step===lessons.length;
+    const [,title,description] = lessons[step] || ['','Back at your terminal','Both panes are still here. Done closes this sample and returns to your workspace.'];
+    store.save({seen:true,step});
     guide.className = 'walkPlay';
     guide.innerHTML = `<div class="walkRoute">
-      <small>${finished ? 'Guided setup' : `Guided setup · ${step+1} / ${count}`}</small>
-      <nav aria-label="Choose a lesson">${lessons.map(([glyph,title],i)=>`<button data-walk="${i}" aria-label="${i+1}. ${title}${earned.has(i)?' · Completed':''}" title="${title}" ${i===step?'aria-current="step"':''} class="${earned.has(i)?'earned':''}">${icon(earned.has(i)?'check':glyph)}</button>`).join('')}</nav>
+      <small>${finished ? 'Tour complete' : `Guided setup · ${step+1} / ${lessons.length}`}</small>
+      <nav aria-label="Choose a preview">${lessons.map(([glyph,name],i)=>`<button data-walk="${i}" aria-label="${i+1}. ${name}" title="${name}" ${i===step?'aria-current="step"':''} class="${i<step?'earned':''}">${icon(i<step?'check':glyph)}</button>`).join('')}</nav>
     </div>
-    <div class="walkCopy" role="status">
-      ${reward?`<small>${icon('check')}${reward}</small>`:''}
-      <h2>${finished?'Walkthrough finished':lessons[step][1]}</h2>
-      <div id="walkTask">${finished ? `${earned.size} of ${count} completed. ${earned.size<count?'Pick a missed step to try it. ':''}Replay anytime from Customize.`:''}</div>
-    </div>
+    <div class="walkCopy" role="status"><h2>${title}</h2><div id="walkTask">${description}</div></div>
     <div class="walkActions">
-      ${finished ? button('done','Done','primary')+button('setup','More setup')+button('replay','Replay') :
-        button('point','Focus target','primary')+(step?button('back','Back'):'')+button('skip',earned.has(step)?'Next':'Skip')+button('pause','Pause')}
+      ${finished ? button('done','Done','primary')+button('replay','Replay') :
+        button('next','Next '+icon('right'),'primary')+(step?button('back','Back'):'')+button('pause','Pause')}
     </div>`;
-    if (finished) {
-      observer.disconnect();
-      listeners.abort();
-      guide.querySelector('[data-walk=done]').focus();
-    } else {
-      point();
-      (target || guide.querySelector('[data-walk=point]')).focus();
-    }
+    if (ready) preview();
+    guide.querySelector('.primary').focus({preventScroll:true});
   }
-
-  function point() {
-    if (!listeners || step===count) return;
-    const shell = getShell();
-    const action = guide.querySelector('[data-walk=point]');
-    let next, text, surface, label = 'Focus target';
-    const picker = $('modal').open && $('launchTools');
-    const palette = $('reviewPalette');
-    if (step===1 && picker) {
-      surface = picker;
-      if (picker.querySelector('[data-side=tab][aria-pressed=true]')) {
-        next = picker.querySelector('[data-side=right]');
-        text = 'Choose Right to split this tab instead of opening another.';
-      } else if (picker.querySelector('[data-group=terminal]')) {
-        next = picker.querySelector('[data-group=terminal]');
-        text = 'Choose Terminal. It can run either a shell or an agent.';
-      } else if (picker.querySelector('[data-runtime=host][aria-pressed=false]')) {
-        next = picker.querySelector('[data-runtime=host]');
-        text = 'Choose Host to use this machine without creating a Bay.';
-      } else {
-        next = picker.querySelector('[data-kind=Shell]');
-        text = 'Choose Plain shell. Both panes will keep their own input.';
-      }
-    } else if (step!==3 && (!shell || shell.ended || shell.tab.shelved || !shell.tab.space.host.online || step<2 && current()?.tab!==shell.tab || step===2 && $('changesButton').disabled)) {
-      label = 'Open terminal';
-      text = 'Return to a local terminal for this step. Your other tabs stay open.';
-    } else if (step<2 && $('checkout').matches('.co-overlay:not([hidden])')) {
-      next = $('checkoutClose');
-      text = 'Close this panel to reach the command line.';
-    } else if (step===0) {
-      next = $('layout').querySelector(`[data-pane="${shell.id}"] input`);
-      text = 'Type <code>git status</code> at the prompt and press <kbd>Enter</kbd> to see the current branch.';
-    } else if (step===1) {
-      next = otherShell && $('layout').querySelector(`[data-pane="${otherShell.id}"] input`);
-      if (next) text = 'Already split! Run <code>pwd</code> in the highlighted shell to check its folder. The first pane keeps its own history.';
-      else {
-        next = $('splitTool');
-        text = 'Choose <b>Split pane</b> beside the tabs, then Terminal → Plain shell. Your first shell stays open.';
-      }
-    } else if (step===2) {
-      const reviewing = $('changesButton').getAttribute('aria-pressed')==='true';
-      if (target===$('checkoutClose') && $('checkout').hidden) return advance();
-      next = reviewing ? $('checkoutClose') : $('changesButton');
-      text = reviewing ? 'Review the diff, then close Changes with the highlighted ×. Nothing needs staging.' :
-        'Choose <b>Changes</b> to inspect a diff without leaving your terminal.';
-    } else if (step===4 && palette.open) {
-      surface = palette;
-      next = $('rpQuery');
-      text = `Search for “${esc(shell.tab.name)}”. Open that tab on Laptop with Enter or a click.`;
-    } else {
-      const search = step===4;
-      if (!$('sidebar').getClientRects().length) {
-        next = document.querySelector('.expand');
-        text = `Open the sidebar to reach ${search?'Search. You can also use Ctrl or ⌘ + K.':'Agents.'}`;
-      } else {
-        if (mobile.matches) surface = $('sidebar');
-        if (search) {
-          next = $('findSpace');
-          text = `Open <b>Search</b> (Ctrl or ⌘ + K). Find “${esc(shell.tab.name)}” and jump back to your tab.`;
-        } else if ($('agents').hidden) {
-          next = document.querySelector('[aria-controls=agents]');
-          text = 'Expand Agents to see the team.';
-        } else {
-          for (const b of $('agents').querySelectorAll('[data-open]')) {
-            if (panes.get(+b.dataset.open).tab.space.host.online) { next = b; break; }
-          }
-          if (next) text = 'Open any online agent under <b>Agents</b> to see its original pane. No need to send a message.';
-          else if ($('filter').getAttribute('aria-pressed')==='true') {
-            next = $('filter');
-            text = 'Turn off Needs you to see the rest of the team.';
-          } else {
-            next = $('newTool');
-            text = 'No agents online. Open a new tab → Terminal and choose an agent, or skip this step.';
-          }
-        }
-      }
+  function start() {
+    quick(false);
+    if (!stage.open) {
+      stage.append(frame,guide);
+      document.body.append(stage);
+      stage.showModal();
     }
-    const task = $('walkTask');
-    if (task.innerHTML!==text) task.innerHTML = text;
-    if (action.textContent!==label) action.textContent = label;
-    if (surface) {
-      if (hint.innerHTML!==text) hint.innerHTML = text;
-      if (hint.parentNode!==surface) {
-        if (surface===$('sidebar')) $('railTools').after(hint);
-        else surface.prepend(hint);
-      }
-    } else hint.remove();
-    if (next===target) return;
-    clearTarget();
-    if (!next) return;
-    target = next;
-    original = target.getAttribute('aria-describedby');
-    target.setAttribute('aria-describedby',`${original?original+' ':''}${surface?hint.id:task.id}`);
-    target.classList.add('walkTarget');
-    target.scrollIntoView({block:'nearest',inline:'nearest'});
-    if (surface && surface!==palette || step===2 && target===$('checkoutClose')) target.focus({preventScroll:true});
+    show(step===lessons.length ? 0 : step);
   }
-
+  function leave() {
+    ready = false;
+    stage.close();
+    stage.remove();
+    guide.remove();
+  }
+  function pause() {
+    leave();
+    guide.className = 'walkPaused';
+    guide.innerHTML = `<small>Guided setup paused · ${step+1} / ${lessons.length}</small>${button('resume','Resume')}${button('replay','Restart')}${button('hide','Hide')}`;
+    $('workArea').after(guide);
+    guide.querySelector('button').focus();
+  }
+  stage.oncancel = e => {
+    e.preventDefault();
+    if (step===lessons.length) leave();
+    else pause();
+  };
   guide.onclick = e => {
     const key = e.target.closest('button')?.dataset.walk;
     if (!key) return;
-    if (key==='point') {
-      if (!target) { terminal(); point(); }
-      target?.focus();
-    } else if (key==='pause') {
-      stop();
-      guide.className = 'walkPaused';
-      guide.innerHTML = `<small>Guided setup paused · ${step+1} / ${count}</small>${button('resume','Resume')}${button('replay','Restart')}${button('hide','Hide')}`;
-      $('workArea').after(guide);
-      guide.querySelector('button').focus();
-    } else if (key==='resume') start();
-    else if (key==='replay') {
-      earned.clear();
-      step = 0;
-      start();
-    } else if (key==='done' || key==='hide' || key==='setup') {
-      stop();
-      if (key==='setup') setupMenu();
-      else focusDesk();
-    } else if (key==='back') show(step-1);
-    else if (key==='skip') show(step+1);
-    else if (step===count) { step = +key; start(); }
+    if (key==='pause') pause();
+    else if (key==='resume') start();
+    else if (key==='replay') { step = 0; start(); }
+    else if (key==='done') leave();
+    else if (key==='hide') guide.remove();
+    else if (key==='next') show(step+1);
+    else if (key==='back') show(step-1);
     else show(+key);
   };
   return {welcome,start,firstVisit};

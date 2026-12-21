@@ -151,11 +151,12 @@ function workspaceFlow({ dialog, settings, create, visit, current, hosts, mark, 
       }
       const canPin = binding === space;
       const matchesSpace = useBay ? !needsName && selected === pinned : pinned === null;
-      const target = pane.tab.empty ? 'First tab' : side === 'tab' ? 'New tab' : `${positions[side]} of ${esc(pane.name)}`;
+      const placement = pane.tab.empty ? 'First tab' : side === 'tab' ? 'New tab' : 'Split pane';
+      const target = side === 'tab' ? 'Separate tab' : `${positions[side]} of ${esc(pane.name)} · ${esc(pane.tab.name)} tab`;
       const disabled = !space.host.online;
-      dialog(terminal ? 'Open in terminal' : 'Open a tool', `<div id="launchTools">
+      dialog(terminal ? `${placement} · Terminal` : placement, `<div id="launchTools">
         ${pane.tab.empty || pane.web ? '' : `<div class="navSwitch" role="group" aria-label="Placement">${Object.entries(positions).map(([key,name]) => `<button data-side="${key}" aria-pressed="${side === key}">${name}</button>`).join('')}</div>`}
-        <p>${space.host.name} / ${space.name} · ${target}</p>
+        <p>${space.host.name} / ${space.name}${pane.tab.empty ? '' : ` · ${target}`}</p>
         ${terminal ? `<div class="runtimeRow"><button data-group="root">← All tools</button>
           <div class="navSwitch" role="group" aria-label="Run in"><button data-runtime="host" aria-pressed="${!useBay}">${icon('Terminal')}Host</button>
           <button data-runtime="bay" aria-pressed="${useBay}">${icon('cube')}Bay</button></div></div>

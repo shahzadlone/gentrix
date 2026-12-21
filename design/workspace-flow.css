@@ -4,7 +4,7 @@
 #tabLine { padding-bottom:10px; min-width:0; }
 #tabLine #tabs { flex:0 1 auto; padding:0; overflow-x:auto; }
 #tabTools, .repoActions { flex:none; color:var(--sub); }
-#tabTools button { padding:6px; font-size:12px; }
+#tabTools button { padding:6px; font-size:12px; gap:5px; white-space:nowrap; }
 #tabTools { border:1px solid var(--line); background:color-mix(in srgb,var(--panel) 70%,transparent); padding:2px; border-radius:10px; gap:1px; }
 #tabTools #newTool { color:var(--accent); background:var(--wash); }
 #tabTools button:hover, #sidebar .views :is(a,button):hover { background:var(--hover); color:var(--ink); }
@@ -195,6 +195,7 @@
   .location #path { display:flex; }
   .location .actions button { padding-inline:5px; }
   #tabTools button { padding:4px; }
-  #tabTools span { display:none; }
+  #tabTools #showShelf span { display:none; }
+  #tabTools :is(#newTool,#splitTool) { gap:3px; font-size:11px; }
   #launchTools .navSwitch button, #flowSettings .navSwitch button { padding:6px; font-size:12px; }
 }

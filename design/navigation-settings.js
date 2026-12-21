@@ -175,7 +175,7 @@ function customizeNavigation({ dialog, icon, preferences, section, sample, apply
     checkout: ['Files & Changes', 'Browse the active checkout beside your work. The two buttons share one inspector. Switch between the tree and Git review without leaving the current tab.'],
     'peer-messages': ['Ask from the prompt', 'Name an existing task to reach its agent, or request separate reviews from named harnesses. Ambiguous matches need your choice. No keyboard access is shared.'],
     browsers: ['Browser preview', 'Use the arrows to visit another trail, inspect a page element or attach a measurement to Work. This local study does not browse the public web.'],
-    launcher: ['Open a tool', 'Choose a tab or split. Under Terminal, pick where it runs (Host or Bay), then a shell or agent. Browser opens separately.'],
+    launcher: ['Open a tool', 'New tab creates a separate layout. Split adds a pane inside this tab, on the right by default. Change placement before choosing Browser or Terminal → Host or Bay → shell or agent.'],
     spaces: ['Spaces & machines', 'New space (Alt+N) needs a name and machine. Choose what to open inside the space. Each miniature shows the last tab and active pane.'],
     'agent-views': ['Nested sub-agents & Inbox', 'The nested view groups workers by parent. Inbox groups by status. Hover a row or Tab to it, then hold Shift and tap F to add it to Focus. No mouse hold needed.'],
     'space-tabs': ['Tabs, Projects & Focus', 'Use the tray to park a tab. Accept your default time, pick Unlimited or set a one-time duration. Recover in All tabs → Parked. × there asks to end it early.'],
