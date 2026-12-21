@@ -1,0 +1,28 @@
+{
+  "title": "Spaces: live maps, delegates and Matrix",
+  "verdict": "Both engines ran the same web study and preserved the active pane and split ratio. Only WebKitGTK restored the divider to the exact pixel after a tab round trip.",
+  "columns": ["1280 × 960 study", "Electron", "WebKitGTK"],
+  "rows": [
+    ["Matrix on / off: changed sample pairs", "25 / 0 of 71", "25 / 0 of 71"],
+    ["Matrix on / off: animation callbacks per second", "60.0 / 60.0", "62.2 / 62.2"],
+    ["Matrix on / off: p95 callback gap", "16.7 / 16.7 ms", "17 / 17 ms"],
+    ["Click → next callback: Inbox / Nested, median", "11.9 / 13.25 ms", "14.5 / 12.5 ms"],
+    ["Tab and space maps agree, active tile correct", "8 of 8 states", "8 of 8 states"],
+    ["Left pane: before → holding divider → release", "474 → 610 → 610 px", "479 → 615 → 615 px"],
+    ["Left share: after swap → after Build → Design", "63.67% → 63.67%", "64.20% → 64.20%"],
+    ["Left pane: after swap → restored", "610 → 604 px", "615 → 615 px"]
+  ],
+  "findings": [
+    "Folding the parent hid Keyboard review but kept Linux checks visible. Inbox grouped all six agents under Needs you, Working and Ready, with both parent labels intact. Returning restored the fold. Clicking Linux checks opened the three-pane Checks tab, bottom right (Electron capture).",
+    "Dragging the divider 136 px updated both maps before release. Dropping the left header on the other pane swapped their contents and moved the active marker right. The WebKitGTK capture shows Inbox after returning to Design. All measured panes stayed inside the workspace, with 12 px separators and no overlap.",
+    "Electron left 10 px unused at the right edge on returning to Design, despite the same 970 px client width. The divider moved 6 px left while the map kept its ratio. WebKitGTK used the full width. This is a geometry difference, not a lost tab.",
+    "Matrix changed visible pixels roughly 14 times per second in both hosts. Off produced no changes in the sampled region. The animation callback rate alone would have missed this difference."
+  ],
+  "limits": [
+    "Unmodified design/spaces.html#desk via loopback, sandboxed web views, fresh profiles, XTEST input on Xvfb. This is not a native workspace, live delegate service or real terminal.",
+    "One 1.8 s interval per mode, Matrix first. Compared adjacent X framebuffer samples at 40 Hz in a 400 × 300 px region at (700,415). Changes are not presented frames or GPU cost. Callback p95 uses nearest rank.",
+    "Six trusted clicks per direction with Matrix on. Timing begins at DOM click capture and ends at the first requestAnimationFrame callback with the new mode, before paint; not end-to-end latency. Geometry measured in CSS pixels at scale 1."
+  ],
+  "reproduce": "From repo root with Electron 44, Xvfb, xvfb-run, xauth, dbus-run-session, GTK 4 and WebKit 6.0 GI typelibs, PyGObject, python-xlib and Pillow installed, and display :188 free: (set -e; unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS; export XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR=$(mktemp -d) ELECTRON=/usr/lib/electron44/electron; trap 'rmdir \"$XDG_RUNTIME_DIR\" || true' EXIT; xvfb-run -n 188 -s '-screen 0 1520x960x24 -nolisten tcp -noreset' dbus-run-session --config-file=lab/desktop/session.conf -- python3 lab/desktop/workspace/run.py). GTK_PYTHON can point to a Python launcher for separately staged GTK libraries.",
+  "versions": "Electron 44.11.2 / Chromium 152.0.7977.169; GTK 4.24.2 (Cairo) / WebKitGTK 2.54.5; X.Org 26.1; Python 3.14.10, PyGObject 3.58.1, python-xlib 0.33, Pillow 13.0.0."
+}

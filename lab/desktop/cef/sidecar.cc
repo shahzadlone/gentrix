@@ -15,6 +15,9 @@
 #include "include/capi/cef_app_capi.h"
 #include "include/capi/cef_client_capi.h"
 #include "include/capi/cef_task_capi.h"
+#include "include/capi/cef_devtools_message_observer_capi.h"
+#include "include/capi/cef_registration_capi.h"
+#include "texture.h"
 
 namespace {
 struct Page;
@@ -56,6 +59,17 @@ struct Page {
     using Client = Handler<cef_client_t>;
     using Render = Handler<cef_render_handler_t>;
     using Life = Handler<cef_life_span_handler_t>;
+    using Observer = Handler<cef_dev_tools_message_observer_t>;
+    using Download = Handler<cef_download_handler_t>;
+    using Request = Handler<cef_request_handler_t>;
+    Observer observer{this};
+    Download downloads{this};
+    Request request{this};
+    cef_registration_t* registration = nullptr;
+    std::string download_path;
+    bool stream = false;
+    bool logged = false;
+    bool lost = false;
     Client client{this};
     Render render{this};
     Life life{this};
@@ -81,6 +95,54 @@ struct Page {
             if (type == PET_VIEW) Render::get(r)->publish(pixels, w, h);
             b->base.release(&b->base);
         };
+        render.api.on_accelerated_paint = [](cef_render_handler_t* r, cef_browser_t* b,
+                cef_paint_element_type_t type, size_t, const cef_rect_t*, const cef_accelerated_paint_info_t* info) {
+            if (type == PET_VIEW) {
+                static thread_local TextureReader reader;
+                auto rect = info->extra.visible_rect;
+                Render::get(r)->publish(reader.read(*info), rect.width, rect.height, true);
+            }
+            b->base.release(&b->base);
+        };
+        observer.api.on_dev_tools_method_result = [](cef_dev_tools_message_observer_t*, cef_browser_t* b,
+                int id, int success, const void* result, size_t size) {
+            if (id == 1 && success && result)
+                fprintf(stderr, "INSPECT %.*s\n", int(size), static_cast<const char*>(result));
+            b->base.release(&b->base);
+        };
+        client.api.get_request_handler = [](cef_client_t* c) { return Client::get(c)->request.retain(); };
+        request.api.on_render_process_terminated = [](cef_request_handler_t* self, cef_browser_t* b,
+                cef_termination_status_t status, int, const cef_string_t*) {
+            Page* page = Request::get(self);
+            page->lost = true;
+            fprintf(stderr, "RENDERER_EXIT %s %d\n", page->name.c_str(), int(status));
+            if (page->stream) {
+                // Width and height zero invalidate the last frame; no automatic reload.
+                uint32_t meta[] = {htole32(page->name == "review"), 0, 0};
+                if (fwrite(meta, sizeof meta, 1, stdout) != 1 || fflush(stdout)) std::exit(1);
+            } else {
+                unlink(page->frame.c_str());
+                int fd = open(page->frame.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+                if (fd >= 0) close(fd);
+            }
+            b->base.release(&b->base);
+        };
+        client.api.get_download_handler = [](cef_client_t* c) { return Client::get(c)->downloads.retain(); };
+        downloads.api.can_download = [](cef_download_handler_t* self, cef_browser_t* b, const cef_string_t*, const cef_string_t*) -> int {
+            b->base.release(&b->base);
+            return Download::get(self)->name == "work";
+        };
+        downloads.api.on_before_download = [](cef_download_handler_t* self, cef_browser_t* b,
+                cef_download_item_t* item, const cef_string_t*, cef_before_download_callback_t* cb) -> int {
+            cef_string_t path{};
+            set_string(path, Download::get(self)->download_path);
+            cb->cont(cb, &path, 0);
+            cef_string_clear(&path);
+            cb->base.release(&cb->base);
+            item->base.release(&item->base);
+            b->base.release(&b->base);
+            return 1;
+        };
         life.api.on_after_created = [](cef_life_span_handler_t* l, cef_browser_t* b) {
             auto* p = Life::get(l);
             p->host = b->get_host(b);
@@ -89,6 +151,7 @@ struct Page {
         };
         life.api.on_before_close = [](cef_life_span_handler_t* l, cef_browser_t* b) {
             auto* p = Life::get(l);
+            if (p->registration) p->registration->base.release(&p->registration->base);
             p->host->base.release(&p->host->base);
             p->host = nullptr;
             b->base.release(&b->base);
@@ -96,7 +159,20 @@ struct Page {
         };
     }
 
-    void publish(const void* pixels, int w, int h) const {
+    void publish(const void* pixels, int w, int h, bool accelerated = false) {
+        if (lost) return;
+        if (!logged) {
+            fprintf(stderr, "PAINT %s %s\n", name.c_str(), accelerated ? "dma-buf" : "bgra");
+            logged = true;
+        }
+        if (stream) {
+            uint32_t meta[] = {htole32(name == "review"), htole32(w), htole32(h)};
+            if (fwrite(meta, sizeof meta, 1, stdout) != 1 ||
+                fwrite(pixels, size_t(w)*h*4, 1, stdout) != 1 || fflush(stdout)) {
+                std::exit(1);
+            }
+            return;
+        }
         uint32_t header[] = {htole32(w), htole32(h)};
         size_t bytes = size_t(w) * h * 4;
         iovec parts[] = {{header, sizeof header}, {const_cast<void*>(pixels), bytes}};
@@ -112,6 +188,8 @@ struct Page {
     }
 
     bool create(const std::string& dir, const std::string& origin) {
+        stream = getenv("TRIAL_STREAM") != nullptr;
+        download_path = dir + "/release.txt";
         frame = dir + "/" + name + ".bgra";
         temp = frame + ".tmp";
         cef_request_context_settings_t profile{};
@@ -123,8 +201,10 @@ struct Page {
         cef_window_info_t window{};
         window.size = sizeof window;
         window.windowless_rendering_enabled = 1;
+        window.shared_texture_enabled = getenv("TRIAL_TEXTURE") != nullptr;
         cef_browser_settings_t settings{};
         settings.size = sizeof settings;
+        if (getenv("TRIAL_RATE60")) settings.windowless_frame_rate = 60;
         cef_string_t url{};
         set_string(url, origin + "/" + name);
         bool ok = cef_browser_host_create_browser(&window, client.retain(), &url,
@@ -142,13 +222,18 @@ void dispatch(cef_task_t* task) {
     char target[7];
     cef_mouse_event_t mouse{};
     bool click = sscanf(line.c_str(), "click %6s %d %d", target, &mouse.x, &mouse.y) == 3;
+    int left = 650, key = 0;
+    bool split = line == "split" || sscanf(line.c_str(), "split %d", &left) == 1;
+    bool typing = !click && sscanf(line.c_str(), "key %6s %d", target, &key) == 2;
     for (auto& p : pages) {
         auto* host = p.host;
         if (!host) continue;
         if (line == "quit") {
             host->close_browser(host, 1);
-        } else if (line == "split") {
-            p.width = p.name == "work" ? 650 : 450;
+        } else if (p.lost) {
+            continue;
+        } else if (split && left >= 300 && left <= 800) {
+            p.width = p.name == "work" ? left : 1100 - left;
             host->was_resized(host);
         } else if (line == "park" || line == "recover") {
             host->was_hidden(host, line == "park");
@@ -161,6 +246,19 @@ void dispatch(cef_task_t* task) {
             cef_string_clear(&script);
             frame->base.release(&frame->base);
             browser->base.release(&browser->base);
+        } else if (typing && p.name == target && key >= 32 && key <= 126) {
+            cef_key_event_t event{};
+            event.size = sizeof event;
+            event.type = KEYEVENT_CHAR;
+            event.character = event.unmodified_character = key;
+            event.windows_key_code = key;
+            host->send_key_event(host, &event);
+        } else if ((line == "inspect" || line == "lose-renderer") && p.name == "work") {
+            if (!p.registration) p.registration = host->add_dev_tools_message_observer(host, p.observer.retain());
+            const char* message = line == "inspect"
+                ? R"json({"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title + ':' + location.pathname"}})json"
+                : R"json({"id":2,"method":"Page.crash"})json";
+            host->send_dev_tools_message(host, message, strlen(message));
         } else if (click && p.name == target) {
             host->set_focus(host, 1);
             host->send_mouse_move_event(host, &mouse, 0);

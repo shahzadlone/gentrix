@@ -1,10 +1,12 @@
 # Linux desktop experiment: who should own the browser?
 
+**[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
+
 [Decision record](desktop.md) · [Source](../lab/desktop/) · [All 32 paired samples](../lab/desktop/results.csv) · [Remaining acceptance tests](desktop.md#the-trial)
 
 **Continue with a Rust shell and an on-demand browser process. Do not lock the toolkit yet.** Rune showed the first terminal output far sooner and with less memory than the other clients. That advantage did not carry over to every operation. Electron used the least proportional memory with both pages open. Qt Quick and Electron moved the divider in about a quarter of the time our Rune bridge took on nested Wayland.
 
-For Gentrix, that argues for keeping Chromium out of shell startup, not for shipping this particular bridge. **The next decision is whether we can make the separate browser feel native.** Compare an event-driven Rune bridge with Qt Quick on actual hardware before implementing the full workspace. Keep Electron as the browser-heavy reference. GTK remains a useful Linux integration reference; this test included Python and a package wrapper, not a Rust GTK build.
+That argued for testing an event-driven Rune bridge, not shipping the polling bridge. The follow-up favors Qt Quick against Electron for the next integrated slice: the original offscreen path failed the text and accessibility probes, and the faster frame path still showed fewer intermediate divider positions on the GPU. GTK remains a useful Linux integration reference; this test included Python and a package wrapper, not a Rust GTK build.
 
 ## Results
 
@@ -116,3 +118,50 @@ printf 'Results and captures: %s\n' "$T"
 ```
 
 Each successful directory contains `results.json` (first launch and replacement), `client.log`, `overlay.png`, `recovered.png` and, for Rune, `browser-loss.png`. A failed assertion instead retains diagnostics and a failure capture when available. The CSV uses the first launch's samples plus the replacement's shell and page times. Use new output directories on every run. The shell exit trap stops the private displays; retain only the results you need.
+
+## Second round
+
+Use this revision for the motion trials. The updated CEF helper also needs EGL, OpenGL and DRM development headers. The stream variants keep a bounded latest frame per pane, wait for both new sizes, coalesce further requests and decline input during that transition. The texture trial imports CEF’s DMA-BUF during the paint callback, blits to a private texture and reads pixels back to the CPU. It does **not** demonstrate direct texture sharing with Rune. The original clients and capabilities are separate from the independent browser, input, workspace and terminal fixtures. See the offline report for per-experiment dependencies, launch commands and limitations.
+
+```sh
+# Same private session as above. Use fresh output paths for each invocation.
+motion() {
+  dbus-run-session --config-file="$D/session.conf" -- python3 "$D/motion.py" "$@"
+}
+clients='rune stream fast qt electron gtk poll60'
+motion --rounds 3 --screen :177 --out "$T/x-motion" $clients
+motion --rounds 3 --screen :181 --wayland gentrix-test --out "$T/w-motion" $clients
+motion --screen :177 --out "$T/x-account" --capabilities rune fast
+
+# Separate GPU path: Weston GL, a rootful XWayland and an authorized private display.
+test ! -e /tmp/.X11-unix/X193 && test ! -e /tmp/.X193-lock || exit 1
+xauth add :193 . "$(mcookie)"
+unset LIBGL_ALWAYS_SOFTWARE
+weston -B headless --renderer=gl --no-config --width=1100 --height=680 \
+  --fake-seat --shell=kiosk -S qual-gl -i 0 & gl=$!
+trap 'kill "$gl" "$compositor" "$w" "$x" 2>/dev/null || :' EXIT
+timeout 10 sh -c 'until test -S "$XDG_RUNTIME_DIR/qual-gl"; do sleep .1; done'
+WAYLAND_DISPLAY=qual-gl Xwayland :193 -geometry 1100x680 -auth "$XAUTHORITY" -nolisten tcp -noreset & gx=$!
+trap 'kill "$gx" "$gl" "$compositor" "$w" "$x" 2>/dev/null || :' EXIT
+timeout 10 sh -c 'until xdpyinfo -display :193 >/dev/null 2>&1; do sleep .1; done'
+DISPLAY=:193 glxinfo -B
+motion --rounds 3 --screen :193 --hardware --out "$T/gpu-motion" rune stream fast texture qt electron gtk poll60
+RUNE_PRESENT_MODE=mailbox motion --rounds 3 --screen :193 --hardware --out "$T/mbox" fast texture
+# Independent fault cases. Keep failures: the default BGRA run left stale pixels here.
+for n in 1 2 3; do
+  for mode in default mailbox; do
+    for client in fast texture; do
+      ( unset RUNE_PRESENT_MODE
+        if test "$mode" = mailbox; then export RUNE_PRESENT_MODE=mailbox; fi
+        motion --screen :193 --hardware --out "$T/$mode-$client-$n" --capabilities "$client"
+      ) || printf 'Failed: %s %s %s\n' "$mode" "$client" "$n" >&2
+    done
+  done
+done
+```
+
+Inspect device names, DMA-BUF callbacks and per-client DRM counters in `trace.json`; requesting hardware is not proof. Do not mix a software renderer into the GPU results. Each sweep requests 24 distinct widths, not 24 guaranteed presents. The detector samples an interior row, excluding eight pixels on each outer edge. Outer coverage is recorded separately because Electron left its final column black in the GPU pilot. `null` means no clean two-color boundary, not necessarily a blank screen. Timed runs exclude the later sign-in and intentional renderer loss. These isolated fixtures must never receive personal credentials or profiles.
+
+The main sweep used three rotating rounds on each backend. The two mailbox variants were a separate follow-up, not interleaved with the others. In [motion.json](../lab/desktop/motion.json) each object is one `trace.json` plus its round number and, where applicable, the `-mailbox` suffix. [Fault results](../lab/desktop/cef/faults.json) retain outcomes and selected diagnostics, not cookies or downloads. All three default GPU `fast` runs received the renderer exit and the sibling click but failed the final visible-state assertion. Both mailbox variants and default `texture` passed three times each. That is a reason to investigate scheduling, not evidence of the underlying cause or a general fix. Nested Wayland used Pixman and requested software rendering; the Rune process trees still registered DRM graphics work. Do not call that path CPU-only.
+
+To rebuild both reports from the recorded data, run `python3 lab/desktop/publish.py` from the repository root. `python3 lab/desktop/publish.py --check` compares both generated files without updating them. No web server or third-party Python packages are needed to publish.

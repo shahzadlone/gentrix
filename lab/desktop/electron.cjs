@@ -65,7 +65,7 @@ async function run() {
         win.contentView.removeChildView(overlay);
         overlay.webContents.close();
         break;
-      case 'split': layout(650); break;
+      case 'split': layout(Number(message.split(' ')[1] ?? 650)); break;
       case 'park': case 'recover':
         for (const page of pages) page.setVisible(cmd === 'recover');
         break;

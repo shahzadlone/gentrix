@@ -103,7 +103,8 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 87 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Technical decisions](PLAN.md#technical-planning-baseline)** — a Rust runtime owned by Gentrix, engineering prototypes first. Desktop and storage remain open. [Architecture research](research/architecture.md) · [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
-- **[Desktop and browser comparison](research/desktop.md)** — an integrated browser now, room for a daily browser later. [Linux experiments](research/desktop-trial.md) compare Rune + CEF, Electron, GTK + WebKitGTK and Qt Quick + WebEngine using one Rust shell and two browser profiles.
+- **[Desktop and browser comparison](research/desktop.md)** — [Linux experiments](research/desktop-trial.md) with Rune + CEF, Electron, GTK + WebKitGTK, Qt Quick + WebEngine and five terminal profiles.
+  **Download and open offline:** [decision brief](https://github.com/shahzadlone/gentrix/raw/refs/heads/main/research/desktop-brief.html) · [full interactive report](https://github.com/shahzadlone/gentrix/raw/refs/heads/main/research/desktop-lab.html). Replay the measured divider motion, inspect captures and export the samples. Each HTML file stands alone.
 - **[Implementation plan](PLAN.md)** — eight stages, 78 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 

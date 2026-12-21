@@ -1,0 +1,25 @@
+{
+  "title": "Terminal engines: replay, scrollback and a live join",
+  "verdict": "Start with native libghostty-vt and an explicit width policy. It led all three ingestion workloads and resumed a split character, but its line budget was approximate. Alacritty was also invariant to these byte cuts. Do not assume two different engines can share a byte stream and agree on the grid.",
+  "columns": ["Engine", "Vim MiB/s", "Progress MiB/s", "Log MiB/s", "History rows", "VS16 / ZWJ cols", "Changed cuts / 108"],
+  "rows": [
+    ["Ghostty C", "214.87", "185.22", "478.12", "9,921", "1 / 4", "0"],
+    ["Alacritty", "152.10", "108.02", "73.33", "10,000", "1 / 4", "0"],
+    ["WezTerm", "18.18", "11.61", "31.73", "10,000", "1 / 2", "42"],
+    ["xterm.js", "29.87", "20.32", "43.81", "10,000", "1 / 2", "2"],
+    ["xterm.js + graphemes", "32.69", "20.72", "40.08", "10,000", "2 / 2", "2"]
+  ],
+  "findings": [
+    "A real 4,046-byte Vim PTY recording opened 90 lines, edited row 1, inserted a line at 52 and quit. All five profiles agreed at each checkpoint, even with one-byte writes. In a separate DEC 1049 probe, all showed alt and returned to home! with the cursor at column 5 (zero-based).",
+    "All agreed after a partial token, the first durable checkpoint and the final done line across 2,048 carriage-return updates. After 30,000 numbered log rows at 80 × 24, the oldest row was 20,056 in Ghostty and 19,977 elsewhere. All showed 29,977–30,000. Ghostty used a 10,000-line target with no byte cap; whole-page eviction matters for history guarantees.",
+    "Widths are the next marker's column after U+2764 + VS16 and U+1F469 + ZWJ + U+1F4BB, each in one write. With DEC 2027 requested, Ghostty changed to 2 / 2 and stored the joined sequence in one cell. The xterm.js profiles occupied two columns but split the sequence across two cells.",
+    "Changed cuts compare each profile with itself: every interior two-write split across eight small inputs. WezTerm lost the acute accent after a split following e and expanded the joined sequence from two to four columns byte-by-byte. Both xterm.js profiles lost the joiner at byte cut 6, also at 14 with the mode prefix. All preserved Z after malformed UTF-8, but replacement text differed.",
+    "Ghostty-only join: after the log, cut after two of three bytes of U+754C with 4 KiB continuation tracking. READY consumed 13,097 of 588,420 snapshot bytes and exposed 180 history rows. Feed the suffix before backfill: all five restores matched the uninterrupted projection after 17 pages and validated FINISH. Median in-memory encode 0.610 ms, decode to READY 0.095 ms, backfill 2.400 ms."
+  ],
+  "limits": [
+    "One Ryzen 7 5800X host, sequential runs. Median elapsed time of five fresh terminals after one discarded run: 64 editor replays (256 writes), 8,225 generated progress writes, 1,739,998 log bytes in 4 KiB chunks. Native calls are synchronous; Node queues all writes and awaits final parse completion, including scheduling. Construction, grid reads and PTY capture are excluded. Small differences are not rankings.",
+    "Projection compares nonblank text and column positions, cursor, active screen, history count and oldest row, not every history cell, style, reply or rendered glyph. Fixed geometry, no images, resize, network or presentation. The same-build snapshot test is separate from throughput; tracking was off for the speed runs. READY is not full history or an end-to-end attach time."
+  ],
+  "reproduce": "From repo root: bash lab/desktop/terminal/run.sh > /tmp/terminal-results.json. Linux x86-64 with recent glibc, libhwy.so.1, GCC, Rust/Cargo, Node 24, curl, GNU coreutils, tar, gzip and zstd. Uses pinned downloads and Cargo.lock; set TMPDIR to an absolute scratch path with build space. To re-record instead of replaying the supplied trace: python3 lab/desktop/terminal/capture.py > lab/desktop/terminal/vim.json (Python 3.11+, Vim, xterm-256color terminfo), then run again.",
+  "versions": "Vim 9.2.1453 · libghostty-vt 1.1.0 (Arch, simdutf 9.3.3, Highway 1.4.0) · alacritty_terminal 0.26.0 / vte 0.15.0 · wezterm-term d3ea91de7c · @xterm/headless 6.0.0 Unicode 6 and @xterm/addon-unicode-graphemes 0.4.0 (15-graphemes) · Node 24.12.0 · Rust 1.100.0 release · GCC 16.2.1"
+}

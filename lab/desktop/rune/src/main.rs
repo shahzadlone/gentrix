@@ -1,3 +1,4 @@
+mod stream;
 use rune::{App, AppSpec, Color, Cx, El, GridRow, TextStyle, Tx, WindowOptions, el, grid};
 use rune_image::Pixels;
 use std::{
@@ -11,6 +12,8 @@ use std::{
     thread,
     time::Duration,
 };
+use std::{process::ChildStdout, sync::mpsc};
+use stream::Mailbox;
 
 const MINT: u32 = 0x41e58c;
 const HEIGHT: u32 = 480;
@@ -27,6 +30,7 @@ struct Page {
     stamp: Option<(u64, i64, i64)>,
     pixels: Pixels,
     scratch: Vec<u8>,
+    lost: bool,
 }
 
 fn stamp(meta: Metadata) -> (u64, i64, i64) {
@@ -44,6 +48,7 @@ impl Page {
             stamp,
             pixels: Pixels::new(),
             scratch: Vec::new(),
+            lost: false,
         }
     }
 
@@ -59,6 +64,10 @@ impl Page {
             return Ok(false);
         }
         self.stamp = Some(id);
+        if len == 0 {
+            self.lost = true;
+            return Ok(true);
+        }
         let mut header = [0; 8];
         file.read_exact(&mut header)?;
         let size = (width * HEIGHT * 4) as usize;
@@ -84,10 +93,11 @@ impl Page {
 struct Browser {
     child: Child,
     pages: [Page; 2],
+    stream: Option<Mailbox>,
 }
 
 impl Browser {
-    fn launch() -> io::Result<Self> {
+    fn launch(reader: &Option<mpsc::Sender<(ChildStdout, Mailbox)>>) -> io::Result<Self> {
         let dir = PathBuf::from(
             env::var_os("TRIAL_DIR").ok_or_else(|| io::Error::other("missing TRIAL_DIR"))?,
         );
@@ -97,8 +107,24 @@ impl Browser {
         if env::var_os("DISPLAY").is_none() {
             helper.arg("--ozone-platform=wayland");
         }
-        let child = helper.stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
-        Ok(Self { child, pages })
+        let output = if reader.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        };
+        let mut child = helper.stdin(Stdio::piped()).stdout(output).spawn()?;
+        let stream = reader.as_ref().map(|reader| {
+            let slots = Mailbox::default();
+            reader
+                .send((child.stdout.take().unwrap(), slots.clone()))
+                .unwrap();
+            slots
+        });
+        Ok(Self {
+            child,
+            pages,
+            stream,
+        })
     }
 
     fn send(&mut self, cmd: fmt::Arguments<'_>) {
@@ -125,15 +151,18 @@ impl Drop for Browser {
 struct State {
     rows: Vec<Rc<GridRow>>,
     browser: Option<Browser>,
-    split: bool,
+    reader: Option<mpsc::Sender<(ChildStdout, Mailbox)>>,
+    requested: Option<u32>,
+    pending: Option<u32>,
     overlay: bool,
     parked: bool,
     lost: bool,
+    focused: Option<&'static str>,
 }
 
 impl State {
     fn widths(&self) -> [u32; 2] {
-        let left = if self.split { 650 } else { 550 };
+        let left = self.requested.unwrap_or(550);
         [left, WIDTH - left]
     }
 
@@ -158,24 +187,43 @@ impl State {
             }
             "overlay" => self.overlay = true,
             "clear" => self.overlay = false,
-            "open" | "split" | "park" | "recover" | "act" => {
+            "open" | "split" | "park" | "recover" | "act" | "inspect" | "lose-renderer" => {
                 match cmd {
                     "open" if self.browser.is_some() => return emit(cmd),
-                    "open" => match Browser::launch() {
+                    "open" => match Browser::launch(&self.reader) {
                         Ok(browser) => {
                             self.lost = false;
-                            self.split = false;
+                            self.requested = None;
+                            self.pending = None;
                             self.browser = Some(browser);
                         }
                         Err(e) => eprintln!("CEF launch: {e}"),
                     },
-                    "split" => self.split = true,
+                    "split" => {
+                        let width = if data.is_empty() {
+                            650
+                        } else {
+                            data.parse().unwrap()
+                        };
+                        assert!((300..=800).contains(&width));
+                        if self.reader.is_some() && self.pending.is_some() {
+                            // The current pair must commit first. Only the newest target matters.
+                            self.requested = Some(width);
+                            return emit(cmd);
+                        }
+                        self.requested = Some(width);
+                        if self.reader.is_some()
+                            && self.browser.as_ref().unwrap().pages[0].pixels.size().0 != width
+                        {
+                            self.pending = Some(width);
+                        }
+                    }
                     "park" => self.parked = true,
                     "recover" => self.parked = false,
                     _ => {}
                 }
                 if let Some(browser) = &mut self.browser {
-                    browser.send(format_args!("{cmd}"));
+                    browser.send(format_args!("{line}"));
                     tx.request_poll();
                 }
             }
@@ -203,6 +251,41 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.lost = true;
         return true;
     }
+    if let Some(slots) = &browser.stream {
+        let mut frames = slots.lock().unwrap();
+        let left = s.pending.unwrap_or(widths[0]);
+        let expected = [left, WIDTH - left];
+        let mut changed = false;
+        for (slot, page) in frames.iter().zip(&mut browser.pages) {
+            if slot.lost && !page.lost {
+                page.lost = true;
+                changed = true;
+            }
+        }
+        if s.pending.is_some()
+            && frames
+                .iter()
+                .zip(expected)
+                .any(|(f, w)| !f.lost && f.width != w)
+        {
+            return changed;
+        }
+        for ((slot, page), width) in frames.iter_mut().zip(&mut browser.pages).zip(expected) {
+            if slot.width == width {
+                slot.rgba = page
+                    .pixels
+                    .replace(width, HEIGHT, std::mem::take(&mut slot.rgba));
+                slot.width = 0;
+                changed = true;
+            }
+        }
+        drop(frames);
+        if s.pending.take().is_some() && left != widths[0] {
+            s.pending = Some(widths[0]);
+            browser.send(format_args!("split {}", widths[0]));
+        }
+        return changed;
+    }
     let mut changed = false;
     for (page, width) in browser.pages.iter_mut().zip(widths) {
         match page.refresh(width) {
@@ -221,7 +304,26 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     {
         let mut x = 0;
         for (page, width) in browser.pages.iter().zip(s.widths()) {
-            if page.pixels.size() == (width, HEIGHT) {
+            let width = if browser.stream.is_none() {
+                width
+            } else if page.lost {
+                WIDTH
+                    - browser
+                        .pages
+                        .iter()
+                        .find(|other| !other.lost)
+                        .map_or(WIDTH / 2, |other| other.pixels.size().0)
+            } else {
+                page.pixels.size().0
+            };
+            if page.lost {
+                let style = TextStyle::new(16.0, 400.0).mono().lh(22.0);
+                let notice = ["Page stopped", "Draft not recovered."].map(|line| {
+                    Rc::new(GridRow::new(line, vec![], style).color(Color::srgb(0xffb454)))
+                });
+                root = root
+                    .child(grid(24, 10.0, 22.0, notice.into()).absolute(x as f32 + 32.0, 180.0));
+            } else if page.pixels.size() == (width, HEIGHT) {
                 let name = page.name;
                 root = root.child(
                     el().key(name)
@@ -229,7 +331,11 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                         .size(width as f32, HEIGHT as f32)
                         .pixels(&page.pixels)
                         .on_press(move |s: &mut State, tx: &mut Tx| {
+                            if s.pending.is_some() {
+                                return;
+                            }
                             if let (Some(browser), Some(p)) = (&mut s.browser, tx.press_point()) {
+                                s.focused = Some(name);
                                 browser.send(format_args!(
                                     "click {name} {} {}",
                                     p.x as u32, p.y as u32
@@ -283,9 +389,30 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 fn main() {
+    let (sender, streams) = mpsc::channel();
+    let reader = env::var_os("TRIAL_STREAM").map(|_| sender);
     let app = App::new(AppSpec {
         poll: Some(poll),
+        on_key: Some(|state, event, _| {
+            if state.overlay || state.parked || state.pending.is_some() {
+                return false;
+            }
+            if let (Some(browser), Some(page), rune::Key::Text(text)) =
+                (&mut state.browser, state.focused, &event.key)
+                && text.len() == 1
+                && text.is_ascii()
+                && !event.is_command_chord()
+            {
+                browser.send(format_args!("key {page} {}", text.as_bytes()[0]));
+                return true;
+            }
+            false
+        }),
         ..AppSpec::new("Gentrix Rune", (WIDTH as f32, 680.0), State::default, view)
+    })
+    .with_state(State {
+        reader,
+        ..State::default()
     })
     .window_options(
         WindowOptions::default()
@@ -293,6 +420,34 @@ fn main() {
             .resizable(false)
             .position((0, 0)),
     );
+    if env::var_os("TRIAL_STREAM").is_some() {
+        let notify = app.handle();
+        thread::spawn(move || {
+            for (pipe, slots) in streams {
+                // Enqueue a UI transaction, not just a wake: a resting window may
+                // coalesce wakes while finishing the previous present.
+                if let Err(e) = stream::listen(pipe, slots.clone(), || {
+                    notify.update(|state, tx| {
+                        poll(state, 0.0, tx);
+                    });
+                }) && e.kind() != io::ErrorKind::UnexpectedEof
+                {
+                    eprintln!("paint stream: {e}");
+                }
+                notify.update(move |state, _| {
+                    if state
+                        .browser
+                        .as_ref()
+                        .and_then(|b| b.stream.as_ref())
+                        .is_some_and(|active| std::sync::Arc::ptr_eq(active, &slots))
+                    {
+                        state.browser = None;
+                        state.lost = true;
+                    }
+                });
+            }
+        });
+    }
     let handle = app.handle();
     thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {

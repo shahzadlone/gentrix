@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local review</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;color:#e5f0ed;background:#101c21;font:16px/1.4 sans-serif;border-right:1px solid #415153;min-height:100vh;padding:40px}
+  header,footer{display:flex;justify-content:space-between;align-items:center;color:#a0b5bc;font:14px monospace}
+  header{height:30px;letter-spacing:1px}
+  #identity{padding:7px 12px;background:#254842;color:#98f7d5;border-radius:24px;letter-spacing:0}
+  body[data-user="Indigo"] #identity{color:#d6d4ff;background:#3c3c63}
+  h1{font-size:32px;line-height:44px;margin:42px 0 8px}
+  p{color:#a0b5bc;margin:0 0 28px}
+  button,a,input{display:inline-block;border:1px solid #415153;background:#1c3037;color:inherit;padding:0 16px;border-radius:7px;font:16px/44px sans-serif;text-decoration:none;vertical-align:middle}
+  button,a{cursor:pointer}
+  button:first-of-type{margin-right:8px}
+  a{color:#98f7d5}
+  label{display:block;font:14px monospace;letter-spacing:1px;margin:48px 0 10px;color:#a0b5bc}
+  input{display:block;width:100%;background:#0a1418;font:18px/48px monospace;height:50px}
+  :focus{outline:2px solid #70e3b2;outline-offset:3px}
+  section{display:flex;gap:20px;align-items:center;margin:20px 0 48px}
+  output{font:15px monospace;color:#98f7d5}
+  footer{border-top:1px solid #415153;padding-top:20px}
+</style>
+<body data-doc="@doc@" data-user="@user@" data-remembered="@remembered@" data-lax="@lax@">
+<header>LOCAL / REVIEW <strong id="identity">@user@</strong></header>
+<h1>Release notes</h1>
+<p>Demo account · no password or external provider</p>
+<button id="login">Sign in locally</button><a id="file" href="/download">Download sample ↓</a>
+<label for="draft">UNSENT DRAFT</label>
+<input id="draft" autocomplete="off" spellcheck="false">
+<section><button id="apply">Append review</button><output id="actions">0 edits</output></section>
+<footer><span id="storage"></span><span>Document @doc@</span></footer>
+<script>
+const $ = id => document.getElementById(id);
+function show() {
+  $('storage').textContent = 'Local storage: ' + (localStorage.demo || 'empty');
+  $('login').textContent = document.body.dataset.user === 'Guest' ? 'Sign in locally' : 'Signed in';
+}
+$('login').onclick = async event => {
+  if (!event.isTrusted) return;
+  const response = await fetch('/signin', {method: 'POST'});
+  if (!response.ok) return;
+  const user = await response.text();
+  localStorage.demo = document.body.dataset.user = $('identity').textContent = user;
+  document.body.dataset.trusted = 'yes';
+  show();
+};
+let edits = 0;
+$('apply').onclick = () => {
+  $('draft').value += ' [reviewed]';
+  $('actions').textContent = ++edits === 1 ? '1 edit' : edits + ' edits';
+};
+show();
+// Compare top-level navigation cookies with a fresh same-origin request.
+fetch('/status').then(response => response.text()).then(status => {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.dataset.subrequest = status));
+});
+</script>

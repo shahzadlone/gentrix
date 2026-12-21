@@ -1,0 +1,25 @@
+{
+  "title": "Text input, accessibility and fractional scaling",
+  "verdict": "GTK and Electron committed both text samples and exposed the text through AT-SPI. Rune’s offscreen browser accepted clicks but not keystrokes; it needs keyboard, composition, scale and accessibility integration before it can replace either host.",
+  "columns": ["Prototype", "Dead keys / hex entry", "AT-SPI field → Tab / shell sample", "120 dpi: DPR · divider x (px)", "120 dpi: target hits · max error (CSS px)"],
+  "rows": [
+    ["GTK + WebKitGTK", "éü / 雪", "Entry → button / label", "1.25 · 550 → 650", "7/7 · 0.8"],
+    ["Electron", "éü / 雪", "Entry → button / static text¹", "1.25 · 688 → 813", "7/7 · 0.6"],
+    ["Qt Quick + WebEngine", "éü / literal 96ea", "Text → button / not found¹", "1.25 · 687 → 812", "7/7 · 1.2"],
+    ["Rune + CEF", "Empty / empty", "No controls or shell text", "1.00 · 688 → 813", "DPR 0/7 · 162; painted scale 7/7 · 0.33"]
+  ],
+  "findings": [
+    "Ten fresh launches of the four original clients with two local instrumented pages. XTEST sent US International dead acute + e, dead diaeresis + u, Tab, then Ctrl+Shift+U followed by 96ea and Enter in the other pane. GTK and Electron emitted composition updates. GTK ended composition with empty data before the committed input; Electron ended with the final character. Read the final field value, not just compositionend.data.",
+    "Qt’s compose plugin produced éü via input events without DOM composition events. The Linux hex shortcut typed four literal characters. Rune’s sidecar forwards pointer events but not keys. Even after clicks landed on both inputs, neither emitted input or composition events, and Tab did not reach the page.",
+    "¹ With --force-renderer-accessibility, Qt and Electron each exposed two named fields and two buttons. Without that switch at 120 dpi, neither exposed these controls despite an active accessibility bus: Qt returned four nodes; Electron returned two and a null child without GetRole. GTK exposed the controls with its AT-SPI backend. The Rune run exposed at most application nodes.",
+    "GTK, Qt and Electron exposed the focused work field, then its button after Tab. At least 250 ms after typing in the review field, both that field and the previous work button still reported focused. Distinguish the active pane from each document’s local focus.",
+    "At 96 dpi all four hit 7/7 targets with zero coordinate error. Each run tested two inputs and five edge clicks, four physical pixels from the divider, before and after moving it and zooming the narrower page to 125%. Error is the largest axis difference between the expected local CSS coordinate and the browser’s reported click.",
+    "At 120 dpi GTK fit 520 + 360 CSS px in 1100 physical px. The other hosts kept 650 + 450 CSS px and extended beyond the display. Rune’s page still reported devicePixelRatio 1, so page-based targeting hit the body seven times. Using painted left-pane width divided by CSS width instead hit all seven controls. The pointer path worked; the scale advertised to automation did not match the displayed bitmap."
+  ],
+  "limits": [
+    "Single private 1100 × 680 Xvfb screen, no window manager. Xft.dpi changed between launches; adjacent CSS zoom changed live. Not a physical mixed-monitor move, Wayland fractional-scale test or GPU quality comparison.",
+    "AT-SPI role, text and focus snapshots, not spoken screen-reader output. The shell sample is static text, not an interactive terminal. No IBus/Fcitx candidate window, language conversion or native terminal IME test. These findings apply to the trial hosts, not framework limits."
+  ],
+  "reproduce": "Build the lab/desktop clients from 158309f as in research/desktop-trial.md. From the repository root, with T pointing to that build directory and INPUT_CLIENTS to the original lab/desktop sources: TRIAL_QT=$T/qt/qt-trial TRIAL_RUNE=$T/target/release/gentrix-rune TRIAL_CEF=$T/cef/cef-host TRIAL_ELECTRON=electron RUNE_CPU_FIRST=only LIBGL_ALWAYS_SOFTWARE=1 INPUT_CLIENTS=$INPUT_CLIENTS bash lab/desktop/input/run.sh $T/input-results. Requires unused :190, a new output directory, en_US.UTF-8, Xvfb with XTEST, xrdb, setxkbmap, dbus-run-session, gdbus, /usr/lib/at-spi-bus-launcher and at-spi2-registryd. TRIAL_GTK defaults to Python with GTK and WebKit GI modules. The launcher creates private X authority, D-Bus, accessibility and profile directories.",
+  "versions": "Linux x86-64 · Xvfb 26.1.0 · AT-SPI 2.62.2 · Python 3.14.10 · python-xlib 0.33 · Pillow 13 · PyGObject 3.58.1 · dbus-python 1.5.1 · xkeyboard-config 2.49 · GTK 4.24.2 / WebKitGTK 2.54.5 · Qt 6.12.1 / WebEngine 6.140.0 · Electron 44.11.2 · Rune b6c9b4d / CEF 156.0.35"
+}

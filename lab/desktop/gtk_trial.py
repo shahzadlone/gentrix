@@ -65,8 +65,9 @@ class Scene:
             case 'clear':
                 self.stack.remove_overlay(self.cover)
             case 'split':
-                self.pages[0].set_size_request(650, 480)
-                self.pages[1].set_size_request(450, 480)
+                width = int(args or 650)
+                self.pages[0].set_size_request(width, 480)
+                self.pages[1].set_size_request(1100 - width, 480)
             case 'park' | 'recover':
                 for page in self.pages:
                     page.set_visible(cmd == 'recover')

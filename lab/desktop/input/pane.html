@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gentrix · Text input</title>
+<style>
+  :root { overflow:hidden; color-scheme:dark; --accent:#41e58c; background:#111916; color:#effbf5; font:16px sans-serif }
+  :root.review { --accent:#76b7ff; background:#11171e }
+  body { margin:0; border-top:12px solid var(--accent); padding:32px }
+  small { color:var(--accent); font:14px monospace; letter-spacing:1px; text-transform:uppercase }
+  h1 { font-size:26px; margin:16px 0 }
+  input { display:block; width:100%; box-sizing:border-box; margin:10px 0 22px; border:1px solid #617370; border-radius:6px; background:#0004; padding:12px; font:21px sans-serif }
+  :focus { outline:2px solid var(--accent); outline-offset:3px }
+  button { position:absolute; right:0; top:98px; width:20px; height:32px; padding:0; border:0; background:var(--accent); color:#111916; font:bold 18px sans-serif }
+  .review button { left:0 }
+  p { font:14px/1.5 monospace; color:#bccfc6; overflow-wrap:anywhere }
+</style>
+<small></small><h1>Draft</h1>
+<label><span></span><input autocomplete="off"></label>
+<button>+</button>
+<small></small><p></p>
+<script>
+const pane = location.pathname.slice(1);
+document.documentElement.className = pane;
+const field = document.querySelector('input'), target = document.querySelector('button');
+const [title, geometry] = document.querySelectorAll('small');
+title.textContent = 'Gentrix / ' + pane;
+document.querySelector('span').textContent = pane === 'work' ? 'Dead keys' : 'Unicode entry';
+field.setAttribute('aria-label', pane + ' draft');
+target.setAttribute('aria-label', pane + ' edge');
+const log = [];
+for (const kind of ['compositionstart','compositionupdate','compositionend','input']) {
+  field.addEventListener(kind, e => {
+    log.push([kind, e.data, field.value]);
+    document.querySelector('p').textContent = log.filter(([name]) => name !== 'input')
+      .map(([name, data]) => name.replace('composition', '') + ' ' + (data || '∅')).join(' · ')
+      || log.map(([name, data]) => name + ' ' + data).join(' · ');
+  });
+}
+const rect = node => {
+  const {x, y, width, height} = node.getBoundingClientRect();
+  return [x, y, width, height];
+};
+const focus = [];
+window.addEventListener('focusin', e => focus.push(e.target.tagName));
+function report(event, click) {
+  const zoom = getComputedStyle(document.body).zoom;
+  geometry.textContent = `${innerWidth} px · ${devicePixelRatio} DPR · ${zoom} zoom`;
+  fetch('/report', {method:'POST', body: JSON.stringify({pane, event, width:innerWidth, dpr:devicePixelRatio,
+    zoom, field:rect(field), target:rect(target), click, focus, value:field.value, log})});
+}
+window.onkeydown = e => { if (e.key === 'Tab') requestAnimationFrame(() => report('tab')); };
+window.onclick = e => report('click', [e.target.tagName, e.clientX, e.clientY]);
+requestAnimationFrame(() => {
+  const initial = innerWidth;
+  window.onresize = () => {
+    document.body.style.zoom = innerWidth < initial ? 1.25 : 1;
+    report('resize');
+  };
+  report('ready');
+});
+</script>

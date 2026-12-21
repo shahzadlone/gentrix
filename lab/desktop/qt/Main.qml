@@ -94,6 +94,11 @@ Window {
                 root.host.report("grid")
                 return
             }
+            if (line.startsWith("split ")) {
+                left.width = Number(line.slice(6))
+                root.host.report("split")
+                return
+            }
             switch (line) {
             case "open": left.active = true; break
             case "split": left.width = 650; break

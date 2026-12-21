@@ -1,0 +1,16 @@
+[package]
+name = "terminal-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "terminal-replay"
+path = "replay.rs"
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+serde_json = "1"
+wezterm-term = { path = "../wezterm/term" }

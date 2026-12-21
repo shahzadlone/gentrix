@@ -1,0 +1,297 @@
+[
+  {
+    "mode": "default",
+    "client": "fast",
+    "round": 1,
+    "result": "TimeoutError: stale renderer pixels or lost sibling",
+    "observations": null,
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT work bgra",
+      "PAINT review bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "default",
+    "client": "texture",
+    "round": 1,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT review dma-buf",
+      "PAINT work dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "fast",
+    "round": 1,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT review bgra",
+      "PAINT work bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "texture",
+    "round": 1,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT work dma-buf",
+      "PAINT review dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "default",
+    "client": "fast",
+    "round": 2,
+    "result": "TimeoutError: stale renderer pixels or lost sibling",
+    "observations": null,
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT work bgra",
+      "PAINT review bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "default",
+    "client": "texture",
+    "round": 2,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT review dma-buf",
+      "PAINT work dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "fast",
+    "round": 2,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT review bgra",
+      "PAINT work bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "texture",
+    "round": 2,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT work dma-buf",
+      "PAINT review dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "default",
+    "client": "fast",
+    "round": 3,
+    "result": "TimeoutError: stale renderer pixels or lost sibling",
+    "observations": null,
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT review bgra",
+      "PAINT work bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "default",
+    "client": "texture",
+    "round": 3,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT work dma-buf",
+      "PAINT review dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "fast",
+    "round": 3,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "PAINT work bgra",
+      "PAINT review bgra",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "mailbox",
+    "client": "texture",
+    "round": 3,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "rune: a surface draws with wgpu Vulkan on AMD Radeon RX 6800 XT (RADV NAVI21)",
+      "Texture reader: AMD Radeon RX 6800 XT (radeonsi, navi21, ACO, DRM 3.64, 7.3.8-1-cachyos)",
+      "PAINT work dma-buf",
+      "PAINT review dma-buf",
+      "INSPECT {\"result\":{\"type\":\"string\",\"value\":\"Gentrix \\u00b7 Browser trial:/work\"}}",
+      "RENDERER_EXIT work 2"
+    ]
+  },
+  {
+    "mode": "xvfb",
+    "client": "fast",
+    "round": 1,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "PAINT review bgra",
+      "PAINT work bgra"
+    ]
+  },
+  {
+    "mode": "xvfb",
+    "client": "rune",
+    "round": 1,
+    "result": "pass",
+    "observations": {
+      "login": true,
+      "download_bytes": 28,
+      "devtools": true,
+      "same_page": true,
+      "keyboard": true,
+      "renderer_exit": true,
+      "isolated_sibling": true,
+      "old_work_header_visible": false
+    },
+    "diagnostics": [
+      "PAINT review bgra",
+      "PAINT work bgra"
+    ]
+  }
+]

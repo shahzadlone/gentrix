@@ -1,0 +1,25 @@
+{
+  "title": "Browser handoff and recovery",
+  "verdict": "All three let a person sign in locally, hand one edit to an agent and resume typing. After renderer loss, Electron and Qt restored the signed-in page. WebKitGTK showed Guest even though the page’s next request was signed in.",
+  "columns": ["Browser host", "Isolated local sign-ins", "Exact downloads", "Inspector read", "Guarded handoff", "Cookies on both recovery loads"],
+  "rows": [
+    ["Electron · WebContentsView", "2 of 2", "2 of 2", "DevTools console", "1 edit, 5 denied", "3 of 3 sent"],
+    ["Qt · QWebEngineView", "2 of 2", "2 of 2", "DevTools console", "1 edit, 5 denied", "3 of 3 sent"],
+    ["GTK · WebKitWebView", "2 of 2", "2 of 2", "Web Inspector console", "1 edit, 5 denied", "1 of 3 sent · Lax only"]
+  ],
+  "findings": [
+    "Two visible panes loaded the same loopback URL in separate profiles. XTEST button clicks triggered trusted sign-in events. Mint signed in first while Indigo’s pane remained a guest. After both signed in, ordinary reloads returned distinct accounts, local storage and three HttpOnly cookies per profile. The download handlers saved different account-bound files: 4,101 and 4,103 bytes. All six matched byte for byte.",
+    "In each host the keyboard entered human. One approved click in the same document appended [reviewed]. After revocation, typing continued without refocusing: human [reviewed] back. The other draft stayed peer. Attempts before approval, in the other pane, after revocation, after a same-URL reload and after renderer replacement made no edit.",
+    "After recovery, XTEST typed document.title=draft.value; in each real inspector console. The inspected page’s title became consoleproof; the other stayed Local review. No remote debugging listener was used.",
+    "Electron forced a renderer crash, Qt’s private renderer received SIGKILL, and GTK terminated its web process via API. Each host stayed usable. Reload lost the affected unsaved draft in all three; the other pane kept its draft and the affected pane kept local storage. Save drafts outside the renderer if recovery matters.",
+    "On both WebKitGTK recovery navigations, the server saw the persistent SameSite=Lax marker but neither SameSite=Strict cookie (session or one-hour). An immediate same-origin fetch sent all three each time. This was a difference in request behavior, not evidence that cookies were erased. Check the restored session before declaring the user signed out."
+  ],
+  "limits": [
+    "One recorded journey per host on private Xvfb, 1,100 × 680 px, software rendering, no desktop services. Separate test adapters, not the shared clients. Qt uses Widgets, not Qt Quick. No timing or failure-rate claim.",
+    "Synthetic local accounts only. No live OAuth, passkeys, SSO, external downloads, provider compatibility, cold restart or arbitrary-site automation. Direct saves bypass file pickers. The lab controller issues grants in an isolated script world; this tests document scoping, not a production consent UI or security boundary.",
+    "Input waits for document layout and input focus. In an earlier GTK calibration, typing immediately after clicking produced eer rather than peer. Inspector coordinates assume the tested English UI, default scale and fresh profiles. Termination mechanisms differ; recovery was explicitly requested.",
+    "Raw data: user is the session cookie identity on reload; remembered is the one-hour Strict marker; lax is the one-hour Lax marker. Subrequest arrays use that order. Click snapshots update the displayed user and local storage; the server-side cookie checks are on the following loads."
+  ],
+  "reproduce": "Linux with pidfd support, free display :189, Xvfb, xauth, mcookie, dbus-run-session, g++, pkg-config, Qt6WebEngineWidgets development files, electron44, Python 3.10+ with python-xlib, Pillow, PyGObject, GTK 4 and WebKit 6.0 typelibs. XVFB, ELECTRON and GTK_PYTHON may point to staged executables; BROWSER_AUTH may point to pre-created private :189 authority. The Electron renderer crash message is intentional. From the repository root:\nsh lab/desktop/browser/run.sh /tmp/gentrix-browser-results",
+  "versions": "Electron 44.11.2 / Chromium 152.0.7977.169 · Qt 6.12.1 / WebEngine 6.140.0 / Chromium 140.0.7339.264 · GTK 4.24.2 / WebKitGTK 2.54.5 · Python 3.14.10 / python-xlib 0.33 / Pillow 13.0.0 / PyGObject 3.58.1"
+}
