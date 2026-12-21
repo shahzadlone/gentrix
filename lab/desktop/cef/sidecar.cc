@@ -225,6 +225,8 @@ void dispatch(cef_task_t* task) {
     int left = 650, key = 0;
     bool split = line == "split" || sscanf(line.c_str(), "split %d", &left) == 1;
     bool typing = !click && sscanf(line.c_str(), "key %6s %d", target, &key) == 2;
+    bool arrow = !click && !typing && sscanf(line.c_str(), "arrow %6s %d", target, &key) == 2
+                 && key >= 37 && key <= 40;
     for (auto& p : pages) {
         auto* host = p.host;
         if (!host) continue;
@@ -246,13 +248,26 @@ void dispatch(cef_task_t* task) {
             cef_string_clear(&script);
             frame->base.release(&frame->base);
             browser->base.release(&browser->base);
-        } else if (typing && p.name == target && key >= 32 && key <= 126) {
+        } else if (line == "blur" || (click && p.name != target)) {
+            host->set_focus(host, 0);
+        } else if ((typing || arrow) && p.name == target && key > 0 && key <= 65535) {
             cef_key_event_t event{};
             event.size = sizeof event;
-            event.type = KEYEVENT_CHAR;
-            event.character = event.unmodified_character = key;
-            event.windows_key_code = key;
-            host->send_key_event(host, &event);
+            event.windows_key_code = key == 127 ? 46 : key;
+            const bool special = arrow || key < 32 || key == 127;
+            if (special) {
+                event.type = KEYEVENT_RAWKEYDOWN;
+                host->send_key_event(host, &event);
+            }
+            if (!special || key == 13 || key == 8) {
+                event.type = KEYEVENT_CHAR;
+                event.character = event.unmodified_character = key;
+                host->send_key_event(host, &event);
+            }
+            if (special) {
+                event.type = KEYEVENT_KEYUP;
+                host->send_key_event(host, &event);
+            }
         } else if ((line == "inspect" || line == "lose-renderer") && p.name == "work") {
             if (!p.registration) p.registration = host->add_dev_tools_message_observer(host, p.observer.retain());
             const char* message = line == "inspect"

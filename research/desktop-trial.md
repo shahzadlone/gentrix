@@ -164,4 +164,46 @@ Inspect device names, DMA-BUF callbacks and per-client DRM counters in `trace.js
 
 The main sweep used three rotating rounds on each backend. The two mailbox variants were a separate follow-up, not interleaved with the others. In [motion.json](../lab/desktop/motion.json) each object is one `trace.json` plus its round number and, where applicable, the `-mailbox` suffix. [Fault results](../lab/desktop/cef/faults.json) retain outcomes and selected diagnostics, not cookies or downloads. All three default GPU `fast` runs received the renderer exit and the sibling click but failed the final visible-state assertion. Both mailbox variants and default `texture` passed three times each. That is a reason to investigate scheduling, not evidence of the underlying cause or a general fix. Nested Wayland used Pixman and requested software rendering; the Rune process trees still registered DRM graphics work. Do not call that path CPU-only.
 
-To rebuild both reports from the recorded data, run `python3 lab/desktop/publish.py` from the repository root. `python3 lab/desktop/publish.py --check` compares both generated files without updating them. No web server or third-party Python packages are needed to publish.
+## Integrated workspace
+
+[Offline comparison](desktop-prototypes.html) · [recorded journeys](../lab/desktop/integrated/results/results.json) · [Qt Quick](../lab/desktop/integrated/qt/) · [Electron](../lab/desktop/integrated/electron/) · [Rune](../lab/desktop/rune/src/bin/rune-studio/)
+
+One Rust owner starts two real interactive shells and parses both PTYs with libghostty-vt. Each desktop receives the same UTF-8 text and cursor projection at 114 × 12 cells. A Python relay hands the current desktop input access and streams snapshots. It also serves two local pages on one origin. The desktop itself owns the views, sidebar, mini maps, Matrix, focus and parking. Rune uses the shared CEF helper with the bounded BGRA stream, a matched pair of guest frames and mailbox presentation; Qt uses Quick WebEngine views; Electron uses sandboxed WebContentsViews. The guests have separate persistent stores. No alternate screen is simulated, no model answer is generated, and the scene is not an embedded screenshot of the design study.
+
+Use a disposable Linux account. The shell is **real, not a security sandbox**. The launcher uses a temporary home and a loopback-only model configuration; never paste credentials or production data. It types no prompt submission. The test ends the shell and its foreground group and removes that home, not arbitrary processes you start in the background. The prototype has one space, two session targets, one parkable tab and fixed outer geometry. It is not the full navigation design, production styled-cell transport, durable session storage or an implementation of timed parking.
+
+Use the release Rust and CEF builds above with libghostty-vt 1.1.0 (headers and shared library under `GHOSTTY_PREFIX`), Vim, Codex CLI 0.174.0 on PATH, Python D-Bus, AT-SPI, `setxkbmap`, `xdpyinfo`, `glxinfo`, XTEST and XWayland. Use clean environments without inherited renderer flags. From the repository root:
+
+```sh
+I="$D/integrated"
+sh "$I/build-owner.sh" "$T"
+mkdir "$T/integrated-qt"
+(cd "$T/integrated-qt" && qmake6 "$I/qt/trial.pro" && make -j4)
+export TRIAL_OWNER="$T/owner" TRIAL_QT="$T/integrated-qt/gentrix-qt"
+export TRIAL_RUNE="$T/target/release/rune-studio"
+# Keep TRIAL_ELECTRON and TRIAL_CEF from the first build. For a manual session
+# on a disposable X11 desktop, use one of qt, electron or rune:
+python3 "$I/run.py" qt
+```
+
+Select **Inbox → Codex**, type without sending, then **Nested → Shell** to return to Vim. Click each browser's field and enter a different note. Drag the boundary, park the tab, recover it and use **Check note** in each pane. Close the client or interrupt the launcher to end this disposable exercise. The automated path additionally replaces the UI process while the owner remains alive, types in the original unsaved Vim buffer, exits Vim without saving and executes a shell command. This is not a browser renderer crash or machine reboot.
+
+```sh
+# Automated input goes only to fresh, authorized private displays. :191 and :192
+# must be unused. The GPU path needs a private headless Weston instance.
+mkdir -m700 "$T/weston-run"
+export GENTRIX_WESTON_SOCKET="$T/weston-run/integrated-gl"
+XDG_RUNTIME_DIR="$T/weston-run" weston -B headless --renderer=gl --no-config \
+  --width=1344 --height=900 --fake-seat --shell=kiosk -S integrated-gl -i 0 & west=$!
+trap 'kill "$west" 2>/dev/null || :' EXIT
+timeout 10 sh -c 'until test -S "$GENTRIX_WESTON_SOCKET"; do sleep .1; done'
+GENTRIX_BACKEND=gpu bash "$I/measure.sh" "$T/live-gpu"
+GENTRIX_BACKEND=xvfb bash "$I/measure.sh" "$T/live-xvfb"
+python3 "$I/collect.py" "$T/live-gpu" "$T/live-xvfb" "$T/review"
+```
+
+Retain failures separately. Inspect the six first-round GPU captures per client for redaction before replacing `lab/desktop/integrated/results/` with the reviewed directory. The collector excludes logs and temporary identifiers. The report includes timings, hardware and software controls, scope and limitations. Compare the 24 cursor moves with the pixels seen during the drag, not a synthetic frame rate. A dead key is not an IME candidate window. Neither X display tests physical mixed-DPI movement or native Wayland.
+
+## Publish the reports
+
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the two historical reports and the integrated comparison. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

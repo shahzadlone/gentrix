@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ridgeline · Gentrix lab</title>
+<style>
+:root{color-scheme:dark;--accent:#41e58c;--deep:#0c211a;--sky:#19735c;--rock:#163f33;--glow:#e2f58a;background:#101716;color:#eef8f4;font:14px/1.45 system-ui,sans-serif}
+:root.review{--accent:#76b7ff;--deep:#0e192b;--sky:#4a56a0;--rock:#29345a;--glow:#ffd4bc;background:#10151e}
+*{box-sizing:border-box}body{margin:0;border-top:6px solid var(--accent)}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 24px}header{height:49px;background:var(--deep)}header b{color:var(--accent)}code{font:12px monospace;color:#bdd0c8}figure{margin:0;position:relative;height:206px;overflow:hidden;background:linear-gradient(178deg,var(--sky),var(--glow))}figure svg{width:100%;height:100%;position:absolute}figure div{position:absolute;left:24px;bottom:16px;text-shadow:0 2px 10px #0006}h1{font-size:clamp(23px,6.8vw,36px);letter-spacing:-1.4px;margin:0;font-weight:550}small{text-transform:uppercase;letter-spacing:2px;font:11px monospace}section{height:48px;color:#c7d4cd;border-bottom:1px solid #ffffff12}section strong{font-weight:500;color:var(--accent)}label{display:block;margin:15px 24px 8px;font-size:13px}input{width:calc(100% - 48px);margin:0 24px;border:1px solid #ffffff26;border-radius:9px;background:#0003;color:inherit;padding:13px 14px;outline:none;font:inherit}input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent)}footer{margin:14px 0}footer span{font-size:12px;color:#a3b6af}button{color:var(--accent);font:inherit;font-weight:500;padding:7px 13px;border-radius:8px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:var(--deep);cursor:pointer}button:hover,button:focus-visible{background:var(--accent);color:var(--deep)}@media(max-width:430px){header code,section span{display:none}header,section,footer{padding:0 16px}footer span{font-size:11px}}
+</style>
+<header><b id="profile"></b><code>ridgeline / field notes</code></header>
+<figure>
+<svg aria-hidden="true" viewBox="0 0 580 206" preserveAspectRatio="xMidYMid slice">
+<circle cx="410" cy="69" r="45" fill="var(--glow)"/><g fill="none" stroke="#fff" opacity=".28"><path d="M270 34h116m-68 4h190M22 80h220m133 16h184m-34-6h-27"/></g>
+<path fill="var(--rock)" opacity=".53" d="M0 100L40 80L113 99L150 90L194 119L252 67L303 92L330 80L395 119L435 108L467 74L493 91L540 57L580 72V206H0Z"/>
+<path fill="var(--rock)" d="M0 134L69 97L90 102L146 49L170 65L194 39L211 53L230 48L285 102L310 88L388 150L463 110L515 133L580 114V206H0Z"/>
+<path fill="#ddfff3" opacity=".55" d="M116 78L146 49L170 65L194 39L211 53L230 48L258 76L226 58L224 69L212 60L206 76L194 49L172 84L171 71L152 79L145 60Z"/>
+<path fill="var(--deep)" d="M0 118L119 139L151 132L281 154L346 151L403 139L506 114L580 83V206H0Z"/>
+<path fill="#060e14" opacity=".5" d="M0 146L148 160L280 194L345 178L416 157L580 135V206H0Z"/>
+</svg>
+<div><small>Rainier &nbsp; / &nbsp; Washington</small><h1 id="trail"></h1></div>
+</figure>
+<section><strong id="distance"></strong><span id="elevation"></span><code id="width"></code></section>
+<label for="draft" id="label"></label><input autocomplete="off" spellcheck="false" placeholder="Add a field note…" id="draft">
+<footer><span id="status">Private draft</span><button type="button" id="check">Check note</button></footer>
+<script>
+const role = location.pathname.slice(1), review = role === 'review';
+const id = crypto.randomUUID();
+const name = review ? 'Review' : 'Work';
+document.documentElement.classList.toggle('review', review);
+const $ = id => document.getElementById(id);
+$('profile').textContent = name + '  /  Browser';
+$('trail').textContent = review ? 'Panorama Point' : 'Skyline Trail';
+$('distance').textContent = review ? '4.2 mi · Out and back' : '5.5 mi · Loop';
+$('elevation').textContent = review ? '1,270 ft gain' : '1,700 ft gain';
+$('label').textContent = name + ' draft';
+const previous = localStorage.getItem('pane');
+localStorage.setItem('pane',role);
+function report(event){
+  fetch('/observe',{method:'POST',body:JSON.stringify({event,role,id,previous,stored:localStorage.getItem('pane'),width:innerWidth,draft:$('draft').value})});
+}
+function size(){ $('width').textContent=innerWidth+' px'; }
+window.onresize=size;
+$('draft').oninput=()=>{$('status').textContent='Unsaved · '+$('draft').value.length+' characters';report('input')};
+$('check').onclick=()=>{$('status').textContent='Checked · '+$('draft').value.length+' characters';report('check')};
+size();report('ready');
+</script>
+</html>

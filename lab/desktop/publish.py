@@ -1,4 +1,4 @@
-"""Build both offline editions from recorded runs. Standard library only."""
+"""Build the offline desktop reports from recorded runs. Standard library only."""
 
 import argparse
 import base64
@@ -62,7 +62,8 @@ REPORTS = {
 }
 RAW["protocols"] = REPORTS
 SHELL = list(csv.DictReader(io.StringIO(RAW["baseline"])))
-COMMANDS = re.findall(r"```sh\n(.*?)```", (RESEARCH / "desktop-trial.md").read_text(), re.DOTALL)
+TRIAL, WORKSPACE = (RESEARCH / "desktop-trial.md").read_text().split("\n## Integrated workspace\n")
+COMMANDS = re.findall(r"```sh\n(.*?)```", TRIAL, re.DOTALL)
 
 
 def targets(s):
@@ -486,7 +487,7 @@ def decision(brief):
     )
 
 
-def render(brief):
+def embedded_fonts():
     fonts, notices = [], []
     for family, file in [
         ("Inter", "inter"),
@@ -501,6 +502,10 @@ def render(brief):
         notices.append(
             f"<h3>{family}</h3><pre>{h((directory / (file + '-LICENSE.txt')).read_text())}</pre>"
         )
+    return fonts, notices
+
+
+def render(brief):
     title = "Decision brief" if brief else "Field report"
     label = "Desktop brief" if brief else "Desktop lab"
     intro = (
@@ -514,35 +519,63 @@ def render(brief):
         *(independent(key, brief) for key in REPORTS),
         decision(brief),
     ]
+    stats = [("32 pairs", "Launch and reconnect"), ("216 sweeps", "Two live browser panes"),
+             ("5 profiles", "Vim and terminal replay"), ("14 faults", "CEF renderer-loss trials")]
+    return document(title, label, intro, parts, CHAPTERS, RAW, stats,
+                    figure("workspace/inbox.webp", "Gentrix · Inbox and live maps in WebKitGTK. Select to enlarge."),
+                    brief=brief)
+
+
+def document(title, label, intro, parts, chapters, evidence, stats, hero, *, brief=False, css="", script=""):
+    fonts, notices = embedded_fonts()
     nav = "".join(
         f'<a href="#{key}"><small>0{i}</small>{h(name)}</a>'
-        for i, (key, name) in enumerate(CHAPTERS.items(), 1)
+        for i, (key, name) in enumerate(chapters.items(), 1)
     )
-    payload = json.dumps(RAW, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    metrics = "".join(f"<div><b>{h(value)}</b><small>{h(name)}</small></div>" for value, name in stats)
+    payload = json.dumps(evidence, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Gentrix · Desktop experiments · {title}</title><style>{"".join(fonts)}{(HERE / "paper.css").read_text()}</style></head>
+<title>Gentrix · Desktop experiments · {title}</title><style>{"".join(fonts)}{(HERE / "paper.css").read_text()}{css}</style></head>
 <body class="{"brief" if brief else "full"}" id="top"><header class="top"><div class="page"><a href="#top" class="brand">{(DESIGN / "marks/weave.svg").read_text()}Gentrix<span>Engineering / {title}</span></a><div class="actions"><button class="print">Print</button>{export("all", "All data · JSON")}</div></div><div class="progress"></div></header>
-<main class="page"><div class="hero"><div><div class="eyebrow">Linux · desktop experiments</div><h1>Gentrix<br><span>{label}</span></h1><p class="deck">{intro}</p><div class="tag">{title} &nbsp; / &nbsp; Ryzen 7 5800X &nbsp; / &nbsp; RX 6800 XT</div></div>{figure("workspace/inbox.webp", "Gentrix · Inbox and live maps in WebKitGTK. Select to enlarge.")}</div>
-<div class="metricbar"><div><b>32 pairs</b><small>Launch and reconnect</small></div><div><b>216 sweeps</b><small>Two live browser panes</small></div><div><b>5 profiles</b><small>Vim and terminal replay</small></div><div><b>14 faults</b><small>CEF renderer-loss trials</small></div></div>
+<main class="page"><div class="hero"><div><div class="eyebrow">Linux · desktop experiments</div><h1>Gentrix<br><span>{label}</span></h1><p class="deck">{intro}</p><div class="tag">{title} &nbsp; / &nbsp; Ryzen 7 5800X &nbsp; / &nbsp; RX 6800 XT</div></div>{hero}</div>
+<div class="metricbar">{metrics}</div>
 <div class="layout"><nav aria-label="Report sections"><div class="count">Contents</div>{nav}</nav><article>{"".join(parts)}</article></div></main>
 <footer class="page"><div class="line"><span class="tag">Gentrix &nbsp; / &nbsp; {title} · offline edition</span><a href="#top">Back to top ↑</a></div><details><summary>Embedded font licenses</summary>{"".join(notices)}</details></footer>
 <dialog aria-labelledby="caption"><div class="line"><span id="caption"></span><button class="ghost" autofocus>Close</button></div><img alt=""></dialog>
-<script type="application/json" id="evidence">{payload}</script><script>{(HERE / "paper.js").read_text()}</script></body></html>\n'''
+<script type="application/json" id="evidence">{payload}</script><script>{(HERE / "paper.js").read_text()}{script}</script></body></html>\n'''
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
+    from integrated.report import prototypes
+
     validate()
-    for short in (True, False):
-        path = RESEARCH / ("desktop-brief.html" if short else "desktop-lab.html")
-        artifact = render(short).encode()
-        if args.check:
-            if path.read_bytes() != artifact:
-                raise SystemExit(f"Outdated report: {path.name}")
-        else:
-            path.write_bytes(artifact)
-        print(f"{path.name}: {len(artifact):,} bytes")
+    destinations = [RESEARCH]
+    if args.notes:
+        if not (args.notes / "artifacts").is_dir():
+            parser.error("Pass the notes repository root, containing artifacts/")
+        destinations.append(args.notes / "artifacts/gentrix")
+    commands = re.findall(r"```sh\n(.*?)```", WORKSPACE, re.DOTALL)
+    if len(commands) != 2:
+        raise ValueError("Missing integrated workspace reproduction block")
+    for name, source in (
+        ("desktop-brief", render(True)),
+        ("desktop-lab", render(False)),
+        ("desktop-prototypes", prototypes(document, table, figure, bullets, caution, REPLAY,
+                                          COMMANDS[0] + "\n" + "\n".join(commands))),
+    ):
+        artifact = source.encode()
+        for directory in destinations:
+            path = directory / (name + ".html")
+            if args.check:
+                if path.read_bytes() != artifact:
+                    raise SystemExit(f"Outdated report: {path}")
+            else:
+                directory.mkdir(exist_ok=True)
+                path.write_bytes(artifact)
+            print(f"{path}: {len(artifact):,} bytes")
