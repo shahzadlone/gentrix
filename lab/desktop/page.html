@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gentrix · Browser trial</title>
+<style>
+  * { box-sizing:border-box }
+  body { --accent:#41e58c; margin:0; background:#111916; color:#effbf5; font:15px sans-serif; padding:32px; border-top:12px solid var(--accent); height:100vh }
+  body.review { --accent:#76b7ff; background:#11171e }
+  small { color:var(--accent); text-transform:uppercase; font:14px monospace; letter-spacing:2px }
+  h1 { font-size:30px; margin:12px 0 }
+  button, input { width:100%; padding:16px; font:16px monospace; color:inherit; border:1px solid #51645d; border-radius:9px; background:#0003; text-align:left }
+  button { position:absolute; top:158px; left:20px; height:116px; width:calc(100% - 40px); cursor:pointer; background:#859f9720 }
+  button:hover { border-color:var(--accent) }
+  section { position:absolute; left:32px; right:32px; top:310px }
+  input { margin:10px 0; color:var(--accent) }
+</style>
+<body>
+<small id="profile"></small><h1>Release checklist</h1><span id="status"></span>
+<button>Review this pane</button>
+<section>Unsent draft<input aria-label="Draft" autocomplete="off"><small id="viewport"></small></section>
+<script>
+const role = location.pathname.slice(1);
+const draft = document.querySelector('input');
+const id = crypto.randomUUID();
+document.body.className = role;
+document.getElementById('profile').textContent = 'Gentrix   /   ' + role;
+const readCookie = () => document.cookie.split('; ').find(v => v.startsWith('trial='))?.slice(6) ?? null;
+const before = [readCookie(), localStorage.getItem('trial')];
+if (!before[0]) document.cookie = 'trial=' + role + '; Path=/; Max-Age=600; SameSite=Strict';
+if (!before[1]) localStorage.setItem('trial', role);
+let actions = 0, clicks = 0;
+function report(event) {
+  document.getElementById('viewport').textContent = `${innerWidth} × ${innerHeight}`;
+  document.getElementById('status').textContent = `Pointer · ${clicks}     Delegated · ${actions}`;
+  fetch('/report', {method:'POST', body:JSON.stringify({role, id, event, before,
+    state:[readCookie(),localStorage.getItem('trial')], draft:draft.value, actions, clicks, width:innerWidth})});
+}
+window.trialAction = () => { ++actions; report('action'); };
+document.querySelector('button').onclick = () => {
+  ++clicks;
+  if (clicks === 1) draft.value = role + ' · ' + id.slice(0,8);
+  report('click');
+};
+window.onresize = () => report('resize');
+requestAnimationFrame(() => report('ready'));
+</script>

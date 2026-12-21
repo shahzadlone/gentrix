@@ -103,7 +103,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 87 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
 - **[Technical decisions](PLAN.md#technical-planning-baseline)** — a Rust runtime owned by Gentrix, engineering prototypes first. Desktop and storage remain open. [Architecture research](research/architecture.md) · [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
-- **[Desktop and browser comparison](research/desktop.md)** — an integrated browser now, room for a daily browser later. Native Rust, system webviews and bundled Chromium compared, with licensing and prototype criteria.
+- **[Desktop and browser comparison](research/desktop.md)** — an integrated browser now, room for a daily browser later. [Linux experiments](research/desktop-trial.md) compare Rune + CEF, Electron, GTK + WebKitGTK and Qt Quick + WebEngine using one Rust shell and two browser profiles.
 - **[Implementation plan](PLAN.md)** — eight stages, 78 acceptance scenarios and proposed performance gates.
 - **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
 

@@ -1,0 +1,118 @@
+# Linux desktop experiment: who should own the browser?
+
+[Decision record](desktop.md) · [Source](../lab/desktop/) · [All 32 paired samples](../lab/desktop/results.csv) · [Remaining acceptance tests](desktop.md#the-trial)
+
+**Continue with a Rust shell and an on-demand browser process. Do not lock the toolkit yet.** Rune showed the first terminal output far sooner and with less memory than the other clients. That advantage did not carry over to every operation. Electron used the least proportional memory with both pages open. Qt Quick and Electron moved the divider in about a quarter of the time our Rune bridge took on nested Wayland.
+
+For Gentrix, that argues for keeping Chromium out of shell startup, not for shipping this particular bridge. **The next decision is whether we can make the separate browser feel native.** Compare an event-driven Rune bridge with Qt Quick on actual hardware before implementing the full workspace. Keep Electron as the browser-heavy reference. GTK remains a useful Linux integration reference; this test included Python and a package wrapper, not a Rust GTK build.
+
+## Results
+
+Four rotating rounds per client per backend. Each round launched a fresh desktop and then a replacement against the same profiles and shell. All **32 pairs (64 desktop launches)** passed the shared assertions. We also terminated the CEF host in all eight Rune pairs. The shell remained usable in all eight. There was no equivalent full browser-host kill in the other clients; this is not a comparative crash ranking.
+
+Medians, rounded to milliseconds and MiB. **Pages** is the additional time *after requesting* two pages, not time from app launch. **PSS** counts a shared memory page in proportion to the processes sharing it. Both memory columns are snapshots of the client and its discoverable descendants, not deltas or peaks.
+
+| Display / client | First shell frame (ms) | Pages (ms) | Divider (ms) | Recover (ms) | Replacement shell (ms) | Shell PSS (MiB) | With pages (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wayland · Rune + CEF | 29 | 313 | 124 | 13 | 29 | 35 | 350 |
+| Wayland · Electron | 379 | 84 | 31 | 14 | 374 | 234 | 279 |
+| Wayland · GTK + WebKitGTK | 168 | 477 | 46 | 14 | 167 | 48 | 428 |
+| Wayland · Qt Quick + WebEngine | 305 | 279 | 31 | 14 | 244 | 194 | 413 |
+| X11 · Rune + CEF | 28 | 248 | 39 | 5 | 27 | 32 | 353 |
+| X11 · Electron | 355 | 73 | 31 | 5 | 323 | 258 | 304 |
+| X11 · GTK + WebKitGTK | 221 | 416 | 48 | 5 | 207 | 113 | 429 |
+| X11 · Qt Quick + WebEngine | 299 | 222 | 10 | 9 | 232 | 175 | 381 |
+
+Rune's Wayland divider took **121–133 ms** across four trials versus **30–32 ms** for Qt. This is a single resize from 550/550 to 650/450, not a continuous drag. Rune's first X11 page pair took 521 ms; the median was 248 ms. Four trials are enough to see large differences here, not to estimate startup tails or promise a particular experience on a laptop.
+
+### Terminal updates with two browsers visible
+
+The controller writes one character to the Rust PTY, reads the shell echo, sends the updated text to the client and waits for the terminal region to change. Twelve sequential echoes per round, 48 per cell. Median / nearest-rank p95 in ms:
+
+| Client | Nested Wayland | X11 |
+| --- | ---: | ---: |
+| Rune + CEF | 17.9 / 18.5 | 4.8 / 5.2 |
+| Electron | 14.9 / 19.1 | 14.9 / 19.4 |
+| GTK + WebKitGTK | 32.2 / 36.3 | 18.0 / 19.2 |
+| Qt Quick + WebEngine | 18.2 / 32.1 | 9.5 / 10.0 |
+
+This is **not** physical key-to-photon latency. It includes pipes, text projection, UI work, virtual display scheduling and framebuffer sampling with a 4 ms retry interval. No keyboard dispatch, IME, GPU presentation timestamp or direct-terminal baseline. The [performance gates](../PLAN.md#measurements-to-collect-not-results) remain open.
+
+## What actually ran
+
+1. A separate [Rust process](../lab/desktop/pty.rs) owns a real Linux PTY and interactive `/bin/sh`. It obtains the PID and `uname` output before timing. Each client displays this output: Rune grid, Electron text view, GTK label or Qt text. This small ASCII workload is not a VT parser, interactive editor or scrollback engine.
+2. The [driver](../lab/desktop/trial.py) opens the same loopback [fixture](../lab/desktop/page.html) in two live views at one origin. Work and Review must start clean, keep different root-path cookies and local storage, and read the correct values after a clean client restart. The HTTP server retains the same port within a pair. Profiles are temporary and contain no real accounts.
+3. XTest clicks each page's button, which fills a draft tied to its document ID. A real client overlay spans the seam. The same two points must hit the overlay, not either button. After dismissal the client invokes one fixed JavaScript action on the **existing Work document**. The test checks IDs, counters and the absence of a Review action. This proves targeting for the fixture, not agent permissions, a debugger session or control of arbitrary websites.
+4. Resize both pages, begin an unfinished shell command, send twelve echo characters, hide both pages, wait 100 ms, then show them. Check the new viewport widths and click again. The same two documents and drafts must be there. Recover times end at visible header pixels, not the subsequent successful click. This tests retained views, not expiry, memory pressure or restoration after process death.
+5. Quit the desktop, not the PTY owner. A replacement desktop gets the current transcript, opens both **new documents** from the saved profiles and completes the pending command in the original shell. The shell must print the same PID. No browser draft is claimed to survive a desktop restart.
+6. On Rune only, before completing that command, make a new draft and kill just the trial's CEF child. Both pages must disappear; the terminal must remain visible and paint the completed command. The client warns about lost page state instead of silently loading the same URL and presenting it as restored.
+
+**Paired captures from one X11 run.** The overlay covers two active buttons. After desktop replacement and forced browser loss, compare the PID in the command result with the original shell PID.
+
+![Rune overlay intercepting both pages](../lab/desktop/overlay.png)
+
+![Browser process lost; shell completes the original command](../lab/desktop/browser-loss.png)
+
+## What changed the assessment
+
+- **[Rune](../lab/desktop/rune/) + [CEF](../lab/desktop/cef/):** one client process at shell display, eleven with pages. The helper has two request contexts. It publishes full software BGRA frames by atomic rename on tmpfs. Rune checks for changed frames every 33 ms, converts channels and paints the textures. One full pair is 2,112,000 payload bytes before conversion. The delay cannot be attributed to Rune alone. Test frame-ready notification, bounded shared buffers, damage updates and accelerated import separately. Never bind input to stale pixels while the new frame is pending. Qualify shutdown off the UI thread as well.
+- **[Electron](../lab/desktop/electron.cjs):** seven processes before opening the web panes, nine afterward. Chromium already runs for the shell. In pilot runs one visible sibling stayed white and never reported its animation frame. Disabling background throttling on the trial views allowed both to progress. Check parked CPU use before adopting this setting. The private session logged a GLib context assertion on exit even though the client returned success.
+- **[GTK](../lab/desktop/gtk_trial.py):** one process then fourteen. Separate WebKit network sessions and persistent cookie stores worked. The default Wayland renderer failed with a lost Vulkan surface in the virtual display; the measurements use Cairo for GTK on both backends. The private bus has no accessibility service. This is neither an accessibility pass nor a native GPU failure verdict.
+- **[Qt Quick](../lab/desktop/qt/):** one process then six. Two WebEngine profiles and a scene overlay worked without a custom frame bridge. Qt and Electron logged transient GPU command-buffer failures under virtualization. Recheck on hardware. Compare packaging and [license obligations](desktop.md) before adopting Qt.
+
+No renderer sandbox disabling flags were used. Cookie separation is not a sandbox audit. Page popups, disposable profiles, actual sign-in, downloads, DevTools, revocation during navigation, keyboard takeover, Orca screen-reader navigation, mixed DPI, energy, graphics memory, high output, packaged upgrades and rollback are **not** qualified. Test those before treating A1 as delivered. If Rune cannot expose both live page trees or deliver correct IME and pointer placement during drag, switch the integration experiment to Qt rather than trading away those behaviors for startup time.
+
+## Reproduce on Linux
+
+Measured on x86-64 Linux 7.3.8-1-cachyos, Ryzen 7 5800X, 16 logical CPUs, powersave governor. Xvfb 26.1, 1100×680×24 at unit scale. Wayland clients had no `DISPLAY`; Weston 15.0.1 itself used the second Xvfb as its output with the Pixman renderer, **not XWayland**. Temporary profiles and frame files were on tmpfs. Separate private D-Bus session, loopback fixture, software rendering requested. No disk cache flush, fixed thermal state, physical GPU comparison or network isolation claim. PSS excludes the common shell owner, HTTP driver, displays, external services and any reparented processes. Missing `/proc` access invalidates a PSS sample. Snapshots are taken at first shell text and after both ready reports, not after a settling interval.
+
+Build outside the repository. Use a disposable unprivileged Linux environment with working browser sandboxes, Rust 1.100, C++20, Qt 6.12.1 with WebEngine 6.140.0, Electron 44.11.2, GTK 4.24.2, WebKitGTK 6.0 API (2.54.5), PyGObject 3.58.1, Python 3.14, Pillow 13, python-xlib 0.33, Xvfb, xauth, mcookie, D-Bus and Weston. The measured setup staged missing distro packages privately; its GTK command also mounted that package tree in a private namespace and dropped capabilities before launching Python. A system installation can invoke Python directly. `TRIAL_GTK` accepts an alternate launcher. Do not disable browser isolation to get a run.
+
+Use the [Linux x64 minimal CEF distribution](https://cef-builds.spotifycdn.com/cef_binary_156.0.35%2Bgee5e2fa%2Bchromium-156.0.8078.149_linux64_minimal.tar.xz) for Chromium 156.0.8078.149. Verify the distribution against the upstream index; the observed archive SHA-1 was `0a67d621190535e2c959dce5a8d8668cdbbf0fbd`. Set `CEF_ROOT` to its absolute extracted directory. No browser binaries are in this repository.
+
+```sh
+# From repository root, in a fresh shell.
+set -eu
+D=$PWD/lab/desktop
+T=$(mktemp -d)
+export CARGO_TARGET_DIR="$T/target"
+rustc --edition 2024 -O "$D/pty.rs" -o "$T/pty"
+cargo build --release --locked --manifest-path "$D/rune/Cargo.toml"
+sh "$D/cef/build.sh" "${CEF_ROOT:?set CEF_ROOT}" "$T/cef"
+mkdir "$T/qt"
+(cd "$T/qt" && qmake6 "$D/qt/trial.pro" && make -j2)
+export TRIAL_CEF="$T/cef/cef-host" TRIAL_RUNE="$T/target/release/gentrix-rune"
+export TRIAL_QT="$T/qt/qt-trial" TRIAL_ELECTRON="$(command -v electron)"
+export RUNE_CPU_FIRST=only GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+```
+
+**Use only dedicated test displays.** The driver moves the pointer, clicks and reads pixels. Choose two unused numbers above 99, never a user session. In the same shell:
+
+```sh
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR="$T/run" XAUTHORITY="$T/auth"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+touch "$XAUTHORITY"
+for n in 177 181; do
+  test ! -e "/tmp/.X11-unix/X$n" && test ! -e "/tmp/.X$n-lock" || exit 1
+  xauth add ":$n" . "$(mcookie)"
+done
+Xvfb :177 -screen 0 1100x680x24 -nolisten tcp -auth "$XAUTHORITY" -noreset & x=$!
+Xvfb :181 -screen 0 1100x680x24 -nolisten tcp -auth "$XAUTHORITY" -noreset & w=$!
+# Wait for both X servers to accept connections before starting Weston.
+for n in 177 181; do
+  timeout 10 sh -c 'until xdpyinfo -display "$1" >/dev/null 2>&1; do sleep .1; done' sh ":$n"
+done
+DISPLAY=:181 weston -B x11 --renderer=pixman --no-config --width=1100 --height=680 \
+  --shell=kiosk -S gentrix-test -i 0 & compositor=$!
+trap 'kill "$compositor" "$w" "$x" 2>/dev/null || :' EXIT
+run() {
+  dbus-run-session --config-file="$D/session.conf" -- python3 "$D/trial.py" \
+    --pty "$T/pty" --rounds 4 "$@" rune electron gtk qt
+}
+run --screen :177 --out "$T/x11"
+run --screen :181 --wayland gentrix-test --out "$T/wayland"
+printf 'Results and captures: %s\n' "$T"
+```
+
+Each successful directory contains `results.json` (first launch and replacement), `client.log`, `overlay.png`, `recovered.png` and, for Rune, `browser-loss.png`. A failed assertion instead retains diagnostics and a failure capture when available. The CSV uses the first launch's samples plus the replacement's shell and page times. Use new output directories on every run. The shell exit trap stops the private displays; retain only the results you need.
