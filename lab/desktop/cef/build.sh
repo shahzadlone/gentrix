@@ -9,4 +9,4 @@ ln -sfn "$cef"/Resources/* "$cef"/Release/*.so* "$cef"/Release/*.bin \
     "$cef"/Release/vk_swiftshader_icd.json "$out/"
 "${CXX:-c++}" -std=c++20 -O2 -pthread -Wall -Wextra -DCEF_API_VERSION=15600 \
     -isystem "$cef" "$(dirname "$0")/sidecar.cc" -L"$out" -Wl,-rpath,'$ORIGIN' \
-    -lcef -lEGL -lGL -o "$out/cef-host"
+    -lcef -lEGL -lGL $(pkg-config --cflags --libs atk atk-bridge-2.0) -o "$out/cef-host"

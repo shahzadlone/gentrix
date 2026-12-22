@@ -202,7 +202,9 @@ fn split(s: &mut Studio, width: f32) {
 
 fn browsers(s: &Studio) -> El {
     let mut area = el().key("browsers").absolute(240.0, 66.0).size(WIDTH as f32, HEIGHT as f32);
-    let left = s.guests.displayed;
+    // Stretch the two existing textures as a pair. Do not send preview coordinates
+    // to a browser until the real viewports have caught up with the divider.
+    let left = if s.guests.preview { s.guests.left } else { s.guests.displayed };
     for (i, width) in [left, WIDTH - left].into_iter().enumerate() {
         let x = if i == 0 { 0.0 } else { left as f32 };
         let key = PAGES[i];
@@ -210,15 +212,15 @@ fn browsers(s: &Studio) -> El {
         let mut pane = rect(x, 0.0, width as f32, HEIGHT as f32, PANEL).key(key);
         if s.guests.lost[i] {
             pane = pane.center().child(label("Page stopped · Draft unavailable", 14.0, 500.0, 0xffbc79));
-        } else if image.size() != (width, HEIGHT) {
+        } else if image.size().1 != HEIGHT {
             pane = pane.center().child(label("Opening page…", 14.0, 400.0, MUTED));
         } else {
             pane = pane.pixels(image).role("group").label_static(["Work browser", "Review browser"][i])
                 .focusable(true).on_key(Studio::key)
                 .on_focus_change(move |s: &mut Studio, active, _| s.focus(key, active))
                 .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if let Some(p) = tx.press_point() {
-                        s.guests.click(i, p.x as u32, p.y as u32);
+                    if let Some(p) = tx.press_point()
+                        && s.guests.click(i, p.x as u32, p.y as u32) {
                         tx.focus(key, false);
                     }
                 });
@@ -233,7 +235,9 @@ fn browsers(s: &Studio) -> El {
         .cursor(Cursor::ResizeColumn).hit().focusable(true)
         .on_drag(|s: &mut Studio, drag: &mut Drag, tx| {
             tx.instant();
+            s.guests.dragging = s.guests.preview && drag.phase != Phase::Up && !drag.cancelled();
             if drag.phase == Phase::Down {
+                tx.focus("split", false);
                 drag.data = s.guests.left as f32;
             } else {
                 split(s, if drag.cancelled() { drag.data } else { drag.data + drag.dx });

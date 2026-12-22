@@ -1,4 +1,5 @@
-//! Latest-frame mailbox per pane. The reader owns the incoming buffer; the UI only swaps.
+//! Latest-frame mailbox per pane. Full-frame senders swap buffers; partial paints
+//! retain one canonical image and accumulate dirty rows between UI wakes.
 use super::{HEIGHT, WIDTH};
 use std::{
     io::{self, Read},
@@ -9,8 +10,73 @@ use std::{
 #[derive(Default)]
 pub struct Frame {
     pub width: u32,
-    pub rgba: Vec<u8>,
+    rgba: Vec<u8>,
     pub lost: bool,
+    // Retained surfaces accumulate damage even when the UI skips a wake.
+    band: Option<std::ops::Range<u32>>,
+}
+
+impl Frame {
+    pub fn present(&mut self, pixels: &rune_image::Pixels) {
+        if let Some(y) = self.band.take() {
+            pixels.update_rects(
+                self.width,
+                HEIGHT,
+                &self.rgba,
+                &[[0, y.start, self.width, y.end - y.start]],
+            );
+        } else {
+            self.rgba = pixels.replace(self.width, HEIGHT, std::mem::take(&mut self.rgba));
+        }
+        self.width = 0;
+    }
+
+    fn merge(
+        &mut self,
+        width: u32,
+        y: std::ops::Range<u32>,
+        bytes: &mut Vec<u8>,
+    ) -> io::Result<()> {
+        if y == (0..HEIGHT) {
+            std::mem::swap(bytes, &mut self.rgba);
+        } else {
+            if self.rgba.len() != (width * HEIGHT * 4) as usize {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let first = (y.start * width * 4) as usize;
+            self.rgba[first..first + bytes.len()].copy_from_slice(bytes);
+        }
+        self.width = width;
+        self.band = Some(match self.band.take() {
+            Some(previous) => previous.start.min(y.start)..previous.end.max(y.end),
+            None => y,
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skipped_wake_keeps_both_patches_and_the_gap_between_them() {
+        let mut frame = Frame::default();
+        frame
+            .merge(1, 0..HEIGHT, &mut vec![1; HEIGHT as usize * 4])
+            .unwrap();
+        frame.present(&rune_image::Pixels::new());
+        frame.merge(1, 6..7, &mut vec![3; 4]).unwrap();
+        frame.merge(1, 4..5, &mut vec![2; 4]).unwrap();
+        assert_eq!(frame.band, Some(4..7));
+        assert_eq!(&frame.rgba[16..28], &[2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3]);
+        assert!(frame.merge(2, 0..1, &mut vec![4; 8]).is_err());
+        frame
+            .merge(2, 0..HEIGHT, &mut vec![5; HEIGHT as usize * 8])
+            .unwrap();
+        assert_eq!(frame.band, Some(0..HEIGHT));
+        assert!(frame.rgba.iter().all(|&x| x == 5));
+    }
 }
 
 pub type Mailbox = Arc<Mutex<[Frame; 2]>>;
@@ -23,17 +89,26 @@ pub fn listen(mut pipe: ChildStdout, frames: Mailbox, wake: impl Fn()) -> io::Re
         let mut words = header
             .chunks_exact(4)
             .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()));
-        let (index, width, height) = (
+        let (tag, width, packed) = (
             words.next().unwrap(),
             words.next().unwrap(),
             words.next().unwrap(),
         );
-        if index <= 1 && width == 0 && height == 0 {
+        let index = tag & 0x7fff_ffff;
+        let bands = tag != index;
+        let (top, height) = (packed >> 16, packed & 0xffff);
+        if index <= 1 && width == 0 && packed == 0 {
             frames.lock().unwrap()[index as usize].lost = true;
             wake();
             continue;
         }
-        if index > 1 || width == 0 || width >= WIDTH || height != HEIGHT {
+        if index > 1
+            || width == 0
+            || width >= WIDTH
+            || height == 0
+            || top + height > HEIGHT
+            || (!bands && height != HEIGHT)
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         next.resize((width * height * 4) as usize, 0);
@@ -44,8 +119,12 @@ pub fn listen(mut pipe: ChildStdout, frames: Mailbox, wake: impl Fn()) -> io::Re
         {
             let mut slots = frames.lock().unwrap();
             let slot = &mut slots[index as usize];
-            slot.width = width;
-            std::mem::swap(&mut next, &mut slot.rgba);
+            if bands {
+                slot.merge(width, top..top + height, &mut next)?;
+            } else {
+                slot.width = width;
+                std::mem::swap(&mut next, &mut slot.rgba);
+            }
         }
         wake();
     }

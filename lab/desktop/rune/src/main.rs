@@ -272,10 +272,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
         for ((slot, page), width) in frames.iter_mut().zip(&mut browser.pages).zip(expected) {
             if slot.width == width {
-                slot.rgba = page
-                    .pixels
-                    .replace(width, HEIGHT, std::mem::take(&mut slot.rgba));
-                slot.width = 0;
+                slot.present(&page.pixels);
                 changed = true;
             }
         }

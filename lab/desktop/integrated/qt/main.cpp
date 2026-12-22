@@ -1,12 +1,19 @@
 #include <QGuiApplication>
+#if QT_CONFIG(xcb)
+#include <QAbstractNativeEventFilter>
+#include <xcb/xcb.h>
+#endif
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QSGImageNode>
 #include <QSocketNotifier>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <cerrno>
 #include <cstdio>
+#include <memory>
 #include <unistd.h>
 
 class Console : public QSocketNotifier {
@@ -161,6 +168,169 @@ signals:
     void compositionChanged();
 };
 
+// A WebEngine resize notification describes layout, not the frame Qt will draw.
+// Inspect only this view's scene graph on the render thread. Don't own, retain,
+// or change any Chromium texture or node.
+class FrameProbe : public QObject, public QSGNode {
+    Q_OBJECT
+    qint64 previous = 0;
+
+    static QSGImageNode *findImage(QSGNode *node) {
+        if (auto image = dynamic_cast<QSGImageNode *>(node))
+            return image;
+        for (auto child = node->firstChild(); child; child = child->nextSibling())
+            if (auto image = findImage(child))
+                return image;
+        return nullptr;
+    }
+
+    void preprocess() override {
+        auto image = findImage(QSGNode::parent());
+        if (!image || !image->texture())
+            return;
+        const auto texture = image->texture();
+        const auto key = texture->comparisonKey();
+        if (!request) {
+            previous = key;
+            return;
+        }
+        // GPU backing allocations can be wider than the viewport. The old
+        // frame may already have the new source rect, so also require a swap.
+        const auto source = image->sourceRect();
+        if (laidOut && key != previous && source.size().toSize() == size
+            && QRectF(QPointF(), texture->textureSize()).contains(source)) {
+            previous = key;
+            emit ready(request);
+            request = 0;
+        }
+    }
+
+public:
+    QSize size;
+    bool laidOut = false;
+    int request = 0;
+    FrameProbe() { setFlag(UsePreprocess); }
+
+signals:
+    void ready(int request);
+};
+
+class WebFrame : public QQuickItem {
+    Q_OBJECT
+    Q_PROPERTY(int request MEMBER serial NOTIFY requestChanged)
+    Q_PROPERTY(bool laidOut MEMBER laidOut NOTIFY laidOutChanged)
+    int serial = -1;
+    bool laidOut = false;
+
+    QSGNode *updatePaintNode(QSGNode *node, UpdatePaintNodeData *) override {
+        if (serial < 0) {
+            delete node;
+            return nullptr;
+        }
+        auto probe = static_cast<FrameProbe *>(node);
+        if (!probe) {
+            probe = new FrameProbe;
+            connect(probe, &FrameProbe::ready, this, &WebFrame::ready, Qt::QueuedConnection);
+        }
+        probe->size = (size() * window()->effectiveDevicePixelRatio()).toSize();
+        probe->request = serial;
+        probe->laidOut = laidOut;
+        return probe;
+    }
+
+public:
+    WebFrame() {
+        setFlag(ItemHasContents);
+        connect(this, &WebFrame::requestChanged, this, &WebFrame::update);
+        connect(this, &WebFrame::laidOutChanged, this, &WebFrame::update);
+    }
+
+signals:
+    void requestChanged();
+    void laidOutChanged();
+    void ready(int request);
+};
+
+// A press immediately after dropping the splitter can otherwise be hit-tested
+// by Chromium against the previous viewport. Delay only that click, and let Qt
+// route the original window coordinates once both views are ready.
+class PendingClick : public QQuickItem
+#if QT_CONFIG(xcb)
+                   , public QAbstractNativeEventFilter
+#endif
+{
+    Q_OBJECT
+    std::unique_ptr<QMouseEvent> press, release;
+
+#if QT_CONFIG(xcb)
+    // On X11 Qt may defer the active-window change past the swap. Observe
+    // the native focus loss only while holding a click. Never consume it.
+    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override {
+        if (type == "xcb_generic_event_t") {
+            auto event = static_cast<xcb_generic_event_t *>(message);
+            if ((event->response_type & 0x7f) == XCB_FOCUS_OUT
+                && static_cast<xcb_focus_out_event_t *>(message)->event == window()->winId())
+                discard();
+        }
+        return false;
+    }
+#endif
+
+    void discard() {
+#if QT_CONFIG(xcb)
+        if (press)
+            qApp->removeNativeEventFilter(this);
+#endif
+        press.reset();
+        release.reset();
+    }
+
+    static std::unique_ptr<QMouseEvent> copy(QMouseEvent *event) {
+        auto saved = std::make_unique<QMouseEvent>(
+            event->type(), event->scenePosition(), event->globalPosition(), event->button(),
+            event->buttons(), event->modifiers(), event->pointingDevice());
+        saved->setTimestamp(event->timestamp());
+        return saved;
+    }
+
+    void mousePressEvent(QMouseEvent *event) override {
+        if (press) {
+            discard();
+            return;
+        }
+        press = copy(event);
+#if QT_CONFIG(xcb)
+        qApp->installNativeEventFilter(this);
+#endif
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (press)
+            release = copy(event);
+    }
+
+public:
+    PendingClick() {
+        setAcceptedMouseButtons(Qt::LeftButton);
+        connect(this, &QQuickItem::visibleChanged, this, &PendingClick::discard);
+    }
+
+    Q_INVOKABLE void deliver() {
+        if (!press || !isVisible() || !window()->isActive())
+            return;
+        // This is called only for a successful handoff of the same layout.
+        // Hide before dispatch so Qt hit-tests the browser, not the guard.
+#if QT_CONFIG(xcb)
+        qApp->removeNativeEventFilter(this);
+#endif
+        const auto down = std::move(press);
+        const auto up = std::move(release);
+        setVisible(false);
+        QCoreApplication::sendEvent(window(), down.get());
+        if (up)
+            QCoreApplication::sendEvent(window(), up.get());
+    }
+};
+
 int main(int argc, char **argv) {
     const QString directory = qEnvironmentVariable("TRIAL_DIR");
     const QString origin = qEnvironmentVariable("TRIAL_URL");
@@ -171,9 +341,12 @@ int main(int argc, char **argv) {
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
     qmlRegisterType<TerminalInput>("Gentrix", 1, 0, "TerminalInput");
+    qmlRegisterType<WebFrame>("Gentrix", 1, 0, "WebFrame");
+    qmlRegisterType<PendingClick>("Gentrix", 1, 0, "PendingClick");
     Console pipe;
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{"host", QVariant::fromValue(&pipe)},
+                                 {"directResize", qEnvironmentVariable("TRIAL_QT_RESIZE") == "direct"},
                                  {"directory", directory}, {"origin", origin}});
     engine.load(QUrl("qrc:/Main.qml"));
     return engine.rootObjects().isEmpty() ? 1 : app.exec();

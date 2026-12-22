@@ -28,14 +28,14 @@ class Guest(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(PAGE)))
+        self.send_header("Content-Length", str(len(self.server.page)))
         self.send_header("Cache-Control", "no-store")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
         )
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(self.server.page)
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length", "0"))
@@ -54,8 +54,9 @@ class Guest(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def site(record=False):
+def site(record=False, page=PAGE):
     with ThreadingHTTPServer(("127.0.0.1", 0), Guest) as server:
+        server.page = page
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.events = Queue()
         server.record = record

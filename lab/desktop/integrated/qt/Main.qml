@@ -9,6 +9,7 @@ Window {
     required property QtObject host
     required property string directory
     required property string origin
+    required property bool directResize
     title: "Gentrix · Studio"
     flags: Qt.Window | Qt.FramelessWindowHint
     x: 0; y: 0; width: 1344; height: 900
@@ -20,7 +21,8 @@ Window {
     readonly property color ink: "#e4eee8"
     readonly property color muted: "#98aba0"
     readonly property color line: "#25322b"
-    property int split: 550
+    readonly property int initialSplit: 550
+    property int split: initialSplit
     property int selected: 0
     property bool inbox: false
     property bool parked: false
@@ -336,8 +338,107 @@ Window {
         Item {
             id: pages
             width: parent.width; height: 480
-            Guest { route: "work"; width: root.split }
-            Guest { route: "review"; x: root.split; width: parent.width - x }
+            // The divider and maps always follow root.split. Only change the two
+            // live viewports on commit, behind one frozen texture per browser.
+            readonly property int committed: root.directResize ? root.split : lastCommit
+            property int lastCommit: root.initialSplit
+            property int frozen: 0
+            property int serial: 0
+            property int request: 0
+            clip: frozen !== 0
+            onVisibleChanged: if (!visible && frozen) finish()
+
+            function beginPreview() {
+                if (root.directResize) return
+                timeout.stop()
+                if (!frozen) frozen = committed
+            }
+            function commit() {
+                if (!frozen) return
+                timeout.restart()
+                advance()
+            }
+            // Don't clip the source on a press/move/release in one frame.
+            // Also serialize reflows: a quick A→B→A must not mistake the
+            // original A for the response to the second resize.
+            function advance() {
+                if (!timeout.running || request || !left.captured || !right.captured) return
+                if (committed === root.split) {
+                    pendingClick.deliver()
+                    finish()
+                } else {
+                    lastCommit = root.split
+                    request = ++serial
+                }
+            }
+            function finish() {
+                lastCommit = root.split
+                request = 0
+                frozen = 0
+                timeout.stop()
+            }
+            // A stalled renderer or a backend without a matching image node
+            // must not leave the browser hidden behind a stale preview.
+            Timer {
+                id: timeout
+                interval: 250
+                onTriggered: {
+                    console.warn("Browser resize preview timed out at split", root.split)
+                    pages.finish()
+                }
+            }
+            component BrowserFrame: WebFrame {
+                required property string route
+                property int presented: 0
+                readonly property alias view: browser
+                height: pages.height
+                // The responsive trial pages fit the viewport. First wait for
+                // Chromium's layout, then check what Qt is about to sample.
+                request: pages.frozen ? pages.request : -1
+                laidOut: Math.round(browser.contentsSize.width) === width
+                onReady: ticket => {
+                    if (ticket !== pages.request) return
+                    presented = ticket
+                    if (work.presented === ticket && review.presented === ticket) {
+                        pages.request = 0
+                        pages.advance()
+                    }
+                }
+                Guest { id: browser; route: parent.route; width: parent.width }
+            }
+            BrowserFrame { id: work; route: "work"; width: pages.committed }
+            BrowserFrame { id: review; route: "review"; x: pages.committed; width: pages.width - x }
+
+            component Still: ShaderEffectSource {
+                required property BrowserFrame frame
+                required property int originalWidth
+                height: pages.height
+                visible: pages.frozen !== 0
+                sourceItem: visible ? frame.view : null
+                sourceRect: Qt.rect(0, 0, originalWidth, height)
+                live: false
+                smooth: true
+                property bool captured: false
+                onSourceItemChanged: {
+                    captured = false
+                    if (sourceItem) scheduleUpdate()
+                }
+                onScheduledUpdateCompleted: {
+                    captured = true
+                    pages.advance()
+                }
+            }
+            Still { id: left; frame: work; width: root.split; originalWidth: pages.frozen }
+            Still {
+                id: right
+                frame: review; x: root.split; width: pages.width - x
+                originalWidth: pages.width - pages.frozen
+            }
+            PendingClick {
+                id: pendingClick
+                anchors.fill: parent
+                visible: timeout.running && root.active
+            }
             MouseArea {
                 id: divider
                 property real offset
@@ -356,14 +457,21 @@ Window {
                 function dragTo(mouse) {
                     resizeTo(mapToItem(pages, mouse.x, mouse.y).x - offset)
                 }
-                Keys.onLeftPressed: resizeTo(root.split - 10)
-                Keys.onRightPressed: resizeTo(root.split + 10)
+                function nudge(delta: int) {
+                    pages.beginPreview()
+                    resizeTo(root.split + delta)
+                    if (!pressed) pages.commit()
+                }
+                Keys.onLeftPressed: nudge(-10)
+                Keys.onRightPressed: nudge(10)
                 onPressed: mouse => {
                     forceActiveFocus()
                     offset = mouse.x - 5
+                    pages.beginPreview()
                 }
                 onPositionChanged: mouse => { if (pressed) dragTo(mouse) }
-                onReleased: mouse => dragTo(mouse)
+                onReleased: mouse => { dragTo(mouse); pages.commit() }
+                onCanceled: pages.commit()
                 Rectangle {
                     anchors.centerIn: parent; width: 1; height: parent.height
                     color: divider.containsMouse || divider.activeFocus ? root.mint : "#425749"

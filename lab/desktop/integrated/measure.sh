@@ -2,7 +2,8 @@
 # Creates its own X server; never aim keyboard or mouse events at a user's desktop.
 set -euo pipefail
 umask 077
-out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--rounds N] [--clients qt electron rune]}
+ulimit -c 0
+out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--rounds N] [--clients qt electron rune] or NEW_OUTPUT_DIR --bridge [--rounds N] [--modes ...]}
 shift
 mkdir "$out"
 out=$(realpath "$out")
@@ -34,4 +35,6 @@ case "$GENTRIX_BACKEND" in
 esac
 timeout 8 sh -c 'until xdpyinfo >/dev/null 2>&1; do sleep .04; done'
 if [[ $GENTRIX_BACKEND == gpu ]]; then glxinfo -B >"$out/gl.txt"; grep 'Accelerated: yes' "$out/gl.txt"; fi
-dbus-run-session --config-file="$src/../session.conf" -- python3 "$src/measure.py" "$out" "$@"
+driver=measure
+if [[ ${1:-} == --bridge ]]; then driver=bridge; shift; fi
+dbus-run-session --config-file="$src/../session.conf" -- python3 "$src/$driver.py" "$out" "$@"

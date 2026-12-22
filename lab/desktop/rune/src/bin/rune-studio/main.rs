@@ -86,6 +86,7 @@ impl Studio {
                 self.focused = None;
             }
             if key != TERMINAL {
+                self.guests.cancel_click(key);
                 self.guests.send(format_args!("blur"));
             }
         }
@@ -171,6 +172,10 @@ fn main() -> io::Result<()> {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
             if line == "quit" {
                 break;
+            }
+            if line == "lose-renderer" {
+                driver.update(|s, _| s.guests.send(format_args!("lose-renderer")));
+                continue;
             }
             if let Some(snapshot) = terminal::Snapshot::parse(line) {
                 driver.update_if(move |s, tx| {

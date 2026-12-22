@@ -553,6 +553,7 @@ if __name__ == "__main__":
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
     from integrated.report import prototypes
+    from integrated.bridge_report import report as boundaries
 
     validate()
     destinations = [RESEARCH]
@@ -560,14 +561,22 @@ if __name__ == "__main__":
         if not (args.notes / "artifacts").is_dir():
             parser.error("Pass the notes repository root, containing artifacts/")
         destinations.append(args.notes / "artifacts/gentrix")
-    commands = re.findall(r"```sh\n(.*?)```", WORKSPACE, re.DOTALL)
-    if len(commands) != 2:
+    integrated, followup = WORKSPACE.split("\n## Browser boundaries\n")
+    commands = re.findall(r"```sh\n(.*?)```", integrated, re.DOTALL)
+    trials = re.findall(r"```sh\n(.*?)```", followup, re.DOTALL)
+    if len(commands) != 2 or len(trials) != 1:
         raise ValueError("Missing integrated workspace reproduction block")
+    build = commands[0].split("# Keep TRIAL_ELECTRON")[0]
+    displays = commands[1].split("GENTRIX_BACKEND=gpu")[0]
+    if "TRIAL_RUNE" not in build or "weston -B" not in displays:
+        raise ValueError("Incomplete reproduction instructions")
     for name, source in (
         ("desktop-brief", render(True)),
         ("desktop-lab", render(False)),
         ("desktop-prototypes", prototypes(document, table, figure, bullets, caution, REPLAY,
                                           COMMANDS[0] + "\n" + "\n".join(commands))),
+        ("desktop-boundaries", boundaries(document, table, figure, bullets, caution, VERSIONS,
+                                          "\n".join([COMMANDS[0], build, displays, trials[0]]))),
     ):
         artifact = source.encode()
         for directory in destinations:

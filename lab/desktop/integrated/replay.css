@@ -1,0 +1,14 @@
+
+#player .line {gap:8px}
+#player .lane {grid-template-columns:133px 1fr 100px}
+#player .lane span:last-child {white-space:nowrap}
+#player .track {overflow:hidden}
+.page-marker {position:absolute;top:50%;width:9px;height:9px;background:var(--blue);border:1px solid var(--paper);transform:translate(-50%,-50%) rotate(45deg)}
+#player button[aria-pressed=true] {color:var(--mint);background:#153729;border-color:#377657}
+#player .gestures {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:19px 0 11px}
+.gestures button,.rounds button,.view button {padding:6px 9px;min-width:0;font-size:13px}
+.rounds,.view {display:flex;gap:5px}
+#clock,#stage {font:12px var(--mono)}
+#stage {color:var(--blue)}
+#player .range {margin-bottom:10px}
+@media(max-width:740px){#player .gestures{grid-template-columns:repeat(3,minmax(0,1fr))}#player .lane{grid-template-columns:77px 1fr 69px;font-size:10px}#player .lane span:first-child{line-height:1.25}#player .lane span:last-child{letter-spacing:-.05em}#player .line .caption{font-size:11px}#clock{min-width:52px}}

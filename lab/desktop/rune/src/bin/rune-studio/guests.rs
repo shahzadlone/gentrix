@@ -1,10 +1,11 @@
-use super::{HEIGHT, PAGES, WIDTH, stream::Mailbox};
+use super::{PAGES, WIDTH, stream::Mailbox};
 use rune::{Key, KeyEvent};
 use rune_image::Pixels;
 use std::{
     env, fmt,
     io::{self, Write},
     process::{Child, ChildStdout, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 pub struct Guests {
@@ -15,13 +16,27 @@ pub struct Guests {
     pub left: u32,
     pub displayed: u32,
     pending: Option<u32>,
+    click_on_present: Option<(usize, u32, u32, Instant)>,
+    pub preview: bool,
+    pub dragging: bool,
 }
 
 impl Guests {
     pub fn launch() -> io::Result<(Self, ChildStdout)> {
         let exe = env::var_os("TRIAL_CEF").ok_or_else(|| io::Error::other("missing TRIAL_CEF"))?;
-        let mut child = Command::new(exe)
+        let mut command = Command::new(exe);
+        if env::var_os("TRIAL_SYSTEM_EXTENSIONS").is_none() {
+            command.arg("--disable-extensions");
+        }
+        if env::var_os("TRIAL_FULL_FRAMES").is_none() {
+            command.env("TRIAL_BANDS", "1");
+        }
+        let mut child = command
             .env("TRIAL_STREAM", "1")
+            .env(
+                "TRIAL_AX",
+                env::var_os("TRIAL_AX").unwrap_or_else(|| "1".into()),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -34,6 +49,9 @@ impl Guests {
             left: WIDTH / 2,
             displayed: WIDTH / 2,
             pending: None,
+            click_on_present: None,
+            preview: env::var_os("TRIAL_RUNE_REFLOW").is_none(),
+            dragging: false,
         };
         guests.send(format_args!("open"));
         Ok((guests, pipe))
@@ -58,8 +76,11 @@ impl Guests {
     }
 
     pub fn resize(&mut self, left: u32) {
+        if self.left != left {
+            self.click_on_present = None;
+        }
         self.left = left;
-        if self.pending.is_none() && left != self.displayed {
+        if !self.dragging && self.pending.is_none() && left != self.displayed {
             self.pending = Some(left);
             self.send(format_args!("split {left}"));
         }
@@ -76,13 +97,17 @@ impl Guests {
             changed |= frame.lost && !*lost;
             *lost |= frame.lost;
         }
-        if self.pending.is_some() && frames.iter().zip(widths).any(|(f, w)| !f.lost && f.width != w) {
+        if self.pending.is_some()
+            && frames
+                .iter()
+                .zip(widths)
+                .any(|(f, w)| !f.lost && f.width != w)
+        {
             return changed;
         }
         for ((frame, image), width) in frames.iter_mut().zip(&self.pixels).zip(widths) {
             if frame.width == width {
-                frame.rgba = image.replace(width, HEIGHT, std::mem::take(&mut frame.rgba));
-                frame.width = 0;
+                frame.present(image);
                 changed = true;
             }
         }
@@ -90,23 +115,56 @@ impl Guests {
         if self.pending.take().is_some() {
             self.displayed = left;
             self.resize(self.left);
+            if self.pending.is_none()
+                && let Some((index, x, y, at)) = self.click_on_present.take()
+                && !self.dragging
+                && !self.lost[index]
+                && at.elapsed() <= Duration::from_millis(150)
+            {
+                self.send(format_args!("click {} {x} {y}", PAGES[index]));
+            }
         }
         changed
     }
 
-    pub fn click(&mut self, index: usize, x: u32, y: u32) {
-        if self.pending.is_none() && !self.lost[index] {
-            self.send(format_args!("click {} {x} {y}", PAGES[index]));
+    pub fn cancel_click(&mut self, page: &str) {
+        if self
+            .click_on_present
+            .is_some_and(|(i, ..)| PAGES[i] == page)
+        {
+            self.click_on_present = None;
         }
     }
 
+    pub fn click(&mut self, index: usize, x: u32, y: u32) -> bool {
+        if self.dragging || self.lost[index] {
+            return false;
+        }
+        if self.pending.is_some() {
+            // Coordinates belong to the destination only in preview mode.
+            if !self.preview {
+                return false;
+            }
+            self.click_on_present = Some((index, x, y, Instant::now()));
+        } else {
+            self.send(format_args!("click {} {x} {y}", PAGES[index]));
+        }
+        true
+    }
+
     pub fn text(&mut self, page: &str, text: &str) {
+        if self.pending.is_some() || self.dragging {
+            return;
+        }
         for unit in text.encode_utf16() {
             self.send(format_args!("key {page} {unit}"));
         }
     }
 
     pub fn key(&mut self, page: &str, event: &KeyEvent) -> bool {
+        if self.pending.is_some() || self.dragging {
+            return false;
+        }
         let code = match &event.key {
             Key::Text(text) if !event.is_command_chord() => {
                 self.text(page, text);
@@ -123,7 +181,11 @@ impl Guests {
             Key::Down => 40,
             _ => return false,
         };
-        let command = if (37..=40).contains(&code) { "arrow" } else { "key" };
+        let command = if (37..=40).contains(&code) {
+            "arrow"
+        } else {
+            "key"
+        };
         self.send(format_args!("{command} {page} {code}"));
         true
     }

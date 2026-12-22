@@ -1,0 +1,16 @@
+<div class="box" id="player">
+  <div class="line"><h3>Under the pointer</h3><span class="caption" id="run-label"></span></div>
+  <div class="gestures" role="group" aria-label="Drag path">
+    <button>Widen</button><button>Narrow</button><button>Reverse</button><button>Max</button><button>Min</button><button>Return</button>
+  </div>
+  <div class="line">
+    <div class="rounds" role="group" aria-label="Trial round"><button>01</button><button>02</button><button>03</button></div>
+    <div class="view" role="group" aria-label="Display"><button>GPU</button><button>Xvfb</button></div>
+  </div>
+  <div id="tracks" class="lanes"></div>
+  <template id="track"><div class="lane"><span></span><div class="track"><div class="left"></div><div class="guide"></div><div class="page-marker"></div></div><span></span></div></template>
+  <div class="legend"><span>Visible seam</span><span>◆ Painted width</span><span>┊ Pointer target</span><span>Hatched · unclear</span></div>
+  <div class="range"><button id="play" class="primary">Play · ⅛×</button><input id="time" type="range" min="0" aria-label="Time in milliseconds"><output id="clock" for="time"></output></div>
+  <div class="line"><button class="ghost" id="drop">Jump to release</button><span id="stage"></span></div>
+  <p class="caption">Right column: visible seam / painted Work width, in pixels. Each lane holds its last observation. Dashes mean no clean reading. Select a path or use the arrow keys on the timeline.</p>
+</div>

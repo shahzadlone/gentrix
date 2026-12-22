@@ -1,5 +1,7 @@
 # Linux desktop experiment: who should own the browser?
 
+**Latest: [Browser boundaries](desktop-boundaries.html)** · [Run the tests](#browser-boundaries). Compare Qt’s direct resize with a paired preview and follow Rune’s live accessibility tree through park, recovery and renderer loss. The first three reports are historical measurements, not reruns of the new implementation.
+
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
 [Decision record](desktop.md) · [Source](../lab/desktop/) · [All 32 paired samples](../lab/desktop/results.csv) · [Remaining acceptance tests](desktop.md#the-trial)
@@ -204,6 +206,42 @@ python3 "$I/collect.py" "$T/live-gpu" "$T/live-xvfb" "$T/review"
 
 Retain failures separately. Inspect the six first-round GPU captures per client for redaction before replacing `lab/desktop/integrated/results/` with the reviewed directory. The collector excludes logs and temporary identifiers. The report includes timings, hardware and software controls, scope and limitations. Compare the 24 cursor moves with the pixels seen during the drag, not a synthetic frame rate. A dead key is not an IME candidate window. Neither X display tests physical mixed-DPI movement or native Wayland.
 
+## Browser boundaries
+
+[Offline trace player](desktop-boundaries.html) · [raw observations](../lab/desktop/integrated/boundaries/results.json) · [measurement driver](../lab/desktop/integrated/bridge.py) · [CEF accessibility adapter](../lab/desktop/cef/accessibility.h)
+
+**Question.** When one process moves the split and another repaints a web page, can we keep the two edges together without losing a click, changing the page identity or exposing stale text to accessibility clients? A smooth temporary scale is **not** continuous responsive layout.
+
+**Build.** Use the previous [Linux dependencies](#reproduce-on-linux) plus `pkg-config`, ATK and `atk-bridge-2.0` development headers for the shared CEF host, and XCB headers with Qt’s X11 backend. Build the [integrated clients](#integrated-workspace) and start the same private Weston instance. Keep the browser sandboxes enabled. The driver will deliberately terminate one disposable renderer in each Rune bridge run; core dumps are disabled. Never use a personal browser profile. Keep the original measured datasets, especially failures, separate.
+
+```sh
+GENTRIX_BACKEND=gpu bash "$I/measure.sh" "$T/edges-gpu" --bridge
+GENTRIX_BACKEND=xvfb bash "$I/measure.sh" "$T/edges-xvfb" --bridge
+python3 "$I/bridge_report.py" "$T/edges-gpu" "$T/edges-xvfb" "$T/edges-review"
+```
+
+Inspect the two first-round GPU images before publishing the reviewed directory as `lab/desktop/integrated/boundaries/`. The collector accepts only the complete 42-workspace matrix. For a shorter diagnostic use a new output directory with `--bridge --rounds 1 --modes qt rune`. No local files, renderer logs, home paths, document IDs or entered field values are needed in the exported JSON. The two screenshots show the fixture notes.
+
+| Mode | What changes |
+| --- | --- |
+| `direct` | Qt Quick with `TRIAL_QT_RESIZE=direct`, both WebEngine views resized at each pointer position. |
+| `qt` | Qt Quick’s default paired preview. A scoped scene-graph probe checks layout, a changed texture key and the source viewport, not just allocation size. The provisional images are removed as a pair. |
+| `electron` | The same live WebContentsViews as before, with no added preview. |
+| `stock` | Rune with system extensions permitted, AX off, full paints and continuous resize requests. A policy control on the current code, **not** the old binary. |
+| `clean` | Same as `stock` except extensions disabled. This separates the installed desktop integration from the rendering changes. |
+| `preview` | No extensions, retain pixels and transmit dirty rows, scale both pages during the gesture. No CEF accessibility. |
+| `rune` | Same presentation, plus live offscreen CEF → ATK → AT-SPI. Also terminate the Work renderer **after** resource samples and check the surviving Review page. |
+
+The ordinary integrated launch now uses `qt` and `rune`. The original launcher's `--clients` still selects clients, not policies. To explore Rune manually, `TRIAL_SYSTEM_EXTENSIONS=1`, `TRIAL_FULL_FRAMES=1`, `TRIAL_RUNE_REFLOW=1` and `TRIAL_AX=0` restore the corresponding controls. Do not enable system extensions for an untrusted experiment. The standalone Rust client still accepts the original full-frame protocol.
+
+**What to look for.** In the replay pick **Reverse**, then **Jump to release**. The colored boundary is the displayed join; the diamond is the page’s own painted Work width. The preview paths can move one without moving the other. Each run also overshoots both clamps, returns to the original width and tests an immediate click at the destination. The top stripe is measured edge-to-edge with two pixels of divider tolerance, stricter than the earlier interior sample. Unclear reads measure that criterion, not missing frames or necessarily empty pixels. A second stripe encodes each real `innerWidth`; three consecutive correct samples qualify a settled pair. Clicks on both pages independently check the actual viewport, document ID, storage partition and unsaved field. Neither terminal may change.
+
+**Qt risks.** Waiting on exact backing-texture size initially held the preview until its 250 ms timeout on the GPU: the allocation can be padded. The experiment observes a matching source rectangle and swap instead. It assumes a single image per guest and a responsive document fitting its viewport. A wide fixed-layout page, an animated page, another scene graph backend, device scale or WebEngine update may violate that assumption. Timeouts remove the preview, not proof of successful delivery. Early-click handling is limited to a left press/release. After collection the pending-click guard was tightened for X11 focus loss and a second pending press; the trace matrix measures the original single-click path.
+
+**Rune risks.** Dirty rows are the union of the vertical ranges supplied by CEF; different widths require a fresh full frame. The retained buffer must keep earlier patches even if a later wake overtakes them. Do not conflate fewer paints during a preview with smaller payloads for a given set of paints. The helper is still a copying, software-paint bridge. Resizing holds at most one in-flight split and delays one destination click up to 150 ms; this does not implement a general queue for typing, IME, touch or drag-and-drop. Parking invalidates the accessible tree; recovery requests a fresh one because a cached tree could report correct initial values but silently stop updating. The bridge exposes read-only text and focus under a separate application root, **not** a complete accessible Rune shell.
+
+**Decision gate.** Compare live layout, sampled seams and time to correct pixels together. Repeat with a real screen reader, input method, long-running sites, horizontal overflow, real sign-in, native Wayland, physical mixed-DPI movement, renderer stalls and a packaged build before selecting a client. Preserve the desktop-independent terminal owner regardless of that result.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the two historical reports and the integrated comparison. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all four offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

@@ -1,4 +1,5 @@
 // Linux trial: one request context and one software OSR surface per pane.
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 #include "include/capi/cef_devtools_message_observer_capi.h"
 #include "include/capi/cef_registration_capi.h"
 #include "texture.h"
+#include "accessibility.h"
 
 namespace {
 struct Page;
@@ -58,6 +60,7 @@ void set_string(cef_string_t& dst, const std::string& text) {
 struct Page {
     using Client = Handler<cef_client_t>;
     using Render = Handler<cef_render_handler_t>;
+    using Accessibility = Handler<cef_accessibility_handler_t>;
     using Life = Handler<cef_life_span_handler_t>;
     using Observer = Handler<cef_dev_tools_message_observer_t>;
     using Download = Handler<cef_download_handler_t>;
@@ -68,10 +71,15 @@ struct Page {
     cef_registration_t* registration = nullptr;
     std::string download_path;
     bool stream = false;
+    bool bands = false;
+    int sent_width = 0;
+    uint64_t frames = 0, bytes = 0, uncompressed = 0;
     bool logged = false;
     bool lost = false;
     Client client{this};
     Render render{this};
+    Accessibility accessibility{this};
+    ax::Document document;
     Life life{this};
     std::binary_semaphore created{0}, closed{0};
     cef_browser_host_t* host = nullptr; // UI thread only
@@ -85,14 +93,24 @@ struct Page {
         client.api.get_life_span_handler = [](cef_client_t* c) {
             return Client::get(c)->life.retain();
         };
+        render.api.get_accessibility_handler = [](cef_render_handler_t* r) {
+            return ax::enabled ? Render::get(r)->accessibility.retain() : nullptr;
+        };
+        accessibility.api.on_accessibility_tree_change = [](cef_accessibility_handler_t* a, cef_value_t* tree) {
+            Accessibility::get(a)->document.update(tree);
+            tree->base.release(&tree->base);
+        };
+        accessibility.api.on_accessibility_location_change = [](cef_accessibility_handler_t*, cef_value_t* changes) {
+            changes->base.release(&changes->base);
+        };
         render.api.get_view_rect = [](cef_render_handler_t* r, cef_browser_t* b, cef_rect_t* rect) {
             *rect = {0, 0, Render::get(r)->width, 480};
             b->base.release(&b->base);
         };
         render.api.on_paint = [](cef_render_handler_t* r, cef_browser_t* b,
-                                 cef_paint_element_type_t type, size_t, const cef_rect_t*,
+                                 cef_paint_element_type_t type, size_t count, const cef_rect_t* dirty,
                                  const void* pixels, int w, int h) {
-            if (type == PET_VIEW) Render::get(r)->publish(pixels, w, h);
+            if (type == PET_VIEW) Render::get(r)->publish(pixels, w, h, false, count, dirty);
             b->base.release(&b->base);
         };
         render.api.on_accelerated_paint = [](cef_render_handler_t* r, cef_browser_t* b,
@@ -115,6 +133,7 @@ struct Page {
                 cef_termination_status_t status, int, const cef_string_t*) {
             Page* page = Request::get(self);
             page->lost = true;
+            page->document.close();
             fprintf(stderr, "RENDERER_EXIT %s %d\n", page->name.c_str(), int(status));
             if (page->stream) {
                 // Width and height zero invalidate the last frame; no automatic reload.
@@ -146,11 +165,16 @@ struct Page {
         life.api.on_after_created = [](cef_life_span_handler_t* l, cef_browser_t* b) {
             auto* p = Life::get(l);
             p->host = b->get_host(b);
+            if (ax::enabled) {
+                p->document.open();
+                p->host->set_accessibility_state(p->host, STATE_ENABLED);
+            }
             b->base.release(&b->base);
             p->created.release();
         };
         life.api.on_before_close = [](cef_life_span_handler_t* l, cef_browser_t* b) {
             auto* p = Life::get(l);
+            p->document.close();
             if (p->registration) p->registration->base.release(&p->registration->base);
             p->host->base.release(&p->host->base);
             p->host = nullptr;
@@ -159,27 +183,48 @@ struct Page {
         };
     }
 
-    void publish(const void* pixels, int w, int h, bool accelerated = false) {
+    void publish(const void* pixels, int w, int h, bool accelerated = false,
+                 size_t count = 0, const cef_rect_t* dirty = nullptr) {
         if (lost) return;
         if (!logged) {
             fprintf(stderr, "PAINT %s %s\n", name.c_str(), accelerated ? "dma-buf" : "bgra");
             logged = true;
         }
         if (stream) {
-            uint32_t meta[] = {htole32(name == "review"), htole32(w), htole32(h)};
+            // A contiguous full-width band keeps one pipe write even for many small rects.
+            // New dimensions always start with a keyframe. The top bit selects the
+            // retained-surface protocol; the original full-frame stream is unchanged.
+            int top = 0, bottom = h;
+            if (bands && w == sent_width && count && !accelerated) {
+                top = h;
+                bottom = 0;
+                for (size_t i = 0; i < count; ++i) {
+                    top = std::min(top, dirty[i].y);
+                    bottom = std::max(bottom, dirty[i].y + dirty[i].height);
+                }
+                if (top < 0 || bottom > h || top >= bottom) { top = 0; bottom = h; }
+            }
+            const uint32_t tag = uint32_t(name == "review") | (bands ? 0x80000000u : 0);
+            const auto rows = uint32_t(top) << 16 | uint32_t(bottom - top);
+            uint32_t meta[] = {htole32(tag), htole32(w), htole32(rows)};
+            const auto size = size_t(w) * (bottom - top) * 4;
+            sent_width = w;
+            ++frames;
+            bytes += size;
+            uncompressed += size_t(w) * h * 4;
             if (fwrite(meta, sizeof meta, 1, stdout) != 1 ||
-                fwrite(pixels, size_t(w)*h*4, 1, stdout) != 1 || fflush(stdout)) {
+                fwrite(static_cast<const char*>(pixels) + size_t(top)*w*4, size, 1, stdout) != 1 || fflush(stdout)) {
                 std::exit(1);
             }
             return;
         }
         uint32_t header[] = {htole32(w), htole32(h)};
-        size_t bytes = size_t(w) * h * 4;
-        iovec parts[] = {{header, sizeof header}, {const_cast<void*>(pixels), bytes}};
+        size_t payload = size_t(w) * h * 4;
+        iovec parts[] = {{header, sizeof header}, {const_cast<void*>(pixels), payload}};
         int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
         if (fd < 0) { perror(temp.c_str()); return; }
-        ssize_t count = writev(fd, parts, 2);
-        if (close(fd) || count != ssize_t(sizeof header + bytes)) {
+        ssize_t written = writev(fd, parts, 2);
+        if (close(fd) || written != ssize_t(sizeof header + payload)) {
             fprintf(stderr, "Failed to write complete frame: %s\n", temp.c_str());
             unlink(temp.c_str());
         } else if (rename(temp.c_str(), frame.c_str())) {
@@ -189,6 +234,7 @@ struct Page {
 
     bool create(const std::string& dir, const std::string& origin) {
         stream = getenv("TRIAL_STREAM") != nullptr;
+        bands = getenv("TRIAL_BANDS") != nullptr;
         download_path = dir + "/release.txt";
         frame = dir + "/" + name + ".bgra";
         temp = frame + ".tmp";
@@ -238,7 +284,14 @@ void dispatch(cef_task_t* task) {
             p.width = p.name == "work" ? left : 1100 - left;
             host->was_resized(host);
         } else if (line == "park" || line == "recover") {
-            host->was_hidden(host, line == "park");
+            const bool parked = line == "park";
+            host->was_hidden(host, parked);
+            // CEF can stop sending OSR AX deltas across a hide. Request a
+            // fresh tree on restore; don't expose a cached, frozen document.
+            if (ax::enabled) {
+                p.document.show(!parked);
+                host->set_accessibility_state(host, parked ? STATE_DISABLED : STATE_ENABLED);
+            }
         } else if (line == "act" && p.name == "work") {
             auto* browser = host->get_browser(host);
             auto* frame = browser->get_main_frame(browser);
@@ -250,6 +303,7 @@ void dispatch(cef_task_t* task) {
             browser->base.release(&browser->base);
         } else if (line == "blur" || (click && p.name != target)) {
             host->set_focus(host, 0);
+            p.document.focus(false);
         } else if ((typing || arrow) && p.name == target && key > 0 && key <= 65535) {
             cef_key_event_t event{};
             event.size = sizeof event;
@@ -276,6 +330,7 @@ void dispatch(cef_task_t* task) {
             host->send_dev_tools_message(host, message, strlen(message));
         } else if (click && p.name == target) {
             host->set_focus(host, 1);
+            p.document.focus(true);
             host->send_mouse_move_event(host, &mouse, 0);
             mouse.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON;
             host->send_mouse_click_event(host, &mouse, MBT_LEFT, 0, 1);
@@ -311,6 +366,8 @@ int main(int argc, char** argv) {
     }
     // Chromium initialization can replace the process environment.
     const std::string profile_dir(dir), fixture_url(origin);
+    const char* bridge = getenv("TRIAL_AX");
+    ax::enabled = bridge && !strcmp(bridge, "1");
     cef_settings_t settings{};
     settings.size = sizeof settings;
     settings.multi_threaded_message_loop = 1;
@@ -343,6 +400,11 @@ int main(int argc, char** argv) {
     if (opened) {
         post("quit");
         for (int i = 0; i < opened; ++i) pages[i].closed.acquire();
+        for (auto& page : pages) {
+            if (page.stream)
+                fprintf(stderr, "PAINT_STATS %s %lu %lu %lu\n", page.name.c_str(),
+                        page.frames, page.bytes, page.uncompressed);
+        }
     }
     cef_shutdown();
     return result;
