@@ -1,0 +1,202 @@
+{
+  "title": "What ships, what updates, what stays alive",
+  "lead": "Qt is small only when the distribution supplies WebEngine. Carrying that engine puts the download near Electron, with more native dependencies still outside the archive. Keeping the Rust owner separate made a small update possible for every client.",
+  "tables": [
+    {
+      "title": "Relocated Linux x86-64 payloads · MiB",
+      "columns": [
+        "Route",
+        "Installed",
+        "Download",
+        "UI part",
+        "Engine part",
+        "External ELF count / MiB"
+      ],
+      "rows": [
+        [
+          "Qt · system engine",
+          "3.29",
+          "1.27",
+          "0.08",
+          "Distro",
+          "229 / 443.32"
+        ],
+        [
+          "Qt · private WebEngine",
+          "256.48",
+          "100.73",
+          "0.08",
+          "99.46",
+          "227 / 247.91"
+        ],
+        [
+          "Electron · bundled",
+          "307.62",
+          "113.10",
+          "0.01",
+          "111.90",
+          "109 / 107.85"
+        ],
+        [
+          "Rune + CEF · bundled",
+          "416.65",
+          "152.35",
+          "14.32",
+          "136.84",
+          "77 / 42.68"
+        ]
+      ],
+      "caption": "Installed sums regular file lengths. Download sums sorted tar archives, zstd level 6, before detached signatures. UI and engine columns are compressed components, also the cost of resending those exact components whole. Totals include owner A, libghostty-vt, simdutf, their MIT notices, the Python bridge and local page. External is the deduplicated ldd closure outside the payload for the owner, client and CEF host, not additional download or memory; shared files may already exist. It misses dynamic plugins and data."
+    },
+    {
+      "title": "Offline launches · active owner and guest pages ready",
+      "columns": [
+        "Route",
+        "Install",
+        "Upgrade",
+        "Roll back",
+        "Reattach original",
+        "Returning storage"
+      ],
+      "rows": [
+        [
+          "Qt · system engine",
+          "A · 2/2",
+          "B · 2/2",
+          "A · 2/2",
+          "A · 2/2",
+          "2 own, 0 foreign"
+        ],
+        [
+          "Qt · private WebEngine",
+          "A · 2/2",
+          "B · 2/2",
+          "A · 2/2",
+          "A · 2/2",
+          "2 own, 0 foreign"
+        ],
+        [
+          "Electron · bundled",
+          "A · 2/2",
+          "B · 2/2",
+          "A · 2/2",
+          "A · 2/2",
+          "2 own, 0 foreign"
+        ],
+        [
+          "Rune + CEF · bundled",
+          "A · 2/2",
+          "B · 2/2",
+          "A · 2/2",
+          "A · 2/2",
+          "2 own, 0 foreign"
+        ]
+      ],
+      "caption": "Private Xvfb :198 and D-Bus, software rendering, unprivileged network namespace with loopback only, no renderer sandbox bypass. Each new workspace had shell prompts, Vim and an unsent Codex draft in the owner grids. Work and Review each executed the local page and reported its own storage value. Returning storage counts prior values on the original profile pair. This checks startup and state, not pixel fidelity."
+    },
+    {
+      "title": "Who delivers a browser fix?",
+      "columns": [
+        "Runtime tested",
+        "Patch channel",
+        "Distribution and outstanding obligations"
+      ],
+      "rows": [
+        [
+          "Qt 6.12.1 · WebEngine 6.140.0",
+          "Library reports Chromium 140.0.7339.264, security fixes through 157.0.8103.50. Qt backports at patch releases and can expedite critical fixes. Track distro builds or republish the private module.",
+          "System or private WebEngine; both still use host Qt Quick, QML, platform plugins and ICU. Audit every module. For LGPLv3: prominent attribution, GPL and LGPL texts, compatible library replacement or relinking, debugging rights, applicable source and installation information. Commercial Qt does not clear Chromium or LGPL 2.1 components."
+        ],
+        [
+          "Electron 44.11.2",
+          "Latest minor on three stable majors; roughly eight-week major cadence. Track Chromium and Node updates. The 44 line has a tentative 2 March 2027 end date, not a guarantee for this patch.",
+          "Copied the distro Electron runtime including MIT LICENSE and Chromium credits. Review Node, bundled FFmpeg switches, source duties and codecs. No built-in Linux autoUpdater: use a signed distro repository or maintain a separate feed."
+        ],
+        [
+          "Rune · CEF 156.0.35",
+          "CEF tracks even Chromium branches about every four weeks. M156 extended branch lists 4 January 2027 as last refresh. Manual upstream integration can lag Chromium. Republish the matched helper, library and resources.",
+          "CEF BSD-3-Clause text and CREDITS included; preserve disclaimer and no endorsement. Add Rune MIT and embedded Inter OFL attribution, audit Rust crates and assets. Keep a versioned offline engine component; do not fetch it at first use."
+        ]
+      ],
+      "caption": "Policy snapshot, not a security certification. Assign a release owner to check advisories daily, verify the actual patch build, rehearse expedited updates and retire unsupported branches. Test profile migration and rollback separately from owner upgrades."
+    }
+  ],
+  "findings": [
+    "Owner B numbered both prompts and doubled configured scrollback from 10,000 to 20,000 rows. Its entire replacement archive was 229,943 bytes plus a 71-byte signature. A local atomic symlink switch selected B, then A, with fresh workspaces and separate profiles. The original A stayed alive; after reattachment both shell and foreground identities matched, Vim took another edit and the Codex draft remained unsent.",
+    "The private Qt run loaded the relocated WebEngineCore mapping, with explicit helper, QML, locales and resource paths. The CEF minimal SDK retained debug data: stripping unneeded symbols cut libcef alone from 1,412.35 to 265.50 MiB. Keep matching debug symbols separately for crash analysis.",
+    "OpenSSL verified each archive before extraction with a disposable P-256 key. B failed verification against A’s detached signature. That is not publisher authentication. Use repository trust or signed, expiring metadata binding all component versions, platform, hashes and sizes, with protected keys, rotation and an explicit recovery policy."
+  ],
+  "limits": [
+    "One prepared glibc 2.44 host, not a clean distro install. Python, sh, Vim, Codex CLI, Highway, graphics and font stacks, desktop services and other shared libraries remain external. Electron and CEF still need host libraries such as NSS and X11. Neither portable archives nor a Flatpak runtime guarantee working host PTYs or nested renderer isolation on another distribution.",
+    "No browser binary changed during A/B/A. No engine delta, interrupted install, concurrent profile writer or downgrade of migrated browser data tested. Retain compatible profile snapshots or refuse incompatible rollback. Already running owners do not receive the patch until replaced.",
+    "Research archives only; no trusted release key, installer, full notice and source bundle, dependency inventory, codec patent clearance or store approval. Prefer a signed native package on a supported distro; evaluate Flatpak with explicit host-session access separately."
+  ],
+  "commands": "From the repository root, prepare the integrated binaries and export TRIAL_QT, TRIAL_RUNE, TRIAL_CEF, TRIAL_ELECTRON (actual ELF), CEF_ROOT and GHOSTTY_PREFIX. Requires the tested Arch Qt layout, Codex CLI, Vim, Rust, C/C++, pkg-config, OpenSSL, GNU tar/binutils, zstd, util-linux, iproute2, Xvfb, xauth, xdpyinfo, Python and D-Bus. Use a disposable unprivileged host with user namespaces.\nR=lab/desktop/qualification/release\nbash \"$R/measure.sh\" \"$T/release\"\npython3 \"$R/report.py\"",
+  "sources": [
+    {
+      "title": "Qt WebEngine deployment",
+      "url": "https://doc.qt.io/qtwebengine/qtwebengine-deploying.html"
+    },
+    {
+      "title": "Qt Chromium patch policy",
+      "url": "https://doc.qt.io/qtwebengine/qtwebengine-overview.html"
+    },
+    {
+      "title": "Qt and Chromium licensing",
+      "url": "https://doc.qt.io/qtwebengine/qtwebengine-licensing.html"
+    },
+    {
+      "title": "LGPLv3 · combined works",
+      "url": "https://github.com/qt/qtbase/blob/dev/LICENSES/LGPL-3.0-only.txt"
+    },
+    {
+      "title": "Electron MIT notice",
+      "url": "https://github.com/electron/electron/blob/v44.11.2/LICENSE"
+    },
+    {
+      "title": "Electron support policy",
+      "url": "https://www.electronjs.org/docs/latest/tutorial/electron-timelines"
+    },
+    {
+      "title": "Electron schedule",
+      "url": "https://releases.electronjs.org/schedule"
+    },
+    {
+      "title": "Linux updater limitations",
+      "url": "https://www.electronjs.org/docs/latest/api/auto-updater"
+    },
+    {
+      "title": "CEF support channels",
+      "url": "https://github.com/chromiumembedded/cef/blob/master/docs/branches_and_building.md"
+    },
+    {
+      "title": "CEF license",
+      "url": "https://github.com/chromiumembedded/cef/blob/ee5e2fa6b9f1e76853dbb0e88f866bbbca58ee78/LICENSE.txt"
+    },
+    {
+      "title": "Rune license",
+      "url": "https://github.com/anomalyco/rune/blob/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/LICENSE"
+    },
+    {
+      "title": "Rune embedded fonts",
+      "url": "https://github.com/anomalyco/rune/blob/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/crates/rune/Cargo.toml#L87-L97"
+    },
+    {
+      "title": "Inter OFL",
+      "url": "https://github.com/rsms/inter/blob/master/LICENSE.txt"
+    },
+    {
+      "title": "FFmpeg distribution checklist",
+      "url": "https://ffmpeg.org/legal.html"
+    },
+    {
+      "title": "Flatpak publishing",
+      "url": "https://docs.flatpak.org/en/latest/distributing-applications.html"
+    },
+    {
+      "title": "TUF signed metadata",
+      "url": "https://theupdateframework.io/docs/metadata/"
+    }
+  ],
+  "images": []
+}

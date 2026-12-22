@@ -1,0 +1,33 @@
+
+#plot {width:100%;height:222px;display:block;cursor:crosshair}
+#pressure .range {margin:5px 0 18px}
+.trace-choices,.trace-values,.gate-grid,.proof-grid {display:grid;gap:10px;margin:18px 0}
+.trace-values,.gate-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+#display .gallery {grid-template-columns:repeat(3,minmax(0,1fr))}
+#access .gallery {grid-template-columns:1fr}
+#browser figure:last-child {grid-column:1 / -1;max-width:560px;justify-self:center}
+article .gallery img {aspect-ratio:auto}
+@media(max-width:740px){#display .gallery{grid-template-columns:1fr}}
+.trace-choices {grid-template-columns:repeat(4,minmax(0,1fr));padding:4px;border:1px solid var(--rule);border-radius:12px;gap:3px;background:#070b09}
+.trace-choices.environments {grid-template-columns:1fr 1fr}
+.trace-choices button {border:0;min-width:0;padding:8px 5px}
+.trace-choices button[aria-pressed=true] {background:#143727;color:var(--mint)}
+.trace-values div,.gate-grid a,.proof-grid div {border:1px solid var(--rule);border-radius:12px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.trace-values b {display:block;font:18px var(--mono);margin-top:6px}
+.trace-values div:first-child {color:var(--mint)}
+.trace-values div:nth-child(2){color:var(--blue)}
+.trace-values div:last-child {color:var(--gold)}
+.trace-values span {font:13px var(--mono)}
+.proof-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.proof-grid p,.gate-grid p {font-size:14px;color:var(--soft);margin-top:9px;line-height:1.55}
+.gate-grid a {background:linear-gradient(125deg,#14231c,#0f1411);text-decoration:none;color:var(--ink)}
+.gate-grid a:hover {border-color:var(--mint)}
+.gate-grid strong {display:block;color:var(--mint);font:24px/1.15 var(--display)}
+.proof-grid strong {color:var(--mint)}
+#field .protocol li {padding:13px 0 13px 36px;border-top:1px solid var(--rule);position:relative;counter-increment:step;color:var(--soft)}
+#field .protocol li:before {position:absolute;left:0;top:15px;font:14px var(--mono);color:var(--mint);content:counter(step,decimal-leading-zero)}
+section .sources {display:flex;flex-wrap:wrap;gap:8px 20px}
+section .sources a {overflow-wrap:anywhere;font-size:13px;color:var(--mint);text-underline-offset:4px}
+article td {overflow-wrap:anywhere}
+@media(max-width:740px){.gate-grid,.proof-grid {grid-template-columns:1fr}.trace-values{gap:5px}.trace-values div{padding:8px 5px}.trace-values b,.trace-values span {font-size:11px}.trace-choices button {font-size:11px;padding:8px 1px}.metricbar b {font-size:27px}.trace-values span{display:block;min-height:29px}}
+@media print {.gate-grid a{background:none}.trace-choices{display:none}.proof-grid div,.gate-grid a{break-inside:avoid}}

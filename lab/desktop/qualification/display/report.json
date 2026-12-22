@@ -1,0 +1,62 @@
+{
+  "title": "Native Wayland · moving a live workspace",
+  "lead": "All three integrated clients moved between two private Wayland outputs and back with working input and intact drafts. Qt and Electron tracked both scale changes. Rune’s CEF pages stayed at 1×: the hit targets still worked, but fine detail lost contrast. This is a virtual two-output result, not physical monitor sign-off.",
+  "tables": [
+    {
+      "title": "Same window, five stops",
+      "columns": ["Client", "Page DPR, both guests", "Page-reported screen", "Check clicks", "Vim + Codex edits"],
+      "rows": [
+        ["Qt Quick + WebEngine", "1 → 1.25 → 1 → 2 → 1", "1344 × 900", "10/10", "5/5 pairs"],
+        ["Electron", "1 → 1.25 → 1 → 2 → 1", "1344 × 900", "10/10", "5/5 pairs"],
+        ["Rune + CEF", "1 → 1 → 1 → 1 → 1", "550 × 480", "10/10", "5/5 pairs"],
+        ["Rune + CEF, explicit Wayland flag", "1 → 1 → 1 → 1 → 1", "550 × 480", "10/10", "5/5 pairs"]
+      ],
+      "caption": "Sway 1.12, wlroots 0.20.2, headless Pixman. No DISPLAY, XWayland disabled. A was 1344 × 900 at 1×. B was 1680 × 1125 at 1.25×, then changed to 2688 × 1800 at 2× while the window was back on A. Sway reported the same focused xdg-shell container at 1344 × 900 logical pixels throughout each journey. Grim captures matched the selected output modes. Each browser viewport stayed 550 × 480 CSS pixels. DPR is devicePixelRatio, not a forced launch scale."
+    },
+    {
+      "title": "One-CSS-pixel stripes in Work · intermediate pixels",
+      "columns": ["Client", "A · 1×", "B · 1.25×", "B · 2×", "2× channel range", "Final A"],
+      "rows": [
+        ["Qt Quick + WebEngine", "0/120", "0/150", "0/240", "0–255", "0/120"],
+        ["Electron", "0/120", "0/150", "0/240", "0–255", "0/120"],
+        ["Rune + CEF", "0/120", "125/150", "240/240", "64–191", "0/120"],
+        ["Rune + CEF, explicit Wayland flag", "0/120", "125/150", "240/240", "64–191", "0/120"]
+      ],
+      "caption": "The local page adds a fixed black/white ruler below the controls. On a native-size lossless output capture, sample the central 120 CSS pixels on one line. Intermediate means green channel 17–238 inclusive. All retained 119 threshold crossings. Rune’s contrast dropped, not its line count. This is one pattern, not a general font-quality score. Inspect the crops at original size; scaled previews can introduce moiré."
+    },
+    {
+      "title": "Opt-in physical lab protocol · not run",
+      "columns": ["Step", "Operator action", "Record or reject"],
+      "rows": [
+        ["1 · Prepare", "Use a disposable Wayland login, not a personal session. Connect two real, non-mirrored panels with at least 1344 × 900 logical pixels each. Put A at 100% and B at 125%. Use normal graphics drivers.", "Record compositor and driver versions, mode, refresh and scale per panel, without serials. Run each client separately using manual.sh and the absolute lab socket."],
+        ["2 · Establish identity", "In Vim type iabc at the start. Switch to Codex and type xxa without Return. In Work type w and in Review type r. Press Check note on each. Keep both forms and the terminal sessions live.", "The helper prints document, storage, process and terminal marker comparisons, page sizes, DPR, click position and draft length. Both marker flags should now be true. Do not submit a prompt."],
+        ["3 · Cross both ways", "Use the compositor move gesture, pause astride the seam, then move fully onto B. Append w and r respectively, click near each button edge and switch terminals. Move back to A. Repeat with B at 200% and with the other panel primary.", "At each stop record time to stable rendering, both reported scales, first-click coordinates, text/caret clarity and stripe contrast. Check focus, splitter alignment and that each character appears exactly once in the intended pane. Record the compositor’s chosen scale while straddling, not a presumed midpoint rule."],
+        ["4 · Lose an output", "With the live window on B, disconnect B, then reconnect it. Recheck both pages and terminals on A and again on B. End via Ctrl+C in the launcher and restore the lab layout.", "Reject an unreachable window, stale or blank pane, wrong target, changed document or foreground job, lost draft, persistent scale mismatch or blurred high-density content. Keep only sanitized lab crops and observations."]
+      ],
+      "caption": "Repeat on each supported compositor and a mixed-refresh pair. The manual helper does not move windows, change display settings, take screenshots or create virtual input devices. It launches real shells with disposable homes and reports local fixture observations."
+    }
+  ],
+  "findings": [
+    "The launch adapter overrides the integrated driver’s X11 defaults, not the client code. Qt uses its Wayland platform plugin, Electron uses Wayland Ozone, and Rune uses its Wayland backend. The extra Rune run adds --ozone-platform=wayland to the sidecar alone. It did not change the off-screen browser scale.",
+    "At each stop a virtual US keyboard and pointer edited both pages, clicked Check note at guest coordinates (460, 431), inserted one more letter in Vim and extended an unsent Codex draft. The original document identities, distinct local-storage markers, shell and foreground job identities survived. Both button reports and later page samples matched the expected drafts. Page edits left Vim unchanged. No model turn was sent.",
+    "The Rust owner showed the expected Vim prefix before and after switching terminals. A capture difference over the upper editor rows also changed after every edit: at 2×, 5120 pixels for Qt, 5443 for Electron and 5379 for Rune exceeded the intensity threshold. This confirms visible activity, not latency or exact glyph correctness.",
+    "The current CEF sidecar supplies the view rectangle but no changing screen scale. CEF’s off-screen contract separates logical view geometry from paint-buffer pixels. The measured screen size, fixed page DPR and softened ruler identify a gap in this integration, not an inability of Sway or the Rune shell to move windows. A fix would need screen information, scale-change notification and scale-aware frame handling, not just a backend flag."
+  ],
+  "limits": [
+    "Only one physical connector was available. No real display, hardware seat or logged-in desktop was used. A compositor move command and settled samples do not test in-flight dragging, real scan-out, mixed refresh, hotplug, physical input, IME or other compositors.",
+    "One five-stop journey per configuration with software rendering requested. Fixed logical size isolates density; arbitrary resize, output rotation and GPU paths remain separate questions. A profile marker checks the fixture, not all storage isolation. A native host surface does not imply that each CEF off-screen page owns a Wayland surface."
+  ],
+  "commands": "From lab/desktop/qualification/display with the integrated TRIAL_OWNER, TRIAL_QT, TRIAL_ELECTRON, TRIAL_RUNE and TRIAL_CEF executables exported. Requires Sway and swaymsg, grim, a C compiler, pkg-config, wayland-scanner, Wayland client and xkbcommon headers, Python with Pillow, dbus-run-session, Vim and Codex CLI. Put the two linked protocol XML files in XML_DIR.\n\nbash run.sh \"$NEW_PRIVATE_OUTPUT_DIR\" \"$XML_DIR\"\n\nOnly publish results.json and visually reviewed WebP files. Keep logs private. Optional physical lab only, with an explicitly selected disposable session socket; repeat with electron and rune:\n\nbash manual.sh --physical-lab \"$ABSOLUTE_LAB_SOCKET\" qt",
+  "sources": [
+    {"title": "Wayland fractional-scale protocol", "url": "https://wayland.app/protocols/fractional-scale-v1"},
+    {"title": "CEF render handler · screen geometry and paint scale", "url": "https://github.com/chromiumembedded/cef/blob/master/include/cef_render_handler.h"},
+    {"title": "wlr-virtual-pointer-unstable-v1.xml", "url": "https://raw.githubusercontent.com/swaywm/wlr-protocols/master/unstable/wlr-virtual-pointer-unstable-v1.xml"},
+    {"title": "virtual-keyboard-unstable-v1.xml", "url": "https://raw.githubusercontent.com/swaywm/wlroots/master/protocol/virtual-keyboard-unstable-v1.xml"}
+  ],
+  "images": [
+    {"file": "qt-1.webp", "caption": "First crossing to B at 125% · Qt with two checked drafts, both page rulers and the edited Vim buffer."},
+    {"file": "qt-detail.webp", "caption": "Qt at 200% · Work footer, ruler and editor in one output crop."},
+    {"file": "electron-detail.webp", "caption": "Electron at 200% · the same crop after the fourth edit."},
+    {"file": "rune-detail.webp", "caption": "Rune at 200% · the CEF footer and stripes lose contrast above the separately drawn terminal."}
+  ]
+}

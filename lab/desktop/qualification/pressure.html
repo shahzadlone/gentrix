@@ -1,0 +1,15 @@
+<div id="pressure" class="box">
+  <div class="line"><h3 id="axis">Desktop CPU · %</h3><small id="trace-environment"></small></div>
+  <div class="trace-choices environments" role="group" aria-label="Pressure display">
+    <button>Accelerated XWayland</button><button>Software X11</button>
+  </div>
+  <div class="trace-choices measures" role="group" aria-label="Measure to inspect">
+    <button>CPU</button><button>Memory</button><button>PTY trees</button><button>Typing</button>
+  </div>
+  <canvas id="plot" role="img" aria-labelledby="axis" aria-describedby="plot-help"></canvas>
+  <div class="range"><input id="moment" aria-label="Pressure sample" type="range" min="1" max="30" value="15"><output id="instant" for="moment"></output></div>
+  <div class="trace-values" aria-live="polite">
+    <div><span>Qt Quick</span><b></b></div><div><span>Electron</span><b></b></div><div><span>Rune + CEF</span><b></b></div>
+  </div>
+  <p class="caption" id="plot-help">Pick a point or use the slider. Each line is a separate run aligned by sample number. Memory is proportional resident memory. Typing shows the slower of two screen checks per interval. An interval is about one second.</p>
+</div>

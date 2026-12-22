@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Browser boundaries](desktop-boundaries.html)** · [Run the tests](#browser-boundaries). Compare Qt’s direct resize with a paired preview and follow Rune’s live accessibility tree through park, recovery and renderer loss. The first three reports are historical measurements, not reruns of the new implementation.
+**Latest: [Desktop field trials](desktop-qualification.html)** · [Run the tests](#desktop-qualification). Compare input delivery, scale changes, browser controls, distribution and pressure. The four earlier reports are historical measurements, including [Browser boundaries](desktop-boundaries.html) and its [resize and accessibility trials](#browser-boundaries).
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
@@ -242,6 +242,65 @@ The ordinary integrated launch now uses `qt` and `rune`. The original launcher's
 
 **Decision gate.** Compare live layout, sampled seams and time to correct pixels together. Repeat with a real screen reader, input method, long-running sites, horizontal overflow, real sign-in, native Wayland, physical mixed-DPI movement, renderer stalls and a packaged build before selecting a client. Preserve the desktop-independent terminal owner regardless of that result.
 
+## Desktop qualification
+
+[Standalone report and trace viewer](desktop-qualification.html) · [drivers, measurements and inspected captures](../lab/desktop/qualification/). All three are research clients, not production applications. Use the [Linux build](#reproduce-on-linux) and [integrated binaries and private Weston socket](#integrated-workspace) above. Use a disposable account, private scratch directories, test data only and unoccupied displays. No personal profile, website login or paid model call is needed. Keep logs, screenshots and temporary homes private. The report includes dependencies, reproduction commands, external references, data downloads and a physical lab checklist.
+
+### Scale and input
+
+Sway 1.12 with two headless outputs and no XWayland moved the same window through 100% → 125% → 100% → 200% → 100%. Both browser drafts, the editor and the unsent agent text survived in each client. Qt and Electron changed page density. Rune’s offscreen CEF pages still reported 1×, even with explicit Wayland Ozone. Clicks landed correctly but high-density stripes lost contrast. **One physical display was connected.** Virtual outputs cannot certify dragging, real scan-out, hotplug or mixed refresh. Use the opt-in [physical launcher](../lab/desktop/qualification/display/manual.sh) only with a dedicated lab socket and the report’s manual protocol.
+
+On a separate Xvfb session Orca 51.2 generated speech through a private Speech Dispatcher with null audio. It read an entire terminal region in Qt, missed the Codex draft in Electron and reported blank terminal lines in Rune. Fcitx 5 Pinyin committed to both intended terminals in Qt. In Electron, selecting 马 in Codex and 好 in Vim then typing z sent both characters to Vim. Registering actual DOM composition listeners in a **scratch copy** delivered the two selections separately. Preserve this case and test focus changes *during* composition. Rune typed literal keys. None of these trials is a user assessment of speech, braille or candidate selection.
+
+```bash
+Q="$D/qualification"
+# XML_DIR: both input protocol files linked in the report. Requires Sway,
+# grim, wayland-scanner, Wayland and xkbcommon development files.
+bash "$Q/display/run.sh" "$T/outputs" "$XML_DIR"
+# ACCESS_PREFIX: extracted usr tree with Fcitx, libime, Pinyin and toolkit plugins.
+# Requires Bubblewrap, Orca, Speech Dispatcher, eSpeak NG, GTK 3 tools, CJK fonts.
+export ACCESS_PREFIX
+mkdir "$T/speech"
+for c in qt electron rune; do bash "$Q/access/access.sh" "$T/speech/$c" "$c"; done
+python3 "$Q/access/collect.py" "$T/speech" "$T/speech/export"
+bash "$Q/access/compare.sh" "$T/listeners"
+```
+
+### Browser and delivery
+
+The [local ledger](../lab/desktop/qualification/browser/ledger.html) exercises workers, IndexedDB, canvas, history, notifications, downloads and inspection on one origin across two profiles. The original Electron navigation guard rejected reloads. The original CEF sidecar left permission decisions pending and overwrote a seeded file twice. Separate modified hosts explicitly denied alerts, preserved both exports and the seed, canceled the slow transfer and inspected the live unsaved note. This is not proof of production consent UI, sign-in, arbitrary site compatibility or a safe general download policy.
+
+Four archive routes ran install → upgrade → rollback → original-owner reattachment in a loopback-only namespace. The owner changed, **not** the browser engine. System Qt’s 1.27 MiB download excludes its WebEngine dependency. Private Qt WebEngine, Electron and Rune + CEF took 100.73, 113.10 and 152.35 MiB compressed, with different host dependencies. The report separates runtime obligations, update channels and signature tests. No clean-machine install, trusted publisher, browser database downgrade or license clearance is claimed. Run the packaging study in a disposable checkout: it replaces the release measurements and report.
+
+```bash
+export CEF_SDK="$CEF_ROOT"
+python3 "$Q/browser/prepare.py" "$T/hosts" "$CEF_SDK"
+bash "$Q/browser/run.sh" "$T/ledger" "$T/hosts"
+# Tested Arch Qt layout, actual Electron ELF, libghostty-vt prefix with licenses,
+# OpenSSL, zstd, binutils, iproute2, user and network namespaces.
+export TRIAL_ELECTRON CEF_ROOT GHOSTTY_PREFIX
+bash "$Q/release/measure.sh" "$T/packaging"
+python3 "$Q/release/report.py"
+```
+
+### Load and recovery
+
+```bash
+for kind in gpu xvfb; do
+  GENTRIX_BACKEND=$kind bash "$I/measure.sh" "$T/pressure-$kind" --load
+done
+```
+
+Each backend ran each client once for 30 seconds: four overlapping desktop instances, eight browser documents with timers, four unsent Codex drafts, three shell writers at 600 lines/s each and one foreground Vim session. One owner per instance. Separately, 100 idle shells across 50 paired owners used 180–182 MiB proportional resident memory (PSS). These are not 100 browser workspaces or concurrent inference jobs.
+
+| Client · accelerated XWayland | Median desktop CPU, % of one core | Median desktop PSS, MiB | Parked PSS, MiB | p95 key → changed screen check, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Qt Quick | 50.0 | 768.5 | 781.7 | 19.3 |
+| Electron | 87.5 | 991.0 | 904.2 | 39.5 |
+| Rune + CEF | 66.0 | 1,204.9 | 1,123.2 | 8.3 |
+
+CPU and PSS exclude the PTY trees, Python driver and compositor. The screen check follows an exact grid echo but can include polling and cursor changes; it is not presentation latency. Xvfb reversed the CPU ranking for Qt (444.5%). Parked pages retained drafts but kept running timers. All 600 additional park/recover cycles completed. No sampled processes remained after shutdown. Recheck Electron’s six extra descriptors after accelerated cycling, and run longer on real laptops before setting resource budgets.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all four offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all five offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

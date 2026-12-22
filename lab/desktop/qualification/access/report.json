@@ -1,0 +1,52 @@
+{
+  "title": "Orca navigation and Chinese input",
+  "lead": "Only Qt delivered the chosen characters to both intended terminal sessions. Electron showed the right candidates but sent a Codex character into Vim on the next ordinary keystroke. Rune exposed browser controls to Orca but typed the Pinyin keys literally. No client demonstrated reliable screen-reader access to both terminal cursors.",
+  "tables": [
+    {
+      "title": "What Orca actually said",
+      "columns": ["Action", "Qt Quick + WebEngine", "Electron", "Rune + CEF"],
+      "rows": [
+        ["Work → keypad Enter (Where Am I)", "Work draft text", "entry · Add a field note…", "Could not find current location."],
+        ["Tab → Shift+Tab", "Check note button → Work draft text", "Check note · button → Work draft · entry", "Check note button → left shift only; no field refocus"],
+        ["Click Review → Tab", "Review draft text → Check note button", "Review draft · entry → Check note · button", "Review draft entry → Check note button"],
+        ["Click Vim / choose Codex", "Shell terminal text / Codex terminal text, plus grid contents", "Shell input · entry / Codex input · entry", "No focus speech for either"],
+        ["Vim: keypad 8 after adding x", "Edited line plus rest of grid, including INSERT and position", "Edited first line plus Shell input entry", "blank"],
+        ["Vim: keypad 6 (next word)", "terminal", "input", "No utterance"],
+        ["Codex: keypad 8 after typing map", "Whole region including › map", "First help line, /init, not the draft", "blank"]
+      ],
+      "caption": "Selected excerpts from Orca 51.2 SPEECH OUTPUT, not inferred from tree labels. Keypad 8 asks Flat Review for the current line. XTest clicks established each pane before keyboard navigation. All three showed x and map on the owner grids; key echo alone would have missed the reader failures."
+    },
+    {
+      "title": "Fcitx 5 Pinyin: candidate selection, cancellation and delivery",
+      "columns": ["Target and keys", "Qt", "Electron", "Rune + CEF"],
+      "rows": [
+        ["Work: ni, candidate 2", "ni preedit → 拟", "ni preedit → 拟", "ni2; no composition"],
+        ["Review: ni, Escape", "ni preedit → empty", "ni preedit → empty", "ni remained"],
+        ["Codex: ma, candidate 2", "map → map马", "map → map; 马 in input widget only", "mapma → mapma2"],
+        ["Vim: hao, candidate 1", "x → x好", "x → x; 好 in input widget only", "xhao → xhao1"],
+        ["Electron follow-up: Fcitx off, type z in Vim", "Not run", "Vim now contains both 马 and 好 before z; Codex still map", "Not run"]
+      ],
+      "caption": "Browser values come from Check note after native composition events. Terminal cells show owner-grid suffixes while choosing and after the number key, not the overlapping input widget. Wide glyphs can leave padding spaces in the grid export. No draft was sent and no file was saved."
+    }
+  ],
+  "findings": [
+    "The Electron pane switch is a data-routing failure, not just clipped preedit. Orca saw 马 inserted in Codex input at offset 0, then 好 in Shell input at offset 1. Neither reached a grid at selection. Typing z in Vim flushed both characters there. Gate any shared input widget on a test that pending composition cannot follow focus into another PTY.",
+    "Qt and Electron emitted compositionstart, updates through ni and compositionend with 拟 or empty data. Their browser edits left both terminal grids unchanged. Rune's Fcitx daemon loaded Pinyin but reported no active engine name for the client; neither page emitted composition events. This result concerns the integrated input route, not standalone CEF.",
+    "Orca announced the two browser fields on click in all clients. Qt and Electron still exposed simultaneous focused descendants across views even when the page reported blur. In Rune, Shift+Tab did not return to Work and neither terminal exposed focused content during the probe.",
+    "The chooser was visible on Qt and Electron, but the Work selection produced n, i, 2 key echo and no spoken candidate list. Successful visual text entry does not establish nonvisual IME usability."
+  ],
+  "limits": [
+    "One recorded journey per client in fresh English Xvfb sessions with private AT-SPI, Orca and Speech Dispatcher 0.12.1 using eSpeak NG and ALSA null. Generated speech, not audible quality or timing. Debug text is whitespace-normalized. Each action gets about 450 ms before collection; page requests are recorded in arrival order, not a strict DOM timeline.",
+    "Real X11 Fcitx 5.1.25, Chinese addons 5.1.16 and libime 1.1.18; Qt's trial-only compose setting was replaced with the Fcitx Qt plugin. No dead-key or Unicode-hex substitution. One keyboard layout and candidate dictionary; not native Wayland, IBus or a Japanese or Korean engine.",
+    "Before release, have blind and multilingual users navigate without clicks, review current line and cursor, interrupt long speech, select candidates by sound, and switch, park and restore panes mid-composition. Repeat with audio, braille, IME toggles, undo, multiple profiles, scaling and native compositor input."
+  ],
+  "commands": "From lab/desktop/qualification/access with the integrated TRIAL_* environment and its Python dependencies, Orca, Speech Dispatcher, eSpeak NG, Xvfb, xauth, Bubblewrap, DejaVu Sans and CJK fonts. Set ACCESS_PREFIX to a private extracted usr with fcitx5, fcitx5-qt, fcitx5-gtk, fcitx5-chinese-addons, libime, libibus, marisa, opencc, xcb-imdkit and yoga. Keep the scratch directory private; only share reviewed exports.\nexport ACCESS_PREFIX\nscratch=$(mktemp -d)\nfor c in qt electron rune; do bash access.sh \"$scratch/$c\" \"$c\" || exit 1; done\npython3 collect.py \"$scratch\" \"$scratch/export\"",
+  "sources": [
+    {"title": "GNOME: Orca Flat Review commands", "url": "https://help.gnome.org/orca/commands_flat_review.html"},
+    {"title": "Fcitx 5: desktop setup and toolkit modules", "url": "https://fcitx-im.org/wiki/Setup_Fcitx_5"}
+  ],
+  "images": [
+    {"file": "pinyin.webp", "caption": "Native pixels, same crop per row. Work choosing ni; Codex choosing ma and after 2; Vim choosing hao and after 1. Electron shows only part of the preedit and selected glyph under its cursor. Rune shows literal keys."},
+    {"file": "handoff.webp", "caption": "Electron after z in Vim. 马 was selected in Codex, not Vim. It appears beside 好 in the editor while the Codex owner grid still reads map."}
+  ]
+}

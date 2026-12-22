@@ -1,0 +1,1365 @@
+{
+  "samples": 384,
+  "payloads": {
+    "work/1": {
+      "bytes": 3939,
+      "sha256": "963178463d5c6af5def28d61d1739a42466dda34f620f856fcfb914868657411"
+    },
+    "work/2": {
+      "bytes": 3939,
+      "sha256": "0580a311aadef5cd154f0508ea7f36dfa488e2594d65fc8820d7070bd3fbd448"
+    },
+    "review/1": {
+      "bytes": 3941,
+      "sha256": "efab80de491eae8925b9ad29ca3725e8551b6efba7e245b01166c64a8982e3c6"
+    },
+    "review/2": {
+      "bytes": 3941,
+      "sha256": "756eb6e47d7bcc543bc6d0addacd7c84eaf0f7318f058f0ce75b3f2920017779"
+    },
+    "original": {
+      "bytes": 16,
+      "sha256": "838414ac606f8399cc2d8c22476e951b6e24ecba92077a231c9d1d94b5ec38df"
+    },
+    "work/3": {
+      "bytes": 524288,
+      "sha256": "826553a3c699a2d426ee77873aa246721afd2629af502185d89f0e4ef8ffe4d2"
+    }
+  },
+  "trials": [
+    {
+      "trial": "qt-stock",
+      "events": [
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "work",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "review",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        }
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "work",
+        "review",
+        "work",
+        "review"
+      ]
+    },
+    {
+      "trial": "qt-extension",
+      "events": [
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "work",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "review",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 3
+        },
+        {
+          "role": "work",
+          "event": "console",
+          "value": "alpinelive",
+          "detail": true
+        }
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/3",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1",
+            "work/3"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "review",
+        "work",
+        "work",
+        "review"
+      ],
+      "cancelAfterBytes": [
+        196608
+      ],
+      "streamDisconnected": true
+    },
+    {
+      "trial": "electron-stock",
+      "events": [
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "denied"
+        },
+        {
+          "role": "work",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "denied"
+        },
+        {
+          "role": "review",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        }
+      ],
+      "missingReload": [
+        "work",
+        "review"
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "work",
+        "review"
+      ]
+    },
+    {
+      "trial": "electron-extension",
+      "events": [
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "denied"
+        },
+        {
+          "role": "work",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "denied"
+        },
+        {
+          "role": "review",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 3
+        },
+        {
+          "role": "work",
+          "event": "console",
+          "value": "alpinelive",
+          "detail": true
+        }
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/3",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "review/1",
+            "work/3"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "work",
+        "review",
+        "work",
+        "review"
+      ],
+      "cancelAfterBytes": [
+        196608
+      ],
+      "streamDisconnected": true
+    },
+    {
+      "trial": "rune-stock",
+      "events": [
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        }
+      ],
+      "pendingPermission": [
+        "work",
+        "review"
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 3939,
+              "payload": "work/1"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 3939,
+              "payload": "work/2"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "suggested",
+              "bytes": 3939,
+              "payload": "work/2"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "work",
+        "review",
+        "work",
+        "review"
+      ]
+    },
+    {
+      "trial": "rune-extension",
+      "events": [
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "saved",
+          "trusted": true,
+          "note": "alpine"
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "history",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "work",
+          "event": "loaded",
+          "detail": true,
+          "note": "alpine",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "opened",
+          "detail": true,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "saved",
+          "trusted": true,
+          "note": "harbor"
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": false,
+          "note": "",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "history",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "review",
+          "event": "reload",
+          "trusted": true
+        },
+        {
+          "role": "review",
+          "event": "loaded",
+          "detail": true,
+          "note": "harbor",
+          "peak": 43
+        },
+        {
+          "role": "work",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "work",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "review",
+          "event": "asked",
+          "trusted": true,
+          "before": "default"
+        },
+        {
+          "role": "review",
+          "event": "permission",
+          "result": "denied",
+          "after": "denied"
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 2
+        },
+        {
+          "role": "review",
+          "event": "export",
+          "trusted": true,
+          "count": 1
+        },
+        {
+          "role": "work",
+          "event": "export",
+          "trusted": true,
+          "count": 3
+        },
+        {
+          "role": "work",
+          "event": "console",
+          "value": "alpinelive",
+          "detail": true
+        }
+      ],
+      "exports": [
+        {
+          "trigger": "work/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/2",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "review/1",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2"
+          ],
+          "partials": 0
+        },
+        {
+          "trigger": "work/3",
+          "files": [
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/1"
+            },
+            {
+              "slot": "assigned",
+              "bytes": 3939,
+              "payload": "work/2"
+            },
+            {
+              "slot": "suggested",
+              "bytes": 16,
+              "payload": "original"
+            }
+          ],
+          "requests": [
+            "work/1",
+            "work/2",
+            "work/3"
+          ],
+          "partials": 0
+        }
+      ],
+      "documentRequests": [
+        "work",
+        "review",
+        "work",
+        "review"
+      ],
+      "cancelAfterBytes": [
+        196608
+      ],
+      "streamDisconnected": true,
+      "explicitDenials": 2
+    }
+  ]
+}

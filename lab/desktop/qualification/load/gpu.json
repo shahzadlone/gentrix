@@ -1,0 +1,2798 @@
+{
+  "seconds": 30,
+  "backend": "gpu",
+  "clients": [
+    {
+      "client": "qt",
+      "single": {
+        "processes": 6,
+        "exited": 0,
+        "pss": 319.0,
+        "rss_sum": 671.1,
+        "fds": 291,
+        "private_dirty": 119.1,
+        "cpu": 13.0,
+        "churn": 0
+      },
+      "single_owner": {
+        "processes": 5,
+        "exited": 1,
+        "pss": 100.6,
+        "rss_sum": 210.1,
+        "fds": 72,
+        "private_dirty": 51.0
+      },
+      "opening_ms": [
+        645.6,
+        351.6,
+        379.4,
+        487.8
+      ],
+      "four": {
+        "processes": 24,
+        "exited": 0,
+        "pss": 749.7,
+        "rss_sum": 2693.1,
+        "fds": 1168,
+        "private_dirty": 470.6
+      },
+      "owners": {
+        "processes": 24,
+        "exited": 0,
+        "pss": 333.5,
+        "rss_sum": 879.0,
+        "fds": 296,
+        "private_dirty": 204.7
+      },
+      "ticks_before": [
+        [
+          [
+            84,
+            0
+          ],
+          [
+            84,
+            0
+          ]
+        ],
+        [
+          [
+            54,
+            0
+          ],
+          [
+            54,
+            0
+          ]
+        ],
+        [
+          [
+            33,
+            0
+          ],
+          [
+            33,
+            0
+          ]
+        ],
+        [
+          [
+            11,
+            0
+          ],
+          [
+            11,
+            0
+          ]
+        ]
+      ],
+      "samples": [
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 750.7,
+          "rss_sum": 2697.4,
+          "fds": 1164,
+          "private_dirty": 474.6,
+          "owners": 328.2,
+          "seconds": 1.0,
+          "client_cpu": 56.0,
+          "owner_cpu": 3.0,
+          "churn": 1
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 756.5,
+          "rss_sum": 2697.9,
+          "fds": 1164,
+          "private_dirty": 475.2,
+          "owners": 360.4,
+          "seconds": 1.0,
+          "client_cpu": 54.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 757.1,
+          "rss_sum": 2698.6,
+          "fds": 1164,
+          "private_dirty": 475.8,
+          "owners": 361.0,
+          "seconds": 1.0,
+          "client_cpu": 58.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 757.7,
+          "rss_sum": 2699.3,
+          "fds": 1164,
+          "private_dirty": 476.4,
+          "owners": 362.6,
+          "seconds": 1.0,
+          "client_cpu": 52.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 758.3,
+          "rss_sum": 2699.9,
+          "fds": 1164,
+          "private_dirty": 477.1,
+          "owners": 362.5,
+          "seconds": 1.0,
+          "client_cpu": 58.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 759.0,
+          "rss_sum": 2700.6,
+          "fds": 1164,
+          "private_dirty": 477.7,
+          "owners": 364.1,
+          "seconds": 1.0,
+          "client_cpu": 57.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 759.6,
+          "rss_sum": 2701.3,
+          "fds": 1164,
+          "private_dirty": 478.4,
+          "owners": 365.6,
+          "seconds": 1.0,
+          "client_cpu": 56.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 760.4,
+          "rss_sum": 2702.1,
+          "fds": 1164,
+          "private_dirty": 479.1,
+          "owners": 366.6,
+          "seconds": 1.0,
+          "client_cpu": 59.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 760.8,
+          "rss_sum": 2702.8,
+          "fds": 1164,
+          "private_dirty": 479.7,
+          "owners": 331.1,
+          "seconds": 1.0,
+          "client_cpu": 57.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 761.5,
+          "rss_sum": 2703.4,
+          "fds": 1164,
+          "private_dirty": 480.3,
+          "owners": 338.2,
+          "seconds": 1.0,
+          "client_cpu": 58.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 765.3,
+          "rss_sum": 2704.1,
+          "fds": 1164,
+          "private_dirty": 481.0,
+          "owners": 372.0,
+          "seconds": 1.0,
+          "client_cpu": 51.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 766.0,
+          "rss_sum": 2704.8,
+          "fds": 1164,
+          "private_dirty": 481.7,
+          "owners": 373.6,
+          "seconds": 1.0,
+          "client_cpu": 49.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 766.7,
+          "rss_sum": 2705.4,
+          "fds": 1164,
+          "private_dirty": 482.3,
+          "owners": 374.9,
+          "seconds": 1.0,
+          "client_cpu": 49.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 767.5,
+          "rss_sum": 2706.1,
+          "fds": 1164,
+          "private_dirty": 483.0,
+          "owners": 376.5,
+          "seconds": 1.0,
+          "client_cpu": 50.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 768.1,
+          "rss_sum": 2706.8,
+          "fds": 1164,
+          "private_dirty": 483.7,
+          "owners": 378.1,
+          "seconds": 1.0,
+          "client_cpu": 47.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 768.9,
+          "rss_sum": 2707.6,
+          "fds": 1164,
+          "private_dirty": 484.4,
+          "owners": 379.8,
+          "seconds": 1.0,
+          "client_cpu": 47.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 769.6,
+          "rss_sum": 2708.2,
+          "fds": 1164,
+          "private_dirty": 485.0,
+          "owners": 381.4,
+          "seconds": 1.0,
+          "client_cpu": 46.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 770.3,
+          "rss_sum": 2708.8,
+          "fds": 1164,
+          "private_dirty": 485.7,
+          "owners": 381.9,
+          "seconds": 1.0,
+          "client_cpu": 48.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 771.0,
+          "rss_sum": 2709.5,
+          "fds": 1164,
+          "private_dirty": 486.3,
+          "owners": 382.0,
+          "seconds": 1.0,
+          "client_cpu": 51.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 771.7,
+          "rss_sum": 2710.3,
+          "fds": 1160,
+          "private_dirty": 487.1,
+          "owners": 382.1,
+          "seconds": 1.0,
+          "client_cpu": 49.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 772.2,
+          "rss_sum": 2710.9,
+          "fds": 1160,
+          "private_dirty": 487.6,
+          "owners": 382.1,
+          "seconds": 1.0,
+          "client_cpu": 50.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 772.8,
+          "rss_sum": 2711.5,
+          "fds": 1160,
+          "private_dirty": 488.3,
+          "owners": 382.3,
+          "seconds": 1.0,
+          "client_cpu": 49.0,
+          "owner_cpu": 7.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 773.6,
+          "rss_sum": 2712.2,
+          "fds": 1156,
+          "private_dirty": 489.0,
+          "owners": 382.0,
+          "seconds": 1.0,
+          "client_cpu": 50.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 774.2,
+          "rss_sum": 2712.9,
+          "fds": 1156,
+          "private_dirty": 489.6,
+          "owners": 381.8,
+          "seconds": 1.0,
+          "client_cpu": 47.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 774.9,
+          "rss_sum": 2713.7,
+          "fds": 1152,
+          "private_dirty": 490.3,
+          "owners": 382.0,
+          "seconds": 1.0,
+          "client_cpu": 53.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 775.6,
+          "rss_sum": 2714.3,
+          "fds": 1152,
+          "private_dirty": 491.0,
+          "owners": 382.5,
+          "seconds": 1.0,
+          "client_cpu": 50.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 776.2,
+          "rss_sum": 2714.9,
+          "fds": 1152,
+          "private_dirty": 491.6,
+          "owners": 382.6,
+          "seconds": 1.0,
+          "client_cpu": 50.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 777.0,
+          "rss_sum": 2715.7,
+          "fds": 1148,
+          "private_dirty": 492.3,
+          "owners": 382.8,
+          "seconds": 1.0,
+          "client_cpu": 44.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 777.5,
+          "rss_sum": 2716.3,
+          "fds": 1148,
+          "private_dirty": 492.9,
+          "owners": 382.8,
+          "seconds": 1.0,
+          "client_cpu": 47.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 24,
+          "exited": 0,
+          "pss": 778.1,
+          "rss_sum": 2716.9,
+          "fds": 1148,
+          "private_dirty": 493.5,
+          "owners": 383.0,
+          "seconds": 1.0,
+          "client_cpu": 48.0,
+          "owner_cpu": 1.0,
+          "churn": 3
+        }
+      ],
+      "keys_ms": [
+        [
+          1.02,
+          17.9
+        ],
+        [
+          0.87,
+          16.8
+        ],
+        [
+          0.93,
+          13.6
+        ],
+        [
+          0.72,
+          14.3
+        ],
+        [
+          0.76,
+          22.5
+        ],
+        [
+          0.94,
+          16.0
+        ],
+        [
+          0.93,
+          14.6
+        ],
+        [
+          0.82,
+          13.5
+        ],
+        [
+          0.7,
+          14.0
+        ],
+        [
+          0.7,
+          13.6
+        ],
+        [
+          0.76,
+          7.5
+        ],
+        [
+          0.7,
+          13.6
+        ],
+        [
+          0.8,
+          15.5
+        ],
+        [
+          0.87,
+          15.8
+        ],
+        [
+          0.94,
+          13.5
+        ],
+        [
+          0.84,
+          13.5
+        ],
+        [
+          1.4,
+          17.0
+        ],
+        [
+          0.99,
+          13.6
+        ],
+        [
+          0.79,
+          16.4
+        ],
+        [
+          0.72,
+          14.9
+        ],
+        [
+          0.66,
+          19.3
+        ],
+        [
+          0.8,
+          13.4
+        ],
+        [
+          0.69,
+          13.3
+        ],
+        [
+          0.99,
+          15.2
+        ],
+        [
+          0.71,
+          13.0
+        ],
+        [
+          0.78,
+          22.9
+        ],
+        [
+          0.76,
+          13.0
+        ],
+        [
+          0.73,
+          13.3
+        ],
+        [
+          0.66,
+          15.3
+        ],
+        [
+          0.84,
+          7.5
+        ],
+        [
+          0.79,
+          13.5
+        ],
+        [
+          0.76,
+          14.0
+        ],
+        [
+          0.64,
+          6.7
+        ],
+        [
+          0.8,
+          12.5
+        ],
+        [
+          0.75,
+          13.2
+        ],
+        [
+          0.74,
+          14.1
+        ],
+        [
+          0.67,
+          12.9
+        ],
+        [
+          0.73,
+          13.0
+        ],
+        [
+          0.78,
+          15.0
+        ],
+        [
+          0.73,
+          7.1
+        ],
+        [
+          0.82,
+          13.4
+        ],
+        [
+          1.09,
+          27.0
+        ],
+        [
+          0.69,
+          14.7
+        ],
+        [
+          0.68,
+          13.4
+        ],
+        [
+          0.66,
+          15.0
+        ],
+        [
+          0.66,
+          15.8
+        ],
+        [
+          0.65,
+          15.2
+        ],
+        [
+          0.71,
+          14.0
+        ],
+        [
+          0.71,
+          14.5
+        ],
+        [
+          1.05,
+          13.0
+        ],
+        [
+          0.73,
+          6.9
+        ],
+        [
+          0.71,
+          14.0
+        ],
+        [
+          0.73,
+          15.2
+        ],
+        [
+          0.74,
+          13.4
+        ],
+        [
+          0.7,
+          12.8
+        ],
+        [
+          0.67,
+          14.5
+        ],
+        [
+          0.68,
+          13.2
+        ],
+        [
+          0.64,
+          15.4
+        ],
+        [
+          0.65,
+          13.1
+        ],
+        [
+          0.68,
+          13.0
+        ]
+      ],
+      "history": [
+        9932,
+        9932,
+        9932
+      ],
+      "before_park": [
+        [
+          [
+            400,
+            0
+          ],
+          [
+            400,
+            0
+          ]
+        ],
+        [
+          [
+            370,
+            0
+          ],
+          [
+            370,
+            0
+          ]
+        ],
+        [
+          [
+            351,
+            0
+          ],
+          [
+            351,
+            0
+          ]
+        ],
+        [
+          [
+            329,
+            0
+          ],
+          [
+            329,
+            0
+          ]
+        ]
+      ],
+      "parked": {
+        "processes": 24,
+        "exited": 0,
+        "pss": 781.7,
+        "rss_sum": 2720.0,
+        "fds": 1068,
+        "private_dirty": 497.9,
+        "cpu": 4.0,
+        "churn": 0
+      },
+      "parked_owners": {
+        "processes": 17,
+        "exited": 0,
+        "pss": 372.0,
+        "rss_sum": 847.0,
+        "fds": 261,
+        "private_dirty": 222.4
+      },
+      "after_park": [
+        [
+          [
+            408,
+            4
+          ],
+          [
+            408,
+            4
+          ]
+        ],
+        [
+          [
+            379,
+            5
+          ],
+          [
+            378,
+            5
+          ]
+        ],
+        [
+          [
+            358,
+            4
+          ],
+          [
+            359,
+            4
+          ]
+        ],
+        [
+          [
+            336,
+            4
+          ],
+          [
+            336,
+            4
+          ]
+        ]
+      ],
+      "recover_ms": [
+        12.6,
+        7.8,
+        12.5,
+        7.4
+      ],
+      "recovered": {
+        "processes": 24,
+        "exited": 0,
+        "pss": 782.8,
+        "rss_sum": 2721.3,
+        "fds": 1116,
+        "private_dirty": 498.8
+      },
+      "remaining": {
+        "processes": 6,
+        "exited": 0,
+        "pss": 339.1,
+        "rss_sum": 678.6,
+        "fds": 279,
+        "private_dirty": 126.6,
+        "cpu": 11.0,
+        "churn": 0
+      },
+      "cycles": [
+        {
+          "cycles": 1,
+          "processes": 6,
+          "exited": 0,
+          "pss": 339.1,
+          "rss_sum": 678.6,
+          "fds": 279,
+          "private_dirty": 126.6
+        },
+        {
+          "cycles": 10,
+          "processes": 6,
+          "exited": 0,
+          "pss": 339.2,
+          "rss_sum": 678.7,
+          "fds": 267,
+          "private_dirty": 126.7
+        },
+        {
+          "cycles": 25,
+          "processes": 6,
+          "exited": 0,
+          "pss": 339.4,
+          "rss_sum": 678.9,
+          "fds": 273,
+          "private_dirty": 126.9
+        },
+        {
+          "cycles": 50,
+          "processes": 6,
+          "exited": 0,
+          "pss": 339.7,
+          "rss_sum": 679.3,
+          "fds": 279,
+          "private_dirty": 127.3
+        },
+        {
+          "cycles": 75,
+          "processes": 6,
+          "exited": 0,
+          "pss": 340.2,
+          "rss_sum": 679.7,
+          "fds": 279,
+          "private_dirty": 127.7
+        },
+        {
+          "cycles": 100,
+          "processes": 6,
+          "exited": 0,
+          "pss": 340.5,
+          "rss_sum": 680.0,
+          "fds": 279,
+          "private_dirty": 128.1
+        }
+      ],
+      "after_cycles": {
+        "processes": 6,
+        "exited": 0,
+        "pss": 340.9,
+        "rss_sum": 680.4,
+        "fds": 279,
+        "private_dirty": 128.4,
+        "cpu": 11.0,
+        "churn": 0
+      },
+      "live_after_stop": 0,
+      "zombies": 0
+    },
+    {
+      "client": "electron",
+      "single": {
+        "processes": 9,
+        "exited": 0,
+        "pss": 376.4,
+        "rss_sum": 928.8,
+        "fds": 462,
+        "private_dirty": 182.4,
+        "cpu": 11.9,
+        "churn": 0
+      },
+      "single_owner": {
+        "processes": 9,
+        "exited": 0,
+        "pss": 215.4,
+        "rss_sum": 244.9,
+        "fds": 95,
+        "private_dirty": 60.1
+      },
+      "opening_ms": [
+        418.4,
+        430.7,
+        483.5,
+        426.6
+      ],
+      "four": {
+        "processes": 36,
+        "exited": 0,
+        "pss": 918.6,
+        "rss_sum": 3740.5,
+        "fds": 1844,
+        "private_dirty": 567.6
+      },
+      "owners": {
+        "processes": 24,
+        "exited": 0,
+        "pss": 366.4,
+        "rss_sum": 882.1,
+        "fds": 296,
+        "private_dirty": 207.8
+      },
+      "ticks_before": [
+        [
+          [
+            81,
+            0
+          ],
+          [
+            81,
+            0
+          ]
+        ],
+        [
+          [
+            51,
+            0
+          ],
+          [
+            51,
+            0
+          ]
+        ],
+        [
+          [
+            31,
+            0
+          ],
+          [
+            31,
+            0
+          ]
+        ],
+        [
+          [
+            11,
+            0
+          ],
+          [
+            11,
+            0
+          ]
+        ]
+      ],
+      "samples": [
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 923.8,
+          "rss_sum": 3745.8,
+          "fds": 1862,
+          "private_dirty": 572.1,
+          "owners": 399.8,
+          "seconds": 1.0,
+          "client_cpu": 93.0,
+          "owner_cpu": 3.0,
+          "churn": 1
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 929.7,
+          "rss_sum": 3754.8,
+          "fds": 1862,
+          "private_dirty": 577.8,
+          "owners": 360.7,
+          "seconds": 1.0,
+          "client_cpu": 92.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 935.7,
+          "rss_sum": 3761.0,
+          "fds": 1862,
+          "private_dirty": 583.8,
+          "owners": 361.5,
+          "seconds": 1.0,
+          "client_cpu": 80.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 941.0,
+          "rss_sum": 3766.7,
+          "fds": 1862,
+          "private_dirty": 589.0,
+          "owners": 363.1,
+          "seconds": 1.0,
+          "client_cpu": 85.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 946.7,
+          "rss_sum": 3772.5,
+          "fds": 1862,
+          "private_dirty": 594.6,
+          "owners": 364.7,
+          "seconds": 1.0,
+          "client_cpu": 84.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 952.6,
+          "rss_sum": 3778.7,
+          "fds": 1862,
+          "private_dirty": 600.5,
+          "owners": 364.3,
+          "seconds": 1.0,
+          "client_cpu": 84.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 958.6,
+          "rss_sum": 3784.7,
+          "fds": 1862,
+          "private_dirty": 606.4,
+          "owners": 366.0,
+          "seconds": 1.0,
+          "client_cpu": 87.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 963.6,
+          "rss_sum": 3790.9,
+          "fds": 1862,
+          "private_dirty": 611.5,
+          "owners": 366.2,
+          "seconds": 1.0,
+          "client_cpu": 82.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 969.5,
+          "rss_sum": 3796.8,
+          "fds": 1862,
+          "private_dirty": 617.3,
+          "owners": 367.8,
+          "seconds": 1.0,
+          "client_cpu": 90.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 975.4,
+          "rss_sum": 3802.9,
+          "fds": 1862,
+          "private_dirty": 623.3,
+          "owners": 369.4,
+          "seconds": 1.0,
+          "client_cpu": 84.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 980.1,
+          "rss_sum": 3807.8,
+          "fds": 1862,
+          "private_dirty": 628.0,
+          "owners": 371.0,
+          "seconds": 1.0,
+          "client_cpu": 91.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 984.9,
+          "rss_sum": 3812.6,
+          "fds": 1862,
+          "private_dirty": 632.8,
+          "owners": 372.6,
+          "seconds": 1.0,
+          "client_cpu": 89.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 990.4,
+          "rss_sum": 3818.2,
+          "fds": 1862,
+          "private_dirty": 638.3,
+          "owners": 374.2,
+          "seconds": 1.0,
+          "client_cpu": 87.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 996.2,
+          "rss_sum": 3824.0,
+          "fds": 1862,
+          "private_dirty": 644.1,
+          "owners": 375.8,
+          "seconds": 1.0,
+          "client_cpu": 80.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1002.2,
+          "rss_sum": 3830.9,
+          "fds": 1862,
+          "private_dirty": 649.9,
+          "owners": 377.5,
+          "seconds": 1.0,
+          "client_cpu": 90.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1006.4,
+          "rss_sum": 3835.1,
+          "fds": 1862,
+          "private_dirty": 654.1,
+          "owners": 379.1,
+          "seconds": 1.0,
+          "client_cpu": 85.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1012.2,
+          "rss_sum": 3840.9,
+          "fds": 1862,
+          "private_dirty": 659.9,
+          "owners": 380.7,
+          "seconds": 1.0,
+          "client_cpu": 87.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1010.3,
+          "rss_sum": 3846.7,
+          "fds": 1862,
+          "private_dirty": 665.6,
+          "owners": 380.5,
+          "seconds": 1.0,
+          "client_cpu": 91.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1014.1,
+          "rss_sum": 3850.6,
+          "fds": 1862,
+          "private_dirty": 669.5,
+          "owners": 379.9,
+          "seconds": 1.0,
+          "client_cpu": 87.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1000.9,
+          "rss_sum": 3855.9,
+          "fds": 1859,
+          "private_dirty": 674.1,
+          "owners": 348.9,
+          "seconds": 1.0,
+          "client_cpu": 90.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 981.3,
+          "rss_sum": 3860.1,
+          "fds": 1859,
+          "private_dirty": 676.9,
+          "owners": 349.0,
+          "seconds": 1.0,
+          "client_cpu": 88.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 986.9,
+          "rss_sum": 3865.9,
+          "fds": 1859,
+          "private_dirty": 682.6,
+          "owners": 349.2,
+          "seconds": 1.0,
+          "client_cpu": 96.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 991.5,
+          "rss_sum": 3870.4,
+          "fds": 1856,
+          "private_dirty": 687.0,
+          "owners": 349.3,
+          "seconds": 1.0,
+          "client_cpu": 88.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 995.7,
+          "rss_sum": 3875.2,
+          "fds": 1856,
+          "private_dirty": 691.4,
+          "owners": 349.2,
+          "seconds": 1.0,
+          "client_cpu": 89.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1000.9,
+          "rss_sum": 3880.6,
+          "fds": 1853,
+          "private_dirty": 696.7,
+          "owners": 349.3,
+          "seconds": 1.0,
+          "client_cpu": 84.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1004.4,
+          "rss_sum": 3884.4,
+          "fds": 1853,
+          "private_dirty": 700.2,
+          "owners": 349.3,
+          "seconds": 1.0,
+          "client_cpu": 93.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1009.5,
+          "rss_sum": 3889.9,
+          "fds": 1851,
+          "private_dirty": 705.4,
+          "owners": 349.4,
+          "seconds": 1.0,
+          "client_cpu": 89.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1015.3,
+          "rss_sum": 3895.8,
+          "fds": 1850,
+          "private_dirty": 711.1,
+          "owners": 349.5,
+          "seconds": 1.0,
+          "client_cpu": 91.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1017.9,
+          "rss_sum": 3898.9,
+          "fds": 1850,
+          "private_dirty": 713.8,
+          "owners": 349.6,
+          "seconds": 1.0,
+          "client_cpu": 86.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 36,
+          "exited": 0,
+          "pss": 1023.2,
+          "rss_sum": 3904.4,
+          "fds": 1850,
+          "private_dirty": 719.2,
+          "owners": 349.7,
+          "seconds": 1.0,
+          "client_cpu": 61.0,
+          "owner_cpu": 3.0,
+          "churn": 3
+        }
+      ],
+      "keys_ms": [
+        [
+          1.63,
+          16.6
+        ],
+        [
+          1.78,
+          22.1
+        ],
+        [
+          1.5,
+          29.3
+        ],
+        [
+          1.77,
+          22.2
+        ],
+        [
+          1.83,
+          39.5
+        ],
+        [
+          2.24,
+          38.3
+        ],
+        [
+          1.74,
+          26.3
+        ],
+        [
+          1.68,
+          34.8
+        ],
+        [
+          2.16,
+          20.7
+        ],
+        [
+          1.55,
+          38.8
+        ],
+        [
+          1.61,
+          21.8
+        ],
+        [
+          2.12,
+          13.5
+        ],
+        [
+          1.53,
+          12.9
+        ],
+        [
+          1.88,
+          27.8
+        ],
+        [
+          1.64,
+          28.9
+        ],
+        [
+          2.14,
+          13.0
+        ],
+        [
+          1.78,
+          13.9
+        ],
+        [
+          1.62,
+          13.3
+        ],
+        [
+          1.5,
+          19.7
+        ],
+        [
+          1.46,
+          19.4
+        ],
+        [
+          1.69,
+          22.6
+        ],
+        [
+          1.66,
+          39.5
+        ],
+        [
+          1.68,
+          19.7
+        ],
+        [
+          1.68,
+          23.2
+        ],
+        [
+          1.76,
+          19.6
+        ],
+        [
+          1.69,
+          22.5
+        ],
+        [
+          1.49,
+          21.3
+        ],
+        [
+          1.7,
+          19.8
+        ],
+        [
+          1.67,
+          39.6
+        ],
+        [
+          1.75,
+          25.8
+        ],
+        [
+          1.8,
+          27.2
+        ],
+        [
+          1.69,
+          20.6
+        ],
+        [
+          1.89,
+          14.8
+        ],
+        [
+          1.96,
+          19.8
+        ],
+        [
+          1.57,
+          19.7
+        ],
+        [
+          1.61,
+          31.6
+        ],
+        [
+          1.61,
+          19.4
+        ],
+        [
+          1.45,
+          19.2
+        ],
+        [
+          1.59,
+          13.7
+        ],
+        [
+          1.75,
+          13.0
+        ],
+        [
+          1.48,
+          30.5
+        ],
+        [
+          1.79,
+          12.8
+        ],
+        [
+          1.79,
+          37.0
+        ],
+        [
+          1.86,
+          32.3
+        ],
+        [
+          1.66,
+          20.1
+        ],
+        [
+          1.55,
+          20.8
+        ],
+        [
+          1.65,
+          20.8
+        ],
+        [
+          1.75,
+          35.4
+        ],
+        [
+          1.82,
+          21.6
+        ],
+        [
+          1.6,
+          26.2
+        ],
+        [
+          1.66,
+          22.8
+        ],
+        [
+          2.74,
+          20.4
+        ],
+        [
+          1.66,
+          20.0
+        ],
+        [
+          2.27,
+          23.3
+        ],
+        [
+          1.71,
+          33.6
+        ],
+        [
+          2.07,
+          28.4
+        ],
+        [
+          2.05,
+          19.7
+        ],
+        [
+          1.85,
+          23.9
+        ],
+        [
+          1.65,
+          22.5
+        ],
+        [
+          1.87,
+          40.1
+        ]
+      ],
+      "history": [
+        9932,
+        9932,
+        9932
+      ],
+      "before_park": [
+        [
+          [
+            398,
+            0
+          ],
+          [
+            398,
+            0
+          ]
+        ],
+        [
+          [
+            368,
+            0
+          ],
+          [
+            368,
+            0
+          ]
+        ],
+        [
+          [
+            349,
+            0
+          ],
+          [
+            349,
+            0
+          ]
+        ],
+        [
+          [
+            330,
+            0
+          ],
+          [
+            330,
+            0
+          ]
+        ]
+      ],
+      "parked": {
+        "processes": 36,
+        "exited": 0,
+        "pss": 904.2,
+        "rss_sum": 3788.7,
+        "fds": 1826,
+        "private_dirty": 600.1,
+        "cpu": 20.6,
+        "churn": 0
+      },
+      "parked_owners": {
+        "processes": 17,
+        "exited": 0,
+        "pss": 339.1,
+        "rss_sum": 845.7,
+        "fds": 261,
+        "private_dirty": 221.0
+      },
+      "after_park": [
+        [
+          [
+            443,
+            0
+          ],
+          [
+            443,
+            0
+          ]
+        ],
+        [
+          [
+            414,
+            0
+          ],
+          [
+            414,
+            0
+          ]
+        ],
+        [
+          [
+            394,
+            0
+          ],
+          [
+            394,
+            0
+          ]
+        ],
+        [
+          [
+            374,
+            0
+          ],
+          [
+            374,
+            0
+          ]
+        ]
+      ],
+      "recover_ms": [
+        7.2,
+        7.8,
+        8.2,
+        7.9
+      ],
+      "recovered": {
+        "processes": 36,
+        "exited": 0,
+        "pss": 907.3,
+        "rss_sum": 3792.0,
+        "fds": 1850,
+        "private_dirty": 603.0
+      },
+      "remaining": {
+        "processes": 9,
+        "exited": 0,
+        "pss": 292.4,
+        "rss_sum": 945.7,
+        "fds": 459,
+        "private_dirty": 157.8,
+        "cpu": 9.0,
+        "churn": 0
+      },
+      "cycles": [
+        {
+          "cycles": 1,
+          "processes": 9,
+          "exited": 0,
+          "pss": 292.9,
+          "rss_sum": 946.2,
+          "fds": 465,
+          "private_dirty": 158.2
+        },
+        {
+          "cycles": 10,
+          "processes": 9,
+          "exited": 0,
+          "pss": 295.0,
+          "rss_sum": 948.4,
+          "fds": 465,
+          "private_dirty": 160.4
+        },
+        {
+          "cycles": 25,
+          "processes": 9,
+          "exited": 0,
+          "pss": 298.7,
+          "rss_sum": 952.1,
+          "fds": 465,
+          "private_dirty": 164.0
+        },
+        {
+          "cycles": 50,
+          "processes": 9,
+          "exited": 0,
+          "pss": 304.7,
+          "rss_sum": 958.2,
+          "fds": 465,
+          "private_dirty": 170.1
+        },
+        {
+          "cycles": 75,
+          "processes": 9,
+          "exited": 0,
+          "pss": 398.0,
+          "rss_sum": 964.2,
+          "fds": 465,
+          "private_dirty": 209.0
+        },
+        {
+          "cycles": 100,
+          "processes": 9,
+          "exited": 0,
+          "pss": 410.1,
+          "rss_sum": 970.4,
+          "fds": 465,
+          "private_dirty": 215.2
+        }
+      ],
+      "after_cycles": {
+        "processes": 9,
+        "exited": 0,
+        "pss": 413.7,
+        "rss_sum": 976.3,
+        "fds": 465,
+        "private_dirty": 215.3,
+        "cpu": 14.9,
+        "churn": 0
+      },
+      "live_after_stop": 0,
+      "zombies": 0
+    },
+    {
+      "client": "rune",
+      "single": {
+        "processes": 11,
+        "exited": 0,
+        "pss": 478.9,
+        "rss_sum": 1145.2,
+        "fds": 663,
+        "private_dirty": 264.6,
+        "cpu": 20.9,
+        "churn": 1
+      },
+      "single_owner": {
+        "processes": 6,
+        "exited": 0,
+        "pss": 220.9,
+        "rss_sum": 236.7,
+        "fds": 74,
+        "private_dirty": 72.7
+      },
+      "opening_ms": [
+        329.5,
+        325.7,
+        330.8,
+        334.0
+      ],
+      "four": {
+        "processes": 44,
+        "exited": 0,
+        "pss": 1197.0,
+        "rss_sum": 4616.0,
+        "fds": 2626,
+        "private_dirty": 791.8
+      },
+      "owners": {
+        "processes": 23,
+        "exited": 1,
+        "pss": 373.0,
+        "rss_sum": 883.6,
+        "fds": 293,
+        "private_dirty": 214.5
+      },
+      "ticks_before": [
+        [
+          [
+            78,
+            0
+          ],
+          [
+            78,
+            0
+          ]
+        ],
+        [
+          [
+            49,
+            0
+          ],
+          [
+            49,
+            0
+          ]
+        ],
+        [
+          [
+            30,
+            0
+          ],
+          [
+            30,
+            0
+          ]
+        ],
+        [
+          [
+            11,
+            0
+          ],
+          [
+            11,
+            0
+          ]
+        ]
+      ],
+      "samples": [
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1201.3,
+          "rss_sum": 4621.3,
+          "fds": 2650,
+          "private_dirty": 795.8,
+          "owners": 384.6,
+          "seconds": 1.0,
+          "client_cpu": 73.0,
+          "owner_cpu": 24.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1202.7,
+          "rss_sum": 4622.7,
+          "fds": 2650,
+          "private_dirty": 797.1,
+          "owners": 395.4,
+          "seconds": 1.0,
+          "client_cpu": 63.0,
+          "owner_cpu": 1.0,
+          "churn": 4
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1203.7,
+          "rss_sum": 4624.2,
+          "fds": 2650,
+          "private_dirty": 798.1,
+          "owners": 373.2,
+          "seconds": 1.0,
+          "client_cpu": 68.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1204.6,
+          "rss_sum": 4625.2,
+          "fds": 2650,
+          "private_dirty": 798.9,
+          "owners": 373.2,
+          "seconds": 1.0,
+          "client_cpu": 61.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1205.3,
+          "rss_sum": 4626.0,
+          "fds": 2650,
+          "private_dirty": 799.6,
+          "owners": 374.8,
+          "seconds": 1.0,
+          "client_cpu": 67.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1206.1,
+          "rss_sum": 4627.0,
+          "fds": 2650,
+          "private_dirty": 800.5,
+          "owners": 373.0,
+          "seconds": 1.0,
+          "client_cpu": 62.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1207.0,
+          "rss_sum": 4627.8,
+          "fds": 2650,
+          "private_dirty": 801.3,
+          "owners": 374.6,
+          "seconds": 1.0,
+          "client_cpu": 69.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1207.7,
+          "rss_sum": 4628.7,
+          "fds": 2651,
+          "private_dirty": 802.0,
+          "owners": 375.7,
+          "seconds": 1.0,
+          "client_cpu": 65.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1208.9,
+          "rss_sum": 4630.0,
+          "fds": 2650,
+          "private_dirty": 803.2,
+          "owners": 377.3,
+          "seconds": 1.0,
+          "client_cpu": 63.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1209.6,
+          "rss_sum": 4630.7,
+          "fds": 2650,
+          "private_dirty": 803.9,
+          "owners": 379.0,
+          "seconds": 1.0,
+          "client_cpu": 67.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1210.3,
+          "rss_sum": 4631.5,
+          "fds": 2650,
+          "private_dirty": 804.6,
+          "owners": 380.5,
+          "seconds": 1.0,
+          "client_cpu": 65.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1211.2,
+          "rss_sum": 4632.4,
+          "fds": 2650,
+          "private_dirty": 805.5,
+          "owners": 382.2,
+          "seconds": 1.0,
+          "client_cpu": 64.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1212.0,
+          "rss_sum": 4633.2,
+          "fds": 2650,
+          "private_dirty": 806.3,
+          "owners": 383.7,
+          "seconds": 1.0,
+          "client_cpu": 73.0,
+          "owner_cpu": 7.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1212.8,
+          "rss_sum": 4634.1,
+          "fds": 2650,
+          "private_dirty": 807.1,
+          "owners": 385.3,
+          "seconds": 1.0,
+          "client_cpu": 67.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1213.5,
+          "rss_sum": 4634.8,
+          "fds": 2650,
+          "private_dirty": 807.9,
+          "owners": 386.9,
+          "seconds": 1.0,
+          "client_cpu": 66.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1214.3,
+          "rss_sum": 4635.6,
+          "fds": 2650,
+          "private_dirty": 808.7,
+          "owners": 388.6,
+          "seconds": 1.0,
+          "client_cpu": 65.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1215.2,
+          "rss_sum": 4636.5,
+          "fds": 2650,
+          "private_dirty": 809.5,
+          "owners": 390.1,
+          "seconds": 1.0,
+          "client_cpu": 68.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1215.9,
+          "rss_sum": 4637.2,
+          "fds": 2650,
+          "private_dirty": 810.2,
+          "owners": 390.5,
+          "seconds": 1.0,
+          "client_cpu": 62.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1216.6,
+          "rss_sum": 4637.9,
+          "fds": 2650,
+          "private_dirty": 810.8,
+          "owners": 390.6,
+          "seconds": 1.0,
+          "client_cpu": 64.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1198.9,
+          "rss_sum": 4620.5,
+          "fds": 2647,
+          "private_dirty": 793.1,
+          "owners": 390.8,
+          "seconds": 1.0,
+          "client_cpu": 72.0,
+          "owner_cpu": 4.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1199.7,
+          "rss_sum": 4621.3,
+          "fds": 2647,
+          "private_dirty": 793.9,
+          "owners": 390.9,
+          "seconds": 1.0,
+          "client_cpu": 64.0,
+          "owner_cpu": 0.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1200.6,
+          "rss_sum": 4622.2,
+          "fds": 2646,
+          "private_dirty": 794.7,
+          "owners": 391.0,
+          "seconds": 1.0,
+          "client_cpu": 69.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1201.3,
+          "rss_sum": 4623.0,
+          "fds": 2643,
+          "private_dirty": 795.4,
+          "owners": 391.1,
+          "seconds": 1.0,
+          "client_cpu": 72.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1172.5,
+          "rss_sum": 4594.3,
+          "fds": 2643,
+          "private_dirty": 766.6,
+          "owners": 391.2,
+          "seconds": 1.0,
+          "client_cpu": 58.0,
+          "owner_cpu": 6.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1173.1,
+          "rss_sum": 4595.0,
+          "fds": 2642,
+          "private_dirty": 767.2,
+          "owners": 391.4,
+          "seconds": 1.0,
+          "client_cpu": 72.0,
+          "owner_cpu": 2.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1146.5,
+          "rss_sum": 4568.7,
+          "fds": 2639,
+          "private_dirty": 740.5,
+          "owners": 391.4,
+          "seconds": 1.0,
+          "client_cpu": 72.0,
+          "owner_cpu": 5.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1147.2,
+          "rss_sum": 4569.4,
+          "fds": 2638,
+          "private_dirty": 741.3,
+          "owners": 391.6,
+          "seconds": 1.0,
+          "client_cpu": 74.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1119.4,
+          "rss_sum": 4541.9,
+          "fds": 2635,
+          "private_dirty": 713.5,
+          "owners": 391.6,
+          "seconds": 1.0,
+          "client_cpu": 62.0,
+          "owner_cpu": 3.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1120.1,
+          "rss_sum": 4542.6,
+          "fds": 2634,
+          "private_dirty": 714.1,
+          "owners": 391.8,
+          "seconds": 1.0,
+          "client_cpu": 66.0,
+          "owner_cpu": 1.0,
+          "churn": 0
+        },
+        {
+          "processes": 44,
+          "exited": 0,
+          "pss": 1120.8,
+          "rss_sum": 4543.3,
+          "fds": 2634,
+          "private_dirty": 714.8,
+          "owners": 391.9,
+          "seconds": 1.0,
+          "client_cpu": 55.0,
+          "owner_cpu": 0.0,
+          "churn": 3
+        }
+      ],
+      "keys_ms": [
+        [
+          0.64,
+          7.4
+        ],
+        [
+          0.6,
+          7.5
+        ],
+        [
+          0.49,
+          7.9
+        ],
+        [
+          0.5,
+          7.2
+        ],
+        [
+          0.66,
+          7.3
+        ],
+        [
+          0.61,
+          7.1
+        ],
+        [
+          0.54,
+          7.7
+        ],
+        [
+          0.61,
+          6.9
+        ],
+        [
+          0.59,
+          7.1
+        ],
+        [
+          0.61,
+          7.0
+        ],
+        [
+          1.99,
+          8.0
+        ],
+        [
+          0.67,
+          7.1
+        ],
+        [
+          1.02,
+          7.0
+        ],
+        [
+          0.6,
+          6.8
+        ],
+        [
+          0.58,
+          8.2
+        ],
+        [
+          0.63,
+          7.9
+        ],
+        [
+          0.54,
+          7.3
+        ],
+        [
+          1.28,
+          7.1
+        ],
+        [
+          0.58,
+          7.2
+        ],
+        [
+          0.62,
+          32.0
+        ],
+        [
+          0.51,
+          6.8
+        ],
+        [
+          0.59,
+          7.4
+        ],
+        [
+          0.59,
+          15.3
+        ],
+        [
+          0.7,
+          7.0
+        ],
+        [
+          0.68,
+          6.9
+        ],
+        [
+          0.54,
+          7.5
+        ],
+        [
+          0.62,
+          7.1
+        ],
+        [
+          0.69,
+          7.0
+        ],
+        [
+          0.6,
+          7.6
+        ],
+        [
+          0.54,
+          7.7
+        ],
+        [
+          0.61,
+          6.9
+        ],
+        [
+          0.78,
+          7.7
+        ],
+        [
+          0.48,
+          6.7
+        ],
+        [
+          0.59,
+          6.8
+        ],
+        [
+          0.51,
+          7.5
+        ],
+        [
+          0.73,
+          7.3
+        ],
+        [
+          0.59,
+          6.9
+        ],
+        [
+          0.55,
+          6.8
+        ],
+        [
+          0.57,
+          6.7
+        ],
+        [
+          1.12,
+          6.7
+        ],
+        [
+          0.6,
+          7.1
+        ],
+        [
+          1.26,
+          7.0
+        ],
+        [
+          0.54,
+          6.9
+        ],
+        [
+          1.01,
+          7.1
+        ],
+        [
+          0.58,
+          8.3
+        ],
+        [
+          0.6,
+          7.5
+        ],
+        [
+          1.16,
+          7.0
+        ],
+        [
+          0.9,
+          7.2
+        ],
+        [
+          0.61,
+          8.3
+        ],
+        [
+          0.6,
+          6.9
+        ],
+        [
+          0.67,
+          7.4
+        ],
+        [
+          0.59,
+          7.5
+        ],
+        [
+          0.62,
+          6.8
+        ],
+        [
+          0.61,
+          7.0
+        ],
+        [
+          0.62,
+          8.3
+        ],
+        [
+          0.64,
+          7.5
+        ],
+        [
+          0.54,
+          6.9
+        ],
+        [
+          0.73,
+          7.7
+        ],
+        [
+          0.59,
+          6.9
+        ],
+        [
+          0.68,
+          7.8
+        ]
+      ],
+      "history": [
+        9932,
+        9932,
+        9932
+      ],
+      "before_park": [
+        [
+          [
+            395,
+            0
+          ],
+          [
+            395,
+            0
+          ]
+        ],
+        [
+          [
+            367,
+            0
+          ],
+          [
+            367,
+            0
+          ]
+        ],
+        [
+          [
+            349,
+            0
+          ],
+          [
+            349,
+            0
+          ]
+        ],
+        [
+          [
+            331,
+            0
+          ],
+          [
+            331,
+            0
+          ]
+        ]
+      ],
+      "parked": {
+        "processes": 44,
+        "exited": 0,
+        "pss": 1123.2,
+        "rss_sum": 4546.6,
+        "fds": 2554,
+        "private_dirty": 718.0,
+        "cpu": 7.0,
+        "churn": 0
+      },
+      "parked_owners": {
+        "processes": 17,
+        "exited": 0,
+        "pss": 380.4,
+        "rss_sum": 855.3,
+        "fds": 261,
+        "private_dirty": 230.9
+      },
+      "after_park": [
+        [
+          [
+            402,
+            4
+          ],
+          [
+            402,
+            4
+          ]
+        ],
+        [
+          [
+            375,
+            5
+          ],
+          [
+            375,
+            5
+          ]
+        ],
+        [
+          [
+            355,
+            4
+          ],
+          [
+            355,
+            4
+          ]
+        ],
+        [
+          [
+            338,
+            4
+          ],
+          [
+            338,
+            4
+          ]
+        ]
+      ],
+      "recover_ms": [
+        6.9,
+        7.2,
+        6.7,
+        7.2
+      ],
+      "recovered": {
+        "processes": 44,
+        "exited": 0,
+        "pss": 1129.0,
+        "rss_sum": 4552.6,
+        "fds": 2602,
+        "private_dirty": 723.6
+      },
+      "remaining": {
+        "processes": 11,
+        "exited": 0,
+        "pss": 471.4,
+        "rss_sum": 1138.7,
+        "fds": 651,
+        "private_dirty": 256.9,
+        "cpu": 13.9,
+        "churn": 0
+      },
+      "cycles": [
+        {
+          "cycles": 1,
+          "processes": 11,
+          "exited": 0,
+          "pss": 471.5,
+          "rss_sum": 1138.8,
+          "fds": 651,
+          "private_dirty": 257.1
+        },
+        {
+          "cycles": 10,
+          "processes": 11,
+          "exited": 0,
+          "pss": 469.0,
+          "rss_sum": 1136.4,
+          "fds": 651,
+          "private_dirty": 254.4
+        },
+        {
+          "cycles": 25,
+          "processes": 11,
+          "exited": 0,
+          "pss": 471.8,
+          "rss_sum": 1139.5,
+          "fds": 651,
+          "private_dirty": 257.2
+        },
+        {
+          "cycles": 50,
+          "processes": 11,
+          "exited": 0,
+          "pss": 473.2,
+          "rss_sum": 1140.8,
+          "fds": 652,
+          "private_dirty": 258.5
+        },
+        {
+          "cycles": 75,
+          "processes": 11,
+          "exited": 0,
+          "pss": 473.5,
+          "rss_sum": 1141.2,
+          "fds": 650,
+          "private_dirty": 258.9
+        },
+        {
+          "cycles": 100,
+          "processes": 11,
+          "exited": 0,
+          "pss": 477.0,
+          "rss_sum": 1144.6,
+          "fds": 651,
+          "private_dirty": 262.3
+        }
+      ],
+      "after_cycles": {
+        "processes": 11,
+        "exited": 0,
+        "pss": 478.8,
+        "rss_sum": 1146.7,
+        "fds": 651,
+        "private_dirty": 263.9,
+        "cpu": 15.9,
+        "churn": 0
+      },
+      "live_after_stop": 0,
+      "zombies": 0
+    }
+  ],
+  "idle": [
+    {
+      "processes": 2,
+      "exited": 1,
+      "pss": 4.8,
+      "rss_sum": 11.7,
+      "fds": 10,
+      "private_dirty": 3.7,
+      "cpu": 0.0,
+      "churn": 0,
+      "ptys": 1,
+      "owners": 1
+    },
+    {
+      "processes": 15,
+      "exited": 0,
+      "pss": 22.1,
+      "rss_sum": 87.2,
+      "fds": 75,
+      "private_dirty": 17.5,
+      "cpu": 0.0,
+      "churn": 0,
+      "ptys": 10,
+      "owners": 5
+    },
+    {
+      "processes": 150,
+      "exited": 0,
+      "pss": 181.5,
+      "rss_sum": 874.4,
+      "fds": 750,
+      "private_dirty": 174.7,
+      "cpu": 0.0,
+      "churn": 0,
+      "ptys": 100,
+      "owners": 50
+    }
+  ]
+}

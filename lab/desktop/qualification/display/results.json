@@ -1,0 +1,2361 @@
+{
+  "compositor": "sway version 1.12",
+  "trials": [
+    {
+      "client": "qt",
+      "stages": [
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1465,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 1.25,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1680,
+            1125
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1.25,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1.25,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 2246,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1.25,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1.25,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            }
+          },
+          "capture": [
+            1680,
+            1125
+          ],
+          "header_pixels": [
+            687,
+            686
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 150,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1465,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 2.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            2688,
+            1800
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 2,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 2,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 5120,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 2,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 2,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            }
+          },
+          "capture": [
+            2688,
+            1800
+          ],
+          "header_pixels": [
+            1100,
+            1098
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 240,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1462,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        }
+      ],
+      "ready": [
+        "review",
+        "work"
+      ],
+      "fresh": {
+        "review": true,
+        "work": true
+      },
+      "exit": 0
+    },
+    {
+      "client": "electron",
+      "stages": [
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1616,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            550
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 1.25,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1680,
+            1125
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1.25,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1.25,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 2423,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1.25,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1.25,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            }
+          },
+          "capture": [
+            1680,
+            1125
+          ],
+          "header_pixels": [
+            687,
+            688
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 150,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1619,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            550
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 2.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            2688,
+            1800
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 2,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 2,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 5443,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 2,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 2,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            }
+          },
+          "capture": [
+            2688,
+            1800
+          ],
+          "header_pixels": [
+            1100,
+            1100
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 240,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              1344,
+              900
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1631,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                1344,
+                900
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            550
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        }
+      ],
+      "ready": [
+        "review",
+        "work"
+      ],
+      "fresh": {
+        "work": true,
+        "review": true
+      },
+      "exit": 0
+    },
+    {
+      "client": "rune",
+      "stages": [
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1522,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 1.25,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1680,
+            1125
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 2366,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            }
+          },
+          "capture": [
+            1680,
+            1125
+          ],
+          "header_pixels": [
+            688,
+            686
+          ],
+          "work_ruler": {
+            "min": 31,
+            "max": 255,
+            "samples": 150,
+            "intermediate": 125,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1525,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 2.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            2688,
+            1800
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 5379,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            }
+          },
+          "capture": [
+            2688,
+            1800
+          ],
+          "header_pixels": [
+            1100,
+            1098
+          ],
+          "work_ruler": {
+            "min": 64,
+            "max": 191,
+            "samples": 240,
+            "intermediate": 240,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1520,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        }
+      ],
+      "ready": [
+        "review",
+        "work"
+      ],
+      "fresh": {
+        "work": true,
+        "review": true
+      },
+      "exit": 0
+    },
+    {
+      "client": "rune-ozone",
+      "stages": [
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 1
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1522,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 1.25,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1680,
+            1125
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 2
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 2366,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            }
+          },
+          "capture": [
+            1680,
+            1125
+          ],
+          "header_pixels": [
+            688,
+            686
+          ],
+          "work_ruler": {
+            "min": 31,
+            "max": 255,
+            "samples": 150,
+            "intermediate": 125,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 3
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1525,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "B",
+          "scale": 2.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            2688,
+            1800
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 4
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 5379,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            }
+          },
+          "capture": [
+            2688,
+            1800
+          ],
+          "header_pixels": [
+            1100,
+            1098
+          ],
+          "work_ruler": {
+            "min": 64,
+            "max": 191,
+            "samples": 240,
+            "intermediate": 240,
+            "transitions": 119
+          }
+        },
+        {
+          "output": "A",
+          "scale": 1.0,
+          "shell": "xdg_shell",
+          "same_window": true,
+          "focused": true,
+          "logical": [
+            1344,
+            900
+          ],
+          "mode": [
+            1344,
+            900
+          ],
+          "work": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "review": {
+            "css": [
+              550,
+              480
+            ],
+            "dpr": 1,
+            "screen": [
+              550,
+              480
+            ],
+            "point": [
+              460,
+              431
+            ],
+            "same_document": true,
+            "profile_marker": true,
+            "draft_ok": true,
+            "characters": 5
+          },
+          "vim_unchanged_by_pages": true,
+          "insert": true,
+          "vim_prefix": true,
+          "terminal_changed_pixels": 1520,
+          "codex_draft": true,
+          "same_pty_processes": true,
+          "vim_after_switch": true,
+          "sample": {
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                431
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            }
+          },
+          "capture": [
+            1344,
+            900
+          ],
+          "header_pixels": [
+            550,
+            549
+          ],
+          "work_ruler": {
+            "min": 0,
+            "max": 255,
+            "samples": 120,
+            "intermediate": 0,
+            "transitions": 119
+          }
+        }
+      ],
+      "ready": [
+        "review",
+        "work"
+      ],
+      "fresh": {
+        "review": true,
+        "work": true
+      },
+      "exit": 0
+    }
+  ]
+}

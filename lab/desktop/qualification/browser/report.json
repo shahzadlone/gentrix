@@ -1,0 +1,52 @@
+{
+  "title": "Browser policy, downloads and live inspection",
+  "lead": "For this browser workload, start with Qt Quick. The unmodified client reloaded both profiles and answered both permission requests. Electron’s navigation guard stopped page reloads. Rune’s CEF host left alerts pending and replaced an existing file twice. All three engines supported the missing workflows with local host changes.",
+  "tables": [
+    {
+      "title": "Integrated clients without host changes",
+      "columns": ["Host", "Back / forward", "Page reload", "Notification request", "Two Work exports"],
+      "rows": [
+        ["Qt Quick / WebEngine", "2 of 2 notes", "2 of 2 restored", "Default → denied", "No file saved"],
+        ["Electron / WebContentsView", "2 of 2 notes", "0 of 2 reloaded", "Denied → denied", "No file saved"],
+        ["Rune / offscreen CEF", "2 of 2 notes", "2 of 2 restored", "Default → pending", "Both replaced prior file"]
+      ],
+      "caption": "Each row uses two fresh profiles on one loopback origin. The page requested notifications separately in each profile; both gave the same result per host. Pending means no response within 1.5 seconds per request, not a denial. Reload required a new server request and a document reporting its stored note."
+    },
+    {
+      "title": "Separate lab builds using the same integrated workspace",
+      "columns": ["Host", "Reload / deny alerts", "Work saves", "Review GET / saved", "512 KiB cancellation", "Live console read"],
+      "rows": [
+        ["Qt Quick", "Both / both", "2 exact", "Yes / no", "Disconnected", "alpinelive"],
+        ["Electron", "Both / both", "2 exact", "Yes / no", "Disconnected", "alpinelive"],
+        ["Rune + CEF", "Both / both", "2 exact", "No / no", "Disconnected", "alpinelive"]
+      ],
+      "caption": "Both Work responses suggested the same name as an existing file. Hosts assigned distinct names, preserving the original and both 3,939-byte exports. Each host requested cancellation of a third Work transfer at 192 KiB received. Each server saw a disconnect; no third export or Chromium partial remained at the 1.8-second check."
+    }
+  ],
+  "findings": [
+    "The local field ledger used a worker to fetch and aggregate 384 readings, chart 48 stations on canvas and select station 43. XTEST clicks and typing saved alpine and harbor under the same IndexedDB key in separate profiles. Each Back returned to overview; Forward restored the correct note. The app used browser history, not a simulated navigation stack.",
+    "Both unmodified Electron pages reported trusted Reload clicks, but the server saw only the two initial documents. The lab build allowed a main-frame navigation to the exact current fixture URL through the existing navigation guard. Both documents then reloaded and restored their own notes. Keep an explicit navigation policy rather than disabling the guard.",
+    "Electron reported denied even before the notification request. Qt changed from default to denied. The unmodified CEF panes stayed responsive while waiting for a decision. Adding a CEF permission handler produced two explicit denials and both promises resolved to denied. Do not treat silence as a completed request.",
+    "The original CEF sidecar wrote Work export 1 over the 16-byte seed, then export 2 over export 1. Review never reached the export endpoint there. In Qt and Electron the server received Review’s request even though no file was saved. Blocking a save is not the same as preventing a network request. Reserve unique destinations and surface cancellation before allowing real downloads.",
+    "After saving alpine, the driver typed live without saving. It opened a separate DevTools window for Work and typed a DOM query into the actual console. All three returned alpinelive and the inspected page reported that value from the detail route. Neither the persisted value nor Review’s harbor would pass this check. Qt used an inspected WebEngineView, Electron detached DevTools and the CEF sidecar opened native DevTools. No remote debugging listener was required."
+  ],
+  "limits": [
+    "One recorded journey per host and configuration on a private 1,344 × 900 software Xvfb display. Fresh temporary homes, private session bus, ordinary renderer sandboxes, integrated Rust owner, Vim and idle Codex CLI. No agent turn. This is functional evidence, not a reliability estimate.",
+    "The extensions change scratch copies only. The stock clients do not expose these inspector controls. F8 opens the lab inspector in Qt and Electron; CEF uses a host-armed click. Numbered destinations work in a fresh private directory, not as a general collision or consent policy. Cancellation is automatic, not a user-facing control. No save picker, restart, external site, sign-in, camera or notification delivery was tested.",
+    "Reload observations allow two seconds. Ordinary file checks are 650 ms after a trusted click and compare observed bytes directly. Progress callback sizes can vary. Captures are crops of the two guest panes or the console toolbar and output, not entire windows. Inspector coordinates assume the tested English UI and fresh profiles."
+  ],
+  "commands": "From the repository root with the integrated launch environment (TRIAL_OWNER, TRIAL_QT, TRIAL_ELECTRON, TRIAL_RUNE and TRIAL_CEF), CEF_SDK pointing at the extracted Linux CEF 156 distribution, Qt 6 qmake and WebEngine Quick development files, C++20, ATK bridge, EGL, GL, Xvfb, xauth, xdotool, xdpyinfo, dbus-run-session, Python with Pillow and python-xlib, Vim and Codex CLI. Use a fresh directory and a free :197. Only publish results.json and visually reviewed crops, not logs.\nB=lab/desktop/qualification/browser\nwork=$(mktemp -d)\nexport TMPDIR=$work\npython3 \"$B/prepare.py\" \"$work/hosts\" \"$CEF_SDK\"\nbash \"$B/run.sh\" \"$work/output\" \"$work/hosts\"",
+  "sources": [
+    {"title":"Qt Quick WebEngineView: inspected view and permissions","url":"https://doc.qt.io/qtwebengine/qml-qtwebengine-webengineview.html#inspectedView-prop"},
+    {"title":"Electron DownloadItem: save destination and cancellation","url":"https://www.electronjs.org/docs/latest/api/download-item"},
+    {"title":"CEF permission prompt handling","url":"https://github.com/chromiumembedded/cef/blob/master/include/cef_permission_handler.h"},
+    {"title":"CEF download interception and progress","url":"https://github.com/chromiumembedded/cef/blob/master/include/cef_download_handler.h"}
+  ],
+  "images": [
+    {"file":"rune-stock.webp","caption":"Unmodified Rune + CEF. Both profiles restored their notes but neither notification request returned a decision in the observation window."},
+    {"file":"rune-extension-draft.webp","caption":"CEF lab host. Both requests were denied. Work now has an unsaved suffix; Review still reads harbor."},
+    {"file":"qt-extension-console.webp","caption":"Qt Quick inspector reading the unsaved Work value."},
+    {"file":"electron-extension-console.webp","caption":"Electron detached DevTools reading the unsaved Work value."},
+    {"file":"rune-extension-console.webp","caption":"Native CEF DevTools inspecting the offscreen Work page used by Rune."}
+  ]
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Field ledger</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f181b;color:#f4f8fa;font:14px system-ui;--accent:#53e7b4;border-top:6px solid var(--accent);padding:16px 22px}body.review{--accent:#80b9ff;background:#121928}header,nav,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}header{color:var(--accent);font:600 13px monospace;letter-spacing:1px;text-transform:uppercase}h1{font-size:24px;letter-spacing:-.8px;margin:14px 0 4px}p,small{color:#afbfce}p{margin:0 0 14px}button,a,input{font:inherit;color:#fff;background:#ffffff0e;border:1px solid #ffffff30;border-radius:7px;padding:8px 12px;text-decoration:none;white-space:nowrap}nav{margin:14px 0}button,a{cursor:pointer}button:hover,a:hover{border-color:var(--accent)}#open,#save{background:var(--accent);border-color:transparent;color:#071e1d;font-weight:bold}input{width:100%;background:#0002;padding:11px}label{display:block;margin-bottom:6px;color:#afbfce}footer{border-top:1px solid #ffffff22;margin-top:18px;padding-top:16px}canvas{width:100%;display:block}#state{color:var(--accent)}[hidden]{display:none}
+</style>
+<header><span id="role"></span><span>Ridgeline / 04</span></header>
+<h1 id="title">Loading field data</h1><p id="summary"></p><canvas width="1000" height="178"></canvas>
+<nav><button id="open">Open peak</button><button id="back">Back</button><button id="forward">Forward</button><button id="reload">Reload</button></nav>
+<div id="detail" hidden><label for="note">Station note</label><section><input id="note" autocomplete="off" spellcheck="false"><button id="save">Save locally</button></section></div>
+<footer><button id="notify">Enable alerts</button><span id="state">Not requested</span><a id="export" download>Export data</a></footer>
+<script>
+const $ = id => document.getElementById(id);
+const role = location.pathname.slice(1);
+document.body.className = role;
+$('role').textContent = role + ' / Field ledger';
+const worker = new Worker('/aggregate.js');
+const database = indexedDB.open('ledger',1);
+database.onupgradeneeded = () => database.result.createObjectStore('notes');
+const ready = request => new Promise((resolve,reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+let db, peak, count = 0;
+function record(event, details={}) {
+  const rects = {};
+  for (const node of document.querySelectorAll('button,input,a')) {
+    const {x,y,width,height} = node.getBoundingClientRect();
+    if (width) rects[node.id] = [Math.round(x+width/2), Math.round(y+height/2)];
+  }
+  fetch('/observe',{method:'POST',keepalive:true,body:JSON.stringify({role,event,rects,...details})});
+}
+async function show(event) {
+  const detail = location.hash === '#peak';
+  $('title').textContent = detail ? `Station ${peak} / High water` : 'Flow survey / Overview';
+  $('detail').hidden = !detail;
+  $('note').value = detail ? (await ready(db.transaction('notes').objectStore('notes').get(peak)) || '') : '';
+  record(event,{detail,note:$('note').value,peak});
+}
+Promise.all([ready(database), new Promise(resolve => worker.onmessage = e => resolve(e.data))]).then(([store,data]) => {
+  db = store; peak = data.peak;
+  $('summary').textContent = `${data.total} readings · 48 stations · peak ${data.high} L/s`;
+  const ctx = document.querySelector('canvas').getContext('2d');
+  data.bins.forEach((value,i) => {
+    ctx.fillStyle = i+1===peak ? '#ffe691' : getComputedStyle(document.body).getPropertyValue('--accent');
+    const h = value/data.high*170;
+    ctx.fillRect(21*i,176-h,14,h);
+  });
+  show('loaded');
+});
+$('open').onclick = () => { history.pushState({},'','#peak'); show('opened') };
+$('back').onclick = () => history.back();
+$('forward').onclick = () => history.forward();
+onpopstate = () => show('history');
+$('reload').onclick = e => { record('reload',{trusted:e.isTrusted}); location.reload() };
+$('save').onclick = e => {
+  const tx = db.transaction('notes','readwrite');
+  tx.objectStore('notes').put($('note').value,peak);
+  tx.oncomplete = () => record('saved',{trusted:e.isTrusted,note:$('note').value});
+};
+$('notify').onclick = async e => {
+  record('asked',{trusted:e.isTrusted,before:window.Notification?.permission || 'unsupported'});
+  $('state').textContent = 'Awaiting response';
+  const result = window.Notification ? await Notification.requestPermission() : 'unsupported';
+  $('state').textContent = 'Alerts: '+result;
+  record('permission',{result,after:window.Notification?.permission || 'unsupported'});
+};
+$('export').onclick = e => {
+  $('export').href = `/data/${role}/${++count}`;
+  record('export',{trusted:e.isTrusted,count});
+};
+// Only invoked by typing a live DOM query into the attached inspector console.
+function reportNote(value) { record('console',{value,detail:location.hash==='#peak'}); return value; }
+</script></html>

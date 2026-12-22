@@ -1,0 +1,2184 @@
+[
+  {
+    "client": "qt",
+    "actions": [
+      {
+        "action": "Work",
+        "speech": [
+          "Browse mode",
+          "Ridgeline · Gentrix lab document web",
+          "Focus mode",
+          "Work draft text"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work where am I",
+        "speech": [
+          "enter",
+          "Work draft text"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Tab",
+        "speech": [
+          "tab",
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Shift+Tab",
+        "speech": [
+          "left shift",
+          "Focus mode",
+          "Work draft text"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review",
+        "speech": [
+          "Browse mode",
+          "Ridgeline · Gentrix lab document web",
+          "Focus mode",
+          "Review draft text"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            ""
+          ],
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "text",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review Tab",
+        "speech": [
+          "tab",
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim",
+        "speech": [
+          "Shell terminal text",
+          "# Ridgeline / route planner TRAILS = [ (\"Skyline Trail\", 5.5, 1700), (\"Panorama Point\", 4.2, 1270), ] for name, miles, climb in TRAILS: print(f\"{name:<20} {miles} miles +{climb} ft\") ~ ~ \"trails.py\" 9L, 202B 1,1 All"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim edit",
+        "speech": [
+          "left shift",
+          "A",
+          "space",
+          "x"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim read line",
+        "speech": [
+          "Shell terminal text # Ridgeline / route planner x TRAILS = [ (\"Skyline Trail\", 5.5, 1700), (\"Panorama Point\", 4.2, 1270), ] for name, miles, climb in TRAILS: print(f\"{name:<20} {miles} miles +{climb} ft\") ~ ~ -- INSERT -- 1,34 All"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim next word",
+        "speech": [
+          "terminal"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent",
+        "speech": [
+          "Codex CLI button",
+          "Codex terminal text",
+          "/init - create an AGENTS.md file with instructions for Codex /status - show current session configuration /permissions - choose what Codex is allowed to do /model - choose what model and reasoning effort to use /review - review any changes and find issues 114 ─ characters › Ask Codex to do anything 114 ─ characters GPT-6.2-Sol default · ~ ← for agents · ? for shortcuts"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent grid",
+        "speech": [],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent edit",
+        "speech": [
+          "m",
+          "a",
+          "p"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent read line",
+        "speech": [
+          "Gentrix · Studio Codex terminal text /init - create an AGENTS.md file with instructions for Codex /status - show current session configuration /permissions - choose what Codex is allowed to do /model - choose what model and reasoning effort to use /review - review any changes and find issues 114 ─ characters › map 114 ─ characters GPT-6.2-Sol default · ~"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work focus",
+        "speech": [
+          "Focus mode",
+          "Ridgeline · Gentrix lab",
+          "document web",
+          "Work draft text"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "work",
+            "compositionstart:",
+            ""
+          ],
+          [
+            "work",
+            "compositionupdate:n",
+            ""
+          ],
+          [
+            "work",
+            "input",
+            "n"
+          ],
+          [
+            "work",
+            "compositionupdate:ni",
+            "n"
+          ],
+          [
+            "work",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin"
+      },
+      {
+        "action": "Work 2",
+        "speech": [
+          "2"
+        ],
+        "events": [
+          [
+            "work",
+            "compositionupdate:拟",
+            "ni"
+          ],
+          [
+            "work",
+            "input",
+            "拟"
+          ],
+          [
+            "work",
+            "compositionend:拟",
+            "拟"
+          ]
+        ],
+        "focused": [
+          [
+            "text",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work check",
+        "speech": [
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            "拟"
+          ],
+          [
+            "work",
+            "check",
+            "拟"
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review focus",
+        "speech": [
+          "Focus mode",
+          "Ridgeline · Gentrix lab",
+          "document web",
+          "Review draft text"
+        ],
+        "events": [
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "review",
+            "compositionstart:",
+            ""
+          ],
+          [
+            "review",
+            "compositionupdate:n",
+            ""
+          ],
+          [
+            "review",
+            "input",
+            "n"
+          ],
+          [
+            "review",
+            "compositionupdate:ni",
+            "n"
+          ],
+          [
+            "review",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin"
+      },
+      {
+        "action": "Review Escape",
+        "speech": [
+          "escape"
+        ],
+        "events": [
+          [
+            "review",
+            "compositionupdate:",
+            "ni"
+          ],
+          [
+            "review",
+            "input",
+            ""
+          ],
+          [
+            "review",
+            "compositionend:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review check",
+        "speech": [
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            ""
+          ],
+          [
+            "review",
+            "check",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent refocus",
+        "speech": [
+          "Codex terminal text",
+          "/init - create an AGENTS.md file with instructions for Codex /status - show current session configuration /permissions - choose what Codex is allowed to do /model - choose what model and reasoning effort to use /review - review any changes and find issues 114 ─ characters › map 114 ─ characters GPT-6.2-Sol default · ~"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent ma",
+        "speech": [
+          "m",
+          "a"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin",
+        "grid": "› map"
+      },
+      {
+        "action": "Agent 2",
+        "speech": [
+          "2"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Codex terminal"
+          ]
+        ],
+        "unavailable": 0,
+        "grid": "› map马"
+      },
+      {
+        "action": "Shell",
+        "speech": [
+          "Shell editor button",
+          "Shell terminal text",
+          "# Ridgeline / route planner x TRAILS = [ (\"Skyline Trail\", 5.5, 1700), (\"Panorama Point\", 4.2, 1270), ] for name, miles, climb in TRAILS: print(f\"{name:<20} {miles} miles +{climb} ft\") ~ ~ -- INSERT -- 1,34 All"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim refocus",
+        "speech": [],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim hao",
+        "speech": [
+          "h",
+          "a",
+          "o"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin",
+        "grid": "# Ridgeline   /   route planner x"
+      },
+      {
+        "action": "Vim 1",
+        "speech": [
+          "1"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "text",
+            "Shell terminal"
+          ]
+        ],
+        "unavailable": 0,
+        "grid": "# Ridgeline   /   route planner x好"
+      }
+    ],
+    "vim_echo": true,
+    "agent_echo": true,
+    "browser_preserved_grids": true,
+    "final_agent": "› map马",
+    "final_vim": "# Ridgeline   /   route planner x好",
+    "dispatches": 61
+  },
+  {
+    "client": "electron",
+    "actions": [
+      {
+        "action": "Work",
+        "speech": [
+          "leaving region.",
+          "leaving main content.",
+          "Work draft",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work where am I",
+        "speech": [
+          "enter",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Tab",
+        "speech": [
+          "tab",
+          "information",
+          "Check note",
+          "button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Shift+Tab",
+        "speech": [
+          "left shift",
+          "leaving information.",
+          "Work draft",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "document-web",
+            "Ridgeline · Gentrix lab"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review",
+        "speech": [
+          "Review draft",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            ""
+          ],
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review Tab",
+        "speech": [
+          "tab",
+          "information",
+          "Check note",
+          "button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim",
+        "speech": [
+          "leaving information.",
+          "main content",
+          "Terminal",
+          "region",
+          "Shell input",
+          "entry"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim edit",
+        "speech": [
+          "left shift",
+          "A",
+          "space",
+          "x"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim read line",
+        "speech": [
+          "# Ridgeline / route planner x Shell input entry"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim next word",
+        "speech": [
+          "input"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent",
+        "speech": [
+          "leaving region.",
+          "leaving main content.",
+          "complementary content",
+          "Sessions",
+          "region",
+          "Codex · CLI",
+          "toggle button not pressed",
+          "leaving region.",
+          "leaving complementary content.",
+          "main content",
+          "Terminal",
+          "region",
+          "Codex input",
+          "entry"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent grid",
+        "speech": [],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent edit",
+        "speech": [
+          "m",
+          "a",
+          "p"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent read line",
+        "speech": [
+          "/init - create an AGENTS.md file with instructions for Codex"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work focus",
+        "speech": [
+          "leaving region.",
+          "leaving main content.",
+          "Work draft",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "work",
+            "compositionstart:",
+            ""
+          ],
+          [
+            "work",
+            "compositionupdate:n",
+            ""
+          ],
+          [
+            "work",
+            "input",
+            "n"
+          ],
+          [
+            "work",
+            "compositionupdate:ni",
+            "n"
+          ],
+          [
+            "work",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin"
+      },
+      {
+        "action": "Work 2",
+        "speech": [
+          "2"
+        ],
+        "events": [
+          [
+            "work",
+            "compositionupdate:拟",
+            "ni"
+          ],
+          [
+            "work",
+            "input",
+            "拟"
+          ],
+          [
+            "work",
+            "compositionend:拟",
+            "拟"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "entry",
+            "Work draft"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work check",
+        "speech": [
+          "information",
+          "Check note",
+          "button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            "拟"
+          ],
+          [
+            "work",
+            "check",
+            "拟"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review focus",
+        "speech": [
+          "leaving information.",
+          "information",
+          "Check note",
+          "button",
+          "leaving information.",
+          "Review draft",
+          "entry",
+          "Add a field note…"
+        ],
+        "events": [
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "review",
+            "compositionstart:",
+            ""
+          ],
+          [
+            "review",
+            "compositionupdate:n",
+            ""
+          ],
+          [
+            "review",
+            "input",
+            "n"
+          ],
+          [
+            "review",
+            "compositionupdate:ni",
+            "n"
+          ],
+          [
+            "review",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin"
+      },
+      {
+        "action": "Review Escape",
+        "speech": [
+          "escape"
+        ],
+        "events": [
+          [
+            "review",
+            "compositionupdate:",
+            "ni"
+          ],
+          [
+            "review",
+            "input",
+            ""
+          ],
+          [
+            "review",
+            "compositionend:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review check",
+        "speech": [
+          "information",
+          "Check note",
+          "button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            ""
+          ],
+          [
+            "review",
+            "check",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent refocus",
+        "speech": [
+          "leaving information.",
+          "main content",
+          "Terminal",
+          "region",
+          "Codex input",
+          "entry"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent ma",
+        "speech": [
+          "m",
+          "a"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin",
+        "grid": "› map"
+      },
+      {
+        "action": "Agent 2",
+        "speech": [
+          "2"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Codex input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "grid": "› map"
+      },
+      {
+        "action": "Shell",
+        "speech": [
+          "leaving region.",
+          "leaving main content.",
+          "complementary content",
+          "Sessions",
+          "region",
+          "Shell · Editor",
+          "toggle button not pressed",
+          "leaving region.",
+          "leaving complementary content.",
+          "main content",
+          "Terminal",
+          "region",
+          "Shell input",
+          "entry",
+          "马"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim refocus",
+        "speech": [],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim hao",
+        "speech": [
+          "h",
+          "a",
+          "o"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": "pinyin",
+        "grid": "# Ridgeline   /   route planner x"
+      },
+      {
+        "action": "Vim 1",
+        "speech": [
+          "1"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0,
+        "grid": "# Ridgeline   /   route planner x"
+      },
+      {
+        "action": "Vim post-IME z",
+        "speech": [
+          "z"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Shell input"
+          ],
+          [
+            "button",
+            "Check note"
+          ],
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      }
+    ],
+    "vim_echo": true,
+    "agent_echo": true,
+    "browser_preserved_grids": true,
+    "final_agent": "› map",
+    "final_vim": "# Ridgeline   /   route planner x",
+    "after_z": {
+      "vim": "# Ridgeline   /   route planner x马 好 z",
+      "agent": "› map"
+    },
+    "dispatches": 100,
+    "entry_insertions": [
+      [
+        "Codex input",
+        "0",
+        "m"
+      ],
+      [
+        "Codex input",
+        "1",
+        "a"
+      ],
+      [
+        "Codex input",
+        "0",
+        "马"
+      ],
+      [
+        "Shell input",
+        "1",
+        "h"
+      ],
+      [
+        "Shell input",
+        "2",
+        "a"
+      ],
+      [
+        "Shell input",
+        "3",
+        "o"
+      ],
+      [
+        "Shell input",
+        "1",
+        "好"
+      ]
+    ]
+  },
+  {
+    "client": "rune",
+    "actions": [
+      {
+        "action": "Work",
+        "speech": [
+          "Focus mode",
+          "Work draft entry"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Work draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work where am I",
+        "speech": [
+          "enter",
+          "Could not find current location."
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Work draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Tab",
+        "speech": [
+          "tab",
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Shift+Tab",
+        "speech": [
+          "left shift"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Review",
+        "speech": [
+          "Browse mode",
+          "Ridgeline · Gentrix lab document web",
+          "Focus mode",
+          "Review draft entry"
+        ],
+        "events": [
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review Tab",
+        "speech": [
+          "tab",
+          "Browse mode",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim edit",
+        "speech": [
+          "left shift",
+          "A",
+          "space",
+          "x"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim read line",
+        "speech": [
+          "blank"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim next word",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent grid",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent edit",
+        "speech": [
+          "m",
+          "a",
+          "p"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent read line",
+        "speech": [
+          "blank"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Work focus",
+        "speech": [
+          "Browse mode",
+          "Check note button",
+          "Focus mode",
+          "Work draft entry"
+        ],
+        "events": [
+          [
+            "work",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Work draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "work",
+            "input",
+            "n"
+          ],
+          [
+            "work",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Work draft"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": ""
+      },
+      {
+        "action": "Work 2",
+        "speech": [
+          "2"
+        ],
+        "events": [
+          [
+            "work",
+            "input",
+            "ni2"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Work draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Work check",
+        "speech": [
+          "Browse mode",
+          "footer",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "work",
+            "blur:",
+            "ni2"
+          ],
+          [
+            "work",
+            "check",
+            "ni2"
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review focus",
+        "speech": [
+          "Browse mode",
+          "Check note button",
+          "Focus mode",
+          "Review draft entry"
+        ],
+        "events": [
+          [
+            "review",
+            "focus:",
+            ""
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review ni",
+        "speech": [
+          "n",
+          "i"
+        ],
+        "events": [
+          [
+            "review",
+            "input",
+            "n"
+          ],
+          [
+            "review",
+            "input",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0,
+        "engine": ""
+      },
+      {
+        "action": "Review Escape",
+        "speech": [
+          "escape"
+        ],
+        "events": [],
+        "focused": [
+          [
+            "entry",
+            "Review draft"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Review check",
+        "speech": [
+          "Browse mode",
+          "footer",
+          "Check note button"
+        ],
+        "events": [
+          [
+            "review",
+            "blur:",
+            "ni"
+          ],
+          [
+            "review",
+            "check",
+            "ni"
+          ]
+        ],
+        "focused": [
+          [
+            "button",
+            "Check note"
+          ]
+        ],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent refocus",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Agent ma",
+        "speech": [
+          "m",
+          "a"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0,
+        "engine": "",
+        "grid": "› mapma"
+      },
+      {
+        "action": "Agent 2",
+        "speech": [
+          "2"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0,
+        "grid": "› mapma2"
+      },
+      {
+        "action": "Shell",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim refocus",
+        "speech": [],
+        "events": [],
+        "focused": [],
+        "unavailable": 0
+      },
+      {
+        "action": "Vim hao",
+        "speech": [
+          "h",
+          "a",
+          "o"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0,
+        "engine": "",
+        "grid": "# Ridgeline   /   route planner xhao"
+      },
+      {
+        "action": "Vim 1",
+        "speech": [
+          "1"
+        ],
+        "events": [],
+        "focused": [],
+        "unavailable": 0,
+        "grid": "# Ridgeline   /   route planner xhao1"
+      }
+    ],
+    "vim_echo": true,
+    "agent_echo": true,
+    "browser_preserved_grids": true,
+    "final_agent": "› mapma2",
+    "final_vim": "# Ridgeline   /   route planner xhao1",
+    "dispatches": 49
+  }
+]

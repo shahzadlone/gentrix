@@ -554,6 +554,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     from integrated.report import prototypes
     from integrated.bridge_report import report as boundaries
+    from qualification.report import qualification
 
     validate()
     destinations = [RESEARCH]
@@ -577,6 +578,8 @@ if __name__ == "__main__":
                                           COMMANDS[0] + "\n" + "\n".join(commands))),
         ("desktop-boundaries", boundaries(document, table, figure, bullets, caution, VERSIONS,
                                           "\n".join([COMMANDS[0], build, displays, trials[0]]))),
+        ("desktop-qualification", qualification(document, table, figure, bullets, caution, VERSIONS,
+                                                "\n".join([COMMANDS[0], build, displays]))),
     ):
         artifact = source.encode()
         for directory in destinations:

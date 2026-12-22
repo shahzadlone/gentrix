@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--rounds N] [--clients qt electron rune] or NEW_OUTPUT_DIR --bridge [--rounds N] [--modes ...]}
+out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge | --load] [driver options]}
 shift
 mkdir "$out"
 out=$(realpath "$out")
@@ -36,5 +36,8 @@ esac
 timeout 8 sh -c 'until xdpyinfo >/dev/null 2>&1; do sleep .04; done'
 if [[ $GENTRIX_BACKEND == gpu ]]; then glxinfo -B >"$out/gl.txt"; grep 'Accelerated: yes' "$out/gl.txt"; fi
 driver=measure
-if [[ ${1:-} == --bridge ]]; then driver=bridge; shift; fi
+case "${1:-}" in
+    --bridge) driver=bridge; shift ;;
+    --load) driver=../qualification/load/study; shift ;;
+esac
 dbus-run-session --config-file="$src/../session.conf" -- python3 "$src/$driver.py" "$out" "$@"
