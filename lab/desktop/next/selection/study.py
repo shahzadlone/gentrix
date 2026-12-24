@@ -3,16 +3,13 @@
 import csv
 import json
 import os
-import selectors
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
 from PIL import ImageChops
-from Xlib import XK, X
-from Xlib.ext import xtest
+from presenter import CLIENTS, presenter
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "integrated"))
@@ -110,108 +107,43 @@ class Catalog:
 
 
 def present(screen, app, catalog, out, sequence, restore=None):
-    if app == "electron":
-        argv = [
-            os.environ["TRIAL_ELECTRON"],
-            "--ozone-platform=x11",
-            str(HERE / "electron.cjs"),
-        ]
-    elif app == "gtk":
-        argv = [sys.executable, str(HERE / "gtk.py")]
-    else:
-        argv = [os.environ["TRIAL_PICK_" + app.upper()]]
-        if app == "qt":
-            argv.append(str(HERE / "Pick.qml"))
-    with (
-        subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-        ) as proc,
-        selectors.DefaultSelector() as poll,
-    ):
+    def contents():
+        return screen.grab(18, 64, 870, 528)
 
-        def send():
-            payload = catalog.viewport()
-            proc.stdin.write(payload)
-            proc.stdin.flush()
-            return len(payload.encode())
-
-        def setup():
-            if proc.poll() is not None:
-                raise RuntimeError(f"{app} exited")
-            for win in reversed(screen.root.query_tree().children):
-                if (
-                    win.get_attributes().map_state == X.IsViewable
-                    and win.get_geometry().width == 960
-                ):
-                    win.configure(x=0, y=0, border_width=0)
-                    win.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
-                    screen.conn.sync()
-                    return True
-            return False
-
-        def selected(index):
-            return screen.grab(5, 106 + 36 * index + 10, 1, 1).getpixel((0, 0)) == (
-                65,
-                229,
-                140,
+    trace = []
+    with presenter(screen, app, catalog.viewport()) as view:
+        if restore is not None:
+            until(
+                lambda: ImageChops.difference(restore, contents()).getbbox() is None,
+                f"{app} restored header, rows and pinned footer",
             )
-
-        def contents():
-            return screen.grab(18, 64, 870, 528)
-
-        trace = []
-        try:
-            send()
-            until(setup, f"{app} presenter")
-            until(lambda: selected(0), f"{app} first row")
-            if restore is not None:
-                until(
-                    lambda: (
-                        ImageChops.difference(restore, contents()).getbbox() is None
-                    ),
-                    f"{app} restored header, rows and pinned footer",
+        for key in sequence:
+            before = contents()
+            start = monotonic()
+            action = view.key(key)
+            catalog.act(action)
+            size = view.send(catalog.viewport())
+            view.wait(max(0, catalog.position - (SIZE - ROWS)))
+            until(
+                lambda before=before: ImageChops.difference(
+                    before, contents()
+                ).getbbox(),
+                f"{app} {key} repaint",
+            )
+            trace.append(
+                {
+                    "action": action,
+                    "row": catalog.position + 1,
+                    "bytes": size,
+                    "ms": round((monotonic() - start) * 1000, 2),
+                }
+            )
+            if restore is None and key in ("Return", "v"):
+                capture = "raw" if catalog.raw else "table"
+                screen.grab(0, 0, 960, 644).save(
+                    out / f"{app}-{capture}.webp", lossless=True
                 )
-            poll.register(proc.stdout, selectors.EVENT_READ)
-            for key in sequence:
-                before = contents()
-                code = screen.conn.keysym_to_keycode(XK.string_to_keysym(key))
-                start = monotonic()
-                for kind in (X.KeyPress, X.KeyRelease):
-                    xtest.fake_input(screen.conn, kind, code)
-                screen.conn.sync()
-                assert poll.select(3), (app, key, "no command")
-                action = proc.stdout.readline().strip()
-                assert action == (
-                    "enter" if key == "Return" else key.lower().replace("_", "")
-                ), (key, action)
-                catalog.act(action)
-                size = send()
-                visible = max(0, catalog.position - (SIZE - ROWS))
-                until(
-                    lambda visible=visible, before=before: (
-                        selected(visible)
-                        and ImageChops.difference(before, contents()).getbbox()
-                    ),
-                    f"{app} {key} repaint",
-                )
-                trace.append(
-                    {
-                        "action": action,
-                        "row": catalog.position + 1,
-                        "bytes": size,
-                        "ms": round((monotonic() - start) * 1000, 2),
-                    }
-                )
-                if restore is None and key in ("Return", "v"):
-                    capture = "raw" if catalog.raw else "table"
-                    screen.grab(0, 0, 960, 644).save(
-                        out / f"{app}-{capture}.webp", lossless=True
-                    )
-            return trace, contents()
-        finally:
-            proc.stdin.close()
-            if proc.wait(timeout=5):
-                raise RuntimeError(f"{app} exit {proc.returncode}")
+        return trace, contents()
 
 
 def run(screen, app, catalog, out):
@@ -281,9 +213,7 @@ if __name__ == "__main__":
     path = out / "routes.csv"
     screen = Surface()
     results = []
-    clients = ["electron", "gpui", "gtk", "qt", "rune"]
-    if os.environ["GENTRIX_BACKEND"] == "xvfb":
-        clients.reverse()
+    clients = reversed(CLIENTS) if os.environ["GENTRIX_BACKEND"] == "xvfb" else CLIENTS
     for app in clients:
         with path.open("w", newline="") as f:
             csv.writer(f).writerows(

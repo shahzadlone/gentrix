@@ -215,7 +215,7 @@ def selections(document, table, figure, bullets, caution):
     )
     body += "<h3>What the first runs caught</h3><p>With default Qt Quick text rendering, the restored labels were legible but 4,379 pixels differed in one accelerated crop. The comparison now uses Qt’s native text rendering. Rune’s first frame could show a temporary font. Once settled, a three-pixel keyboard focus stripe was missing (2,610 pixels). The keyboard-only viewer now requests a visible focus ring on attach. The driver still requires an exact match within six seconds, not necessarily on the first frame.</p>"
     body += "<p>On this private display Electron logged a GLib context assertion at shutdown and GTK could not reach an accessibility bus. Clean exit codes do not resolve those diagnostics. This trial measures neither assistive technology nor a production install.</p>"
-    body += details("Reproduce all five clients", (HERE / "run.sh").read_text())
+    body += details("Reproduce all five clients", (HERE / "run.sh").read_text()) + details("Shared presenter build", (HERE / "build.sh").read_text())
     parts.append(
         section(
             3,

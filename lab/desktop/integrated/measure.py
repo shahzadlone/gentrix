@@ -21,12 +21,12 @@ from trial import BLUE, MINT, Screen, elapsed, resources
 
 
 class Surface(Screen):
-    def __init__(self):
+    def __init__(self, width=1344):
         self.conn = display.Display(os.environ["DISPLAY"])
         self.root = self.conn.screen().root
         g = self.root.get_geometry()
-        if (g.width, g.height, g.depth) != (1344, 900, 24):
-            raise ValueError("requires the isolated 1344x900x24 screen")
+        if (g.width, g.height, g.depth) != (width, 900, 24):
+            raise ValueError(f"requires the isolated {width}x900x24 screen")
 
     def capture(self, path):
         self.grab(0, 0, 1344, 900).save(path, lossless=True, method=3)

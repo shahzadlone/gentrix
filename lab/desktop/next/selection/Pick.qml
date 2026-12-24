@@ -19,7 +19,7 @@ Rectangle {
         Stripe { label: page[1] || ""; height: 64; ink: "#55ed9d" }
         Stripe { label: page[2] || ""; height: 42; color: "#17231e"; ink: "#abc8bb" }
         Repeater {
-            model: page.slice(4)
+            model: page.slice(4, 16)
             Stripe {
                 required property int index
                 required property string modelData
@@ -31,6 +31,7 @@ Rectangle {
             }
         }
         Stripe { label: page[3] || ""; height: 54; color: "#1a201b"; ink: "#ffd68a" }
-        Stripe { label: "↑↓  Select      PgUp / PgDn  Browse      V  Change view      Enter  Pin selection"; height: 52; ink: "#9ec6b2" }
+        Stripe { label: page[16] || "↑↓  Select      PgUp / PgDn  Browse      V  Change view      Enter  Pin selection"; height: 52; ink: "#9ec6b2" }
     }
+    Image { x: 618; y: 122; cache: false; source: page[17] || "" }
 }

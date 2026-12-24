@@ -1,4 +1,7 @@
+#[path = "../../../next/selection/bitmap.rs"]
+mod bitmap;
 use rune::{AppSpec, Color, El, Key, TextStyle, WindowOptions, el, text};
+use rune_image::Pixels;
 use std::{
     io::{self, BufRead, Write},
     thread,
@@ -24,9 +27,14 @@ fn stripe(label: &str, y: f32, height: f32, background: u32, ink: u32) -> El {
         )
 }
 
-fn view(line: &str) -> El {
+struct Page {
+    line: String,
+    preview: Option<Pixels>,
+}
+
+fn view(state: &Page) -> El {
     let root = el().w_full().h_full().fill(Color::srgb(BG));
-    let Some((index, page)) = line.split_once('\t') else {
+    let Some((index, page)) = state.line.split_once('\t') else {
         return root;
     };
     let selected: usize = index.parse().unwrap();
@@ -40,7 +48,7 @@ fn view(line: &str) -> El {
         .focusable(true)
         .absolute(0.0, 106.0)
         .size(WIDTH, 12.0 * ROW_HEIGHT);
-    for (i, label) in fields.enumerate() {
+    for (i, label) in fields.by_ref().take(12).enumerate() {
         let current = i == selected;
         let (bg, ink) = if current {
             (0x41e58c, 0x08170e)
@@ -53,11 +61,27 @@ fn view(line: &str) -> El {
                 .a11y_selected(current),
         );
     }
-    root.child(stripe(title, 0.0, 64.0, BG, 0x55ed9d))
+    let root = root
+        .child(stripe(title, 0.0, 64.0, BG, 0x55ed9d))
         .child(stripe(header, 64.0, 42.0, 0x17231e, 0xabc8bb))
         .child(rows)
         .child(stripe(footer, 538.0, 54.0, 0x1a201b, 0xffd68a))
-        .child(stripe(HELP, 592.0, 52.0, BG, 0x9ec6b2))
+        .child(stripe(
+            fields.next().unwrap_or(HELP),
+            592.0,
+            52.0,
+            BG,
+            0x9ec6b2,
+        ));
+    if let Some(image) = &state.preview {
+        root.child(
+            el().absolute(618.0, 122.0)
+                .size(bitmap::WIDTH as f32, bitmap::HEIGHT as f32)
+                .pixels(image),
+        )
+    } else {
+        root
+    }
 }
 
 fn main() {
@@ -71,7 +95,15 @@ fn main() {
                 Key::PageUp => "pageup",
                 Key::PageDown => "pagedown",
                 Key::Enter => "enter",
-                Key::Text(s) if !event.is_command_chord() && s.eq_ignore_ascii_case("v") => "v",
+                Key::Text(s) if !event.is_command_chord() => {
+                    match s.to_ascii_lowercase().as_str() {
+                        "v" => "v",
+                        "a" => "a",
+                        "s" => "s",
+                        "c" => "c",
+                        _ => return false,
+                    }
+                }
                 _ => return false,
             };
             let mut out = io::stdout().lock();
@@ -82,13 +114,14 @@ fn main() {
             tx.live_only();
             true
         }),
-        ..AppSpec::without_init(
-            "Gentrix · Selection",
-            (WIDTH, HEIGHT),
-            |line: &String, _| view(line),
-        )
+        ..AppSpec::without_init("Gentrix · Selection", (WIDTH, HEIGHT), |page: &Page, _| {
+            view(page)
+        })
     }
-    .with_state(String::new())
+    .with_state(Page {
+        line: String::new(),
+        preview: None,
+    })
     .window_options(
         WindowOptions::default()
             .borderless(true)
@@ -97,14 +130,23 @@ fn main() {
     );
     let handle = app.handle();
     thread::spawn(move || {
-        for line in io::stdin().lock().lines().map_while(Result::ok) {
+        for mut line in io::stdin().lock().lines().map_while(Result::ok) {
+            let bitmap = line.split('\t').nth(17).and_then(bitmap::decode);
+            if bitmap.is_some() {
+                line.truncate(line.rfind('\t').unwrap());
+            }
             handle.update(move |page, tx| {
                 tx.instant();
-                if page.is_empty() {
+                if page.line.is_empty() {
                     // This keyboard-only viewer must restore visible focus before the next key.
                     tx.focus("rows", true);
                 }
-                *page = line;
+                page.line = line;
+                page.preview = bitmap.map(|data| {
+                    let pixels = Pixels::new();
+                    pixels.replace(bitmap::WIDTH, bitmap::HEIGHT, data);
+                    pixels
+                });
             });
         }
         handle.update(|_, tx| tx.quit());

@@ -9,14 +9,16 @@
   header { line-height: 64px; color: #55ed9d; }
   #columns { line-height: 42px; background: #17231e; color: #abc8bb; }
   [role=listbox] { outline: none; }
-  [role=option] { line-height: 36px; }
+  [role=option] { height: 36px; line-height: 36px; }
   [aria-selected=true] { background: #41e58c; color: #08170e; }
   #pin { line-height: 54px; background: #1a201b; color: #ffd68a; }
   footer { line-height: 52px; color: #9ec6b2; }
+  canvas { position: absolute; top: 122px; right: 22px; }
 </style>
 <header id="title"></header>
 <div id="columns"></div>
 <div id="rows" role="listbox" aria-labelledby="title" aria-describedby="columns" tabindex="0"></div>
 <div id="pin" role="status"></div>
+<canvas width="320" height="400" hidden></canvas>
 <footer>↑↓  Select      PgUp / PgDn  Browse      V  Change view      Enter  Pin selection</footer>
 </html>

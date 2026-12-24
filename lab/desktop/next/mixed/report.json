@@ -1,0 +1,564 @@
+{
+  "title": "One desk, two windows, one writer",
+  "lead": "Across 30 journeys, 60/60 browser drafts survived parking. Replacing the desktop restored 60/60 profile markers but only 0/60 form values. The original Rust owner retained 60/60 unsaved terminal states.",
+  "images": [
+    {
+      "file": "electron.webp",
+      "caption": "Electron · After the 24-step drag. Left: two real browser documents and an unsaved Vim edit. Right: a separate client of the same toolkit, showing the two linked sessions and a live PTY stream."
+    },
+    {
+      "file": "gpui.webp",
+      "caption": "GPUI · After the 24-step drag. Left: two real browser documents and an unsaved Vim edit. Right: a separate client of the same toolkit, showing the two linked sessions and a live PTY stream."
+    },
+    {
+      "file": "gtk.webp",
+      "caption": "GTK 4 · After the 24-step drag. Left: two real browser documents and an unsaved Vim edit. Right: a separate client of the same toolkit, showing the two linked sessions and a live PTY stream."
+    },
+    {
+      "file": "qt.webp",
+      "caption": "Qt Quick · After the 24-step drag. Left: two real browser documents and an unsaved Vim edit. Right: a separate client of the same toolkit, showing the two linked sessions and a live PTY stream."
+    },
+    {
+      "file": "rune.webp",
+      "caption": "Rune · After the 24-step drag. Left: two real browser documents and an unsaved Vim edit. Right: a separate client of the same toolkit, showing the two linked sessions and a live PTY stream."
+    }
+  ],
+  "tables": [
+    {
+      "title": "What recovered?",
+      "columns": [
+        "Client",
+        "Display",
+        "Park → visible ms",
+        "New client ms",
+        "Parked forms",
+        "Profiles",
+        "New forms",
+        "PTY drafts"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "92.1",
+          "356.6",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          "92.7",
+          "327.9",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "92.8",
+          "360.8",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "92.4",
+          "360.0",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "91.7",
+          "475.8",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          "97.6",
+          "740.1",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "92.2",
+          "473.8",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          "92.2",
+          "501.0",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "91.9",
+          "245.9",
+          6,
+          6,
+          0,
+          6
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "92.3",
+          "220.3",
+          6,
+          6,
+          0,
+          6
+        ]
+      ],
+      "caption": "Three journeys per row. Last four columns count matching values out of six. Each browser checks a per-profile localStorage marker, a unique document ID, its exact width and a draft. The two terminal states are an unsaved Vim line and an unsent Codex prompt. Recovery includes the test click; new client ends at visible browser headers, before validating documents. Times are medians."
+    },
+    {
+      "title": "Who could type?",
+      "columns": [
+        "Step",
+        "Required observation"
+      ],
+      "rows": [
+        [
+          "Observe",
+          "Switch to Codex with Down. Enter refused while the fixture owns an unsent draft. V with no grant changes neither PTY."
+        ],
+        [
+          "Take control",
+          "Select Vim and press Enter. X sent to the original window reached the relay and was rejected. V in Focus appeared in the original Vim buffer."
+        ],
+        [
+          "Release",
+          "Enter returned input. Replaying the grant failed. The original appended a, forming ridgeva, then eight live keys completed ridgevalidation."
+        ],
+        [
+          "Park",
+          "Typing hidden changed neither PTY. An owner edit still reached Vim. Both original pages returned with the same drafts at 670 / 430 px."
+        ],
+        [
+          "Leave with control",
+          "Claim again, then exit the mirror without explicitly releasing. Typing here in the original succeeded. The old grant failed."
+        ],
+        [
+          "Replace",
+          "Detach the desktop, edit through the owner and attach a fresh process. Verify original shell and foreground PIDs, both unsaved states and another edit without writing the buffer to disk."
+        ]
+      ],
+      "caption": "Every transition was asserted in each run. The common Python relay, not the toolkit, enforces input ownership. The disposable fixture supplies its known dirty flags. This is not automatic detection in arbitrary terminal programs."
+    },
+    {
+      "title": "What can assistive technology see?",
+      "columns": [
+        "Client",
+        "Display",
+        "Values",
+        "Focus",
+        "Editor",
+        "Mirror",
+        "Parked visible",
+        "Recovered"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          3,
+          0,
+          3,
+          0,
+          3,
+          3
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          3,
+          0,
+          3,
+          0,
+          3,
+          3
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          3,
+          3,
+          0,
+          3,
+          0,
+          3
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          3,
+          3,
+          0,
+          3,
+          0,
+          3
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          3,
+          0,
+          3,
+          3,
+          0,
+          3
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          3,
+          0,
+          3,
+          3,
+          0,
+          3
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          3,
+          0,
+          3,
+          3,
+          3,
+          3
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          3,
+          0,
+          3,
+          3,
+          3,
+          3
+        ],
+        [
+          "Rune",
+          "XWayland",
+          3,
+          3,
+          0,
+          0,
+          0,
+          3
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          3,
+          3,
+          0,
+          0,
+          0,
+          3
+        ]
+      ],
+      "caption": "Counts out of three. AT-SPI: both browser values match; Review alone reports focus; terminal text contains both source markers; a mirror row contains altitude; at least one parked field remains discoverable (undesired); both field names return. A visible node is not proof that a reader announces it correctly."
+    },
+    {
+      "title": "A pending accent crosses windows",
+      "columns": [
+        "Client",
+        "Trial 1",
+        "Trial 2",
+        "Trial 3"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "alpine´e",
+          "alpine´e",
+          "alpine´e"
+        ],
+        [
+          "GPUI",
+          "alpinee",
+          "alpinee",
+          "alpinee"
+        ],
+        [
+          "GTK 4",
+          "alpine'e",
+          "alpine'e",
+          "alpine'e"
+        ],
+        [
+          "Qt Quick",
+          "alpineé",
+          "alpineé",
+          "alpineé"
+        ],
+        [
+          "Rune",
+          "alpinee",
+          "alpinee",
+          "alpinee"
+        ]
+      ],
+      "caption": "Software display only, US International. Start at the end of alpine in the Work browser. Type dead acute, switch X focus to the mirror, refuse an input request, return without a mouse click and press e. Record the actual field, then verify it again after parking. This tests neither a full IME candidate UI nor a transfer of the composition to the terminal."
+    },
+    {
+      "title": "Editing and moving at the same time",
+      "columns": [
+        "Client",
+        "Display",
+        "Grid ms",
+        "Screen ms",
+        "p95 ms",
+        "Widths / 24",
+        "Settle ms"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "1.6",
+          "19.2",
+          32.0,
+          "24 / 23 / 23",
+          "5.9"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          "1.6",
+          "18.0",
+          19.5,
+          "23 / 23 / 23",
+          "5.3"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "0.4",
+          "16.2",
+          20.2,
+          "24 / 20 / 24",
+          "0.1"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "0.5",
+          "13.4",
+          19.9,
+          "23 / 23 / 23",
+          "0.1"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "0.5",
+          "13.8",
+          25.4,
+          "3 / 20 / 10",
+          "11.0"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          "0.5",
+          "18.2",
+          24.6,
+          "2 / 2 / 2",
+          "50.6"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "0.7",
+          "18.6",
+          32.1,
+          "22 / 23 / 22",
+          "22.0"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          "0.7",
+          "12.6",
+          13.4,
+          "24 / 24 / 24",
+          "0.1"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "0.6",
+          "6.8",
+          7.4,
+          "24 / 24 / 24",
+          "0.1"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "0.5",
+          "6.3",
+          6.7,
+          "24 / 24 / 24",
+          "0.1"
+        ]
+      ],
+      "caption": "Grid and screen are medians across 24 letter presses per row; p95 is the 23rd sorted screen sample. Wait for the exact Vim suffix, then a changed terminal crop. This can include cursor motion and polling, not physical key-to-photon latency. Each drag requests 24 five-pixel steps at 60 Hz. Widths are observed intermediate or final positions by round; settle is median release to the final visible seam, not page reflow."
+    },
+    {
+      "title": "What did the two clients cost?",
+      "columns": [
+        "Client",
+        "Display",
+        "Active CPU %",
+        "Rest CPU %",
+        "PSS MiB",
+        "Sample ms",
+        "Updates",
+        "Sent KiB"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "75.4",
+          "11.6",
+          "429.6",
+          "694.6",
+          "13.0",
+          "12.9"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          "73.7",
+          "9.9",
+          "440.6",
+          "692.2",
+          "13.0",
+          "12.9"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "22.1",
+          "13.3",
+          "387.4",
+          "686.0",
+          "13.0",
+          "12.9"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "177.8",
+          "80.9",
+          "521.6",
+          "683.2",
+          "13.0",
+          "12.9"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "55.8",
+          "5.0",
+          "408.6",
+          "698.7",
+          "13.0",
+          "12.9"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          "198.2",
+          "19.8",
+          "653.9",
+          "741.7",
+          "14.0",
+          "13.9"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "20.6",
+          "8.3",
+          "372.9",
+          "728.0",
+          "14.0",
+          "13.9"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          "183.2",
+          "54.8",
+          "462.8",
+          "649.4",
+          "12.0",
+          "11.9"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "22.9",
+          "18.2",
+          "462.7",
+          "612.0",
+          "12.0",
+          "11.9"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "173.5",
+          "14.9",
+          "340.1",
+          "607.3",
+          "12.0",
+          "11.9"
+        ]
+      ],
+      "caption": "Medians. Active covers the eight keys and drag with two windows. Rest samples 600 ms after closing Focus, with Matrix and page timers still running. CPU = percent of one core for processes present at both endpoints. Proportional memory sums both client trees after the drag; no driver, compositor, PTY owners or guaranteed coverage of detached helpers. A second owner streams 12 lines every 20 ms; at most seven recent samples travel with each 12-row view about every 50 ms. Updates are writes, not confirmed presents."
+    }
+  ],
+  "limits": [
+    "Real shells, Vim, Codex CLI, browser engines and a separate investigation window on one private 2304 × 900 display. No model call, real credential, arbitrary app, running VM, durable service, physical keyboard, battery or remote machine.",
+    "GTK 4 now has a real integrated client with two WebKitGTK NetworkSessions. Electron uses WebContentsViews, Qt Quick uses WebEngine, and GPUI and Rune use the shared CEF host. These are specific builds, not comparisons of abstract toolkits.",
+    "Input leases are serialized at the lab relay, not at a hardened production boundary. No simultaneous writers across hosts, crash halfway through a grant, unrelated dirty-state detection or real IME commit protocol was tested.",
+    "Order rotates over three rounds, reversed on Xvfb. Display runs overlapped on one machine. Timings are short observations, not independent steady-state estimates. Headless XWayland acceleration does not identify every subprocess renderer."
+  ],
+  "commands": "source lab/desktop/next/selection/build.sh\nbash lab/desktop/next/mixed/run.sh NEW_OUTPUT_DIR"
+}

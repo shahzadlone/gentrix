@@ -1,0 +1,16 @@
+.trace-card{border:1px solid var(--rule);border-radius:18px;padding:clamp(14px,3vw,26px);background:linear-gradient(145deg,#12251c,var(--card) 60%);margin:24px 0 32px;break-inside:avoid}
+.trace-card header,.trace-card .seek{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.trace-card select{font:13px var(--mono);background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:9px;padding:9px;cursor:pointer;max-width:100%}
+.trace-card output{display:block;margin:16px 0 8px;font:500 clamp(21px,3vw,30px)/1.22 var(--display);color:var(--ink);overflow-wrap:anywhere}
+.trace-card dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin:22px 0 16px}
+.trace-card dt{font:12px var(--mono);color:var(--dim)}
+.trace-card dd{margin:5px 0 0;overflow-wrap:anywhere;font:14px/1.5 var(--mono)}
+.trace-card input[type=range]{width:auto;flex:1;min-width:55px;accent-color:var(--mint);cursor:ew-resize}
+.trace-card button:disabled{opacity:.45;cursor:default}
+.trace-card .trace-bar{border-radius:6px;background:linear-gradient(to right,var(--mint) var(--amount),#26362f var(--amount));height:6px;margin-top:20px}
+.trace-card[data-trace=mixed] .trace-bar{height:32px;background:linear-gradient(to right,#23875d var(--amount),var(--paper) var(--amount),var(--paper) calc(var(--amount) + 3px),#426b9e calc(var(--amount) + 3px))}
+.trace-card .trace-bar.absent{background:repeating-linear-gradient(-45deg,#24342d,#24342d 5px,#1c2922 5px,#1c2922 9px)}
+.trace-card p{font-size:13px;line-height:1.6;color:var(--soft);margin:12px 0 0}
+#mixed .toggle + div figure img,.hero figure img{object-fit:contain}
+@media(max-width:660px){.trace-card dl{grid-template-columns:1fr;gap:10px}.trace-card dd{margin-top:1px}.trace-card .seek{gap:5px}.trace-card button{padding:7px}}
+@media print{.trace-card .seek{display:none}}

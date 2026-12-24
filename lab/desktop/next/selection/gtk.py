@@ -18,6 +18,9 @@ COMMANDS = {
     Gdk.KEY_KP_Enter: "enter",
     Gdk.KEY_v: "v",
     Gdk.KEY_V: "v",
+    Gdk.KEY_a: "a",
+    Gdk.KEY_s: "s",
+    Gdk.KEY_c: "c",
 }
 
 
@@ -42,6 +45,14 @@ def render(cells):
     title.set_text(cells[1])
     columns.set_text(cells[2])
     pin.set_text(cells[3])
+    hints.set_text(cells[16] if len(cells) > 16 else HELP)
+    texture = None
+    if len(cells) > 17 and len(cells[17]) == 320 * 400 * 8:
+        pixels = bytes.fromhex(cells[17])
+        texture = Gdk.MemoryTexture.new(
+            320, 400, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(pixels), 320 * 4
+        )
+    preview.set_paintable(texture)
     for i, row in enumerate(rows):
         row.set_text(cells[i + 4])
     catalog.select_row(catalog.get_row_at_index(int(cells[0])))
@@ -83,7 +94,12 @@ Gtk.StyleContext.add_provider_for_display(
     Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
 )
 layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-window.set_child(layout)
+overlay = Gtk.Overlay(child=layout)
+window.set_child(overlay)
+preview = Gtk.Picture(
+    halign=Gtk.Align.END, valign=Gtk.Align.START, margin_end=22, margin_top=122
+)
+overlay.add_overlay(preview)
 title = stripe(64, "title")
 columns = stripe(42, "columns")
 catalog = Gtk.ListBox(can_target=False)
@@ -92,7 +108,7 @@ for row in rows:
     catalog.append(row)
 pin = stripe(54, "pin")
 hints = stripe(52, "keys")
-hints.set_text(
+HELP = (
     "↑↓  Select      PgUp / PgDn  Browse      V  Change view      Enter  Pin selection"
 )
 for widget in (title, columns, catalog, pin, hints):

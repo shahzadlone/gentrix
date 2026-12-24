@@ -1,0 +1,41 @@
+window { background: #090e0b; color: #e4eee8; font: 14px 'Adwaita Sans', sans-serif; }
+.sidebar, .bar { background: #0e1511; }
+.sidebar { border-right: 1px solid #25322b; }
+.bar { border-bottom: 1px solid #25322b; }
+.card, .slot, .parked, .terminal { background: #152019; border: 1px solid #25322b; border-radius: 9px; }
+.slot { background: #090e0b; }
+.parked { background: #121c16; }
+.brand { font-size: 22px; font-weight: 700; letter-spacing: -0.6px; }
+.title { font-weight: 600; font-size: 16px; }
+.small, .group { color: #98aba0; font-size: 12px; }
+.group { font-size: 11px; letter-spacing: 1px; font-weight: 600; }
+.line { background: #25322b; }
+button {
+    background: transparent; padding: 0; min-width: 0; min-height: 0;
+    box-shadow: none; text-shadow: none; color: #98aba0; font: 600 14px 'Adwaita Sans', sans-serif;
+    border: 1px solid transparent; border-radius: 6px; transition: none;
+}
+button:hover { background: #1c2921; color: #e4eee8; }
+button:active { background: #2b3d32; }
+button:focus-visible { outline: 2px solid #76b7ff; outline-offset: -2px; }
+button:disabled { opacity: 0.55; }
+button:checked, button.park { background: #162c20; color: #41e58c; border-color: #255035; }
+button.review:checked { background: #1b2833; color: #76b7ff; border-color: #29425b; }
+button.nav { font-size: 13px; }
+button .track { border-radius: 10px; background: #435349; }
+button .knob { border-radius: 7px; background: #e4eee8; }
+button:checked .track { background: #41e58c; }
+button:checked .knob { background: #0c2c1b; }
+.divider { background: #425749; }
+.handle:hover .divider, .handle:focus .divider { background: #41e58c; }
+.terminal { background: #0a100d; }
+.terminal:focus-within { border-color: #317c52; }
+.terminal.review:focus-within { border-color: #42688d; }
+.tabs { background: #121b16; border-radius: 8px 8px 0 0; border-bottom: 1px solid #25322b; }
+.terminal:focus-within .status { color: #41e58c; }
+.terminal.review:focus-within .status { color: #76b7ff; }
+.grid, .cursor { font: 15px 'DejaVu Sans Mono', monospace; font-feature-settings: 'liga' 0; }
+.cursor { border: 1px solid #98aba0; }
+.terminal:focus-within .cursor { border-color: #41e58c; background: rgba(65,229,140,0.35); }
+.terminal.review:focus-within .cursor { border-color: #76b7ff; background: rgba(118,183,255,0.35); }
+.terminal:focus-within .preedit { background: #192e23; }

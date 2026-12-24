@@ -16,7 +16,7 @@ from shutil import which
 HERE = Path(__file__).resolve().parent
 PAGE = (HERE / "guest.html").read_bytes()
 CLIENTS = ("qt", "electron", "rune")
-AVAILABLE = (*CLIENTS, "gpui")
+AVAILABLE = (*CLIENTS, "gpui", "gtk")
 
 
 class Guest(BaseHTTPRequestHandler):
@@ -229,13 +229,17 @@ class Desk:
             self.app = self.process
             send(self.session, "snapshot")
 
+    def forward(self, proc, payload):
+        # Caller holds the same lock as attach/detach and snapshot delivery.
+        if self.app is proc:
+            send(self.session, payload)
+
     def consume(self, proc):
         for line in proc.stdout:
             line = line.strip()
             if line.startswith("key "):
                 with self.lock:
-                    if self.app is proc:
-                        send(self.session, line[4:])
+                    self.forward(proc, line[4:])
             else:
                 self.events.put(line)
         self.events.put("exited")
@@ -268,11 +272,11 @@ class Desk:
 
 
 @contextmanager
-def workspace(server, log):
+def workspace(server, log, desk_type=Desk):
     with tempfile.TemporaryDirectory(prefix="gentrix-") as root:
         work = Path(root)
         setup(work)
-        desk = Desk(work, server, log)
+        desk = desk_type(work, server, log)
         try:
             desk.start()
             yield desk

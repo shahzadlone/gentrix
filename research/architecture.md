@@ -38,6 +38,8 @@ The [744 comparison decisions](../design/landing.md) answer **which behaviors ma
 
 The [Rex follow-up](desktop-panes.html) adds a second invariant: the thing a user points at has an identity independent of any terminal, toolkit or presentation. [Typed panes](../design/architecture.md#typed-panes-and-point-in-time-context) put this in the operation contract, before a public plugin system.
 
+The [five-client workflows](desktop-workflows.html) separate **reference, authority and lifetime**. An unchanged pointer did not make a changed value safe to send. The same writer could outlive the view only because a separate owner kept its PTY. A profile marker did not restore a draft. A complete source digest did not authorize a new connection. Persist the reference and verified progress independently from the right to write, disclose or resume. Report exactly what survived.
+
 ## The smallest useful system
 
 ```mermaid

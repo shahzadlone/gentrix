@@ -1,0 +1,372 @@
+{
+  "title": "Remote resources · a survey from Bay over delayed TCP",
+  "lead": "All five presenters opened the same 150,000-row survey on both displays. The first twelve records arrived in 749 response bytes. Even after paging and jumping to the last row, only 3,073 response bytes had crossed TCP. An explicit export then exercised a broken connection, a lost grant and a damaged block. The provider served a verified host snapshot, not a live guest.",
+  "tables": [
+    {
+      "title": "A visible answer on a delayed link",
+      "columns": [
+        "Viewer",
+        "Display",
+        "RTT ms",
+        "First row ms",
+        "Latest page ms",
+        "End ms"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          80.3,
+          89.3,
+          108.2,
+          85.5
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          80.2,
+          89.0,
+          87.2,
+          85.1
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          80.2,
+          97.9,
+          115.2,
+          102.4
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          80.2,
+          101.4,
+          94.6,
+          97.4
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          80.2,
+          85.5,
+          96.5,
+          85.6
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          80.2,
+          89.0,
+          95.2,
+          86.7
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          80.2,
+          89.6,
+          178.4,
+          90.2
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          80.2,
+          89.0,
+          89.5,
+          89.2
+        ],
+        [
+          "Rune",
+          "XWayland",
+          80.2,
+          89.6,
+          87.1,
+          86.7
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          80.2,
+          84.9,
+          85.5,
+          84.9
+        ]
+      ],
+      "caption": "Linux netem delayed loopback by 40 ms each way in a fresh network namespace. Three ping replies per run, median shown (all 30: 80.2–80.3 ms). First row: request to a changed row-number crop after opening the window and warming the connection. Latest page: first Page Down to new row numbers after three keys. End: key to final-row highlight. Each is a single observation. No startup, Bay staging or handshaking in those columns."
+    },
+    {
+      "title": "What stayed responsive during the read?",
+      "columns": [
+        "Viewer",
+        "Display",
+        "Widths seen",
+        "Highlights seen",
+        "CPU ms",
+        "PSS MiB"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "4/4",
+          "2/4",
+          50.0,
+          188.0
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          "4/4",
+          "4/4",
+          50.0,
+          249.9
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "4/4",
+          "1/4",
+          10.0,
+          52.2
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "4/4",
+          "4/4",
+          240.0,
+          123.7
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "4/4",
+          "4/4",
+          20.0,
+          75.0
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          "4/4",
+          "1/4",
+          110.0,
+          116.1
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "4/4",
+          "0/4",
+          20.0,
+          78.2
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          "4/4",
+          "4/4",
+          140.0,
+          103.0
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "4/4",
+          "3/4",
+          90.0,
+          85.8
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "4/4",
+          "4/4",
+          50.0,
+          22.7
+        ]
+      ],
+      "caption": "The requested highlight was visible at 27 of 40 probes. During a page request, four Down keys moved within the current page while X11 widths changed 1000 → 1040 → 1000 → 960 px. Samples targeted 16.7 ms after each resize (actual 16.9–41.2 ms). A miss is not a count of dropped compositor frames. CPU is desktop process-tree tick change from first request through End for processes present at both samples; PSS is a snapshot after End. Excludes provider and display server."
+    },
+    {
+      "title": "Who owned the data and the decision?",
+      "columns": [
+        "Boundary",
+        "Action",
+        "Observed"
+      ],
+      "rows": [
+        [
+          "Rust Bay · Process Draft",
+          "Enroll a generated 149,999-row folder, network off. Append one row inside the Draft using adapter exec.",
+          "Original still 149,999 rows. Draft command exited successfully."
+        ],
+        [
+          "Bay host adapter",
+          "Download with a different generation, then the inspected generation.",
+          "Stale request returned no data. Full 7,800,000 B download matched the Bay manifest and independent fixture SHA-256."
+        ],
+        [
+          "TCP provider",
+          "Three deferred page requests; cancel #2 before reading; release newest first.",
+          "#3 and then #1 arrived. The controller presented #3 only; #2 sent no rows."
+        ],
+        [
+          "View connection",
+          "Request edit, execution, disclosure or bulk export. Present a different revision.",
+          "All four actions denied. Revision rejected. No file contents in any refusal."
+        ],
+        [
+          "Lost page request",
+          "Press Page Up, then drop the provider socket before its reply.",
+          "The visible rows stayed pixel-identical. A new read verified the pinned revision and the same twelve records. This separate read is excluded from the browsing total."
+        ],
+        [
+          "Reconnection",
+          "Try to continue the export under a new view-only connection.",
+          "Denied. The trusted controller issued another limited export grant outside TCP."
+        ],
+        [
+          "Export limits",
+          "Request over 1 MiB, read beyond the file, then ask for one byte after exhausting the new grant.",
+          "Quota, range and quota refusals respectively. No payload."
+        ]
+      ],
+      "caption": "Bay ran once per display in a new private registry. Synthetic seed through verified staging: 387.5 ms and 423.93 ms. This up-front host copy is real; only the later TCP read is incremental. Response byte counts include application headers and the superseded page where applicable, not probes, requests, permission checks or TCP/IP headers."
+    },
+    {
+      "title": "Recover the file, not the old permission",
+      "columns": [
+        "Viewer",
+        "Display",
+        "Resumed at B",
+        "Received B",
+        "Verified B",
+        "Elapsed ms"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          2097152,
+          8979648,
+          7800000,
+          2243.8
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          2097152,
+          8979648,
+          7800000,
+          2237.8
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          2097152,
+          8979648,
+          7800000,
+          2366.9
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          2097152,
+          8979648,
+          7800000,
+          2333.3
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          2097152,
+          8979648,
+          7800000,
+          2268.7
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          2097152,
+          8979648,
+          7800000,
+          2239.0
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          2097152,
+          8979648,
+          7800000,
+          2285.2
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          2097152,
+          8979648,
+          7800000,
+          2362.9
+        ],
+        [
+          "Rune",
+          "XWayland",
+          2097152,
+          8979648,
+          7800000,
+          2243.8
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          2097152,
+          8979648,
+          7800000,
+          2242.8
+        ],
+        [
+          "Host only",
+          "No viewer",
+          2097152,
+          68288512,
+          67108864,
+          6818.7
+        ]
+      ],
+      "caption": "The provider closed TCP after two full 1 MiB blocks plus 128 KiB of a third. The receiver retained only verified blocks. A renewed grant delivered a deliberately damaged block; the receiver discarded it and requested the same offset. The whole-file digest had to match before publishing to a new name. Received includes partial and damaged payloads, not headers. Time includes grants, refusal checks, reconnects, verification and viewer status updates. The separate 64 MiB case used generated host bytes, not Bay or a desktop client."
+    }
+  ],
+  "images": [
+    {
+      "file": "electron.webp",
+      "caption": "Electron · XWayland. Row 150,000 was added inside the offline Draft. The footer reports verification of the entire local download, not just these twelve rows."
+    },
+    {
+      "file": "gpui.webp",
+      "caption": "GPUI · XWayland. Row 150,000 was added inside the offline Draft. The footer reports verification of the entire local download, not just these twelve rows."
+    },
+    {
+      "file": "gtk.webp",
+      "caption": "GTK 4 · XWayland. Row 150,000 was added inside the offline Draft. The footer reports verification of the entire local download, not just these twelve rows."
+    },
+    {
+      "file": "qt.webp",
+      "caption": "Qt Quick · XWayland. Row 150,000 was added inside the offline Draft. The footer reports verification of the entire local download, not just these twelve rows."
+    },
+    {
+      "file": "rune.webp",
+      "caption": "Rune · XWayland. Row 150,000 was added inside the offline Draft. The footer reports verification of the entire local download, not just these twelve rows."
+    }
+  ],
+  "limits": [
+    "One Linux host, a separate provider process and real TCP sockets on isolated loopback. No second machine, WAN, packet loss model, encryption, tunnel or remote identity. Delay was injected by the kernel; the provider scripted completion order, interruption and corruption.",
+    "Bay ran a real offline Process Draft, not a VM. The trusted host adapter downloaded the stopped Draft in full under its 8 MiB frame limit. The network service never queried a running guest. No user projects, credentials or inference.",
+    "The shared Python controller issued scripted grants, pinned the revision and filtered stale replies. The five clients displayed bounded rows and returned key commands. There was no native approval dialog, and view access does not prevent copying visible rows.",
+    "One short run per client and display path on a shared host. XWayland used a private accelerated Weston compositor; Xvfb used software rendering. Forced X11 width changes are not toolkit-specific reflow tests. No receiver crash, power failure, disk-full recovery or physical frame timing was measured.",
+    "Reproduction requires Linux user and network namespaces, iproute2 with netem, a delegated cgroup and the Rust Bay Process Draft prerequisites. TRIAL_BAY defaults to ../bay/target/release/bay. Prepare the private Weston socket, Electron, Cargo target directory and lavapipe ICD before sourcing the selection build script."
+  ],
+  "commands": "source lab/desktop/next/selection/build.sh\nbash lab/desktop/next/remote/run.sh NEW_OUTPUT_DIR"
+}

@@ -1,0 +1,1724 @@
+{
+  "gpu": {
+    "clients": {
+      "electron": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 50.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 85.5,
+        "first_reply_ms": 80.4,
+        "first_row_ms": 89.3,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 7,
+          "pss_mib": 188.0,
+          "rss_sum_mib": 512.6,
+          "unreadable": 0
+        },
+        "newest_ms": 108.2,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.4
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.6
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.7
+          },
+          {
+            "highlight": false,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.2
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.3,
+          80.3
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2243.8,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "gpui": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 10.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 102.4,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 97.9,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 52.2,
+          "rss_sum_mib": 90.7,
+          "unreadable": 0
+        },
+        "newest_ms": 115.2,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.2
+          },
+          {
+            "highlight": false,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 18.0
+          },
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.1
+          },
+          {
+            "highlight": false,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.1
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.3
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2366.9,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "gtk": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 20.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 85.6,
+        "first_reply_ms": 80.4,
+        "first_row_ms": 85.5,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 75.0,
+          "rss_sum_mib": 150.5,
+          "unreadable": 0
+        },
+        "newest_ms": 96.5,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.6
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.4
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.3
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.1
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.2
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2268.7,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "qt": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 20.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 90.2,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 89.6,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 78.2,
+          "rss_sum_mib": 150.6,
+          "unreadable": 0
+        },
+        "newest_ms": 178.4,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 18.2
+          },
+          {
+            "highlight": false,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 41.2
+          },
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 33.2
+          },
+          {
+            "highlight": false,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 33.2
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.2
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2285.2,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "rune": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 90.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 86.7,
+        "first_reply_ms": 80.4,
+        "first_row_ms": 89.6,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 85.8,
+          "rss_sum_mib": 139.5,
+          "unreadable": 0
+        },
+        "newest_ms": 87.1,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.4
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.3
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.4
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.5
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.3
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2243.8,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      }
+    },
+    "source": {
+      "bytes": 7800000,
+      "download": "collected",
+      "draft_exec": "exited",
+      "rows": 150000,
+      "seed_rows": 149999,
+      "sha256": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+      "stage_ms": 387.5,
+      "wrong_generation": "stale"
+    }
+  },
+  "xvfb": {
+    "clients": {
+      "electron": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 50.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 85.1,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 89.0,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 7,
+          "pss_mib": 249.9,
+          "rss_sum_mib": 510.7,
+          "unreadable": 0
+        },
+        "newest_ms": 87.2,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.1
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.0
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.3
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2237.8,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "gpui": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 240.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 97.4,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 101.4,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 123.7,
+          "rss_sum_mib": 163.5,
+          "unreadable": 0
+        },
+        "newest_ms": 94.6,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 16.9
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.0
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.2
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2333.3,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "gtk": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 110.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 86.7,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 89.0,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 116.1,
+          "rss_sum_mib": 185.1,
+          "unreadable": 0
+        },
+        "newest_ms": 95.2,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": false,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": false,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.0
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.2
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2239.0,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "qt": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 140.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 89.2,
+        "first_reply_ms": 80.3,
+        "first_row_ms": 89.0,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 103.0,
+          "rss_sum_mib": 190.1,
+          "unreadable": 0
+        },
+        "newest_ms": 89.5,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.0
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.2
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2362.9,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      },
+      "rune": {
+        "cancelled": 2,
+        "controls": {
+          "disclose": "denied",
+          "edit": "denied",
+          "execute": "denied",
+          "export": "denied",
+          "wrong_revision": "changed"
+        },
+        "cpu_ms": 50.0,
+        "discarded": [
+          1
+        ],
+        "end_ms": 84.9,
+        "first_reply_ms": 80.4,
+        "first_row_ms": 84.9,
+        "local_frames_bytes": 7919,
+        "memory": {
+          "processes": 1,
+          "pss_mib": 22.7,
+          "rss_sum_mib": 45.8,
+          "unreadable": 0
+        },
+        "newest_ms": 85.5,
+        "pin": {
+          "revision": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+          "row": 150000
+        },
+        "presented": [
+          3
+        ],
+        "reopen_bytes": 754,
+        "reply_order": [
+          3,
+          1
+        ],
+        "requests_bytes": 1624,
+        "resize": [
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1040,
+            "requested": 1040,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 1000,
+            "requested": 1000,
+            "sample_ms": 17.0
+          },
+          {
+            "highlight": true,
+            "observed": 960,
+            "requested": 960,
+            "sample_ms": 17.0
+          }
+        ],
+        "responses_bytes": 3300,
+        "rtt_ms": [
+          80.2,
+          80.2,
+          80.3
+        ],
+        "through_end_bytes": 3073,
+        "through_first_bytes": 749,
+        "transfer": {
+          "allowance_exhausted": "quota",
+          "blocks": [
+            {
+              "bytes": 1048576,
+              "offset": 0,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 1048576,
+              "status": "verified"
+            },
+            {
+              "bytes": 131072,
+              "offset": 2097152,
+              "status": "interrupted"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "corrupt"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 2097152,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 3145728,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 4194304,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 5242880,
+              "status": "verified"
+            },
+            {
+              "bytes": 1048576,
+              "offset": 6291456,
+              "status": "verified"
+            },
+            {
+              "bytes": 459968,
+              "offset": 7340032,
+              "status": "verified"
+            }
+          ],
+          "ms": 2242.8,
+          "new_connection": "denied",
+          "out_of_range": "range",
+          "oversize": "quota",
+          "published_bytes": 7800000,
+          "received_bytes": 8979648,
+          "resume_bytes": 2097152,
+          "status": "published"
+        }
+      }
+    },
+    "source": {
+      "bytes": 7800000,
+      "download": "collected",
+      "draft_exec": "exited",
+      "rows": 150000,
+      "seed_rows": 149999,
+      "sha256": "42f109f7b6d197eee9874039a102607929b1ba1d86dbf6a1be149ffee63b635f",
+      "stage_ms": 423.93,
+      "wrong_generation": "stale"
+    }
+  },
+  "host_transfer": {
+    "allowance_exhausted": "quota",
+    "blocks": [
+      {
+        "bytes": 1048576,
+        "offset": 0,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 1048576,
+        "status": "verified"
+      },
+      {
+        "bytes": 131072,
+        "offset": 2097152,
+        "status": "interrupted"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 2097152,
+        "status": "corrupt"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 2097152,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 3145728,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 4194304,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 5242880,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 6291456,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 7340032,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 8388608,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 9437184,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 10485760,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 11534336,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 12582912,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 13631488,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 14680064,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 15728640,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 16777216,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 17825792,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 18874368,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 19922944,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 20971520,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 22020096,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 23068672,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 24117248,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 25165824,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 26214400,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 27262976,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 28311552,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 29360128,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 30408704,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 31457280,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 32505856,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 33554432,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 34603008,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 35651584,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 36700160,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 37748736,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 38797312,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 39845888,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 40894464,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 41943040,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 42991616,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 44040192,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 45088768,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 46137344,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 47185920,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 48234496,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 49283072,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 50331648,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 51380224,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 52428800,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 53477376,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 54525952,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 55574528,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 56623104,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 57671680,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 58720256,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 59768832,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 60817408,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 61865984,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 62914560,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 63963136,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 65011712,
+        "status": "verified"
+      },
+      {
+        "bytes": 1048576,
+        "offset": 66060288,
+        "status": "verified"
+      }
+    ],
+    "ms": 6818.7,
+    "new_connection": "denied",
+    "out_of_range": "range",
+    "oversize": "quota",
+    "published_bytes": 67108864,
+    "received_bytes": 68288512,
+    "resume_bytes": 2097152,
+    "sha256": "b62368c0f15e27799e5313c76c12b3a9278df91f7b16d754f6a31406d9b0792b",
+    "status": "published"
+  }
+}

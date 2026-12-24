@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html)** · [Run the new trials](#runtime-and-desktop-follow-up). The five previous reports are historical controls, including [field trials](desktop-qualification.html) and [browser boundaries](desktop-boundaries.html). [All five candidates remain active](../PLAN.md#desktop-experiment-policy).
+**Latest: [Five-client workflows](desktop-workflows.html)** · [Reproduce](#five-client-workflows). Earlier evidence: [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html) · [Field trials](desktop-qualification.html) · [Browser boundaries](desktop-boundaries.html). [All five candidates remain active](../PLAN.md#desktop-experiment-policy).
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
@@ -301,6 +301,34 @@ Each backend ran each client once for 30 seconds: four overlapping desktop insta
 
 CPU and PSS exclude the PTY trees, Python driver and compositor. The screen check follows an exact grid echo but can include polling and cursor changes; it is not presentation latency. Xvfb reversed the CPU ranking for Qt (444.5%). Parked pages retained drafts but kept running timers. All 600 additional park/recover cycles completed. No sampled processes remained after shutdown. Recheck Electron’s six extra descriptors after accelerated cycling, and run longer on real laptops before setting resource budgets.
 
+## Five-client workflows
+
+[Single offline file](desktop-workflows.html) · [Inspect](desktop-workflows.html#inspect) · [Mixed desk](desktop-workflows.html#mixed) · [Remote](desktop-workflows.html#remote). Use the client switcher and the event slider to follow actual traces. The JSON downloads contain the timings, decisions, drag samples and transfer receipts. The three studies ran in parallel on one Linux workstation; numbers are exploratory, not a ranking. One run per display for A and C, three rotating rounds per display for B. The two display orders start in opposite directions.
+
+### A · Inspect and ask
+
+[Fixtures, provider and driver](../lab/desktop/next/inspect/). A generated Git repository has different staged and unstaged text. The survey includes a symlink, private fields, a slash and tilde in JSON keys, a quoted multiline record near the end of a 150,000-row CSV, and an EXIF-rotated JPEG. Each client navigates all five views with real key events. Compare a current selection with a pin, preview one exact value and send it once to a local notebook. No model sees anything. A redirected grant, stale content with identical size and mtime, and provider death between preview and send must fail. Reconnecting without a fresh pin is insufficient.
+
+Ten runs produced 710 keys, 70 approved envelopes, 70 refused keyboard sends and 40 exact image comparisons. The separate recipient-change challenges run directly against the provider. GPUI, GTK and Qt exposed the first pinned row in all five panes to the exact-match AT-SPI probe. Electron and Rune did not. This is neither a screen-reader pass nor proof of absent accessibility support. The thumbnail protocol sends a full 320 × 400 RGBA buffer encoded as hex; never use its bandwidth as the cost of a production image browser.
+
+### B · Focus, pressure and replacement
+
+[Study](../lab/desktop/next/mixed/) · [GTK 4 + WebKitGTK](../lab/desktop/integrated/gtk/). A second real window of the same toolkit sits beside the main workspace. It projects an unsaved Vim line, an unsent Codex draft and at most seven recent samples from a separate PTY producing 600 lines/s. The relay guards the writer; it knows this fixture’s dirty state. It tests read-only input, refusal, explicit transfer, rejected original input, return, stale input and exit while holding a grant. During editing, a 24-step drag runs alongside browser timers and incoming data. Each document reports its identity, draft, storage marker and actual width.
+
+All 30 journeys kept both forms on park, both live PTY states through desktop replacement and both browser profile markers. Replacement returned **zero of 60** form drafts. Do not call a recreated browser document “restored” on profile evidence alone. AT-SPI exposed hidden fields for Electron and Qt; only GPUI and Rune reported Review as the sole focused browser field, and neither exposed the editor markers. A dead acute interrupted by a window switch produced four different sequences across the five builds. The controlled test returns without a click; an earlier Qt click-back probe replaced the previous text. Test real IME and caret ownership separately. The report distinguishes changed pixels from final reflow, and terminal echo from screen presentation.
+
+### C · Remote survey and verified copy
+
+[Bay adapter, delayed provider and receiver](../lab/desktop/next/remote/). A disposable offline Bay Process Draft adds the last row. The trusted adapter rejects a different generation and stages the entire stopped 7,800,000-byte file with a checked digest. Only **after** this local copy does an independent provider serve twelve rows over private TCP with a kernel delay of 40 ms each way. The 3,073 response bytes through the final row include the superseded reply, not requests, network headers, the separate reconnect check or the initial Bay download. The viewer cancels one request, drops an older response, retains its rows on a lost page read and revalidates the pinned revision.
+
+All ten exports resumed from 2 MiB after a partial block. A new view-only connection could not export; a new limited grant was required. A damaged block was rejected before publication. The receiver verifies the whole file and publishes without overwriting a destination. The 64 MiB control uses generated host data, not Bay. No physical second machine, live guest filesystem, distributed authorization, process migration or disk-crash durability was tested.
+
+### Reproduce the three studies
+
+Use the **Reproduce** chapter for the complete shell sequence, or run `PYTHONPATH=lab/desktop python3 -c 'from next.workflows import BUILD; print(BUILD)'`. Follow the [Linux dependencies](#reproduce-on-linux) and [integrated setup](#integrated-workspace). Use a fresh unprivileged account, keep browser sandboxes on, and provide `TRIAL_ELECTRON`, `HISTORY_LAVAPIPE`, `CEF_ROOT`, `GHOSTTY_PREFIX` and `TRIAL_BAY`. This round used libghostty-vt 1.0.2 and WebKitGTK 2.54.4; other historical versions above remain unchanged. For a private package tree use `TRIAL_GTK_ROOT` containing `usr/` and Bubblewrap. For C use a Rust Bay with offline Process Draft, adapter v1, a delegated cgroup, iproute2/netem and user and network namespaces.
+
+Run `source lab/desktop/next/selection/build.sh` first, then `bash lab/desktop/next/{study}/run.sh NEW_OUTPUT_DIR` with `inspect`, `mixed` or `remote` in place of `{study}`. Keep :191–196 unused. Set `GENTRIX_WESTON_SOCKET` to the absolute `integrated-gl` socket of a private Weston output: 1344 × 900 for A/C, **2304 × 900 for B**. Use separate sockets for concurrent runs. Only publish reviewed top-level `report.json`, `results.json` and WebP captures, never temporary profiles or logs. An initial X11 transient lookup race was corrected and replayed. Electron reported GLib shutdown and virtual-display VSync diagnostics despite returning success. Keep these diagnostics open.
+
 ## Runtime and desktop follow-up
 
 Use the [Linux prerequisites](#reproduce-on-linux), [integrated owner, Qt and private Weston setup](#integrated-workspace) and [field tools](#desktop-qualification). GPUI 0.3.0 is pinned in `lab/desktop/gpui/Cargo.lock`. Install a Vulkan ICD for the GPU and lavapipe for software. Export `HISTORY_LAVAPIPE` as the absolute software ICD JSON. Keep `TRIAL_OWNER`, `TRIAL_CEF`, `TRIAL_QT`, `CEF_ROOT`, `GHOSTTY_PREFIX`, `ACCESS_PREFIX` and the absolute `GENTRIX_WESTON_SOCKET` from the corresponding setups. Only use private displays; do not aim synthetic events at a user session. Use a new unprivileged build and output tree.
@@ -314,7 +342,7 @@ bash "$N/studio/run.sh" "$T/gpui-studio"
 bash "$N/selection/run.sh" "$T/native-panes"
 ```
 
-The first script exercises GPUI Studio, preview and live paths, full-frame and accessibility controls and four-window load. The existing integrated and load harness supports `--clients qt electron rune gpui`; GTK’s full mixed-workspace adapter is still outstanding. Include `gpui`, `gpui-live`, `gpui-full` and `gpui-noax` alongside boundary controls. Shared parser, storage and headless runtime results are not desktop measurements.
+The first script exercises GPUI Studio, preview and live paths, full-frame and accessibility controls and four-window load. The integrated harness now accepts `--clients qt electron rune gpui gtk` with the [GTK launcher](../lab/desktop/integrated/gtk/run.sh). The earlier four-window study did not measure GTK. Include `gpui`, `gpui-live`, `gpui-full` and `gpui-noax` alongside boundary controls. Shared parser, storage and headless runtime results are not desktop measurements.
 
 **Selection only:** run the second command independently with Rust, Qt Quick, Python GI/GTK 4, Python Xlib, Pillow, jq and the private display prerequisites. Set `TRIAL_ELECTRON` to the absolute Electron executable, `HISTORY_LAVAPIPE` to the software ICD and `GENTRIX_WESTON_SOCKET` to the private Weston socket. No CEF, WebKit, WebEngine, terminal owner or agent required. Electron uses a sandboxed local page. Order is alphabetical on accelerated XWayland, reversed on Xvfb. No per-client GPU attribution. Each of ten runs sends eight keyboard actions, closes the presenter cleanly and compares a 870×528 content crop after reattaching a fresh process. Five more actions test continued interaction. The surviving provider checks exact-field access, revocation and a changed file using a modification-time proxy. This is not a crash, network, production authorization or general CSV parsing test.
 
@@ -322,4 +350,4 @@ The [offline study](desktop-next.html) embeds separate commands for baseline, fi
 
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all seven offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all eight offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

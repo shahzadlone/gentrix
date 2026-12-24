@@ -9,6 +9,7 @@ const commands = new Map([
   ['Home', 'home'], ['End', 'end'], ['ArrowDown', 'down'], ['ArrowUp', 'up'],
   ['PageUp', 'pageup'], ['PageDown', 'pagedown'], ['Enter', 'enter'],
   ['v', 'v'], ['V', 'v'],
+  ['a', 'a'], ['s', 's'], ['c', 'c'],
 ]);
 
 async function run() {

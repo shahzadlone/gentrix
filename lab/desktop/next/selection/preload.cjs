@@ -6,6 +6,9 @@ window.addEventListener('DOMContentLoaded', () => {
   const columns = document.getElementById('columns');
   const pin = document.getElementById('pin');
   const list = document.getElementById('rows');
+  const footer = document.querySelector('footer');
+  const help = footer.textContent;
+  const canvas = document.querySelector('canvas');
   const rows = Array.from({ length: 12 }, (_, i) => {
     const row = document.createElement('div');
     row.id = `row-${i}`;
@@ -20,6 +23,13 @@ window.addEventListener('DOMContentLoaded', () => {
     title.textContent = cells[1];
     columns.textContent = cells[2];
     pin.textContent = cells[3];
+    footer.textContent = cells[16] || help;
+    canvas.hidden = cells[17]?.length !== 320 * 400 * 8;
+    if (!canvas.hidden) {
+      const bytes = Uint8Array.fromHex(cells[17]);
+      const image = new ImageData(new Uint8ClampedArray(bytes.buffer), 320, 400);
+      canvas.getContext('2d').putImageData(image, 0, 0);
+    }
     rows.forEach((row, i) => {
       row.textContent = cells[i + 4];
       row.setAttribute('aria-selected', String(i === selected));

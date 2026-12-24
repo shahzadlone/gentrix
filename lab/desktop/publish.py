@@ -556,6 +556,7 @@ if __name__ == "__main__":
     from integrated.report import prototypes
     from next.panes import selections
     from next.report import experiments
+    from next.workflows import workflows
     from qualification.report import qualification
 
     validate()
@@ -585,6 +586,7 @@ if __name__ == "__main__":
         ("desktop-next", experiments(document, table, figure, bullets, caution,
                                       "\n".join([COMMANDS[0], build, displays]))),
         ("desktop-panes", selections(document, table, figure, bullets, caution)),
+        ("desktop-workflows", workflows(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:
