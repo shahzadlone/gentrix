@@ -554,6 +554,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
+    from matrix.report import matrix
     from next.fieldwork import fieldwork
     from next.panes import selections
     from next.report import experiments
@@ -591,6 +592,7 @@ if __name__ == "__main__":
         ("desktop-workflows", workflows(document, table, figure, bullets, caution)),
         ("desktop-fieldwork", fieldwork(document, table, figure, bullets, caution)),
         ("desktop-wide", wide(document, table, figure, bullets, caution)),
+        ("desktop-matrix", matrix(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

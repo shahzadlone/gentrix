@@ -12,7 +12,7 @@ t=$(realpath "$t")
 : "${TRIAL_QT:?}" "${TRIAL_GPUI:?}" "${TRIAL_RUNE:?}" "${TRIAL_GTK:?}" "${TRIAL_CEF:?}"
 export GDK_BACKEND=x11 GDK_SCALE=1 GDK_DPI_SCALE=1 WINIT_X11_SCALE_FACTOR=1
 mkdir "$t/chat" "$t/raw" "$t/pair" "$t/control" "$t/inside" "$t/sustained"
-cp "$lab/gents/"{build.ts,bun.lock,package.json,pane.jsx,shell.html,surface.css} "$t/chat/"
+cp "$lab/gents/"{build.ts,bun.lock,package.json,pane.jsx,shell.html,surface.css,sessions.json} "$t/chat/"
 (cd "$t/chat" && bun install --frozen-lockfile --ignore-scripts && bun run build)
 export GENTRIX_CHAT=$t/chat/dist
 bash "$lab/build.sh" "$t/dev"

@@ -34,7 +34,7 @@ for name; do
                 rune) manifest=$src/../rune/Cargo.toml; binary=selection;;
                 egui|iced|slint|dioxus|freya|floem|vizia)
                     manifest=$src/$name/Cargo.toml
-                    binary=$(cargo metadata --format-version=1 --no-deps --manifest-path "$manifest" | jq -r '.packages[0].targets[]|select(.kind==["bin"])|.name');;
+                    binary=$(cargo metadata --format-version=1 --no-deps --manifest-path "$manifest" | jq -r '.packages[0].targets[]|select(.src_path|endswith("/src/main.rs"))|.name');;
                 *) echo "Unknown presenter: $name" >&2; exit 2;;
             esac
             export CARGO_TARGET_DIR="$out/target-$name"

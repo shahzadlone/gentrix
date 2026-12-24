@@ -90,7 +90,12 @@ impl Pane {
             });
         }
         let child = cmd.spawn()?;
-        let term = unsafe { vt_open(COLS, ROWS, 10_000) };
+        let limit = if std::env::var_os("GENTRIX_LONG_HISTORY").is_some() {
+            120_000
+        } else {
+            10_000
+        };
+        let term = unsafe { vt_open(COLS, ROWS, limit) };
         unsafe { vt_responses(term, master.as_raw_fd()) };
         let mut input = master.try_clone()?;
         thread::spawn(move || {
@@ -117,9 +122,10 @@ impl Pane {
         })
     }
 
-    fn project(&self, index: usize) {
+    fn project(&self, index: usize, start: Option<usize>) {
         let (mut x, mut y, mut history) = (0, 0, 0);
         let alt = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
+        let first = start.unwrap_or(history).min(history);
         let mut text = String::with_capacity(1500);
         let mut chars = [0; 64];
         for row in 0..ROWS {
@@ -128,7 +134,7 @@ impl Pane {
             }
             for col in 0..COLS {
                 // vt_text addresses the whole screen, including retained history.
-                let physical = history as u32 + u32::from(row);
+                let physical = first as u32 + u32::from(row);
                 let n =
                     unsafe { vt_text(self.term, col, physical, chars.as_mut_ptr(), chars.len()) };
                 if n == 0 {
@@ -140,7 +146,11 @@ impl Pane {
             }
             text.truncate(text.trim_end_matches(' ').len());
         }
-        let mut line = format!("grid {index} {x} {y} ");
+        let mut line = if start.is_some() {
+            format!("scroll {index} {first} {history} ")
+        } else {
+            format!("grid {index} {x} {y} ")
+        };
         for byte in text.bytes() {
             write!(line, "{byte:02x}").unwrap();
         }
@@ -181,7 +191,18 @@ fn main() -> io::Result<()> {
         match event {
             Event::Input(line) if line == "snapshot" => {
                 for (i, pane) in panes.iter().enumerate() {
-                    pane.project(i);
+                    pane.project(i, None);
+                }
+            }
+            Event::Input(line) if line.starts_with("scroll ") => {
+                let mut args = line.split_whitespace().skip(1);
+                if let (Some(index), Some(first)) = (
+                    args.next().and_then(|s| s.parse::<usize>().ok()),
+                    args.next().and_then(|s| s.parse::<usize>().ok()),
+                ) {
+                    if let Some(pane) = panes.get(index) {
+                        pane.project(index, Some(first));
+                    }
                 }
             }
             Event::Input(line) => {
@@ -210,7 +231,7 @@ fn main() -> io::Result<()> {
             }
             Event::Output(i, data) => {
                 unsafe { ghostty_terminal_vt_write(panes[i].term, data.as_ptr(), data.len()) };
-                panes[i].project(i);
+                panes[i].project(i, None);
             }
             Event::End(i) => {
                 panes[i].closed = true;

@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote|--resilience|--endurance|--relocation|--inputlab|--wide] [driver options]}
+out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote|--resilience|--endurance|--relocation|--inputlab|--wide|--matrix] [driver options]}
 shift
 mkdir "$out"
 out=$(realpath "$out")
@@ -24,6 +24,7 @@ case "${1:-}" in
     --load) driver=../qualification/load/study; shift ;;
     --selection) driver=../next/selection/study; shift ;;
     --wide) driver=../wide/study; screen=209; shift ;;
+    --matrix) driver=../matrix/study; screen=211; shift ;;
     --inspect) driver=../next/inspect/study; screen=193; shift ;;
     --mixed) driver=../next/mixed/study; geometry=2304x900; shift ;;
     --remote) driver=../next/remote/study; screen=195; shift ;;

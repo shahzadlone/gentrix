@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Beyond the shell](desktop-wide.html)** · [Reproduce](#wide-desktop-trials). Earlier evidence: [Under load](desktop-fieldwork.html) · [Five-client workflows](desktop-workflows.html) · [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html) · [Field trials](desktop-qualification.html) · [Browser boundaries](desktop-boundaries.html). [Decision policy](../PLAN.md#desktop-experiment-policy).
+**Latest: [Workspace matrix](desktop-matrix.html)** · [Reproduce](#native-workspace-matrix). Earlier evidence: [Beyond the shell](desktop-wide.html) · [Under load](desktop-fieldwork.html) · [Five-client workflows](desktop-workflows.html) · [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html) · [Field trials](desktop-qualification.html) · [Browser boundaries](desktop-boundaries.html). [Decision policy](../PLAN.md#desktop-experiment-policy).
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
@@ -396,6 +396,39 @@ Use **two** independent private GL Weston sockets ending in `/integrated-gl`: 13
 
 For one track, `CASES=inspect bash lab/desktop/wide/run.sh BUILD NEW_OUTPUT xvfb slint gpui` exercises just those two built presenters. `RATE_ROUNDS=2` selects pressure instead. `SOAK_SECONDS=28800 SOAK_INTERVAL=120 bash lab/desktop/wide/run.sh BUILD NEW_OUTPUT xvfb` schedules an eight-hour foreground measurement without a model, browser network or interactive desktop. It emits line-buffered `samples.jsonl`; check for a `finish` event, compare sample counts with time requested, and inspect any `failure` event. An interrupted file is not a completed trial. All output directories must be fresh.
 
+## Native workspace matrix
+
+[Interactive report](desktop-matrix.html) · [Per-run measurements](../lab/desktop/matrix/results.json) · [SDK evidence](../lab/desktop/matrix/sdk/results.json) · [Platform evidence](../lab/desktop/matrix/ports/results.json). These are instrumented prototype clients, not shipped Gentrix integrations. The [previous controls](#wide-desktop-trials) tested five distinct engine combinations. This experiment instead holds the guest implementation fixed in all 15. Qt uses Widgets here, not Quick.
+
+| Workload | What must be observed |
+|---|---|
+| Open and route input | Extract the release adapter, verify file digests, launch a single 1344×900 host, send actual private-display key events. Type separate drafts in two projected conversations, switch through four distinct local Codex foreground processes and check sibling isolation. No model submissions. Insert in Vim before and after the guest round trip. |
+| Load and random access | Generate 100,000 lines under libghostty-vt with an expanded history budget. Test the tail clamp, first visible content and 24 non-sequential reads of twelve rows. During 96 split mutations, two additional real PTYs emit 100 lines per batch until stopped. Require both final counters. This is not a throughput or zero-loss proof. |
+| Compare rendering | Replay the same eight split widths without the background stream in both modes. The structured projection wraps local fixture text; the isolated path mounts the actual Gents transcript and composer in separate profiles, not the whole desktop. No authenticated session. Move a Pi diagnostic page into the right slot, change its route and inset, park it and restore the composer. |
+| Faults and handoff | Park both drafts, revoke writer grants, attempt stale and hidden input, then recover. Destroy one renderer, verify replacement and sibling process identities, exact draft strings, subsequent edits, unchanged jobs and return to Vim. At five checkpoints compare both interiors to raw guest pixels, excluding five edge pixels per side. Threshold: mean absolute RGB error below 2/255 per pane. |
+| Accessibility and cost | Find the rail, prompt fragment and terminal token via desktop-wide AT-SPI, then repeat with guest images. Count unreadable nodes. Capture PSS separately for host, controller with two composers and controller with the Pi page. No GPU memory, screen-reader certification, signing or full application bundle implied. |
+
+**Controls and failure modes.** A stale frame after offscreen resize produced `UnknownVizError`; wait for an actual paint of the requested size. The first egui GPU prototype could miss a redraw during a swap; schedule a bounded follow-up during bursts. Vizia debug output interfered with input; use release builds throughout. Rune consumed Tab in the early control; compare Enter consistently and never interpret it as send. Chromium shrank its full-screen-sized window on unmanaged X11; the private harness supplies a configure event. Swing needed a synchronous paint and toolkit flush. The Slint accent initially crossed transcript text; anchor it at the top. Qt exposed labels after they were hidden; clear their content as well. Check the actual visible result, not just the marker or the node count.
+
+**Interpretation.** One pass per path, in opposite orders, running concurrently on the same Ryzen workstation. Timing ends at detection of a changed header marker, not guaranteed final presentation. Key samples include a 20 ms hold. The component path includes IPC, waiting for the draft, paint synchronization and full RGBA copies. Real toolkit text composition, continuous pointer dragging, independent peer accounts, unrestricted browser behavior, native Wayland, OS accessibility and deployment require separate trials. The accompanying overnight snapshot is from the earlier presenter monitor, not these workspaces.
+
+### Replay the matrix
+
+Use the [wider trial dependencies](#replay-the-wider-comparison), including the dedicated 1344×900 Weston socket, `GENTS_ROOT`, `IMGUI_ROOT`, `GHOSTTY_PREFIX`, `TRIAL_ELECTRON`, `HISTORY_LAVAPIPE`, Qt 6 Widgets, GTK 4, Pillow, Tk, a JDK, `readelf`, Firefox and Bun. Private network namespaces require `unshare`, `ip` and unprivileged user namespaces. Use fresh paths outside the checkout. `PI_ARCHIVE` can point to the pinned [Pi source](https://github.com/earendil-works/pi/tree/79ebc061f9777c9253bdb07da4dff97832f118f2) tarball; its digest is checked. `FREYA_SKIA` and `VIZIA_SKIA` can be separate matching `file://` archive URLs. The SDK replay also passed on Bun 1.5.0 with the same case results as the recorded 1.3.14 run.
+
+```bash
+m=lab/desktop/matrix
+t=$(mktemp -d)
+bash "$m/build.sh" "$t/build"
+bash "$m/run.sh" "$t/build" gpu "$t/gpu" gpui slint qt gtk freya iced dioxus vizia electron rune egui imgui floem tk swing &
+gpu=$!
+bash "$m/run.sh" "$t/build" xvfb "$t/xvfb" swing tk floem imgui egui rune electron vizia dioxus iced freya gtk qt slint gpui
+wait "$gpu"
+uv run "$m/ports/check.py" --inventory "$t/inventory.json" > "$t/ports.json"
+```
+
+For a single host append just its name after a fresh run directory. `bash lab/desktop/matrix/sdk/replay.sh` runs the protocol and isolated Firefox controls separately. The platform probe resolves 27 locked Cargo graphs, 12 prospective conda-forge environments and six release manifest entries. It does **not** run native Windows or macOS code. Review all generated captures before publishing. In a disposable checkout, `python3 "$m/collect.py" "$t/build/packed" "$t/gpu" "$t/xvfb"` validates measurements and replaces the matrix evidence and images. Optional `--samples PATH` adds a separate resident snapshot. Update the SDK and platform snapshots only from reviewed matching runs. Never publish temporary homes or private logs.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all ten offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all eleven offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

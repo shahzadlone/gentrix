@@ -992,7 +992,7 @@ t=$(realpath &quot;$t&quot;)
 : &quot;${TRIAL_QT:?}&quot; &quot;${TRIAL_GPUI:?}&quot; &quot;${TRIAL_RUNE:?}&quot; &quot;${TRIAL_GTK:?}&quot; &quot;${TRIAL_CEF:?}&quot;
 export GDK_BACKEND=x11 GDK_SCALE=1 GDK_DPI_SCALE=1 WINIT_X11_SCALE_FACTOR=1
 mkdir &quot;$t/chat&quot; &quot;$t/raw&quot; &quot;$t/pair&quot; &quot;$t/control&quot; &quot;$t/inside&quot; &quot;$t/sustained&quot;
-cp &quot;$lab/gents/&quot;{build.ts,bun.lock,package.json,pane.jsx,shell.html,surface.css} &quot;$t/chat/&quot;
+cp &quot;$lab/gents/&quot;{build.ts,bun.lock,package.json,pane.jsx,shell.html,surface.css,sessions.json} &quot;$t/chat/&quot;
 (cd &quot;$t/chat&quot; &amp;&amp; bun install --frozen-lockfile --ignore-scripts &amp;&amp; bun run build)
 export GENTRIX_CHAT=$t/chat/dist
 bash &quot;$lab/build.sh&quot; &quot;$t/dev&quot;

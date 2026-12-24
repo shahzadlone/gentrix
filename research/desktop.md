@@ -6,7 +6,9 @@
 
 **B1 · Prefer a native Rust client when the evidence supports it.** Rust owns the multiplexer regardless of the client. The toolkit is not locked. See the [four-client Linux experiment](desktop-trial.md) for measurements; the broader shortlist below is source and license research.
 
-**[Expanded comparison](desktop-wide.html) · 15 measured presenters, five integrated hosts.** [What a GUI pane owns](../design/gui-panes.md) and [how to reproduce the runs](desktop-trial.md#wide-desktop-trials). Upstream toolkit portability is not a Gentrix qualification. The client decision [remains open](../PLAN.md#desktop-experiment-policy).
+**[Workspace matrix](desktop-matrix.html) · 15 integrated Linux clients.** The same eight split moves took a median of 15.8 ms with structured text versus 49.6 ms with full offscreen images (median of 30 per-run medians). This measures the chosen pipeline, not inherent toolkit speed. Two isolated Gents pages added about 362 MiB of process-tree PSS. Prefer structured review; open richer applications on demand. Slint, Freya, Vizia, Qt Widgets, GTK 4 and Electron exposed the rail, transcript and Vim tokens on both display paths. No guest snapshot exposed the prompt token. Fix accessible editing before treating a texture as a complete pane. [Methods](desktop-trial.md#native-workspace-matrix) · [Pane contract](../design/gui-panes.md).
+
+**[Earlier comparison](desktop-wide.html) · 15 presenters, five integrated hosts.** The five used distinct engine integrations rather than a shared pixel transport. Upstream toolkit portability is not a Gentrix qualification. The client decision [remains open](../PLAN.md#desktop-experiment-policy).
 
 **Earlier five-client cohort.** The [selection trial](desktop-panes.html) covers clean presenter replacement. The [three workflow studies](desktop-workflows.html) extend Electron, GPUI, GTK 4, Qt Quick and Rune to typed inspection, mixed desks with Focus, and delayed access to a Bay snapshot. [Method and next gates](desktop-trial.md#five-client-workflows).
 

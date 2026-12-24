@@ -7,10 +7,8 @@ import 'css-gents-desktop-chat/styles.css';
 import './surface.css';
 
 // Local transcript fixture. No Gents runtime, agent authority or network endpoint.
-const sessions = [
-  ['Ridgeline', 'Compare the two routes before I publish the guide.', 'The **Skyline Trail** gains 1,700 ft. Panorama Point gains 1,270 ft. Keep both elevations visible in the smaller layout.'],
-  ['Review', 'What should we verify on mobile?', 'Check the **first line** at narrow widths, then reopen the composer. The draft should still be here.'],
-].map(([title,prompt,response],i)=>({
+import transcripts from './sessions.json';
+const sessions = transcripts.map(([title,prompt,response],i)=>({
   sessionId:`fixture-${i}`, title, status:'active', turnState:'completed', latestRequestId:'first',
   queuedTurns:[], foldedInputs:[], goal:null,
   timelineItems:[
@@ -20,7 +18,7 @@ const sessions = [
 }));
 
 function Pane({initial}) {
-  const [active, select] = useState(0);
+  const [active, select] = useState(window.privateDraft?.initialSession ?? 0);
   const [drafts, update] = useState(initial);
   const [readonly, lock] = useState(false);
   const session = sessions[active];

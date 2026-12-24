@@ -1,0 +1,1907 @@
+{
+  "scope": "Dependency and toolchain evidence only. No native builds, execution, signing or installation here. Host probes are separate from target resolution.",
+  "methods": {
+    "cargo tree": "Locked normal + build graph for the current manifest features, excluding the local root. Unique package IDs, including host build dependencies and proc macros. Not a linked runtime count.",
+    "conda-forge": "Independent metadata solves per client and target (py-rattler 0.30.2, cutoff 2026-12-24T00:00:00+00:00). Counts include transitive packages. These are prospective environments, not the Linux lab installations or proof of usable plugins, SDKs or drivers.",
+    "release": "Exact target archive with published SHA-256; counts one distribution, not its internals. Archive contents not downloaded or verified.",
+    "licenses": "Upstream summaries plus package metadata, including alternatives and build tools. Not a license clearance or a redistribution inventory for binaries, assets or bundled code.",
+    "native": "Matches host OS and CPU only. Rust std checks libstd in the active sysroot. Header probes use Clang syntax-only with default SDK search paths, not a link test. Null means not detected."
+  },
+  "shared": {
+    "isolated": "All isolated panes additionally require the Electron distribution listed for that target, its Chromium/Node notices, and the browser bundle built from wide/gents/bun.lock. The structured path does not add this guest runtime.",
+    "gents": "https://github.com/gents-ai/gents/tree/58fa7f9204388a867f6fea529bbfd65c26542706",
+    "notices": "Review Gents Apache-2.0 and third-party notices, plus DejaVu font permissions if bundled. Native accessibility, IME, DPI, GPU and recovery still need target runs."
+  },
+  "tools": {
+    "host": "Linux x86_64",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "clang": "clang version 23.1.5",
+    "apple_sdk": null,
+    "tools_on_path": {
+      "c++": true,
+      "cl": false,
+      "link.exe": false,
+      "xcrun": false,
+      "codesign": false,
+      "signtool": false,
+      "javac": true,
+      "jar": true,
+      "jlink": true,
+      "jpackage": true,
+      "fc-match": true
+    },
+    "pkg_config": {
+      "Qt6Widgets": "6.12.1",
+      "gtk4": "4.24.2",
+      "glfw3": "3.5.1",
+      "gl": "1.2"
+    },
+    "imgui": "1.92.5",
+    "jdk_desktop": "java.desktop@21.0.13.1",
+    "python": "Python 3.14.10",
+    "gtk": "3.58.1 4 24 2",
+    "tk": "8.6.16 8.6 13.0.0",
+    "electron": "44.11.2",
+    "bun": "1.5.0"
+  },
+  "targets": {
+    "linux": {
+      "triple": "x86_64-unknown-linux-gnu",
+      "native": true,
+      "rust_std": true,
+      "clang_headers": true,
+      "subdir": "linux-64",
+      "virtual_packages": {
+        "__linux": "6.6",
+        "__glibc": "2.39",
+        "__unix": "0"
+      },
+      "blockers": []
+    },
+    "macos": {
+      "triple": "aarch64-apple-darwin",
+      "native": false,
+      "rust_std": false,
+      "clang_headers": false,
+      "subdir": "osx-arm64",
+      "virtual_packages": {
+        "__osx": "14.0",
+        "__unix": "0"
+      },
+      "blockers": [
+        "No matching native host in this run.",
+        "Target Rust standard library not found in the active toolchain.",
+        "Clang target header probe failed (CoreFoundation/CoreFoundation.h, thread).",
+        "Port Xlib/XTest input and capture, X11 launch flags and ELF packaging before replaying the harness."
+      ]
+    },
+    "windows": {
+      "triple": "x86_64-pc-windows-msvc",
+      "native": false,
+      "rust_std": false,
+      "clang_headers": false,
+      "subdir": "win-64",
+      "virtual_packages": {
+        "__win": "10.0"
+      },
+      "blockers": [
+        "No matching native host in this run.",
+        "Target Rust standard library not found in the active toolchain.",
+        "Clang target header probe failed (windows.h, thread).",
+        "Port Xlib/XTest input and capture, X11 launch flags and ELF packaging before replaying the harness.",
+        "Replace POSIX PTYs and pipe select with a ConPTY and Windows I/O path."
+      ]
+    }
+  },
+  "clients": {
+    "egui": {
+      "name": "egui",
+      "stack": "eframe / Glow",
+      "packaging": "Needs working OpenGL. X11 feature, no AccessKit here. Retain OFL and Ubuntu font notices for epaint defaults.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 119,
+          "evidence": [
+            "eframe v0.38.1",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "1eb809e166daecddf2b22433ca1f5710ddd3f9d8e1c80101b2a0a03023f69a50",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 8,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 13,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 4,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "ISC": 1,
+            "MIT": 13,
+            "MIT OR Apache-2.0": 55,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 2,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 1,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 2
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 116,
+          "evidence": [
+            "eframe v0.38.1",
+            "objc2-app-kit v0.2.2",
+            "objc2-app-kit v0.3.2"
+          ],
+          "inventory_sha256": "eca4eaaf06eb58bf5ca06d95936cbb32ff20097684da3921284ce45c3f9fb4aa",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 12,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "ISC": 1,
+            "MIT": 17,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 51,
+            "MIT OR Apache-2.0 OR Zlib": 3,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 6,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 1,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 5
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 103,
+          "evidence": [
+            "eframe v0.38.1",
+            "windows-sys v0.52.0",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "7ad524f26be83bd6e434d9361e6de3885bbf1f414565b02beb567d936de89b24",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 7,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 12,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "ISC": 1,
+            "MIT": 8,
+            "MIT OR Apache-2.0": 51,
+            "MIT OR Apache-2.0 OR Zlib": 3,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 2,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 1,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 2
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT or Apache-2.0",
+      "reference": "https://raw.githubusercontent.com/emilk/egui/0.38.1/README.md",
+      "dependencies": {
+        "eframe": {
+          "version": "0.38.1",
+          "default-features": false,
+          "features": [
+            "default_fonts",
+            "glow",
+            "x11"
+          ]
+        }
+      },
+      "lock_sha256": "782461d32bdf31679ec2721f0316226ada0f89f57598646d5c7bfef9e7ea4572",
+      "source": "wide/egui/src/bin/desk.rs"
+    },
+    "iced": {
+      "name": "iced",
+      "stack": "iced / tiny-skia",
+      "packaging": "Software surface, X11 on Linux. Provide DejaVu or retest wrapping with system substitutes. Check focus and accessible text separately.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 131,
+          "evidence": [
+            "iced v0.14.0",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "d97685176c26159ea5e77fd23ed01d59981f5be6574de6800647634a9bb14efa",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 10,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 4,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "ISC": 1,
+            "MIT": 31,
+            "MIT OR Apache-2.0": 52,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT/Apache-2.0": 2,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 127,
+          "evidence": [
+            "iced v0.14.0",
+            "objc2-app-kit v0.2.2"
+          ],
+          "inventory_sha256": "893d93b850be90c5a8784defc574bf47c9994b067fef99a2308986fa5e0a298a",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 7,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "MIT": 34,
+            "MIT OR Apache-2.0": 48,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT/Apache-2.0": 6,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 6
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 112,
+          "evidence": [
+            "iced v0.14.0",
+            "windows-sys v0.52.0",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "ca06e9d00caf5dcc155c6a539c87128b375f6d8a28a5ef6a317e4708b6ef4924",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 2,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 7,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSL-1.0": 2,
+            "MIT": 25,
+            "MIT OR Apache-2.0": 48,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT/Apache-2.0": 2,
+            "Unicode-3.0": 4,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT",
+      "reference": "https://github.com/iced-rs/iced",
+      "dependencies": {
+        "iced": {
+          "version": "0.14",
+          "default-features": false,
+          "features": [
+            "crisp",
+            "image-without-codecs",
+            "thread-pool",
+            "tiny-skia",
+            "x11"
+          ]
+        }
+      },
+      "lock_sha256": "699bcc2d465ec973ce3b7e381badaf0232ca20878808f9b49dab30d000388562",
+      "source": "wide/iced/src/bin/desk.rs"
+    },
+    "slint": {
+      "name": "Slint",
+      "stack": "winit / Slint software renderer",
+      "packaging": "X11 on Linux. Review the selected license, attribution and toolkit redistribution conditions before exposing plugin APIs.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 298,
+          "evidence": [
+            "accesskit_unix v0.24.2",
+            "slint v1.19.1",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "6a511c027e4a11f8ed0d2d32200c5767104a350e015f05e3e6cec976f93d1e47",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 4,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 46,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 4,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSD-3-Clause OR MIT OR Apache-2.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0": 9,
+            "ISC": 1,
+            "MIT": 50,
+            "MIT OR Apache-2.0": 128,
+            "MIT OR Apache-2.0 OR Zlib": 6,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 4,
+            "Unicode-3.0": 25,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 244,
+          "evidence": [
+            "accesskit_macos v0.27.3",
+            "objc2-app-kit v0.2.2",
+            "objc2-app-kit v0.3.2",
+            "slint v1.19.1"
+          ],
+          "inventory_sha256": "941e1584013f265dc506e004772dc485df62189bfe6a1efa45b5b428f0cbc224",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 27,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSD-3-Clause OR MIT OR Apache-2.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0": 9,
+            "MIT": 39,
+            "MIT OR Apache-2.0": 103,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 8,
+            "Unicode-3.0": 25,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 8
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 237,
+          "evidence": [
+            "accesskit_windows v0.35.3",
+            "slint v1.19.1",
+            "windows v0.62.2",
+            "windows-sys v0.52.0",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "6437f73a9e341f991543f965fb75924f81c022765e0e77095f7a6338c6016759",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 27,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSD-3-Clause OR MIT OR Apache-2.0": 2,
+            "BSL-1.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0": 9,
+            "MIT": 29,
+            "MIT OR Apache-2.0": 113,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 4,
+            "Unicode-3.0": 25,
+            "Unlicense OR MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "GPL-3.0-only, commercial, or royalty-free for qualifying apps with attribution and restrictions.",
+      "reference": "https://raw.githubusercontent.com/slint-ui/slint/master/README.md",
+      "dependencies": {
+        "slint": {
+          "version": "=1.19.1",
+          "default-features": false,
+          "features": [
+            "std",
+            "compat-1-18",
+            "backend-winit-x11",
+            "renderer-software",
+            "accessibility"
+          ]
+        }
+      },
+      "lock_sha256": "50dc62c2d43b3801134dc2ba6a335ec5702a23becb0307d98b42abd084fab38e",
+      "source": "wide/slint/src/bin/desk.rs"
+    },
+    "gpui": {
+      "name": "GPUI",
+      "stack": "gpui_platform",
+      "packaging": "Different renderers: Linux wgpu, Apple platform, Windows D3D11. Check shader tools, GPU fallback and platform font metrics separately.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 441,
+          "evidence": [
+            "accesskit_unix v0.22.1",
+            "async-channel v2.5.0",
+            "gpui v0.3.0",
+            "gpui_platform v0.3.0",
+            "gpui_platform_linux v0.3.0",
+            "gpui_renderer_wgpu v0.3.0",
+            "image v0.25.10",
+            "wayland-client v0.31.15",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "5c21bbcabd710a56d09acf9b0eb7612713636888b3dc36adbc7693efce4e5001",
+          "licenses": {
+            "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 16,
+            "Apache-2.0 OR BSL-1.0": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 53,
+            "Apache-2.0 OR MIT OR Zlib": 2,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
+            "Apache-2.0/MIT": 3,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 6,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0": 1,
+            "ISC": 1,
+            "MIT": 89,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 198,
+            "MIT OR Apache-2.0 OR Zlib": 6,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 15,
+            "MPL-2.0": 1,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 6,
+            "Unlicense/MIT": 2,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 271,
+          "evidence": [
+            "accesskit_macos v0.26.3",
+            "async-channel v2.5.0",
+            "gpui v0.3.0",
+            "gpui_platform v0.3.0",
+            "gpui_platform_apple v0.3.0",
+            "gpui_platform_macos v0.3.0",
+            "image v0.25.10",
+            "objc2-app-kit v0.2.2",
+            "objc2-app-kit v0.3.2"
+          ],
+          "inventory_sha256": "b41d6e30f8730b89f96491de4cc04b6e4c6a23110242bbffa1460d4cb8337018",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 12,
+            "Apache-2.0 OR BSL-1.0": 1,
+            "Apache-2.0 OR MIT": 28,
+            "Apache-2.0/MIT": 2,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-2-Clause OR MIT OR Apache-2.0": 1,
+            "BSD-3-Clause": 4,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "MIT": 39,
+            "MIT OR Apache-2.0": 117,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 11,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 6,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 13
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 259,
+          "evidence": [
+            "accesskit_windows v0.34.0",
+            "async-channel v2.5.0",
+            "gpui v0.3.0",
+            "gpui_platform v0.3.0",
+            "gpui_platform_windows v0.3.0",
+            "gpui_renderer_d3d11 v0.3.0",
+            "image v0.25.10",
+            "windows v0.62.2"
+          ],
+          "inventory_sha256": "c74adbadcb10b5587e9d6610c22bf34b738e1750f8e2956a0fa7b976b6320210",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 12,
+            "Apache-2.0 OR BSL-1.0": 1,
+            "Apache-2.0 OR MIT": 23,
+            "Apache-2.0/MIT": 2,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 5,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0 OR MIT-0 OR Apache-2.0": 1,
+            "MIT": 32,
+            "MIT OR Apache-2.0": 127,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 8,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 8,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "Apache-2.0 (framework); bundled fonts have separate terms.",
+      "reference": "https://docs.rs/gpui/0.3.0/gpui/",
+      "dependencies": {
+        "gpui": "=0.3.0",
+        "gpui_platform": {
+          "version": "=0.3.0",
+          "features": [
+            "x11",
+            "wayland"
+          ]
+        },
+        "image": {
+          "version": "0.25",
+          "default-features": false
+        },
+        "async-channel": "2"
+      },
+      "lock_sha256": "912a503d25d778f0160dc03f187fc9a4bb4e3b1d37de54ca3d57549a028691bd",
+      "source": "gpui/src/bin/desk.rs"
+    },
+    "dioxus": {
+      "name": "Dioxus Native",
+      "stack": "Dioxus Native DOM / Blitz / Vello CPU",
+      "packaging": "Not a webview. Native DOM and CPU surface need scaling and focus tests; check MPL terms on Stylo and related files.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 352,
+          "evidence": [
+            "accesskit_unix v0.13.1",
+            "anyrender_vello_cpu v0.8.1",
+            "blitz-dom v0.2.4",
+            "blitz-shell v0.2.3",
+            "dioxus v0.7.10",
+            "dioxus-native-dom v0.7.10",
+            "wayland-client v0.31.15",
+            "winit v0.30.13",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "1795fc07737250feb82dc9eedeedb265d9d70312473f440309c3b5c8d2a17a30",
+          "licenses": {
+            "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 6,
+            "Apache-2.0 / MIT": 1,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 43,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 5,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause": 2,
+            "ISC": 1,
+            "MIT": 72,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 149,
+            "MIT OR Apache-2.0 OR MPL-2.0": 1,
+            "MIT OR Apache-2.0 OR Zlib": 4,
+            "MIT/Apache-2.0": 11,
+            "MPL-2.0": 15,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 3,
+            "Unlicense/MIT": 2,
+            "Zlib": 7,
+            "Zlib OR Apache-2.0 OR MIT": 2
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 260,
+          "evidence": [
+            "accesskit_macos v0.18.1",
+            "anyrender_vello_cpu v0.8.1",
+            "blitz-dom v0.2.4",
+            "blitz-shell v0.2.3",
+            "dioxus v0.7.10",
+            "dioxus-native-dom v0.7.10",
+            "objc2-app-kit v0.2.2",
+            "winit v0.30.13"
+          ],
+          "inventory_sha256": "248978b023ae60e57eba315cbb50f14f5f6c747594dfafe1c91dce17d220d117",
+          "licenses": {
+            "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 2,
+            "Apache-2.0 / MIT": 1,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 24,
+            "ISC": 1,
+            "MIT": 41,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 118,
+            "MIT OR Apache-2.0 OR MPL-2.0": 1,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT/Apache-2.0": 12,
+            "MPL-2.0": 15,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 2,
+            "Unlicense/MIT": 2,
+            "Zlib": 7,
+            "Zlib OR Apache-2.0 OR MIT": 6
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 252,
+          "evidence": [
+            "accesskit_windows v0.24.1",
+            "anyrender_vello_cpu v0.8.1",
+            "blitz-dom v0.2.4",
+            "blitz-shell v0.2.3",
+            "dioxus v0.7.10",
+            "dioxus-native-dom v0.7.10",
+            "windows v0.58.0",
+            "windows-sys v0.52.0",
+            "windows-sys v0.61.2",
+            "winit v0.30.13"
+          ],
+          "inventory_sha256": "36dc01c532c348f95e6086b4324b274e454a4e012ed994f1b2f3d4b8cd589d12",
+          "licenses": {
+            "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "Apache-2.0": 2,
+            "Apache-2.0 / MIT": 1,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 24,
+            "ISC": 1,
+            "MIT": 32,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 126,
+            "MIT OR Apache-2.0 OR MPL-2.0": 1,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT/Apache-2.0": 9,
+            "MPL-2.0": 15,
+            "Unicode-3.0": 22,
+            "Unlicense OR MIT": 2,
+            "Unlicense/MIT": 2,
+            "Zlib": 7,
+            "Zlib OR Apache-2.0 OR MIT": 2
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT or Apache-2.0 (dioxus-native and native DOM).",
+      "reference": "https://raw.githubusercontent.com/DioxusLabs/dioxus/v0.7.10/packages/native/Cargo.toml",
+      "dependencies": {
+        "anyrender_vello_cpu": {
+          "version": "0.8",
+          "features": [
+            "softbuffer_window_renderer"
+          ]
+        },
+        "blitz-dom": {
+          "version": "0.2",
+          "default-features": false
+        },
+        "blitz-shell": {
+          "version": "0.2",
+          "default-features": false,
+          "features": [
+            "accessibility"
+          ]
+        },
+        "dioxus": {
+          "version": "0.7",
+          "default-features": false,
+          "features": [
+            "html",
+            "macro",
+            "signals"
+          ]
+        },
+        "dioxus-native-dom": {
+          "version": "0.7",
+          "default-features": false,
+          "features": [
+            "system-fonts"
+          ]
+        },
+        "winit": "0.30"
+      },
+      "lock_sha256": "1b341edd79112958f9af29a74792ec29682beb94c0661b9bf75f1908854457d0",
+      "source": "wide/dioxus/src/bin/desk.rs"
+    },
+    "freya": {
+      "name": "Freya",
+      "stack": "freya-winit / Freya Skia",
+      "packaging": "Use the Freya fork's matching Skia archive or build it natively. Include Skia and codec notices, not just the Rust bindings' MIT text.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 304,
+          "evidence": [
+            "accesskit_unix v0.24.2",
+            "async-channel v2.5.0",
+            "freya v0.5.4",
+            "wayland-client v0.31.15",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "075f17304f0174ee5843f8121aebf1049e8df0a180b4fa0aa95cd5c7b624fd06",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 8,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 27,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 5,
+            "Apache-2.0/MIT": 2,
+            "BSD-2-Clause": 4,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 7,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "ISC": 1,
+            "MIT": 101,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 117,
+            "MIT OR Apache-2.0 OR Zlib": 7,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 8,
+            "Unlicense OR MIT": 3,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 2
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/freya-rs/rust-skia/releases/tags/0.104.0",
+            "file": "skia-binaries-746613b43b596b9d2114-x86_64-unknown-linux-gnu-jpegd-jpege-svg-textlayout-webpd-webpe.tar.gz",
+            "sha256": "acb86d010f81bc9a2a39b6da99e88aad4fac29e42042a08eb7d63266e9409cb6"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 231,
+          "evidence": [
+            "accesskit_macos v0.27.3",
+            "async-channel v2.5.0",
+            "freya v0.5.4",
+            "objc2-app-kit v0.2.2",
+            "objc2-app-kit v0.3.2"
+          ],
+          "inventory_sha256": "478efae929a38682f5e9e8ce6ee5acbaf226232ab3d4e88542d3332ee8ef5d34",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 4,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 18,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 5,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "ISC": 1,
+            "MIT": 64,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 93,
+            "MIT OR Apache-2.0 OR Zlib": 5,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 9,
+            "Unlicense OR MIT": 3,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 11
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/freya-rs/rust-skia/releases/tags/0.104.0",
+            "file": "skia-binaries-746613b43b596b9d2114-aarch64-apple-darwin-jpegd-jpege-svg-textlayout-webpd-webpe.tar.gz",
+            "sha256": "93efcccf850a170958818f7ee12838dd997e1a58ad57b823a467b90f240cd8c0"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 229,
+          "evidence": [
+            "accesskit_windows v0.35.3",
+            "async-channel v2.5.0",
+            "freya v0.5.4",
+            "windows v0.62.2",
+            "windows-sys v0.101.0",
+            "windows-sys v0.52.0",
+            "windows-sys v0.60.2",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "d3a00532e50eee885f6f05547479dc243a9c5bc8b3187688ce9488c9460dd32a",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 4,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR MIT": 18,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 2,
+            "BSD-3-Clause": 5,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSL-1.0": 2,
+            "CC0-1.0 OR Apache-2.0": 1,
+            "ISC": 1,
+            "MIT": 54,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 113,
+            "MIT OR Apache-2.0 OR Zlib": 5,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 5,
+            "Unlicense OR MIT": 3,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/freya-rs/rust-skia/releases/tags/0.104.0",
+            "file": "skia-binaries-746613b43b596b9d2114-x86_64-pc-windows-msvc-jpegd-jpege-svg-textlayout-webpd-webpe.tar.gz",
+            "sha256": "9b51f9fc17947c9e55172148517759933b487f7078af8a3b9ad2ccecca730d8e"
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT",
+      "reference": "https://github.com/freya-rs/freya",
+      "dependencies": {
+        "async-channel": "2",
+        "freya": {
+          "version": "0.5.4",
+          "default-features": false,
+          "features": [
+            "winit",
+            "accessibility",
+            "platform-text-gamma",
+            "engine"
+          ]
+        }
+      },
+      "lock_sha256": "cb140532d03443316bf3f6125d4e67255bcfab4a32d01417fa781c884fcb73fa",
+      "source": "wide/freya/src/bin/desk.rs"
+    },
+    "floem": {
+      "name": "Floem",
+      "stack": "floem-winit / Vger",
+      "packaging": "Test the selected wgpu adapter and fallback on each GPU. Check MPL terms for collections and SVG dependencies.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 254,
+          "evidence": [
+            "floem v0.2.0",
+            "floem_renderer v0.2.0",
+            "wayland-client v0.31.15",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "274f3e74967df6db3054a2e5c9ec834fa4c9900b62a2808168ac0f65795de395",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 8,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 12,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 5,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0": 1,
+            "ISC": 1,
+            "MIT": 63,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 113,
+            "MIT OR Apache-2.0 OR Zlib": 9,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 14,
+            "MPL-2.0": 2,
+            "MPL-2.0+": 4,
+            "Unlicense OR MIT": 3,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 210,
+          "evidence": [
+            "floem v0.2.0",
+            "floem_renderer v0.2.0",
+            "metal v0.29.0",
+            "objc2-app-kit v0.2.2"
+          ],
+          "inventory_sha256": "3d27c983319b59d05b95bd9d879b35ea36dfc63e435ccbf80dfa88f4a69dff81",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 9,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "CC0-1.0": 1,
+            "ISC": 1,
+            "MIT": 47,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 99,
+            "MIT OR Apache-2.0 OR Zlib": 6,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 14,
+            "MPL-2.0": 2,
+            "MPL-2.0+": 4,
+            "Unlicense OR MIT": 3,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 6
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 222,
+          "evidence": [
+            "floem v0.2.0",
+            "floem_renderer v0.2.0",
+            "windows v0.52.0",
+            "windows-sys v0.48.0",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "84865ad0dd96c7099fa4a91585fc798a3fa5d04c244d48dbfd9c302c82505ff7",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 7,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 9,
+            "Apache-2.0/MIT": 1,
+            "BSD-2-Clause": 1,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause": 2,
+            "BSD-3-Clause OR Apache-2.0": 2,
+            "BSL-1.0": 3,
+            "CC0-1.0": 1,
+            "ISC": 1,
+            "MIT": 37,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 115,
+            "MIT OR Apache-2.0 OR Zlib": 7,
+            "MIT OR Zlib OR Apache-2.0": 2,
+            "MIT/Apache-2.0": 13,
+            "MPL-2.0": 2,
+            "MPL-2.0+": 4,
+            "Unlicense OR MIT": 4,
+            "Zlib": 2,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT",
+      "reference": "https://github.com/lapce/floem",
+      "dependencies": {
+        "floem": {
+          "version": "0.2",
+          "default-features": false,
+          "features": [
+            "vger"
+          ]
+        },
+        "floem_renderer": "0.2"
+      },
+      "lock_sha256": "b7e7c070ee504687b6636dea70b97c812b3f165069bf8acdc9a9ef73be149c02",
+      "source": "wide/floem/src/bin/desk.rs"
+    },
+    "vizia": {
+      "name": "Vizia",
+      "stack": "vizia_winit / Skia",
+      "packaging": "Target-specific Skia features need different archives from Freya. Verify the active GL context, text layout and Skia notices.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 237,
+          "evidence": [
+            "accesskit_unix v0.24.2",
+            "vizia v0.5.0",
+            "wayland-client v0.31.15",
+            "x11-dl v2.21.0",
+            "x11rb v0.13.2"
+          ],
+          "inventory_sha256": "e7154359e6e05816194708a654add7fcdb701e41ac5f5666c8880d21ba74133b",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 11,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 30,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 4,
+            "Apache-2.0/MIT": 3,
+            "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
+            "BSD-3-Clause": 1,
+            "ISC": 1,
+            "MIT": 61,
+            "MIT OR Apache-2.0": 94,
+            "MIT OR Apache-2.0 OR Zlib": 3,
+            "MIT OR Zlib OR Apache-2.0": 1,
+            "MIT/Apache-2.0": 6,
+            "MPL-2.0": 5,
+            "Unicode-3.0": 5,
+            "Unlicense OR MIT": 5,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/rust-skia/skia-binaries/releases/tags/0.157.0",
+            "file": "skia-binaries-30669978c3f39a73e8a7-x86_64-unknown-linux-gnu-egl-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-wayland-x11.tar.gz",
+            "sha256": "87dc07b588fd32c5a285399a198d67bca1a7bf24adcd2a1ce8fb5a1d32211c2f"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 164,
+          "evidence": [
+            "accesskit_macos v0.27.3",
+            "objc2-app-kit v0.2.2",
+            "objc2-app-kit v0.3.2",
+            "vizia v0.5.0"
+          ],
+          "inventory_sha256": "4dc803a43c2eef4828eb6d2ae37c4c761dcd25ae0c04d8a5f1225718a6c6082b",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 7,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 11,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
+            "Apache-2.0/MIT": 3,
+            "BSD-3-Clause": 1,
+            "ISC": 1,
+            "MIT": 39,
+            "MIT / Apache-2.0": 1,
+            "MIT OR Apache-2.0": 66,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT OR Zlib OR Apache-2.0": 1,
+            "MIT/Apache-2.0": 7,
+            "MPL-2.0": 5,
+            "Unicode-3.0": 5,
+            "Unlicense OR MIT": 5,
+            "Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 3
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/rust-skia/skia-binaries/releases/tags/0.157.0",
+            "file": "skia-binaries-30669978c3f39a73e8a7-aarch64-apple-darwin-ganesh-gl-jpegd-jpege-metal-pdf-svg-textlayout.tar.gz",
+            "sha256": "dd769cb0938192695869f007ea45d3b30cd9d0fdaebb4a31af8059cce4ef4ff2"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 161,
+          "evidence": [
+            "accesskit_windows v0.35.3",
+            "vizia v0.5.0",
+            "windows v0.62.2",
+            "windows-sys v0.52.0",
+            "windows-sys v0.61.2"
+          ],
+          "inventory_sha256": "4570451e58a38f3e5e105b4febdea11952a47a21a968a8eabd69e5524357238b",
+          "licenses": {
+            "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+            "0BSD OR MIT OR Apache-2.0": 1,
+            "Apache-2.0": 9,
+            "Apache-2.0 AND MIT": 1,
+            "Apache-2.0 OR GPL-2.0-only": 1,
+            "Apache-2.0 OR MIT": 11,
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
+            "Apache-2.0/MIT": 3,
+            "BSD-3-Clause": 1,
+            "ISC": 1,
+            "MIT": 30,
+            "MIT OR Apache-2.0": 78,
+            "MIT OR Apache-2.0 OR Zlib": 2,
+            "MIT OR Zlib OR Apache-2.0": 1,
+            "MIT/Apache-2.0": 3,
+            "MPL-2.0": 5,
+            "Unicode-3.0": 5,
+            "Unlicense OR MIT": 5,
+            "Zlib": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/rust-skia/skia-binaries/releases/tags/0.157.0",
+            "file": "skia-binaries-30669978c3f39a73e8a7-x86_64-pc-windows-msvc-d3d-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-vulkan.tar.gz",
+            "sha256": "8c6d208babe9377cbd36d5c502ba7524923725ae60b9c30223e70c235790eb15"
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT",
+      "reference": "https://github.com/vizia/vizia",
+      "dependencies": {
+        "vizia": {
+          "version": "0.5.0",
+          "default-features": false,
+          "features": [
+            "winit",
+            "x11",
+            "accesskit"
+          ]
+        }
+      },
+      "lock_sha256": "a80da3197bc39ddf2c708833dab116bd92e0c9b828538e7d5299b8ef20b12602",
+      "source": "wide/vizia/src/bin/desk.rs"
+    },
+    "rune": {
+      "name": "Rune (Anomaly)",
+      "stack": "Rune / rune-image",
+      "packaging": "Pin the git revision. Test CPU boot and GPU transitions separately. Embedded typefaces carry OFL terms in addition to MIT.",
+      "targets": {
+        "linux": {
+          "method": "cargo tree",
+          "count": 41,
+          "evidence": [
+            "rune v0.0.1",
+            "rune-image v0.0.1",
+            "rune-x11 v0.0.1"
+          ],
+          "inventory_sha256": "6d7b5318d61fbb3dbd8aadeefd9d6b8781ea765fc8491ccaff21b8142a9238b4",
+          "licenses": {
+            "MIT": 36,
+            "MIT AND BSD-3-Clause": 1,
+            "MIT AND OFL-1.1": 1,
+            "MIT OR Apache-2.0": 1,
+            "MIT OR Apache-2.0 OR Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "cargo tree",
+          "count": 37,
+          "evidence": [
+            "rune v0.0.1",
+            "rune-image v0.0.1",
+            "rune-objc v0.1.0"
+          ],
+          "inventory_sha256": "e73284885dbf751582777cb8cfb9b85455342d9cc26a842f50001a1022fea043",
+          "licenses": {
+            "MIT": 32,
+            "MIT AND BSD-3-Clause": 1,
+            "MIT AND OFL-1.1": 1,
+            "MIT OR Apache-2.0": 1,
+            "MIT OR Apache-2.0 OR Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "cargo tree",
+          "count": 37,
+          "evidence": [
+            "rune v0.0.1",
+            "rune-image v0.0.1",
+            "rune-win32 v0.1.0"
+          ],
+          "inventory_sha256": "79572c54ecba42bf3bd5b6079d9b3bdf1b8070be27dfc0e405db73e19d74e2d4",
+          "licenses": {
+            "MIT": 33,
+            "MIT AND BSD-3-Clause": 1,
+            "MIT AND OFL-1.1": 1,
+            "MIT OR Apache-2.0 OR Zlib": 1,
+            "Zlib OR Apache-2.0 OR MIT": 1
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT; bundled assets have separate notices.",
+      "reference": "https://raw.githubusercontent.com/anomalyco/rune/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/README.md",
+      "dependencies": {
+        "rune": {
+          "git": "https://github.com/anomalyco/rune",
+          "rev": "b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4",
+          "default-features": false,
+          "features": [
+            "cpu-boot",
+            "embedded-fonts",
+            "terminal-grid",
+            "x11",
+            "uber-shaders",
+            "retained-paint",
+            "partial-damage"
+          ]
+        },
+        "rune-image": {
+          "git": "https://github.com/anomalyco/rune",
+          "rev": "b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4",
+          "default-features": false,
+          "features": [
+            "runtime"
+          ]
+        }
+      },
+      "lock_sha256": "f7e39f94668def6703d43beedb904c33d0593f2ed7dcb4148105b4e446da0985",
+      "source": "rune/src/bin/desk.rs"
+    },
+    "electron": {
+      "name": "Electron",
+      "stack": "Electron 44.11.2 / sandboxed DOM",
+      "packaging": "Distribute native helpers, resources, locales and third-party notices; sign nested helpers on macOS. Replace the Linux X11 launcher flags.",
+      "targets": {
+        "linux": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "electron-v44.11.2-linux-x64.zip"
+          ],
+          "inventory_sha256": "689ccc09bc08fd88e3915f95922d43bd43025a8b03d5e024a621dee56e7cd463",
+          "licenses": {
+            "MIT (Electron); Chromium, Node.js and other dependencies retain their terms.": 1
+          },
+          "archive": {
+            "manifest": "https://github.com/electron/electron/releases/download/v44.11.2/SHASUMS256.txt",
+            "file": "electron-v44.11.2-linux-x64.zip",
+            "sha256": "910cf4abd910e065c9b3685e9c00d61f9fef1a74bab440bde3fa0de86331f103"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "electron-v44.11.2-darwin-arm64.zip"
+          ],
+          "inventory_sha256": "a3f60a587804b4e246be4306e11ccf3635691ca11afb182e854cec30b1caf789",
+          "licenses": {
+            "MIT (Electron); Chromium, Node.js and other dependencies retain their terms.": 1
+          },
+          "archive": {
+            "manifest": "https://github.com/electron/electron/releases/download/v44.11.2/SHASUMS256.txt",
+            "file": "electron-v44.11.2-darwin-arm64.zip",
+            "sha256": "100fae9cc9112273b8880eb18c324c8016437f967b1c358404a2fea1f2e9836d"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "electron-v44.11.2-win32-x64.zip"
+          ],
+          "inventory_sha256": "ef69e55c05cad984f7c0a079d7cfc4b4c20f15149e5fd4cffc2340b2311fafd2",
+          "licenses": {
+            "MIT (Electron); Chromium, Node.js and other dependencies retain their terms.": 1
+          },
+          "archive": {
+            "manifest": "https://github.com/electron/electron/releases/download/v44.11.2/SHASUMS256.txt",
+            "file": "electron-v44.11.2-win32-x64.zip",
+            "sha256": "6658bff9d0124b663073b4fe53b42a1aecf7a3f36af9865f19b780986078b8e0"
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "MIT (Electron); Chromium, Node.js and other dependencies retain their terms.",
+      "reference": "https://raw.githubusercontent.com/electron/electron/main/README.md",
+      "source": "matrix/electron/main.cjs"
+    },
+    "qt": {
+      "name": "Qt Widgets",
+      "stack": "Qt 6 Widgets / QPainter",
+      "packaging": "Not Quick or WebEngine. Ship the target QPA plugin and Qt libraries; plan relinking and notices for LGPL, or obtain commercial terms.",
+      "targets": {
+        "linux": {
+          "method": "conda-forge",
+          "count": 93,
+          "evidence": [
+            "qt6-main-6.12.1-pl5321h05a1e79_5.conda"
+          ],
+          "inventory_sha256": "1eb11424091e9e134697ef55386110869a1f565641df96508190e531a2cfc09b",
+          "licenses": {
+            "0BSD": 1,
+            "AFL-2.1 OR GPL-2.0-or-later": 1,
+            "Apache-2.0": 4,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 9,
+            "BSD-3-Clause-Attribution": 1,
+            "GPL-2.0-only OR FTL": 2,
+            "GPL-3.0-only WITH GCC-exception-3.1": 3,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 1,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 1,
+            "LGPL-2.1-or-later": 5,
+            "LGPL-3.0-only": 1,
+            "LicenseRef-libglvnd": 7,
+            "MIT": 41,
+            "MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC": 1,
+            "OFL-1.1": 2,
+            "OLDAP-2.8": 1,
+            "PostgreSQL": 1,
+            "Ubuntu-font-1.0": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 1,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "conda-forge",
+          "count": 48,
+          "evidence": [
+            "qt6-main-6.12.1-pl5321h1349934_5.conda"
+          ],
+          "inventory_sha256": "b3282c276df20628245b95fe1bd00f93fc0c28e41df83d7ce8d279d337dcc99c",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 4,
+            "Apache-2.0 WITH LLVM-exception": 1,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 7,
+            "BSD-3-Clause-Attribution": 1,
+            "GPL-2.0-only OR FTL": 2,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 1,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 1,
+            "LGPL-2.1-or-later": 3,
+            "LGPL-3.0-only": 1,
+            "MIT": 11,
+            "OFL-1.1": 2,
+            "OLDAP-2.8": 1,
+            "PostgreSQL": 1,
+            "Ubuntu-font-1.0": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 1,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "conda-forge",
+          "count": 44,
+          "evidence": [
+            "qt6-main-6.12.1-pl5321hd7eaefa_5.conda"
+          ],
+          "inventory_sha256": "912f60ba2c6d1287f9258b9c3d6eb508d864cf97407f01f23f21d84e71b25635",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 3,
+            "BSD-3-Clause": 8,
+            "GPL-2.0-only OR FTL": 2,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 1,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 1,
+            "LGPL-2.1-or-later": 2,
+            "LGPL-3.0-only": 1,
+            "LicenseRef-MicrosoftVisualCpp2015-2022Runtime": 2,
+            "LicenseRef-MicrosoftWindowsSDK10": 1,
+            "MIT": 11,
+            "OFL-1.1": 2,
+            "Ubuntu-font-1.0": 1,
+            "Zlib": 1,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": [
+            "qt.cpp uses unistd.h, ::read and a QSocketNotifier on stdin. MSVC needs a Windows pipe reader; a pipe is not a Winsock socket."
+          ]
+        }
+      },
+      "license": "LGPLv3, GPL or commercial (Qt Widgets)",
+      "reference": "https://doc.qt.io/qt-6/qtwidgets-index.html",
+      "source": "matrix/qt.cpp",
+      "specs": [
+        "qt6-main==6.12.1"
+      ]
+    },
+    "gtk": {
+      "name": "GTK 4",
+      "stack": "CPython / PyGObject / GTK 4",
+      "packaging": "Ship matching GI typelibs, loaders, schemas, themes and native libraries. Verify the display backend; no VTE or WebKitGTK in this client. Reconcile package and upstream license labels.",
+      "targets": {
+        "linux": {
+          "method": "conda-forge",
+          "count": 102,
+          "evidence": [
+            "gtk4-4.24.2-h8e36014_2.conda",
+            "pygobject-3.58.1-py314he2f5238_2.conda",
+            "python-3.14.10-heae1dce_101_cp314.conda"
+          ],
+          "inventory_sha256": "fdecec922da2dff0f2eb34b48bdad01c2099d4d4b6fd386bd153c3999202a0c3",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 4,
+            "BSD-2-Clause": 2,
+            "BSD-3-Clause": 9,
+            "GPL-2.0-only OR FTL": 3,
+            "GPL-2.0-or-later": 1,
+            "GPL-3.0-only": 2,
+            "GPL-3.0-only WITH GCC-exception-3.1": 3,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 3,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 2,
+            "LGPL-2.1-or-later": 10,
+            "LicenseRef-Public-Domain": 1,
+            "LicenseRef-libglvnd": 7,
+            "MIT": 38,
+            "MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC": 1,
+            "OFL-1.1": 2,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "Ubuntu-font-1.0": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 1,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "conda-forge",
+          "count": 64,
+          "evidence": [
+            "gtk4-4.24.2-h7999534_2.conda",
+            "pygobject-3.58.1-py314h2b92237_2.conda",
+            "python-3.14.10-h44ed58d_101_cp314.conda"
+          ],
+          "inventory_sha256": "531f3495b173671454515334dcc20efd549cf8c6a499a60245df1333a92710b4",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 3,
+            "Apache-2.0 WITH LLVM-exception": 1,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 7,
+            "GPL-2.0-only OR FTL": 3,
+            "GPL-2.0-or-later": 1,
+            "GPL-3.0-only": 1,
+            "GPL-3.0-or-later": 1,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 3,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 2,
+            "LGPL-2.1-or-later": 11,
+            "LicenseRef-Public-Domain": 1,
+            "MIT": 13,
+            "OFL-1.1": 2,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "Ubuntu-font-1.0": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 1,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "conda-forge",
+          "count": 66,
+          "evidence": [
+            "gtk4-4.24.2-h8570d81_2.conda",
+            "pygobject-3.58.1-py314hf514e91_2.conda",
+            "python-3.14.10-h13615cc_101_cp314.conda"
+          ],
+          "inventory_sha256": "67bb1efd013c69bcabb55e759d286e2187eaebe226393945a101213ad8e3d75a",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 4,
+            "BSD-2-Clause": 1,
+            "BSD-3-Clause": 7,
+            "GPL-2.0-only OR FTL": 3,
+            "GPL-2.0-or-later": 1,
+            "HPND": 1,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LGPL-2.0-or-later": 3,
+            "LGPL-2.1-only": 1,
+            "LGPL-2.1-only OR MPL-1.1": 2,
+            "LGPL-2.1-or-later": 12,
+            "LicenseRef-MicrosoftVisualCpp2015-2022Runtime": 2,
+            "LicenseRef-MicrosoftWindowsSDK10": 1,
+            "LicenseRef-Public-Domain": 1,
+            "MIT": 13,
+            "OFL-1.1": 2,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "Ubuntu-font-1.0": 1,
+            "Zlib": 2,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "LGPL-2.1-or-later per GTK 4 API docs; WebKitGTK and VTE are separate packages.",
+      "reference": "https://docs.gtk.org/gtk4/",
+      "source": "matrix/gtk_desk.py",
+      "specs": [
+        "python==3.14.10",
+        "python_abi 3.14.* *_cp314",
+        "gtk4==4.24.2",
+        "pygobject==3.58.1"
+      ]
+    },
+    "swing": {
+      "name": "Java Swing",
+      "stack": "Swing / AWT / java.desktop",
+      "packaging": "Include a desktop-capable runtime and legal files. Run jlink and jpackage with the target JDK; a portable JAR alone does not include a VM.",
+      "targets": {
+        "linux": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+          ],
+          "inventory_sha256": "1eb3bd074029d1cad5d80c963a5b843bb4cdda84c7e3ee029fa34858e1fa4e30",
+          "licenses": {
+            "OpenJDK Swing: GPL-2.0-only with Classpath exception. Check the selected JDK distribution.": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/adoptium/temurin21-binaries/releases/tags/jdk-21.0.13.1%2B2",
+            "file": "OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+            "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
+          ],
+          "inventory_sha256": "72d812200beca129b8b82222fc754d582ae04c996b57eb0592fade61c886381f",
+          "licenses": {
+            "OpenJDK Swing: GPL-2.0-only with Classpath exception. Check the selected JDK distribution.": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/adoptium/temurin21-binaries/releases/tags/jdk-21.0.13.1%2B2",
+            "file": "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz",
+            "sha256": "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "release",
+          "count": 1,
+          "evidence": [
+            "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip"
+          ],
+          "inventory_sha256": "a40f53e1f331c331a6af6330f9d661ac5dad49464e1d359f1713d0ab4acd37db",
+          "licenses": {
+            "OpenJDK Swing: GPL-2.0-only with Classpath exception. Check the selected JDK distribution.": 1
+          },
+          "archive": {
+            "manifest": "https://api.github.com/repos/adoptium/temurin21-binaries/releases/tags/jdk-21.0.13.1%2B2",
+            "file": "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
+            "sha256": "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2"
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "OpenJDK Swing: GPL-2.0-only with Classpath exception. Check the selected JDK distribution.",
+      "reference": "https://raw.githubusercontent.com/openjdk/jdk/master/src/java.desktop/share/classes/javax/swing/JComponent.java",
+      "source": "matrix/Desk.java"
+    },
+    "imgui": {
+      "name": "Dear ImGui",
+      "stack": "Dear ImGui 1.92.5 / GLFW / OpenGL",
+      "packaging": "Bundle the three font files or replace fc-match. Include ImGui and GLFW notices. Check context and shader versions, especially on macOS.",
+      "targets": {
+        "linux": {
+          "method": "conda-forge",
+          "count": 28,
+          "evidence": [
+            "glfw-3.5.1-h7cc23a3_1.conda"
+          ],
+          "inventory_sha256": "95241ba170bee9e83a1133faafd014496728a6182a0d0c960e6b84da66ec7177",
+          "licenses": {
+            "0BSD": 1,
+            "BSD-3-Clause": 1,
+            "GPL-3.0-only WITH GCC-exception-3.1": 3,
+            "LGPL-2.1-only": 1,
+            "MIT": 19,
+            "MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC": 1,
+            "Zlib": 2
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "conda-forge",
+          "count": 1,
+          "evidence": [
+            "glfw-3.5.1-hbfe8426_1.conda"
+          ],
+          "inventory_sha256": "0b4232ef09e29b22f7ba872a51eab5ad4029e59032262cf8e59b296ae18f32fd",
+          "licenses": {
+            "Zlib": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "conda-forge",
+          "count": 5,
+          "evidence": [
+            "glfw-3.5.1-h6590445_1.conda"
+          ],
+          "inventory_sha256": "eb61c3938779546e01201b20c90003401fbd394defe57f5774b70c8006344b6a",
+          "licenses": {
+            "BSD-3-Clause": 1,
+            "LicenseRef-MicrosoftVisualCpp2015-2022Runtime": 2,
+            "LicenseRef-MicrosoftWindowsSDK10": 1,
+            "Zlib": 1
+          },
+          "resolved": true,
+          "blockers": [
+            "Set binary mode for stdin before std::cin reads RGBA. Windows CRT text translation can change bytes or signal premature EOF."
+          ]
+        }
+      },
+      "license": "MIT",
+      "reference": "https://raw.githubusercontent.com/ocornut/imgui/master/docs/README.md",
+      "source": "matrix/imgui.cpp",
+      "specs": [
+        "glfw==3.5.1"
+      ],
+      "source_pin": "https://github.com/ocornut/imgui/tree/6d910d5487d11ca567b61c7824b0c78c569d62f0"
+    },
+    "tk": {
+      "name": "Tk",
+      "stack": "CPython / tkinter / Pillow ImageTk",
+      "packaging": "Ship _tkinter, Tcl/Tk scripts and Pillow's native components. Solve uses Tk 8.6.13, not the Linux lab's 8.6.16. Test Aqua and Win32 scaling separately.",
+      "targets": {
+        "linux": {
+          "method": "conda-forge",
+          "count": 41,
+          "evidence": [
+            "pillow-13.0.0-py314h50bfbbb_1.conda",
+            "python-3.14.10-heae1dce_101_cp314.conda",
+            "tk-8.6.13-noxft_h1df4ec4_4.conda"
+          ],
+          "inventory_sha256": "914326cae66f3f081484881cc00b536a6a7de15373075b5ac82e6549cbfae025",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 2,
+            "BSD-2-Clause": 2,
+            "BSD-3-Clause": 5,
+            "GPL-2.0-only OR FTL": 2,
+            "GPL-3.0-only": 2,
+            "GPL-3.0-only WITH GCC-exception-3.1": 3,
+            "HPND": 2,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LicenseRef-Public-Domain": 1,
+            "MIT": 10,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 2,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "macos": {
+          "method": "conda-forge",
+          "count": 36,
+          "evidence": [
+            "pillow-13.0.0-py314h4efa0c3_1.conda",
+            "python-3.14.10-h44ed58d_101_cp314.conda",
+            "tk-8.6.13-hbeba79b_4.conda"
+          ],
+          "inventory_sha256": "527c0f36889f1453c4eebc12271891062d4480fd0616e6743453f84f0f58a3bf",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 2,
+            "Apache-2.0 WITH LLVM-exception": 1,
+            "BSD-2-Clause": 2,
+            "BSD-3-Clause": 3,
+            "GPL-2.0-only OR FTL": 2,
+            "GPL-3.0-only": 1,
+            "HPND": 2,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LicenseRef-Public-Domain": 1,
+            "MIT": 10,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "X11 AND BSD-3-Clause": 1,
+            "Zlib": 2,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        },
+        "windows": {
+          "method": "conda-forge",
+          "count": 33,
+          "evidence": [
+            "pillow-13.0.0-py314h6acc0e1_1.conda",
+            "python-3.14.10-h13615cc_101_cp314.conda",
+            "tk-8.6.13-h967ab96_4.conda"
+          ],
+          "inventory_sha256": "e5cdb5238482ccd921d662f207020e1dee18f699de98bd5c05540d1cfc0a92be",
+          "licenses": {
+            "0BSD": 1,
+            "Apache-2.0": 2,
+            "BSD-2-Clause": 2,
+            "BSD-3-Clause": 4,
+            "GPL-2.0-only OR FTL": 2,
+            "HPND": 2,
+            "IJG AND BSD-3-Clause AND Zlib": 1,
+            "ISC": 1,
+            "LicenseRef-MicrosoftVisualCpp2015-2022Runtime": 2,
+            "LicenseRef-MicrosoftWindowsSDK10": 1,
+            "LicenseRef-Public-Domain": 1,
+            "MIT": 6,
+            "Python-2.0": 2,
+            "TCL": 1,
+            "Zlib": 2,
+            "blessing": 1,
+            "bzip2-1.0.6": 1,
+            "zlib-acknowledgement": 1
+          },
+          "resolved": true,
+          "blockers": []
+        }
+      },
+      "license": "Permissive Tcl/Tk license; retain copyright and license notices.",
+      "reference": "https://raw.githubusercontent.com/tcltk/tk/main/license.terms",
+      "source": "matrix/tk_desk.py",
+      "specs": [
+        "python==3.14.10",
+        "python_abi 3.14.* *_cp314",
+        "tk==8.6.13",
+        "pillow==13.0.0"
+      ]
+    }
+  }
+}
