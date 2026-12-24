@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Runtime, storage, Qt and GPUI](desktop-next.html) · [Semantic panes](desktop-panes.html)** · [Run the new trials](#runtime-and-desktop-follow-up). The five previous reports are historical controls, including [field trials](desktop-qualification.html) and [browser boundaries](desktop-boundaries.html).
+**Latest: [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html)** · [Run the new trials](#runtime-and-desktop-follow-up). The five previous reports are historical controls, including [field trials](desktop-qualification.html) and [browser boundaries](desktop-boundaries.html). [All five candidates remain active](../PLAN.md#desktop-experiment-policy).
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
@@ -8,7 +8,7 @@
 
 **Continue with a Rust shell and an on-demand browser process. Do not lock the toolkit yet.** Rune showed the first terminal output far sooner and with less memory than the other clients. That advantage did not carry over to every operation. Electron used the least proportional memory with both pages open. Qt Quick and Electron moved the divider in about a quarter of the time our Rune bridge took on nested Wayland.
 
-That argued for testing an event-driven Rune bridge, not shipping the polling bridge. The follow-up favors Qt Quick against Electron for the next integrated slice: the original offscreen path failed the text and accessibility probes, and the faster frame path still showed fewer intermediate divider positions on the GPU. GTK remains a useful Linux integration reference; this test included Python and a package wrapper, not a Rust GTK build.
+That argued for testing an event-driven Rune bridge, not shipping the polling bridge. The original offscreen path failed the text and accessibility probes, and the faster frame path still showed fewer intermediate divider positions on the GPU. The GTK measurements included Python and a package wrapper, not a Rust GTK build.
 
 ## Results
 
@@ -314,9 +314,11 @@ bash "$N/studio/run.sh" "$T/gpui-studio"
 bash "$N/selection/run.sh" "$T/native-panes"
 ```
 
-The first script exercises the default GPUI studio, paired preview and live paths, full-frame and accessibility controls and the four-window pressure study. The second builds two additional real native presenters, with no Chromium or terminal. Its fixed CSV fixture, 12-row viewport and modification-time guard test handoff semantics, not storage isolation. `measure.sh` only receives explicitly named GPUI runs; frozen historical defaults still reproduce the archived reports. Use `--clients qt electron rune gpui` for new integrated and load comparisons. Include `gpui`, `gpui-live`, `gpui-full` and `gpui-noax` alongside the control modes for boundary studies. GPUI’s renderer does not expose Rune’s mailbox and polling policies. Shared parser, storage and headless runtime studies are not GPUI measurements.
+The first script exercises GPUI Studio, preview and live paths, full-frame and accessibility controls and four-window load. The existing integrated and load harness supports `--clients qt electron rune gpui`; GTK’s full mixed-workspace adapter is still outstanding. Include `gpui`, `gpui-live`, `gpui-full` and `gpui-noax` alongside boundary controls. Shared parser, storage and headless runtime results are not desktop measurements.
 
-The [offline study](desktop-next.html) embeds separate commands for baseline, field and Qt variants. They are also available without building the report: from the root run `jq -r .commands lab/desktop/next/{history,field,qt}/report.json`. Use `jq -r .commands lab/{keeper,storage}/report.json` for the independent runtime and disk experiments. Do not combine dates or hosts into a speed ranking. Only preserve sanitized records and reviewed crops. The GPUI comparison uses `studio/{journeys,drags,load}.json`, six first-round GPU captures and the default renderer-loss capture. The paired selection experiment uses `selection/results.json` and four reviewed GPU captures.
+**Selection only:** run the second command independently with Rust, Qt Quick, Python GI/GTK 4, Python Xlib, Pillow, jq and the private display prerequisites. Set `TRIAL_ELECTRON` to the absolute Electron executable, `HISTORY_LAVAPIPE` to the software ICD and `GENTRIX_WESTON_SOCKET` to the private Weston socket. No CEF, WebKit, WebEngine, terminal owner or agent required. Electron uses a sandboxed local page. Order is alphabetical on accelerated XWayland, reversed on Xvfb. No per-client GPU attribution. Each of ten runs sends eight keyboard actions, closes the presenter cleanly and compares a 870×528 content crop after reattaching a fresh process. Five more actions test continued interaction. The surviving provider checks exact-field access, revocation and a changed file using a modification-time proxy. This is not a crash, network, production authorization or general CSV parsing test.
+
+The [offline study](desktop-next.html) embeds separate commands for baseline, field and Qt variants. They are also available without building the report: from the root run `jq -r .commands lab/desktop/next/{history,field,qt}/report.json`. Use `jq -r .commands lab/{keeper,storage}/report.json` for the independent runtime and disk experiments. Do not combine dates or hosts into a speed ranking. Only preserve sanitized records and reviewed crops. The GPUI comparison uses `studio/{journeys,drags,load}.json`, six first-round GPU captures and the default renderer-loss capture. The five-client study uses `selection/results.json` and ten table/raw captures from the GPU display.
 
 ## Publish the reports
 

@@ -1,4 +1,4 @@
-"""Exercise two native presenters over one bounded row protocol, on a private display."""
+"""Replace five desktop presenters over one bounded row protocol on a private display."""
 
 import csv
 import json
@@ -109,10 +109,19 @@ class Catalog:
         return "\t".join(cells) + "\n"
 
 
-def run(screen, app, catalog, out):
-    argv = [os.environ["TRIAL_PICK_" + app.upper()]]
-    if app == "qt":
-        argv.append(str(HERE / "Pick.qml"))
+def present(screen, app, catalog, out, sequence, restore=None):
+    if app == "electron":
+        argv = [
+            os.environ["TRIAL_ELECTRON"],
+            "--ozone-platform=x11",
+            str(HERE / "electron.cjs"),
+        ]
+    elif app == "gtk":
+        argv = [sys.executable, str(HERE / "gtk.py")]
+    else:
+        argv = [os.environ["TRIAL_PICK_" + app.upper()]]
+        if app == "qt":
+            argv.append(str(HERE / "Pick.qml"))
     with (
         subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -147,29 +156,24 @@ def run(screen, app, catalog, out):
                 140,
             )
 
-        send()
-        until(setup, "presenter")
-        until(lambda: selected(0), "first row")
-        poll.register(proc.stdout, selectors.EVENT_READ)
+        def contents():
+            return screen.grab(18, 64, 870, 528)
+
         trace = []
         try:
-            sequence = [
-                "Down",
-                "Page_Down",
-                "Page_Down",
-                "End",
-                "Up",
-                "Return",
-                "Home",
-                "v",
-                "Page_Down",
-                "Page_Up",
-                "v",
-                "End",
-                "Home",
-            ]
-            for i, key in enumerate(sequence):
-                before = screen.grab(18, 64, 870, 528)
+            send()
+            until(setup, f"{app} presenter")
+            until(lambda: selected(0), f"{app} first row")
+            if restore is not None:
+                until(
+                    lambda: (
+                        ImageChops.difference(restore, contents()).getbbox() is None
+                    ),
+                    f"{app} restored header, rows and pinned footer",
+                )
+            poll.register(proc.stdout, selectors.EVENT_READ)
+            for key in sequence:
+                before = contents()
                 code = screen.conn.keysym_to_keycode(XK.string_to_keysym(key))
                 start = monotonic()
                 for kind in (X.KeyPress, X.KeyRelease):
@@ -186,9 +190,7 @@ def run(screen, app, catalog, out):
                 until(
                     lambda visible=visible, before=before: (
                         selected(visible)
-                        and ImageChops.difference(
-                            before, screen.grab(18, 64, 870, 528)
-                        ).getbbox()
+                        and ImageChops.difference(before, contents()).getbbox()
                     ),
                     f"{app} {key} repaint",
                 )
@@ -200,53 +202,73 @@ def run(screen, app, catalog, out):
                         "ms": round((monotonic() - start) * 1000, 2),
                     }
                 )
-                if i in (5, 7):
+                if restore is None and key in ("Return", "v"):
                     capture = "raw" if catalog.raw else "table"
                     screen.grab(0, 0, 960, 644).save(
                         out / f"{app}-{capture}.webp", lossless=True
                     )
-            assert [t["row"] for t in trace] == [
-                2,
-                14,
-                26,
-                150000,
-                149999,
-                149999,
-                1,
-                1,
-                13,
-                1,
-                1,
-                150000,
-                1,
-            ]
-            assert catalog.read(catalog.pinned) == "denied"
-            catalog.grants.add(catalog.pinned)
-            evidence = catalog.read(catalog.pinned)
-            assert (
-                evidence == "Summit, 149999"
-                and catalog.read(catalog.selected()) == "denied"
-            )
-            catalog.grants.clear()
-            assert catalog.read(catalog.pinned) == "denied"
-            catalog.grants.add(catalog.pinned)
-            with catalog.path.open("ab") as f:
-                f.write(b"150001,revised,0,hold\n")
-            assert catalog.read(catalog.pinned) == "changed"
-            return {
-                "client": app,
-                "trace": trace,
-                "pinned": catalog.pinned.row,
-                "current": catalog.selected().row,
-                "field": evidence,
-                "ungranted": "denied",
-                "revoked": "denied",
-                "modified": "changed",
-            }
+            return trace, contents()
         finally:
             proc.stdin.close()
             if proc.wait(timeout=5):
                 raise RuntimeError(f"{app} exit {proc.returncode}")
+
+
+def run(screen, app, catalog, out):
+    # The provider survives. Replace the entire presenter after moving away from the pin.
+    trace, raw = present(
+        screen,
+        app,
+        catalog,
+        out,
+        ["Down", "Page_Down", "Page_Down", "End", "Up", "Return", "Home", "v"],
+    )
+    pin = catalog.pinned
+    assert catalog.raw and pin.row == 149999 and catalog.read(pin) == "denied"
+    catalog.grants.add(pin)
+    evidence = catalog.read(pin)
+    assert evidence == "Summit, 149999" and catalog.read(catalog.selected()) == "denied"
+    catalog.grants.clear()
+    more, _ = present(
+        screen,
+        app,
+        catalog,
+        out,
+        ["Page_Down", "Page_Up", "v", "End", "Home"],
+        restore=raw,
+    )
+    trace.extend(more)
+    assert [t["row"] for t in trace] == [
+        2,
+        14,
+        26,
+        150000,
+        149999,
+        149999,
+        1,
+        1,
+        13,
+        1,
+        1,
+        150000,
+        1,
+    ]
+    assert catalog.pinned == pin and catalog.read(pin) == "denied"
+    catalog.grants.add(pin)
+    with catalog.path.open("ab") as f:
+        f.write(b"150001,revised,0,hold\n")
+    assert catalog.read(pin) == "changed"
+    return {
+        "client": app,
+        "trace": trace,
+        "pinned": pin.row,
+        "current": catalog.selected().row,
+        "field": evidence,
+        "ungranted": "denied",
+        "revoked": "denied",
+        "modified": "changed",
+        "replacement": "matched",
+    }
 
 
 if __name__ == "__main__":
@@ -259,7 +281,10 @@ if __name__ == "__main__":
     path = out / "routes.csv"
     screen = Surface()
     results = []
-    for app in ("qt", "gpui"):
+    clients = ["electron", "gpui", "gtk", "qt", "rune"]
+    if os.environ["GENTRIX_BACKEND"] == "xvfb":
+        clients.reverse()
+    for app in clients:
         with path.open("w", newline="") as f:
             csv.writer(f).writerows(
                 (i, f"Summit, {i}", 1000 + i % 2500, "Reviewed" if i % 5 else "Pending")

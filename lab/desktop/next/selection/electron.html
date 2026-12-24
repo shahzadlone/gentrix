@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Gentrix · Studio</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #0c1411; color: #dbe8e1; font: 16px 'DejaVu Sans Mono', monospace; }
+  header, #columns, [role=option], #pin, footer { padding-left: 22px; white-space: pre; overflow: hidden; }
+  header { line-height: 64px; color: #55ed9d; }
+  #columns { line-height: 42px; background: #17231e; color: #abc8bb; }
+  [role=listbox] { outline: none; }
+  [role=option] { line-height: 36px; }
+  [aria-selected=true] { background: #41e58c; color: #08170e; }
+  #pin { line-height: 54px; background: #1a201b; color: #ffd68a; }
+  footer { line-height: 52px; color: #9ec6b2; }
+</style>
+<header id="title"></header>
+<div id="columns"></div>
+<div id="rows" role="listbox" aria-labelledby="title" aria-describedby="columns" tabindex="0"></div>
+<div id="pin" role="status"></div>
+<footer>↑↓  Select      PgUp / PgDn  Browse      V  Change view      Enter  Pin selection</footer>
+</html>

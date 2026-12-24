@@ -271,7 +271,7 @@ def report(document, table, figure, bullets, caution, versions, commands):
         section(
             "decision",
             "Choose what the divider promises.",
-            "Advance Qt Quick for a terminal-first workspace, not as a final toolkit choice. Keep Electron for live page resizing. The Rust multiplexer stays independent.",
+            "Compare retained previews with live resizing. This three-client trial cannot select a desktop. The Rust multiplexer stays independent.",
             bullets(
                 [
                     "Qt Quick: qualify the retained pair for a terminal-first desktop. Retest rapid second drags, keyboard operation, focus, hidden fields, stalls, and texture identity on other Qt versions. Review module licensing and deployment before committing.",

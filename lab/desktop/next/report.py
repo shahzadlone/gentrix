@@ -253,7 +253,7 @@ def experiments(document, table, figure, bullets, caution, setup):
             ],
             [
                 "Which desktop?",
-                "Advance Qt Quick. Retain GPUI as the Rust challenger and Electron as the live-reflow control.",
+                "No selection. Compare Electron, GPUI, GTK 4, Qt Quick and Rune on the same tasks. The integrated traces here cover four, not GTK.",
                 "Safe IME switching, stable public accessibility hooks, mixed physical displays and distribution.",
             ],
             [
@@ -320,7 +320,7 @@ def experiments(document, table, figure, bullets, caution, setup):
     body += "<p>Each study above includes its own procedure. The JSON download includes individual samples, reference trials used here and the sanitized records behind the component reports. Never redistribute profiles, private logs, executable bundles or user session data.</p>"
     body += bullets(
         [
-            "Keep Qt, GPUI, Rune and Electron in every applicable integrated client comparison. GTK remains a reference for engine and input tests where it has a working client. Do not report a toolkit-specific path as shared evidence.",
+            "Require a row for each of the five clients in future comparisons. Complete GTK’s integrated workspace path. Mark missing evidence explicitly rather than substituting a WebKit engine test. The companion pane study exercises all five.",
             "Next gates: IME with a pending composition during focus loss and park, cursor review over wrapped wide text, 1× → 2× re-rasterization, file drops from another process, and a clean offline install with complete notices. Require physical hardware and reader-user validation before sign-off.",
         ]
     )

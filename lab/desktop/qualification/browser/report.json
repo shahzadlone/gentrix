@@ -1,6 +1,6 @@
 {
   "title": "Browser policy, downloads and live inspection",
-  "lead": "For this browser workload, start with Qt Quick. The unmodified client reloaded both profiles and answered both permission requests. Electron’s navigation guard stopped page reloads. Rune’s CEF host left alerts pending and replaced an existing file twice. All three engines supported the missing workflows with local host changes.",
+  "lead": "In this workload the unmodified Qt Quick client reloaded both profiles and answered both permission requests. Electron’s navigation guard stopped page reloads. Rune’s CEF host left alerts pending and replaced an existing file twice. All three engines supported the missing workflows with local host changes.",
   "tables": [
     {
       "title": "Integrated clients without host changes",

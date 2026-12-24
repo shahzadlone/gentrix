@@ -183,6 +183,36 @@ A declarative panel, executable hook and external tool have different permission
 
 Compare [Herdr](../research/herdr-audit.md), [T3](../research/t3-audit.md), [Orca](../research/orca-audit.md) and [Rex](../research/rex-audit.md); an external editor, a Git query and a native tree are different capabilities.
 
+### S07b · Inspect, compare and ask
+
+**One interaction, not a new sidebar.** With a selection, offer **Ask**, **Compare with…** and **Open in…** in the context menu and command palette. Show the relevant binding, destination and disabled reason. Keyboard, pointer, accessible actions and authorized agents use the same verbs. A clean preview can follow navigation; **Keep** promotes it without reloading. Moving, splitting, zooming, mirroring or changing renderer must not change what the user meant. Park the containing tab, not an individual file. No tool is obliged to run in a shell.
+
+| What is selected | What “this” references | If the source changes |
+|---|---|---|
+| Files, code, PDF, media | Exact checkout or Bay, object and revision plus buffer range, page, region or time span. Preview only approved bytes and metadata. | Distinguish unsaved text from disk, rename from replacement. Show the old location and offer a deliberate new selection. |
+| Table, database, JSON, archive | Stable record keys, columns, result revision, node path or bounded member. Retain filter and sort as view state. | Sorting does not change record identity. A query without stable keys needs a bounded snapshot, not a rerun. No hidden columns, implicit extraction or writes. |
+| Changes | Repository, worktree, base and compared revisions, index/buffer identity, file and hunk or lines. | Offer the previous evidence or compare the new diff. No implicit stage, revert or commit. |
+| Terminal or harness | Exact run and output interval, command boundary if known, or a specific turn and public tool result. | Say when output was evicted, truncated or redacted. Do not expose surrounding history, hidden reasoning or unsubmitted drafts. |
+| Browser or application | Profile, document generation and visible selection or accessible object. Separate opt-in for a redacted crop. | Navigation, replacement or disconnection ends authority. No fallback to the whole screen, forms, cookies or device control. |
+| Bay, service or benchmark | Machine, sandbox generation, filesystem mode, run, result ID, measurement units and sample interval. | A new run is a new source. Distinguish cached results from live readings; never restart work to recreate an answer. |
+
+**Snapshot is the default.** “Explain this” resolves the unique originating selection, not the newly focused composer. Show a removable chip with place, item, range and audience. Let the user narrow it or choose between competing views before Send. Capture the exact reference at Send, including when queued offline; this is not a promise to copy or retain the bytes. For multiple agents show allowed fields and omissions per recipient. A denied read cannot expand into a screenshot or full-file upload. Each citation opens the referenced version when available, otherwise explains the mismatch. Back restores the previous position and draft.
+
+**Follow is exceptional.** Offer it only for a provider that can stream a bounded selection. Show the source, exact recipient, scope, expiry and **Stop following** at both ends. Explain what future selections will leave this device before starting. Coalesce rapid changes, discard obsolete replies, pause on disconnect or sequence gaps and request a fresh authorized snapshot. A changed recipient, provider generation, closed view, park or revocation ends the subscription. Recovery never resumes it automatically. Stop cancels undelivered updates; already disclosed content cannot be recalled. Neither mode grants input, a shell, an edit or a second writer.
+
+**Compare** pins both endpoints independently. Label host, Bay and revision on each side. Swap sides, change the display, filter or switch to Focus without renaming the underlying references. Link scrolling only when coordinates correspond. Show missing keys, incompatible units and partial data rather than aligning unrelated rows. Use remote windows of data before offering a copy. A different machine, external export or attachment to another model needs its own reviewed destination.
+
+### S07c · Investigation tabs
+
+Example: “Investigate the regression between these releases. Benchmark in Bay, show the diff, compare the results and link the affected page.” Use the existing prompt. Answer inline when a single result is sufficient. When a workspace helps, open one background tab in the requesting Space with a live layout map and a return link, not a new permanent navigation mode.
+
+1. **Scope.** Show a concise plan in the turn: borrowed views, new runs, machine, Bay mode, checkout, delegates and exact harness/model, expected resources and disclosures. Use existing grants; ask once for missing decisions, separately for destructive work. Layout permission alone cannot start a process, send data, change a writer or create a sandbox.
+2. **Assemble.** Reuse eligible views read-only. Separate new workers retain native sessions, parent links and ordinary attention states. Put the comparison beside the relevant output; use tabs or a stack at narrow widths. Never rearrange the source desk or steal input. Human rearrangement supersedes a late automatic layout update.
+3. **Follow evidence.** Each result links to the producing run, inputs and bounded artifact. Show pending, refused, unavailable and failed separately. Keep successful results; reconcile a lost receipt before retrying just the failed step. Explain disagreements rather than presenting a partial comparison as a verdict.
+4. **Leave safely.** Keep one pane in an ordinary tab, keep the whole investigation, or dismiss disposable views. Retain an explicit reference when the source is borrowed; do not duplicate its job. If anything is running, dirty or unsaved, review it first and offer ordinary tab parking or cancellation. Ending owned work requires a separate confirmation. Never end a borrowed run. Back restores the exact source pane, draft, selection and scroll. Recovery restores provenance and layout but no grants or automatic execution.
+
+Gather groups existing views, Focus permits temporary rearrangement and explicit writer handoff, and an investigation can create *new* scoped work. They share the same pane and tab primitives, not three independent session stores.
+
 ## S08 · Remote conveniences must identify both ends
 
 **Production · E01–13.** The [remote guides](guide-remote.js) are scripted choices, not an SSH client. Keep the destination and effect visible even when the common path is a single gesture.

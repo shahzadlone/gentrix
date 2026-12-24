@@ -1,85 +1,85 @@
 {
   "gpu": [
     {
-      "client": "qt",
+      "client": "electron",
       "trace": [
         {
           "action": "down",
           "row": 2,
           "bytes": 1054,
-          "ms": 26.68
+          "ms": 22.1
         },
         {
           "action": "pagedown",
           "row": 14,
           "bytes": 1053,
-          "ms": 13.84
+          "ms": 14.0
         },
         {
           "action": "pagedown",
           "row": 26,
           "bytes": 1054,
-          "ms": 14.41
+          "ms": 11.37
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1066,
-          "ms": 16.19
+          "ms": 9.02
         },
         {
           "action": "up",
           "row": 149999,
           "bytes": 1066,
-          "ms": 15.77
+          "ms": 17.62
         },
         {
           "action": "enter",
           "row": 149999,
           "bytes": 1082,
-          "ms": 13.91
+          "ms": 12.53
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 10.73
+          "ms": 8.39
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 529,
-          "ms": 12.51
+          "ms": 18.44
         },
         {
           "action": "pagedown",
           "row": 13,
           "bytes": 547,
-          "ms": 13.47
+          "ms": 22.31
         },
         {
           "action": "pageup",
           "row": 1,
           "bytes": 529,
-          "ms": 12.92
+          "ms": 11.76
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 1070,
-          "ms": 13.4
+          "ms": 17.63
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1082,
-          "ms": 10.68
+          "ms": 12.53
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 19.34
+          "ms": 16.71
         }
       ],
       "pinned": 149999,
@@ -87,7 +87,8 @@
       "field": "Summit, 149999",
       "ungranted": "denied",
       "revoked": "denied",
-      "modified": "changed"
+      "modified": "changed",
+      "replacement": "matched"
     },
     {
       "client": "gpui",
@@ -96,79 +97,79 @@
           "action": "down",
           "row": 2,
           "bytes": 1054,
-          "ms": 20.48
+          "ms": 11.62
         },
         {
           "action": "pagedown",
           "row": 14,
           "bytes": 1053,
-          "ms": 16.7
+          "ms": 19.83
         },
         {
           "action": "pagedown",
           "row": 26,
           "bytes": 1054,
-          "ms": 13.59
+          "ms": 10.34
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1066,
-          "ms": 15.03
+          "ms": 17.55
         },
         {
           "action": "up",
           "row": 149999,
           "bytes": 1066,
-          "ms": 15.65
+          "ms": 12.77
         },
         {
           "action": "enter",
           "row": 149999,
           "bytes": 1082,
-          "ms": 13.31
+          "ms": 18.65
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 10.85
+          "ms": 12.37
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 529,
-          "ms": 12.47
+          "ms": 19.45
         },
         {
           "action": "pagedown",
           "row": 13,
           "bytes": 547,
-          "ms": 13.4
+          "ms": 20.96
         },
         {
           "action": "pageup",
           "row": 1,
           "bytes": 529,
-          "ms": 13.46
+          "ms": 11.2
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 1070,
-          "ms": 19.11
+          "ms": 18.84
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1082,
-          "ms": 14.79
+          "ms": 12.0
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 14.8
+          "ms": 16.55
         }
       ],
       "pinned": 149999,
@@ -176,90 +177,361 @@
       "field": "Summit, 149999",
       "ungranted": "denied",
       "revoked": "denied",
-      "modified": "changed"
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "gtk",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 13.61
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 10.47
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 18.25
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 12.19
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 16.22
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 18.01
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 25.4
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 19.26
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 12.7
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 19.3
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 11.39
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 11.74
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 15.84
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "qt",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 36.29
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 11.97
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 10.16
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 16.18
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 17.39
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 17.75
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 12.29
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 9.98
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 27.52
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 10.29
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 16.82
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 16.38
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 16.21
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "rune",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 13.35
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 29.78
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 30.2
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 63.02
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 31.02
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 38.88
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 18.85
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 28.14
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 29.78
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 30.26
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 29.75
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 36.04
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 30.8
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
     }
   ],
   "xvfb": [
     {
-      "client": "qt",
+      "client": "rune",
       "trace": [
         {
           "action": "down",
           "row": 2,
           "bytes": 1054,
-          "ms": 11.7
+          "ms": 17.87
         },
         {
           "action": "pagedown",
           "row": 14,
           "bytes": 1053,
-          "ms": 15.04
+          "ms": 15.08
         },
         {
           "action": "pagedown",
           "row": 26,
           "bytes": 1054,
-          "ms": 10.18
+          "ms": 14.83
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1066,
-          "ms": 10.7
+          "ms": 9.1
         },
         {
           "action": "up",
           "row": 149999,
           "bytes": 1066,
-          "ms": 40.08
+          "ms": 9.42
         },
         {
           "action": "enter",
           "row": 149999,
           "bytes": 1082,
-          "ms": 11.43
+          "ms": 15.07
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 10.67
+          "ms": 8.26
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 529,
-          "ms": 12.55
+          "ms": 10.78
         },
         {
           "action": "pagedown",
           "row": 13,
           "bytes": 547,
-          "ms": 12.79
+          "ms": 9.93
         },
         {
           "action": "pageup",
           "row": 1,
           "bytes": 529,
-          "ms": 13.83
+          "ms": 10.08
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 1070,
-          "ms": 13.56
+          "ms": 10.82
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1082,
-          "ms": 10.0
+          "ms": 7.98
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 9.98
+          "ms": 7.41
         }
       ],
       "pinned": 149999,
@@ -267,7 +539,188 @@
       "field": "Summit, 149999",
       "ungranted": "denied",
       "revoked": "denied",
-      "modified": "changed"
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "qt",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 18.38
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 19.07
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 11.82
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 11.74
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 12.95
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 12.0
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 11.98
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 18.12
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 11.09
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 18.06
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 16.81
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 12.26
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 13.72
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "gtk",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 19.28
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 19.52
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 11.1
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 17.16
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 13.27
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 19.03
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 30.66
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 19.81
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 26.98
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 35.74
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 25.82
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 8.48
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 20.74
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
     },
     {
       "client": "gpui",
@@ -276,79 +729,79 @@
           "action": "down",
           "row": 2,
           "bytes": 1054,
-          "ms": 17.03
+          "ms": 18.62
         },
         {
           "action": "pagedown",
           "row": 14,
           "bytes": 1053,
-          "ms": 14.51
+          "ms": 17.4
         },
         {
           "action": "pagedown",
           "row": 26,
           "bytes": 1054,
-          "ms": 16.96
+          "ms": 11.18
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1066,
-          "ms": 10.81
+          "ms": 16.79
         },
         {
           "action": "up",
           "row": 149999,
           "bytes": 1066,
-          "ms": 10.61
+          "ms": 12.15
         },
         {
           "action": "enter",
           "row": 149999,
           "bytes": 1082,
-          "ms": 18.76
+          "ms": 18.26
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 14.67
+          "ms": 24.65
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 529,
-          "ms": 14.42
+          "ms": 17.82
         },
         {
           "action": "pagedown",
           "row": 13,
           "bytes": 547,
-          "ms": 19.05
+          "ms": 12.59
         },
         {
           "action": "pageup",
           "row": 1,
           "bytes": 529,
-          "ms": 12.5
+          "ms": 17.54
         },
         {
           "action": "v",
           "row": 1,
           "bytes": 1070,
-          "ms": 13.26
+          "ms": 10.79
         },
         {
           "action": "end",
           "row": 150000,
           "bytes": 1082,
-          "ms": 15.09
+          "ms": 17.5
         },
         {
           "action": "home",
           "row": 1,
           "bytes": 1070,
-          "ms": 18.79
+          "ms": 11.56
         }
       ],
       "pinned": 149999,
@@ -356,7 +809,98 @@
       "field": "Summit, 149999",
       "ungranted": "denied",
       "revoked": "denied",
-      "modified": "changed"
+      "modified": "changed",
+      "replacement": "matched"
+    },
+    {
+      "client": "electron",
+      "trace": [
+        {
+          "action": "down",
+          "row": 2,
+          "bytes": 1054,
+          "ms": 14.12
+        },
+        {
+          "action": "pagedown",
+          "row": 14,
+          "bytes": 1053,
+          "ms": 11.18
+        },
+        {
+          "action": "pagedown",
+          "row": 26,
+          "bytes": 1054,
+          "ms": 10.23
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1066,
+          "ms": 16.28
+        },
+        {
+          "action": "up",
+          "row": 149999,
+          "bytes": 1066,
+          "ms": 13.27
+        },
+        {
+          "action": "enter",
+          "row": 149999,
+          "bytes": 1082,
+          "ms": 18.66
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 9.82
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 529,
+          "ms": 17.37
+        },
+        {
+          "action": "pagedown",
+          "row": 13,
+          "bytes": 547,
+          "ms": 13.45
+        },
+        {
+          "action": "pageup",
+          "row": 1,
+          "bytes": 529,
+          "ms": 11.9
+        },
+        {
+          "action": "v",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 10.91
+        },
+        {
+          "action": "end",
+          "row": 150000,
+          "bytes": 1082,
+          "ms": 16.22
+        },
+        {
+          "action": "home",
+          "row": 1,
+          "bytes": 1070,
+          "ms": 16.11
+        }
+      ],
+      "pinned": 149999,
+      "current": 1,
+      "field": "Summit, 149999",
+      "ungranted": "denied",
+      "revoked": "denied",
+      "modified": "changed",
+      "replacement": "matched"
     }
   ]
 }

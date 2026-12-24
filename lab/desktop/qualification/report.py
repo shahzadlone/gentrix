@@ -112,9 +112,9 @@ def qualification(document, table, figure, bullets, caution, versions, build):
         )
 
     body = """<div class="gate-grid">
-    <a href="#display"><strong>Qt Quick ↗</strong><p>Advance for the terminal. Native scaling and Pinyin worked. Fix terminal review and profile the rendering cost.</p></a>
-    <a href="#access"><strong>Electron ↗</strong><p>Keep for live layout. A listener change resolved a wrong-pane commit in one trial. Keep that regression test.</p></a>
-    <a href="#browser"><strong>Rune + CEF ↗</strong><p>Keep as the Rust alternative. The current bridge still needs scale, input, accessibility and safe downloads.</p></a></div>"""
+    <a href="#display"><strong>Qt Quick ↗</strong><p>Native scaling and Pinyin worked here. Check terminal review and profile the rendering cost.</p></a>
+    <a href="#access"><strong>Electron ↗</strong><p>A listener change resolved a wrong-pane commit in one trial. Keep that regression test.</p></a>
+    <a href="#browser"><strong>Rune + CEF ↗</strong><p>The tested bridge still needs scale, input, accessibility and safe downloads.</p></a></div>"""
     body += table(
         ["Question", "What changed the decision", "What remains open"],
         [
@@ -148,7 +148,7 @@ def qualification(document, table, figure, bullets, caution, versions, build):
     body += f"""<details><summary>Build the integrated clients · common setup</summary><p>{h(versions)}. Also use libghostty-vt 1.1.0 (GHOSTTY_PREFIX), Vim, Codex CLI 0.174.0, Pillow, python-xlib, Python D-Bus, AT-SPI, XTEST, xauth, xdpyinfo, glxinfo and a disposable Linux account. Set CEF_ROOT to the verified Linux minimal SDK. Never run the probes against a personal display or profile. The shells are real. No model turn is needed.</p><pre>{h(build)}</pre></details>"""
     section(
         "decision",
-        "Advance Qt. Keep the choice open.",
+        "What did the field trials reveal?",
         "Separate the Rust session owner from the desktop. This worked across toolkit changes in earlier trials and now across a package upgrade and rollback. None of the three clients is ready to ship.",
         body,
     )

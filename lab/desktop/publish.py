@@ -465,14 +465,14 @@ def decision(brief):
             ],
             [
                 "GTK + WebKitGTK",
-                "Linux text and accessibility reference.",
+                "Linux input, accessibility and native integration.",
                 "Check restored profile identity before signing out. Re-test drag behavior without Cairo and the Python launch wrapper.",
             ],
         ],
     )
     body += "<h3>One scenario to decide the next step</h3>" + bullets(
         [
-            "Use the same Rust-owned PTY and libghostty-vt state in Qt Quick and Electron. Run Vim, follow live output and reconnect mid-character without changing the writer. Check actual memory, input-to-present latency and idle cost in packaged builds.",
+            "Use the same Rust-owned PTY and libghostty-vt state in every candidate. Run Vim, follow live output and reconnect mid-character without changing the writer. Check actual memory, input-to-present latency and idle cost in packaged builds.",
             "While composing text, move the divider between real monitors at unequal scales. Read the terminal and both browser panes with Orca. Test an IBus or Fcitx candidate window, keyboard-only traversal and revocation during a navigation.",
             "Park the tab, kill one renderer and replace the desktop. Require visible failure, no automatic resubmission, no renewed agent grant, no cross-profile content and an uninterrupted shell. Verify a signed upgrade and rollback.",
         ]
@@ -481,8 +481,8 @@ def decision(brief):
         body += """<h3>Distribution matters</h3><p>Rune and Electron use permissive framework terms, but neither removes Chromium, codec or bundled asset obligations. CEF is BSD-3-Clause. Check Qt module-by-module for commercial or LGPL/GPL conditions, including replacements, notices and covered source. GTK and WebKitGTK also carry library and dependency obligations. No installer or license path was qualified here.</p><p class="caption">Project sources: github.com/shahzadlone/gentrix · lab/desktop · research/desktop.md · research/browser-hosts.md · research/desktop-trial.md. No external requests are required to read this report.</p>"""
     return chapter(
         "decision",
-        "Build one workspace, twice.",
-        "Keep Rust in charge of terminal state. Prototype Qt Quick and Electron against the same workload before committing to a desktop framework. The current results measure different parts of that system, not a finished application.",
+        "One workspace, common tests.",
+        "These early trials cover four clients. The ongoing evaluation includes Electron, GPUI, GTK 4, Qt Quick and Rune. Keep Rust in charge of session state and qualify each desktop independently.",
         body,
     )
 
@@ -509,7 +509,7 @@ def render(brief):
     title = "Decision brief" if brief else "Field report"
     label = "Desktop brief" if brief else "Desktop lab"
     intro = (
-        "Start with Qt Quick and Electron. Keep the terminal in Rust. Rune had the fastest first frame, but browser input and recovery changed the recommendation."
+        "Early desktop measurements, not a selection. Rune had the fastest first frame in this workload. Browser input and recovery reveal different trade-offs."
         if brief
         else "We opened two browsers beside a shell, dragged the divider and killed a renderer. Then we checked what a user could still see, type and recover."
     )

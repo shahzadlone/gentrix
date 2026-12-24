@@ -1,4 +1,4 @@
-"""Rex review, design proposals and measured semantic-pane experiment."""
+"""Rex design notes, Gentrix requirements and measured semantic-pane experiment."""
 
 import json
 from pathlib import Path
@@ -7,63 +7,39 @@ from statistics import median
 from .report import details, section, tabs
 
 HERE = Path(__file__).resolve().parent / "selection"
-VIDEO = "https://x.com/mitchellh/status/2135139540893577598/video/1"
 RELEASES = "https://www.superlogical.com/rex/changelog"
-SCENES = [
+CLIENTS = {
+    "electron": "Electron",
+    "gpui": "GPUI",
+    "gtk": "GTK 4",
+    "qt": "Qt Quick",
+    "rune": "Rune",
+}
+NOTES = [
     [
-        "00:00–01:39",
-        "Launch",
-        "Mac preview. He uses rex block new with com.superlogical.fs.browser and a working directory. The GUI did not yet have this launcher. He describes a runtime-registered plugin, not a special client build.",
+        "A block can be a tool",
+        "A file tree can occupy a split without allocating a terminal. Its provider can run separately.",
+        "Give every pane a place in the layout, not a mandatory process.",
     ],
     [
-        "01:40–03:05",
-        "Presentation",
-        "The list looks like a terminal. It is a grid with no shell or PTY behind it. The author describes future graphical alternatives and switching. That switch is not performed.",
+        "Open by type",
+        "The file browser can ask for an appropriate viewer instead of knowing every file format.",
+        "Keep handler choice scoped. Allow a safe raw view and disclose active content.",
     ],
     [
-        "03:06–03:54",
-        "Browse",
-        "Keyboard and mouse navigate folders. Enter on cities.csv opens a second viewer. The viewer has its own sibling list. He pages through big.csv, described as 150,000 rows. No instrumented latency.",
+        "Inspect in place",
+        "Tables, formatted JSON, oriented photos and archive listings call for different views.",
+        "Bound the bytes read, preserve a stable selection and never extract or execute on preview.",
     ],
     [
-        "03:55–04:56",
-        "Arrange",
-        "Minified JSON becomes a colored, indented preview. He moves the viewer between split positions independently of Files. Promotion to its own tab is described, not performed.",
+        "Cross a boundary",
+        "OS file offers and cross-machine copying are different from moving the live session.",
+        "Show whether a drop will reference, stage or export data. Never execute the resulting path.",
     ],
     [
-        "04:57–05:38",
-        "Resolve",
-        "The opener asks the server for a compatible file handler. Files need not know the viewer. Per-type associations can change without modifying the originating block.",
-    ],
-    [
-        "05:39–06:40",
-        "Inspect",
-        "Portrait orientation follows image metadata. An archive is browsed without a separate unpack step. Tab exposes escaped control sequences. Safety and archive limits are author claims, not audited guarantees.",
-    ],
-    [
-        "06:41–07:18",
-        "Transfer",
-        "A native drag crosses into Demo Remote / MBP. The shell gets ./dunes.jpg; the directory is initially empty on screen. Refresh shows the copy. The source is not migrated.",
-    ],
-    [
-        "07:19–07:48",
-        "Round trip",
-        "He drops into Finder, renames the image and drops it back. Source and target are separate capabilities.",
-    ],
-    [
-        "07:49–08:21",
-        "Refer",
-        "He selects cities.csv and asks Claude Code about the selected file. Claude loads the Rex skill and lists panes with rex block ls --json. The request names no path.",
-    ],
-    [
-        "08:22–09:11",
-        "Resolve again",
-        "rex block call -b block:… selected identifies the file. Its 651-byte metadata precedes a separate read and a summary of 16 cities. This is not OCR, an implicit screenshot or proof that every agent has access.",
-    ],
-    [
-        "09:12–09:52.85",
-        "Roadmap",
-        "The presenter returns to a shell. Full GUI blocks and browsers are future directions in this recording. The post also discusses native menus, multiple windows and streaming.",
+        "Ask about a selection",
+        "A caller can discover a block and query the selected item separately from reading its contents.",
+        "Bind the reference at Send. Check the revision and recipient before disclosing the field.",
     ],
 ]
 FLOWS = [
@@ -108,6 +84,16 @@ FLOWS = [
         "A restored reference confers no grant. Disclose live, reopened and changed separately. Never run a command just to rebuild a preview.",
     ],
     [
+        "Investigate → Keep or dismiss",
+        "Ask for a regression investigation. Review the proposed diff, benchmark in Bay, table and browser together in one temporary tab. Keep a result or the entire tab.",
+        "Reuse authorized read-only views. Separate permission to arrange from permission to start work. Dismiss only disposable views; protect every draft and live job.",
+    ],
+    [
+        "Compare → Follow",
+        "Pick two versions across machines. Swap the left and right sides without losing either identity. Follow a changing selection only when you choose to.",
+        "A Follow badge names the source and audience. Stop on revocation or lost identity. Never send a replacement row just because it occupies the same position.",
+    ],
+    [
         "CLI, TUI, desktop, phone",
         "Same resource, different presentation. A phone can inspect a single row and a screen reader can move by column without interpreting glyphs.",
         "If no presenter can preserve semantics, offer a read-only summary or open on another device. Never paint invisible clickable text.",
@@ -118,15 +104,15 @@ FLOWS = [
 def selections(document, table, figure, bullets, caution):
     data = json.loads((HERE / "results.json").read_text())
     chapters = {
-        "walk": "The recording",
+        "walk": "Rex design notes",
         "selection": "Try the handoff",
-        "native-trial": "Two native clients",
+        "native-trial": "Five clients",
         "flow": "Across Gentrix",
         "contract": "Runtime contract",
-        "choice": "Toolkit decision",
+        "choice": "Open questions",
     }
-    body = f'<p><a href="{VIDEO}">Original video and author post</a> · <a href="{RELEASES}">Versioned release notes</a>. Source review: full English timed captions and decoded frames at five-second intervals through the end, with additional close-ups of commands and host names. The video itself is not bundled.</p>'
-    body += table(["Time", "Interaction", "Observed or explained"], SCENES)
+    body = table(["Rex notes", "Useful distinction", "Gentrix requirement"], NOTES)
+    body += f'<p><a href="{RELEASES}">Rex release notes</a> · Platform and server capabilities vary independently. These design notes are not a benchmark of Rex.</p>'
     body += "<h3>Which parts shipped?</h3><p>The Mac 1.0.2 notes describe plugin display and relayed drops, but bundle server 1.0.1. Server 1.1.0-preview.1–4 separately describe external plugins, Lua blocks, type handlers, persistence, callable viewer actions and per-client shortcuts. A grid without a shell does not imply that the provider runs in-process or that an SDK is stable.</p>"
     parts = [
         section(
@@ -151,13 +137,16 @@ def selections(document, table, figure, bullets, caution):
             2,
             "selection",
             "Keep working after you ask",
-            "The request should not change because you moved to the next file while an agent was thinking. This interactive model runs in the report. The next section shows actual native executions.",
+            "The request should not change because you moved to the next file while an agent was thinking. This local exercise is illustrative. The next section shows measured desktop runs.",
             body,
         )
     )
     rows = []
     for backend in ("gpu", "xvfb"):
-        assert {v["client"] for v in data[backend]} == {"gpui", "qt"}
+        assert (
+            len(data[backend]) == len(CLIENTS)
+            and {v["client"] for v in data[backend]} == CLIENTS.keys()
+        )
         for run in data[backend]:
             trace = run["trace"]
             assert (
@@ -165,6 +154,7 @@ def selections(document, table, figure, bullets, caution):
                 and run["pinned"] == 149999
                 and run["current"] == 1
                 and run["field"] == "Summit, 149999"
+                and run["replacement"] == "matched"
             )
             assert (
                 run["ungranted"] == run["revoked"] == "denied"
@@ -172,11 +162,11 @@ def selections(document, table, figure, bullets, caution):
             )
             rows.append(
                 [
-                    run["client"].upper(),
+                    CLIENTS[run["client"]],
                     backend,
                     round(median(t["ms"] for t in trace), 1),
                     max(t["bytes"] for t in trace),
-                    run["current"],
+                    run["replacement"],
                     run["field"],
                     run["modified"],
                 ]
@@ -185,10 +175,10 @@ def selections(document, table, figure, bullets, caution):
         "native",
         [
             (
-                f"{client.upper()} · {view}",
+                f"{name} · {view}",
                 figure(
                     f"next/selection/{client}-{view}.webp",
-                    f"{client.upper()} · "
+                    f"{name} · "
                     + (
                         "Row 149,999 pinned before navigation."
                         if view == "table"
@@ -196,7 +186,7 @@ def selections(document, table, figure, bullets, caution):
                     ),
                 ),
             )
-            for client in ("gpui", "qt")
+            for client, name in CLIENTS.items()
             for view in ("table", "raw")
         ],
     )
@@ -206,23 +196,32 @@ def selections(document, table, figure, bullets, caution):
             "Path",
             "Median ms",
             "Max view bytes",
-            "Now",
+            "New window",
             "Allowed read",
             "After edit",
         ],
         rows,
     )
-    body += "<p>One generated CSV per client. The shared Python provider indexes row offsets and serves 12 visible rows to Rust GPUI or C++/QML Qt Quick. On each private X server, 13 XTEST inputs including page jumps, End, Return, Home and view changes had to reach the provider and change the actual framebuffer. A denied read, an allowed read of exactly one station, an unrelated row, revocation and an appended record were checked separately. Neither frontend starts a terminal or web engine.</p>"
-    body += caution(
-        "One run per frontend and path, Qt first. Timings include the test driver and pixel polling, not scan-out or sustained scrolling. A color and region change are not proof of every glyph. Local one-record-per-line fixture, offsets in RAM; file modification time only models a revision. No real model, network, general CSV parser contract, sandbox, plugin discovery, user identity or atomic version isolation."
+    body += "<h3>What had to survive?</h3>" + bullets(
+        [
+            "Pin station 149,999. Jump home to row 1 and switch to raw CSV. Only the shared Python provider opens the fixture. It indexes row offsets and supplies 12 visible rows per update.",
+            "Close the first presenter cleanly. The provider checks a denied read, grants the exact pinned field, refuses an unrelated row and clears the grant. Replace the presenter process. Compare the header, row and pinned-footer crop pixel for pixel within that client.",
+            "Continue navigating in the new window. Verify revoked access still fails. Grant again, append a record and require a changed-source result instead of silently reading newer bytes.",
+        ]
     )
-    body += details("Reproduce both native surfaces", (HERE / "run.sh").read_text())
+    body += "<p>GPU: private XWayland on headless Weston GL. Xvfb: software requested. Client order reverses between paths. Each run uses 13 XTEST inputs and two client processes. Electron renders local HTML in sandboxed Chromium; GPUI, GTK 4, Qt Quick and Rune use their own widgets or drawing primitives. No shell, CEF, WebKit or WebEngine is required for these views.</p>"
+    body += caution(
+        "One run per path and client. Median milliseconds include input, the provider and polling for changed pixels, not display scan-out or startup. Matching a crop after replacement does not prove every glyph, accessibility or crash recovery. The provider stayed alive. Permission and revision checks belong to that provider, not the toolkits. Single-line CSV records, offsets in RAM and modification time as a revision proxy. No real agent, remote host, production isolation or atomic version guarantee."
+    )
+    body += "<h3>What the first runs caught</h3><p>With default Qt Quick text rendering, the restored labels were legible but 4,379 pixels differed in one accelerated crop. The comparison now uses Qt’s native text rendering. Rune’s first frame could show a temporary font. Once settled, a three-pixel keyboard focus stripe was missing (2,610 pixels). The keyboard-only viewer now requests a visible focus ring on attach. The driver still requires an exact match within six seconds, not necessarily on the first frame.</p>"
+    body += "<p>On this private display Electron logged a GLib context assertion at shutdown and GTK could not reach an accessibility bus. Clean exit codes do not resolve those diagnostics. This trial measures neither assistive technology nor a production install.</p>"
+    body += details("Reproduce all five clients", (HERE / "run.sh").read_text())
     parts.append(
         section(
             3,
             "native-trial",
-            "One provider. Two real windows.",
-            "The test holds the selection constant as the person jumps back to row 1 and changes from a table to raw text. Both clients receive a bounded viewport, not the full dataset.",
+            "Five clients. One selection.",
+            "Compare the actual windows below. Table shows the pin; raw shows the new cursor. The provider must restore both in a fresh process without restoring permission.",
             body,
         )
     )
@@ -311,12 +310,12 @@ def selections(document, table, figure, bullets, caution):
             ],
         ],
     )
-    body += "<p>Advance Qt Quick with the Rust runtime. Retain GPUI as the native Rust challenger. Both can present the same resource without CEF. Neither has passed this complete matrix. Electron remains useful as a browser comparison; Rune tests the cost of sharing the CEF path. Do not use a webview or terminal escape stream as the extension protocol.</p>"
+    body += "<p>Electron, GPUI, GTK 4, Qt Quick and Rune remain active candidates. Run the same inspection, mixed-workspace and remote-resource tasks on each. Record missing paths as gaps, never as another client’s measurements. A fast local table cannot settle the desktop decision.</p>"
     parts.append(
         section(
             6,
             "choice",
-            "Change the test, not the winner",
+            "What still needs testing?",
             "A browser benchmark alone cannot select this desktop. The contract must outlast the frontend. Require native data views, accessibility and cross-app handoffs alongside the integrated browser.",
             body,
         )
@@ -324,21 +323,23 @@ def selections(document, table, figure, bullets, caution):
     return document(
         "Semantic panes",
         "Beyond the terminal",
-        "What should “this” mean after you switch panes? Follow Mitchell Hashimoto’s Rex demonstration, try a selection race and inspect the same real data in Qt and GPUI.",
+        "What should “this” mean after you switch panes? Explore the Rex design notes, try a selection race and compare five desktop clients against one provider.",
         parts,
         chapters,
         {
-            "video": VIDEO,
+            "notes": NOTES,
             "releases": RELEASES,
-            "timeline": SCENES,
             "proposals": FLOWS,
             "trials": data,
         },
         [
-            ("9:53", "Source video"),
+            (str(len(CLIENTS)), "Desktop clients"),
             ("150,000", "Rows per file"),
             ("12", "Visible rows"),
-            ("52", "Native key actions"),
+            (
+                str(sum(len(run["trace"]) for runs in data.values() for run in runs)),
+                "Key actions",
+            ),
         ],
         figure(
             "next/selection/gpui-table.webp",
@@ -350,6 +351,8 @@ def selections(document, table, figure, bullets, caution):
 
 
 CSS = """
+#native-trial .toggle{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:4px}
+@media(min-width:960px){#native-trial .toggle{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:auto auto;grid-auto-flow:column}}
 .pinlab {border:1px solid var(--rule);border-radius:18px;padding:clamp(14px,3vw,30px);background:linear-gradient(135deg,#123023,#101613 68%)}
 .pickgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:20px;margin:24px 0}
 .pickgrid>div{background:var(--paper);padding:16px;border:1px solid var(--rule);border-radius:12px}

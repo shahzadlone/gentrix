@@ -226,8 +226,8 @@ def prototypes(document, table, figure, bullets, caution, replay, commands):
         ),
         chapter(
             "next-build",
-            "Use Electron as the working reference.",
-            "Keep the multiplexer in Rust. Use Electron to establish the expected browser interaction, then decide whether a revised Qt resize path earns the native slot. Keep Rune in contention only with an accessible browser bridge.",
+            "What still needs to work?",
+            "Keep the multiplexer in Rust. Compare layout, browser access and recovery on the same workload. This historical experiment covers three of five active clients; GPUI and GTK 4 are not measured here.",
             bullets(
                 [
                     "Electron · consistent drag samples and reachable browser fields. Investigate its slower GPU terminal repaint, Chromium updates and renderer isolation before adopting it.",

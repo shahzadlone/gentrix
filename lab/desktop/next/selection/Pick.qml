@@ -11,6 +11,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             color: parent.ink; text: parent.label; textFormat: Text.PlainText
             font.family: "DejaVu Sans Mono"; font.pixelSize: 16
+            renderType: Text.NativeRendering
         }
     }
     Column {
