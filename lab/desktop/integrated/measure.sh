@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote|--resilience|--endurance|--relocation|--inputlab] [driver options]}
+out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote|--resilience|--endurance|--relocation|--inputlab|--wide] [driver options]}
 shift
 mkdir "$out"
 out=$(realpath "$out")
@@ -23,6 +23,7 @@ case "${1:-}" in
     --bridge) driver=bridge; shift ;;
     --load) driver=../qualification/load/study; shift ;;
     --selection) driver=../next/selection/study; shift ;;
+    --wide) driver=../wide/study; screen=209; shift ;;
     --inspect) driver=../next/inspect/study; screen=193; shift ;;
     --mixed) driver=../next/mixed/study; geometry=2304x900; shift ;;
     --remote) driver=../next/remote/study; screen=195; shift ;;
@@ -32,6 +33,10 @@ case "${1:-}" in
     --inputlab) driver=../next/inputlab/study; screen=207; shift ;;
 esac
 if [[ $GENTRIX_BACKEND == gpu ]]; then screen=$((screen+1)); fi
+if [[ -n ${GENTRIX_LAB_DISPLAY:-} ]]; then
+    [[ $GENTRIX_LAB_DISPLAY =~ ^[2-9][0-9][0-9]$ ]] || exit 1
+    screen=$GENTRIX_LAB_DISPLAY
+fi
 if [[ -e /tmp/.X11-unix/X$screen || -e /tmp/.X$screen-lock ]]; then echo "Display :$screen in use" >&2; exit 1; fi
 export DISPLAY=:$screen GENTRIX_PRIVATE_DISPLAY=:$screen
 touch "$XAUTHORITY"

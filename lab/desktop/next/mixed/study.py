@@ -246,9 +246,11 @@ def stress(desk, source, screen, side, out):
 
 
 def exercise(screen, bus, client, desk, source, out):
-    result = {"client": client, "backend": os.environ["GENTRIX_BACKEND"]}
+    # A fixed host isolates the cost and behavior of a cooperating Focus view.
+    host = os.environ.get("GENTRIX_MIXED_HOST", client)
+    result = {"client": client, "host": host, "backend": os.environ["GENTRIX_BACKEND"]}
     owners = [(f["shell"], f["foreground"]) for f in desk.frames]
-    result["attach_ms"], docs = attach(desk, screen, client)
+    result["attach_ms"], docs = attach(desk, screen, host)
     main = top(screen)
     screen.click(168, 222)
     desk.expect("event inbox 1")
@@ -336,7 +338,7 @@ def exercise(screen, bus, client, desk, source, out):
     wait_for(lambda: screen.seam() is None, "desktop still mapped")
     desk.write(0, " away")
     wait_for(lambda: "parked here away" in desk.output[0], "detached edit")
-    result["reopen_ms"], fresh = attach(desk, screen, client)
+    result["reopen_ms"], fresh = attach(desk, screen, host)
     assert all(fresh[k]["id"] != docs[k]["id"] for k in docs)
     result["profiles"] = sum(fresh[k]["previous"] == k for k in docs)
     result["forms"] = sum(fresh[k]["draft"] == notes[k] for k in docs)

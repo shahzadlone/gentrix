@@ -1,4 +1,4 @@
-"""Shared XTEST driver for the five bounded-viewport clients. Private displays only."""
+"""Shared XTEST driver for bounded-viewport clients. Private displays only."""
 
 import os
 import selectors
@@ -6,8 +6,9 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from time import sleep
 
-from Xlib import XK, X
+from Xlib import XK, X, Xutil, protocol
 from Xlib.error import BadDrawable, BadWindow
 from Xlib.ext import xtest
 
@@ -15,7 +16,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from trial import MINT, until
 
-CLIENTS = ("electron", "gpui", "gtk", "qt", "rune")
+# The original five remain the default for historical reproduction.
+CLIENTS = tuple(os.environ.get("GENTRIX_PRESENTERS", "electron gpui gtk qt rune").split())
 
 
 def command(app):
@@ -34,6 +36,10 @@ def command(app):
     return argv
 
 
+class CommandTimeout(TimeoutError):
+    """No keyboard command arrived from the selected client."""
+
+
 class Viewer:
     def __init__(self, screen, proc, poll, x):
         self.screen = screen
@@ -45,8 +51,37 @@ class Viewer:
 
     def focus(self):
         self.window.configure(x=self.x, y=0, border_width=0, stack_mode=X.Above)
-        self.window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
-        self.screen.conn.sync()
+        conn = self.screen.conn
+        hints = self.window.get_wm_hints()
+        # Globally active clients (e.g. AWT) choose their own focus proxy.
+        if hints and hints.flags & Xutil.InputHint and not hints.input:
+            take = conn.intern_atom("WM_TAKE_FOCUS")
+            # AWT publishes the hint and the matching protocol separately.
+            until(lambda: take in (self.window.get_wm_protocols() or ()), "WM_TAKE_FOCUS")
+            self.window.send_event(
+                protocol.event.ClientMessage(
+                    window=self.window,
+                    client_type=conn.intern_atom("WM_PROTOCOLS"),
+                    data=(32, [take, X.CurrentTime, 0, 0, 0]),
+                )
+            )
+        else:
+            self.window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        conn.sync()
+        # A server round-trip alone doesn't mean a focus proxy has taken input.
+        # Never send a key while the preceding document is still the recipient.
+        until(self.owns_focus, "presenter focus")
+
+    def owns_focus(self):
+        focused = self.screen.conn.get_input_focus().focus
+        try:
+            while focused not in (X.NONE, X.PointerRoot, self.screen.root):
+                if focused == self.window:
+                    return True
+                focused = focused.query_tree().parent
+        except BadWindow:
+            return False
+        return False
 
     def setup(self):
         if self.proc.poll() is not None:
@@ -82,10 +117,14 @@ class Viewer:
     def key(self, key):
         conn = self.screen.conn
         code = conn.keysym_to_keycode(XK.string_to_keysym(key))
-        for kind in (X.KeyPress, X.KeyRelease):
-            xtest.fake_input(conn, kind, code)
+        xtest.fake_input(conn, X.KeyPress, code)
+        if hold := os.getenv("GENTRIX_KEY_HOLD_MS"):
+            conn.flush()
+            sleep(int(hold) / 1000)
+        xtest.fake_input(conn, X.KeyRelease, code)
         conn.sync()
-        assert self.poll.select(3), (key, "no command")
+        if not self.poll.select(3):
+            raise CommandTimeout(key)
         action = self.proc.stdout.readline().strip()
         assert action == (
             "enter" if key == "Return" else key.lower().replace("_", "")

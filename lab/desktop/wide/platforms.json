@@ -1,0 +1,311 @@
+[
+  {
+    "id": "egui",
+    "name": "egui",
+    "license": "MIT or Apache-2.0",
+    "platforms": "Windows, macOS, Linux; eframe also targets Android and web.",
+    "embedding": "Immediate-mode Rust UI. egui 0.38 adds EmbeddedView; the separate egui_webview project uses CEF on Linux and offers system views on macOS and Windows.",
+    "access": "IME preedit and commit events; optional AccessKit. The X11 picker omits that feature.",
+    "risk": "Custom painting suits live terminal cells. The webview crate is a work in progress: verify focus and clipping under a floating palette.",
+    "urls": [
+      "https://raw.githubusercontent.com/emilk/egui/0.38.1/README.md",
+      "https://github.com/emilk/egui/releases/tag/0.38.0",
+      "https://raw.githubusercontent.com/rerun-io/egui_crates/main/crates/egui_webview/README.md",
+      "https://docs.rs/egui/latest/egui/enum.ImeEvent.html",
+      "https://raw.githubusercontent.com/emilk/egui/0.38.1/crates/eframe/Cargo.toml"
+    ]
+  },
+  {
+    "id": "iced",
+    "name": "iced",
+    "license": "MIT",
+    "platforms": "Windows, macOS, Linux (X11 and Wayland); web target.",
+    "embedding": "Elm-style Rust UI with GPU and software renderers. A separate browser host is needed; Wry’s raw child-window path supports X11, not Wayland.",
+    "access": "0.14 supports IME preedit. Upstream still tracks screen-reader integration in issue 552.",
+    "risk": "Messages suit agent status updates. Validate keyboard traversal and an accessible review list before relying on custom-drawn panes.",
+    "urls": [
+      "https://github.com/iced-rs/iced",
+      "https://raw.githubusercontent.com/iced-rs/iced/0.14.0/Cargo.toml",
+      "https://github.com/iced-rs/iced/releases/tag/0.14.0",
+      "https://github.com/iced-rs/iced/issues/552",
+      "https://docs.rs/wry/latest/wry/"
+    ]
+  },
+  {
+    "id": "slint",
+    "name": "Slint",
+    "license": "GPL-3.0-only, commercial, or royalty-free for qualifying apps with attribution and restrictions.",
+    "platforms": "Windows, macOS, Linux; also mobile, web and embedded targets.",
+    "embedding": "Declarative UI with native renderers. Slint’s Servo webview example explicitly labels the engine experimental.",
+    "access": "IME composition updates and commits; accessible roles, labels and actions for custom components.",
+    "risk": "The split-pane shell and browser are separate decisions. Test authenticated pages and review the royalty-free restrictions before exposing toolkit APIs to plugins.",
+    "urls": [
+      "https://raw.githubusercontent.com/slint-ui/slint/master/README.md",
+      "https://raw.githubusercontent.com/slint-ui/slint/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md",
+      "https://docs.slint.dev/latest/docs/slint/guide/platforms/desktop/",
+      "https://raw.githubusercontent.com/slint-ui/slint/master/examples/servo/README.md",
+      "https://raw.githubusercontent.com/slint-ui/slint/master/docs/development/input-event-system.md",
+      "https://docs.slint.dev/latest/docs/slint/reference/common"
+    ]
+  },
+  {
+    "id": "gpui",
+    "name": "GPUI",
+    "license": "Apache-2.0 (framework); bundled fonts have separate terms.",
+    "platforms": "Windows, macOS, Linux (X11 and Wayland); also WebAssembly.",
+    "embedding": "Native GPU-rendered Rust views. Gentrix’s Studio prototype streams frames from a separate Chromium Embedded Framework (CEF) process.",
+    "access": "InputHandler covers marked text, selection and IME position. AccessKit needs stable IDs, roles and actions.",
+    "risk": "Virtual lists suit long reviews. Browser pixels alone do not convey page semantics; keep focus, accessible actions and geometry synchronized during splits.",
+    "urls": [
+      "https://docs.rs/gpui/0.3.0/gpui/",
+      "https://github.com/zed-industries/gpui",
+      "https://docs.rs/gpui/0.3.0/gpui/trait.InputHandler.html",
+      "https://gpui.rs/docs/app/accessibility/",
+      "https://github.com/chromiumembedded/cef"
+    ]
+  },
+  {
+    "id": "dioxus",
+    "name": "Dioxus Native",
+    "license": "MIT or Apache-2.0 (dioxus-native and native DOM).",
+    "platforms": "Windows, macOS and Linux via Blitz; experimental native renderer.",
+    "embedding": "Rust components drive Blitz HTML/CSS layout and native painting. Dioxus Desktop uses a system webview instead; the native renderer is not a full browser.",
+    "access": "Blitz defines IME events. AccessKit is optional; the lab picker does not enable the native DOM accessibility feature.",
+    "risk": "Reusable review components do not remove the need for a separate browser to run JavaScript-heavy tools or sign-in flows.",
+    "urls": [
+      "https://raw.githubusercontent.com/DioxusLabs/dioxus/v0.7.10/packages/native/Cargo.toml",
+      "https://docs.rs/dioxus-native-dom/latest/dioxus_native_dom/",
+      "https://github.com/DioxusLabs/dioxus",
+      "https://github.com/DioxusLabs/blitz",
+      "https://docs.rs/blitz-traits/latest/blitz_traits/events/enum.DomEventData.html",
+      "https://docs.rs/dioxus-desktop/latest/dioxus_desktop/"
+    ]
+  },
+  {
+    "id": "freya",
+    "name": "Freya",
+    "license": "MIT",
+    "platforms": "Windows, macOS and Linux; Skia backends vary by OS.",
+    "embedding": "Declarative Rust UI drawn by Skia. Plan a separate browser surface, such as an offscreen CEF guest, for live pages.",
+    "access": "Freya’s editor tracks IME preedit ranges. Its winit backend enables AccessKit by default.",
+    "risk": "Custom elements suit terminal grids. Verify selection and IME coordinates across scaled Skia and browser surfaces, and plan to package both runtimes.",
+    "urls": [
+      "https://github.com/freya-rs/freya",
+      "https://docs.rs/freya/latest/freya/_docs/platforms/index.html",
+      "https://docs.rs/freya/latest/freya/",
+      "https://docs.rs/freya-edit/latest/freya_edit/struct.PreeditState.html",
+      "https://github.com/chromiumembedded/cef"
+    ]
+  },
+  {
+    "id": "floem",
+    "name": "Floem",
+    "license": "MIT",
+    "platforms": "Windows, macOS and Linux.",
+    "embedding": "Reactive Rust views with an editor module. Live browser panes need an additional host; a Wry child on Linux has X11 restrictions.",
+    "access": "0.2 exposes IME preedit and commit events. The optional AccessKit adapter on main is not a 0.2 feature.",
+    "risk": "Editor primitives fit diff review. Decide whether to adopt an unreleased adapter or supply accessible controls before building a terminal surface.",
+    "urls": [
+      "https://github.com/lapce/floem",
+      "https://docs.rs/floem/latest/floem/views/editor/index.html",
+      "https://docs.rs/floem/latest/floem/event/enum.Event.html",
+      "https://docs.rs/crate/floem/0.2.0/features",
+      "https://raw.githubusercontent.com/lapce/floem/main/Cargo.toml",
+      "https://docs.rs/wry/latest/wry/"
+    ]
+  },
+  {
+    "id": "vizia",
+    "name": "Vizia",
+    "license": "MIT",
+    "platforms": "Windows, macOS, Linux (X11 and Wayland).",
+    "embedding": "Declarative Rust widgets rendered by Skia. A live browser needs a separate engine and an input bridge.",
+    "access": "AccessKit integration; window events include IME preedit, commit and candidate-area updates.",
+    "risk": "Styled controls suit an agent inbox. Test moving keyboard focus from the list to a terminal and back through an embedded page without losing composition.",
+    "urls": [
+      "https://github.com/vizia/vizia",
+      "https://raw.githubusercontent.com/vizia/vizia/main/Cargo.toml",
+      "https://docs.rs/crate/vizia_core/0.5.0/source/src/window/window_event.rs",
+      "https://raw.githubusercontent.com/vizia/vizia/main/crates/vizia_core/src/views/textbox.rs"
+    ]
+  },
+  {
+    "id": "rune",
+    "name": "Rune (Anomaly)",
+    "license": "MIT; bundled assets have separate notices.",
+    "platforms": "Windows, macOS, Linux; also iOS, Android and web. Gentrix pins revision b6c9b4de with X11 enabled.",
+    "embedding": "Native Rust renderer with a terminal grid. The lab’s Studio app uses a separate CEF process; Rune supplies host primitives, not a browser engine.",
+    "access": "Upstream documents macOS, Windows and Wayland IME bridges. The reduced lab build does not request text-edit or OS accessibility adapters.",
+    "risk": "Pre-release. Recheck composition, assistive navigation and browser recovery with shipping features enabled; the grid alone is not a terminal session.",
+    "urls": [
+      "https://raw.githubusercontent.com/anomalyco/rune/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/README.md",
+      "https://raw.githubusercontent.com/anomalyco/rune/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/crates/rune/README.md",
+      "https://raw.githubusercontent.com/anomalyco/rune/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/crates/rune/Cargo.toml",
+      "https://raw.githubusercontent.com/anomalyco/rune/b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4/ELECTRON.md",
+      "https://github.com/anomalyco/rune/issues/9308"
+    ]
+  },
+  {
+    "id": "electron",
+    "name": "Electron",
+    "license": "MIT (Electron); Chromium, Node.js and other dependencies retain their terms.",
+    "platforms": "Windows, macOS and Linux.",
+    "embedding": "A native window hosts Chromium-rendered UI. WebContentsView can place separate web contents in each browser pane.",
+    "access": "DOM composition events and Chromium’s accessibility tree. A canvas terminal still needs a text and selection interface.",
+    "risk": "One browser engine for workspace and guests. Keep remote pages sandboxed, isolate contexts, restrict preload IPC and ship Chromium security updates.",
+    "urls": [
+      "https://raw.githubusercontent.com/electron/electron/main/README.md",
+      "https://www.electronjs.org/docs/latest/api/web-contents-view",
+      "https://www.electronjs.org/docs/latest/tutorial/accessibility",
+      "https://w3c.github.io/uievents/#events-compositionevents",
+      "https://www.electronjs.org/docs/latest/tutorial/security"
+    ]
+  },
+  {
+    "id": "qt",
+    "name": "Qt Quick",
+    "license": "Commercial or open source (LGPLv3 or GPL options); WebEngine adds Chromium terms.",
+    "platforms": "Windows, macOS and Linux for the WebEngine route; Qt Quick also targets mobile and embedded systems.",
+    "embedding": "A native QML scene graph can include Chromium pages as WebEngineView items from Qt WebEngine.",
+    "access": "TextInput exposes IME composition state. Accessible properties and actions describe custom items to assistive tools.",
+    "risk": "Reviews and live pages can share a layout. Plan for WebEngine packaging and security updates; Qt documents incompatibility with the Mac App Store.",
+    "urls": [
+      "https://doc.qt.io/qt-6.11/qtquick-index.html",
+      "https://doc.qt.io/qt-6.11/supported-platforms.html",
+      "https://doc.qt.io/qt-6.11/qml-qtwebengine-webengineview.html",
+      "https://doc.qt.io/qt-6.11/qtwebengine-licensing.html",
+      "https://doc.qt.io/qt-6.11/qtwebengine-platform-notes.html",
+      "https://doc.qt.io/qt-6.11/qml-qtquick-textinput.html",
+      "https://doc.qt.io/qt-6.11/qml-qtquick-accessible.html"
+    ]
+  },
+  {
+    "id": "gtk",
+    "name": "GTK 4",
+    "license": "LGPL-2.1-or-later per GTK 4 API docs; WebKitGTK and VTE are separate packages.",
+    "platforms": "Linux (Wayland and X11), Windows and macOS for GTK itself.",
+    "embedding": "Native widget tree. On Linux, WebKitGTK 6.0 supplies a browser widget and VTE supplies a GTK 4 terminal widget.",
+    "access": "GtkIMContext handles composition. GtkAccessible describes controls; VTE also implements GtkAccessibleText.",
+    "risk": "A direct route to terminal and browser panes on Linux. Do not assume the same WebKitGTK and VTE packages are available on the other desktops.",
+    "urls": [
+      "https://docs.gtk.org/gtk4/",
+      "https://webkitgtk.org/reference/webkitgtk/stable/class.WebView.html",
+      "https://gnome.pages.gitlab.gnome.org/vte/gtk4/class.Terminal.html",
+      "https://docs.gtk.org/gtk4/class.IMContext.html",
+      "https://docs.gtk.org/gtk4/iface.Accessible.html"
+    ]
+  },
+  {
+    "id": "swing",
+    "name": "Java Swing",
+    "license": "OpenJDK Swing: GPL-2.0-only with Classpath exception. Check the selected JDK distribution.",
+    "platforms": "Windows, macOS and Linux with a desktop JDK.",
+    "embedding": "JVM widgets in java.desktop. JEditorPane supports HTML 3.2; use an additional browser binding such as JCEF for Chromium pages.",
+    "access": "AWT input methods and javax.accessibility supply text and assistive APIs. Custom terminal cells need a meaningful accessible model.",
+    "risk": "Tables suit keyboard review. Shipping a JVM and native Chromium libraries adds packaging work; test focus transfer between the table, terminal and browser.",
+    "urls": [
+      "https://raw.githubusercontent.com/openjdk/jdk/master/src/java.desktop/share/classes/javax/swing/JComponent.java",
+      "https://www.oracle.com/java/technologies/javase/products-doc-jdk25certconfig.html",
+      "https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/swing/JEditorPane.html",
+      "https://github.com/chromiumembedded/java-cef",
+      "https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/java/awt/im/package-summary.html",
+      "https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/accessibility/package-summary.html"
+    ]
+  },
+  {
+    "id": "imgui",
+    "name": "Dear ImGui",
+    "license": "MIT",
+    "platforms": "Windows, macOS and Linux via platform backends such as GLFW (X11 or Wayland).",
+    "embedding": "Immediate-mode C++ UI in a host renderer. The host must supply a browser engine, texture or child view, and forward input.",
+    "access": "IME support varies by backend; SDL3 documents it. Upstream explicitly excludes accessibility and full text shaping.",
+    "risk": "Useful for an internal pane inspector. A multilingual, screen-reader-accessible inbox would need a separate text and semantics layer.",
+    "urls": [
+      "https://raw.githubusercontent.com/ocornut/imgui/master/docs/README.md",
+      "https://www.glfw.org/",
+      "https://raw.githubusercontent.com/ocornut/imgui/master/backends/imgui_impl_sdl3.cpp"
+    ]
+  },
+  {
+    "id": "tk",
+    "name": "Tk",
+    "license": "Permissive Tcl/Tk license; retain copyright and license notices.",
+    "platforms": "Windows (Win32), macOS (Aqua) and Linux/Unix (X11).",
+    "embedding": "Tcl/Tk widgets, also available from Python. Canvas and text widgets are not a browser; add a separate host for live pages.",
+    "access": "Tk documents XIM and Windows IME caret placement. Tk 9.1 adds screen-reader support and initial bidirectional text support.",
+    "risk": "A tree view suits a keyboard picker. Check the Tk version bundled with Python and verify accessibility of custom canvas cells before using it for a terminal.",
+    "urls": [
+      "https://raw.githubusercontent.com/tcltk/tk/main/license.terms",
+      "https://www.tcl-lang.org/man/tcl9.1/TkCmd/tk.html",
+      "https://www.tcl-lang.org/man/tcl9.1/TkCmd/",
+      "https://www.tcl-lang.org/software/tcltk/9.1.html"
+    ]
+  },
+  {
+    "id": "flutter",
+    "name": "Flutter",
+    "license": "BSD-3-Clause (Flutter framework).",
+    "platforms": "Windows, macOS and Linux; also Android, iOS and web.",
+    "embedding": "Dart widgets rendered by Flutter. The official webview_flutter 4.14.1 plugin lists Android, iOS and macOS, not Windows or Linux.",
+    "access": "TextEditingValue tracks IME composition. Semantics supplies an accessibility tree for widgets and custom controls.",
+    "risk": "Desktop and phone clients could share review widgets. Windows and Linux need another browser integration; test overlays and focus across plugin boundaries.",
+    "urls": [
+      "https://raw.githubusercontent.com/flutter/flutter/master/LICENSE",
+      "https://docs.flutter.dev/reference/supported-platforms",
+      "https://pub.dev/packages/webview_flutter/versions/4.14.1",
+      "https://api.flutter.dev/flutter/services/TextEditingValue/composing.html",
+      "https://api.flutter.dev/flutter/widgets/Semantics-class.html"
+    ]
+  },
+  {
+    "id": "tauri",
+    "name": "Tauri 2",
+    "license": "MIT or Apache-2.0 (Tauri core).",
+    "platforms": "Windows, macOS, Linux, iOS and Android.",
+    "embedding": "Rust host with system webviews: WebView2 on Windows, WKWebView on macOS and WebKitGTK on Linux. Creating child webviews requires the unstable feature in v2.",
+    "access": "The engine handles DOM composition and accessible HTML/ARIA. Test terminal input and screen-reader navigation separately in each engine.",
+    "risk": "Web UI from the design lab is reusable, but engines differ. Deny remote panes the shell and file capabilities of the trusted workspace.",
+    "urls": [
+      "https://raw.githubusercontent.com/tauri-apps/tauri/dev/README.md",
+      "https://v2.tauri.app/reference/webview-versions/",
+      "https://v2.tauri.app/reference/javascript/api/namespacewebview/",
+      "https://v2.tauri.app/security/capabilities/",
+      "https://w3c.github.io/uievents/#events-compositionevents",
+      "https://www.w3.org/TR/wai-aria-1.2/"
+    ]
+  },
+  {
+    "id": "avalonia",
+    "name": "Avalonia",
+    "license": "MIT (framework and open-source WebView); professional tools have separate terms.",
+    "platforms": "Windows, macOS, Linux; also iOS, Android and WebAssembly.",
+    "embedding": "Native .NET/XAML UI. NativeWebView uses platform engines including WebView2, WKWebView and, on Linux, WPE WebKit or WebKitGTK.",
+    "access": "TextBox supports IME composition. Automation peers expose controls through UI Automation, NSAccessibility and AT-SPI.",
+    "risk": "Test palettes above live pages: Linux WPE renders offscreen, but native child views can cover overlays. Check which backend each distribution supplies.",
+    "urls": [
+      "https://github.com/AvaloniaUI/Avalonia",
+      "https://github.com/AvaloniaUI/Avalonia.Controls.WebView",
+      "https://docs.avaloniaui.net/controls/web/webview-environment",
+      "https://docs.avaloniaui.net/tools/faq",
+      "https://docs.avaloniaui.net/docs/input-interaction/text-input",
+      "https://docs.avaloniaui.net/docs/app-development/accessibility"
+    ]
+  },
+  {
+    "id": "makepad",
+    "name": "Makepad",
+    "license": "MIT or Apache-2.0 (widgets and browser host); CEF terms are separate.",
+    "platforms": "Windows, macOS, Linux; also web and Android.",
+    "embedding": "Native Rust UI. The repository’s unpublished browser-view crate starts a separate CEF host and exchanges shared GPU textures and input.",
+    "access": "Widgets offer semantic roles, labels and actions. Verify screen-reader exposure. Issue 1627 reports a macOS browser input failure involving the IME hook.",
+    "risk": "The host resembles Gentrix’s split-pane design. Validate keyboard entry, guest restart and texture sharing on each OS before depending on the example.",
+    "urls": [
+      "https://github.com/makepad/makepad",
+      "https://raw.githubusercontent.com/makepad/makepad/main/widgets/Cargo.toml",
+      "https://raw.githubusercontent.com/makepad/makepad/main/libs/browser_view/Cargo.toml",
+      "https://raw.githubusercontent.com/makepad/makepad/main/apps/browser_host/Cargo.toml",
+      "https://raw.githubusercontent.com/makepad/makepad/main/docs/agents/splash.md",
+      "https://github.com/makepad/makepad/issues/1627"
+    ]
+  }
+]

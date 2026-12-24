@@ -6,7 +6,9 @@
 
 **B1 · Prefer a native Rust client when the evidence supports it.** Rust owns the multiplexer regardless of the client. The toolkit is not locked. See the [four-client Linux experiment](desktop-trial.md) for measurements; the broader shortlist below is source and license research.
 
-**24 December · [Five active candidates](../PLAN.md#desktop-experiment-policy).** No ordering or elimination. The [selection trial](desktop-panes.html) covers clean presenter replacement. The [three workflow studies](desktop-workflows.html) extend Electron, GPUI, GTK 4, Qt Quick and Rune to typed inspection, mixed desks with Focus, and delayed access to a Bay snapshot. [Method and next gates](desktop-trial.md#five-client-workflows). Earlier client subsets describe evidence coverage only.
+**[Expanded comparison](desktop-wide.html) · 15 measured presenters, five integrated hosts.** [What a GUI pane owns](../design/gui-panes.md) and [how to reproduce the runs](desktop-trial.md#wide-desktop-trials). Upstream toolkit portability is not a Gentrix qualification. The client decision [remains open](../PLAN.md#desktop-experiment-policy).
+
+**Earlier five-client cohort.** The [selection trial](desktop-panes.html) covers clean presenter replacement. The [three workflow studies](desktop-workflows.html) extend Electron, GPUI, GTK 4, Qt Quick and Rune to typed inspection, mixed desks with Focus, and delayed access to a Bay snapshot. [Method and next gates](desktop-trial.md#five-client-workflows).
 
 All five retained both forms while parked and lost them when the desktop was replaced. None passed every accessibility probe. GTK’s WebKit implementation exposed the editor but moved through few distinct split positions on Xvfb. The CEF bridges exposed exclusive Review focus but not the editor text markers. Electron and Qt still exposed parked fields to AT-SPI. These are specific integration results, not toolkit-wide guarantees or permanent limitations.
 

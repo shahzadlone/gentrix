@@ -1,0 +1,15 @@
+:root {color-scheme: dark; --color-bg:#0c1411; --color-surface:#141e19; --color-surface-strong:#1a2b21; --color-accent:#58e99c; --color-text:#e4efe8; --color-text-muted:#9cb6a8;}
+* {box-sizing:border-box}
+body {margin:0;background:var(--color-bg);color:var(--color-text);font:14px/1.45 system-ui}
+main {height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding:16px;gap:12px;border-left:1px solid #344d40}
+header,nav {display:flex;align-items:center;gap:10px}
+header strong {font-size:21px;letter-spacing:-.04em}
+header span,footer,aside {color:var(--color-text-muted);font:12px/1.5 monospace}
+header button {margin-left:auto}
+header button,nav button {font:500 13px system-ui;border:1px solid #32443a;color:var(--color-text);border-radius:8px;background:transparent;padding:7px 11px;cursor:pointer}
+nav button[aria-pressed=true],header button:hover,nav button:hover {background:#133723;color:var(--color-accent);border-color:#267448}
+.transcript-panel {overflow:auto;flex:1;min-height:0}
+.message-card {padding:14px!important}
+.composer-input {font:14px/1.5 system-ui;color:var(--color-text)}
+:focus-visible {outline:2px solid var(--color-accent);outline-offset:2px}
+@media(max-width:360px){header span{display:none}main{padding:10px}}

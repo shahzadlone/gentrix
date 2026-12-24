@@ -1,0 +1,8 @@
+[package]
+name = "vizia-pick"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vizia = { version = "0.5.0", default-features = false, features = ["winit", "x11", "accesskit"] }

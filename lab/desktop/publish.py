@@ -559,6 +559,7 @@ if __name__ == "__main__":
     from next.report import experiments
     from next.workflows import workflows
     from qualification.report import qualification
+    from wide.report import wide
 
     validate()
     destinations = [RESEARCH]
@@ -589,6 +590,7 @@ if __name__ == "__main__":
         ("desktop-panes", selections(document, table, figure, bullets, caution)),
         ("desktop-workflows", workflows(document, table, figure, bullets, caution)),
         ("desktop-fieldwork", fieldwork(document, table, figure, bullets, caution)),
+        ("desktop-wide", wide(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

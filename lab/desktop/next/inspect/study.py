@@ -314,7 +314,7 @@ def exercise(screen, app, out, root, workspace, bus):
                 reader[NAMES[w.pane]] = accessible(bus, w.page)
             if tag and tag.startswith("image-"):
                 photos[tag] = image_check(screen, root, w.alt)
-            if tag == SHOTS[app] and os.environ["GENTRIX_BACKEND"] == "gpu":
+            if tag == SHOTS.get(app, "files-link") and os.environ["GENTRIX_BACKEND"] == "gpu":
                 screen.grab(0, 0, 960, 644).save(
                     out / f"{app}-{tag}.webp", lossless=True
                 )
