@@ -1,0 +1,74 @@
+{
+  "title": "GPUI · rerunning the earlier desktop studies",
+  "lead": "GPUI kept the shell through all eight desktop replacements and browser-host kills. Losing one renderer left the other page usable in all twelve motion runs. Two gaps remain: the live divider often failed the pixel check on Xvfb, and at 120 dpi all seven clicks computed from the page’s advertised scale missed their controls.",
+  "tables": [
+    {
+      "title": "Launch and replace · GPUI 0.3.0 + CEF",
+      "columns": ["Display", "Shell", "Add pages", "Split", "Unhide", "Replacement shell", "Echo · median / p95", "Shell / pages PSS"],
+      "rows": [
+        ["Xvfb", "915 ms", "827 ms", "112 ms", "27 ms", "304 ms", "26.55 / 52.1 ms", "89 / 273 MiB"],
+        ["Nested Wayland", "948 ms", "932 ms", "198 ms", "33 ms", "339 ms", "29.65 / 48.1 ms", "91 / 300 MiB"]
+      ],
+      "caption": "Four fresh launch pairs per display; medians, with 48 PTY echoes per display and nearest-rank p95. Shell ends at visible text, not PTY creation. Pages starts at the open request. PSS covers the client and discoverable descendants at first text and with both pages open; one Xvfb page sample was unreadable and is null, leaving three. The PTY owner and displays are excluded. These are not peaks or key-to-photon times."
+    },
+    {
+      "title": "Live divider and deliberate Work renderer loss",
+      "columns": ["Display · CEF paint", "Step", "Widths seen", "Unclean samples", "Settle", "DRM gfx", "Loss isolated"],
+      "rows": [
+        ["Xvfb · BGRA", "93.2 ms", "2 / 24", "204 / 451", "95.6 ms", "0 ms", "3 / 3"],
+        ["Nested Wayland · BGRA", "124.6 ms", "5 / 24", "0 / 726", "124.1 ms", "18.5 ms", "3 / 3"],
+        ["XWayland · BGRA", "69.3 ms", "6 / 24", "0 / 944", "95.3 ms", "32.7 ms", "3 / 3"],
+        ["XWayland · DMA-BUF readback", "79.2 ms", "5 / 24", "0 / 882", "96.5 ms", "40.1 ms", "3 / 3"]
+      ],
+      "caption": "Three runs each. Median discrete step, distinct non-start widths and extra settle time across nine sweeps per row. Each sweep asks for 24 positions over 400 ms; acknowledgments can bunch, and settling is outside the sample window. The detector requires two uninterrupted color runs across 1,084 pixels at y = 5. A failed sample does not mean a blank page. All 12 pairs covered the outer edges at rest and accepted both final clicks. DRM is median process-tree graphics engine time during the sweeps, not frame time."
+    },
+    {
+      "title": "Input · two launches with the CEF accessibility bridge enabled",
+      "columns": ["Xft setting", "Page DPR", "Divider x", "Page-based hits", "Paint-based hits", "Dead keys / hex shortcut"],
+      "rows": [
+        ["96 dpi", "1 / 1", "550 → 650", "7 / 7 · exact", "Same basis", "éü / literal 96ea"],
+        ["120 dpi", "1 / 1", "687 → 812", "0 / 7 · 162 px max error", "7 / 7 · 0.8 px max error", "éü / literal 96ea"]
+      ],
+      "caption": "Two fields and five edge targets, with the narrow page zooming to 125% after the split. Error is the largest axis deviation in CSS pixels. At 120 dpi the application extends beyond the framebuffer. The second aim uses the measured left-pane width divided by its CSS width. Both page-based field clicks hit the body there; text was entered after correcting the aim."
+    },
+    {
+      "title": "Independent browser and Spaces studies",
+      "columns": ["Fixture", "Observed result"],
+      "rows": [
+        ["Profiles and downloads", "Two trusted local sign-ins. Different accounts after reload; both files exact, 4,101 and 4,103 bytes."],
+        ["Delegation", "One edit approved, five refused. Keyboard resumed in the same field without a new click."],
+        ["Crash and reload", "Work lost the unsaved text. All three cookie markers returned on both reloads. Review kept its document and draft."],
+        ["Inspector", "Typing in the real console set Work’s title to consoleproof. Review’s title stayed Local review."],
+        ["Spaces · Matrix / Off", "24 / 0 changed sample pairs out of 71; 58.4 / 60.0 animation callbacks per second."],
+        ["Inbox / Nested", "25.65 / 26.1 ms median trusted click to next animation callback. Six switches each way."],
+        ["Divider · before → held → released → restored", "474 → 610 → 610 → 604 px. Same 63.67% map share after the pane swap and tab round trip."]
+      ],
+      "caption": "One journey per fixture on Xvfb. These two tests use a separately built test-only CEF adapter, not the standard sidecar. The adapter provides a private Unix socket for observation, per-pane downloads, explicit reload and a DevTools window for the browser study, and a single 1,280 × 960 guest with press, move and release for Spaces. No remote debugging port."
+    }
+  ],
+  "findings": [
+    "In every launch pair the seam-spanning overlay intercepted both clicks. The fixed action reached Work only. Both documents and drafts survived resize and parking. The replacement reopened the two separate profiles, then lost the entire CEF child. The original real shell still completed its unfinished command with the same identity. New page documents are not draft recovery.",
+    "The standard sidecar streamed full frames. Each motion run also verified a local sign-in, exact 28-byte download, inspection of the current Work document, an action and keyboard input before crashing that renderer. Its header disappeared and Review remained clickable without Work’s sign-in. Both accelerated variants had positive DRM deltas in every run. The texture adapter imports both DMA-BUFs and reads pixels back; it does not share GPU textures directly with GPUI.",
+    "With US International input, the Work field committed éü. Ctrl+Shift+U followed by 96ea and Return did not produce 雪. AT-SPI exposed both fields and buttons. Focus followed Work’s field, its button after Tab, then Review’s field. The static terminal sample was not exposed as text. These observations include the CEF-to-ATK bridge, not just GPUI.",
+    "The independent browser trial scoped a scripted grant to one document in an isolated world. Before the grant, in the peer, after revocation, after same-URL navigation and after renderer replacement, no extra edit was made. The local account labels are synthetic. This is neither a permission UI nor sign-in with an external provider.",
+    "The unmodified Spaces web study preserved the fold state across rail modes and the active tile through the pane swap. Both maps agreed in all eight layouts. On returning to Design the left pane was 6 px narrower despite the same ratio. Matrix and Off had similar callback rates, but only Matrix changed the sampled pixels. The probe sampled a 400 × 300 region at 40 Hz for 1.8 seconds per mode."
+  ],
+  "limits": [
+    "Separate runs, not randomized against the earlier clients. Other lab activity overlapped some measurements. No cold-cache guarantee, physical display, scan-out, native terminal engine, real model turn or production workspace. The click-to-callback measurement ends before presentation. Do not use these timings as a head-to-head ranking.",
+    "Private 1,100 × 680 displays except Spaces. With no window manager, GPUI’s X window initially sat 2 px to the right in calibration; the driver places it at the origin before page measurements. Wayland used Weston 15 with Pixman on Xvfb and no DISPLAY for the client. The software-requested paths selected lavapipe for Vulkan; nested Wayland still recorded DRM activity. Accelerated XWayland ran under headless Weston GL on a Radeon RX 6800 XT, Mesa 26.3.1. No GPU cost attribution to a single process.",
+    "Only the GPUI policies shown were run, not Rune’s polling, mailbox or transport variants. The historical browser probe uses local controls and synthetic data, not arbitrary-site security or download policy. The input probe tests Xft settings across launches, not a physical move or an IME candidate window."
+  ],
+  "commands": "From the repository root on Linux. Requires Rust, GPUI’s Linux dependencies, the CEF 156.0.35 Linux x64 SDK in CEF_ROOT, C++20, EGL/GL, ATK and ATK bridge headers, Python with Pillow, python-xlib, D-Bus and GI/AT-SPI, Xvfb, Xwayland, xauth, XTEST, xrdb, setxkbmap, glxinfo, Weston with kiosk, X11 and headless modules, a Vulkan driver and the lavapipe ICD. Use unoccupied private displays :177–181 and :193. No personal profiles. Set HISTORY_LAVAPIPE to the absolute lavapipe ICD JSON path.\n\nset -eu\nD=$PWD/lab/desktop; N=$D/next/history; S=$(mktemp -d)\nexport CARGO_TARGET_DIR=$S/target\ncargo build --release --locked --manifest-path \"$D/gpui/Cargo.toml\"\nexport TRIAL_GPUI=$S/target/release/gentrix-gpui TRIAL_PTY=$S/pty\nrustc --edition 2024 -O \"$D/pty.rs\" -o \"$TRIAL_PTY\"\nsh \"$D/cef/build.sh\" \"$CEF_ROOT\" \"$S/cef\"\nexport TRIAL_CEF=$S/cef/cef-host\npython3 \"$N/prepare.py\" \"$S/probe\"\nexport HISTORY_CEF=$S/probe/host/cef-host\nfor study in launch-x launch-w motion-x motion-w motion-gpu browser input workspace; do\n  bash \"$N/run.sh\" \"$S/$study\" \"$study\"\ndone\npython3 \"$N/collect.py\" \"$S\" \"$S/review\"\n\nReview only results.json and the cropped WebP files. Keep logs, raw launch captures and profiles private.",
+  "sources": [
+    {"title": "GPUI 0.3.0", "url": "https://docs.rs/gpui/0.3.0/gpui/"},
+    {"title": "CEF browser host · offscreen input and inspection", "url": "https://github.com/chromiumembedded/cef/blob/master/include/cef_browser.h"},
+    {"title": "DevTools protocol · isolated script worlds", "url": "https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-createIsolatedWorld"}
+  ],
+  "images": [
+    {"file": "overlay.webp", "caption": "Classic scene · GPUI overlay spanning the two live page buttons. The terminal region is cropped out."},
+    {"file": "renderer.webp", "caption": "Accelerated XWayland with CEF DMA-BUF readback · the Work renderer stopped. Review remains visible."},
+    {"file": "input.webp", "caption": "120 dpi · two different drafts, narrow Review page zoomed. The full application extends past the right edge."},
+    {"file": "console.webp", "caption": "Independent browser study · real DevTools console reading the new Work draft after recovery."},
+    {"file": "inbox.webp", "caption": "The Spaces web study rendered by CEF inside GPUI, after swapping panes and returning to Design."}
+  ]
+}

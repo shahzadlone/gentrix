@@ -78,13 +78,14 @@ class Fixture(BaseHTTPRequestHandler):
 def virtual_display():
     # Only connect if our own X server successfully claimed this display.
     read, write = os.pipe()
-    server = subprocess.Popen([os.getenv('XVFB', 'Xvfb'), ':189', '-screen', '0', '1100x680x24',
+    screen = ':179' if sys.argv[2:] == ['gpui'] else ':189'
+    server = subprocess.Popen([os.getenv('XVFB', 'Xvfb'), screen, '-screen', '0', '1100x680x24',
                                '-nolisten', 'tcp', '-auth', os.environ['XAUTHORITY'], '-noreset',
                                '-displayfd', str(write)], pass_fds=[write])
     os.close(write)
     try:
-        assert os.read(read, 16) == b'189\n', 'private Xvfb did not start'
-        d = display.Display(':189')
+        assert os.read(read, 16) == (screen[1:] + '\n').encode(), 'private Xvfb did not start'
+        d = display.Display(screen)
         try:
             yield d
         finally:
@@ -331,6 +332,7 @@ def main():
         'electron': [os.getenv('ELECTRON', 'electron44'), '--ozone-platform=x11', HERE / 'electron.cjs'],
         'gtk': [os.getenv('GTK_PYTHON', 'python3'), HERE / 'gtk.py'],
         'qt': [home / 'qt'],
+        'gpui': [sys.executable, HERE.parent / 'next/history/host.py'],
     }
     data = {}
     with virtual_display() as d, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:

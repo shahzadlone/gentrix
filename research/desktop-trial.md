@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Desktop field trials](desktop-qualification.html)** · [Run the tests](#desktop-qualification). Compare input delivery, scale changes, browser controls, distribution and pressure. The four earlier reports are historical measurements, including [Browser boundaries](desktop-boundaries.html) and its [resize and accessibility trials](#browser-boundaries).
+**Latest: [Runtime, storage, Qt and GPUI](desktop-next.html) · [Semantic panes](desktop-panes.html)** · [Run the new trials](#runtime-and-desktop-follow-up). The five previous reports are historical controls, including [field trials](desktop-qualification.html) and [browser boundaries](desktop-boundaries.html).
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 
@@ -301,6 +301,23 @@ Each backend ran each client once for 30 seconds: four overlapping desktop insta
 
 CPU and PSS exclude the PTY trees, Python driver and compositor. The screen check follows an exact grid echo but can include polling and cursor changes; it is not presentation latency. Xvfb reversed the CPU ranking for Qt (444.5%). Parked pages retained drafts but kept running timers. All 600 additional park/recover cycles completed. No sampled processes remained after shutdown. Recheck Electron’s six extra descriptors after accelerated cycling, and run longer on real laptops before setting resource budgets.
 
+## Runtime and desktop follow-up
+
+Use the [Linux prerequisites](#reproduce-on-linux), [integrated owner, Qt and private Weston setup](#integrated-workspace) and [field tools](#desktop-qualification). GPUI 0.3.0 is pinned in `lab/desktop/gpui/Cargo.lock`. Install a Vulkan ICD for the GPU and lavapipe for software. Export `HISTORY_LAVAPIPE` as the absolute software ICD JSON. Keep `TRIAL_OWNER`, `TRIAL_CEF`, `TRIAL_QT`, `CEF_ROOT`, `GHOSTTY_PREFIX`, `ACCESS_PREFIX` and the absolute `GENTRIX_WESTON_SOCKET` from the corresponding setups. Only use private displays; do not aim synthetic events at a user session. Use a new unprivileged build and output tree.
+
+```bash
+D=$PWD/lab/desktop
+N=$D/next
+export CARGO_TARGET_DIR=$T/target
+export TRIAL_GPUI=$CARGO_TARGET_DIR/release/gentrix-gpui
+bash "$N/studio/run.sh" "$T/gpui-studio"
+bash "$N/selection/run.sh" "$T/native-panes"
+```
+
+The first script exercises the default GPUI studio, paired preview and live paths, full-frame and accessibility controls and the four-window pressure study. The second builds two additional real native presenters, with no Chromium or terminal. Its fixed CSV fixture, 12-row viewport and modification-time guard test handoff semantics, not storage isolation. `measure.sh` only receives explicitly named GPUI runs; frozen historical defaults still reproduce the archived reports. Use `--clients qt electron rune gpui` for new integrated and load comparisons. Include `gpui`, `gpui-live`, `gpui-full` and `gpui-noax` alongside the control modes for boundary studies. GPUI’s renderer does not expose Rune’s mailbox and polling policies. Shared parser, storage and headless runtime studies are not GPUI measurements.
+
+The [offline study](desktop-next.html) embeds separate commands for baseline, field and Qt variants. They are also available without building the report: from the root run `jq -r .commands lab/desktop/next/{history,field,qt}/report.json`. Use `jq -r .commands lab/{keeper,storage}/report.json` for the independent runtime and disk experiments. Do not combine dates or hosts into a speed ranking. Only preserve sanitized records and reviewed crops. The GPUI comparison uses `studio/{journeys,drags,load}.json`, six first-round GPU captures and the default renderer-loss capture. The paired selection experiment uses `selection/results.json` and four reviewed GPU captures.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all five offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all seven offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

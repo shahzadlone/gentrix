@@ -14,8 +14,8 @@ from time import monotonic, sleep
 from Xlib import X, XK
 from Xlib.ext import xtest
 
-from trial import (BLUE, HERE, MINT, PAGE, Fixture, Screen, elapsed, launch, reply,
-                   send, stop, until)
+from trial import (BLUE, HERE, MINT, PAGE, Fixture, Screen, elapsed, launch,
+                   position_gpui, reply, send, stop, until)
 
 PAYLOAD = b'Gentrix local fixture: 74b8\n'
 FEATURES = b'''<div style="position:fixed;bottom:6px;left:32px">
@@ -115,6 +115,7 @@ def exercise(screen, server, args, name, out):
         'electron': [os.environ.get('TRIAL_ELECTRON', 'electron'), str(HERE / 'electron.cjs')],
         'qt': [os.environ.get('TRIAL_QT', 'qt-trial')],
         'rune': [os.environ.get('TRIAL_RUNE', 'gentrix-rune')],
+        'gpui': [os.environ.get('TRIAL_GPUI', 'gentrix-gpui')],
     }
     env = dict(os.environ, TRIAL_URL=f'http://127.0.0.1:{server.server_port}', GSK_RENDERER='cairo')
     for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'TRIAL_STREAM', 'TRIAL_RATE60',
@@ -124,20 +125,26 @@ def exercise(screen, server, args, name, out):
         env.update(WAYLAND_DISPLAY=args.wayland, XDG_SESSION_TYPE='wayland', GDK_BACKEND='wayland', QT_QPA_PLATFORM='wayland')
     else:
         env.update(DISPLAY=args.screen, XDG_SESSION_TYPE='x11', GDK_BACKEND='x11', QT_QPA_PLATFORM='xcb')
-    env.update(RUNE_CPU_FIRST='off' if args.hardware else 'only', RUNE_GPU_LOG='1',
-               RUNE_UNIX_BACKEND=env['XDG_SESSION_TYPE'], LIBGL_ALWAYS_SOFTWARE='0' if args.hardware else '1')
-    if name in ('stream', 'fast', 'texture'):
+    env['LIBGL_ALWAYS_SOFTWARE'] = '0' if args.hardware else '1'
+    if name in ('gpui', 'gpui-texture'):
+        env['GENTRIX_SCENE'] = 'classic'
+        command = commands['gpui']
+    else:
+        env.update(RUNE_CPU_FIRST='off' if args.hardware else 'only', RUNE_GPU_LOG='1',
+                   RUNE_UNIX_BACKEND=env['XDG_SESSION_TYPE'])
+        command = commands.get(name, commands['rune'])
+    if name in ('stream', 'fast', 'texture', 'gpui', 'gpui-texture'):
         env['TRIAL_STREAM'] = '1'
-    if name in ('fast', 'texture', 'poll60'):
+    if name in ('fast', 'texture', 'poll60', 'gpui', 'gpui-texture'):
         env['TRIAL_RATE60'] = '1'
-    if name == 'texture':
+    if name in ('texture', 'gpui-texture'):
         env['TRIAL_TEXTURE'] = '1'
     server.events = queue.Queue()
     path = out / 'client.log'
     with tempfile.TemporaryDirectory() as tmp, path.open('w') as log:
         env.update(HOME=tmp, TRIAL_DIR=tmp)
         until(lambda: not screen.terminal(), 'previous client still visible')
-        app = launch(commands.get(name, commands['rune']), env, log)
+        app = launch(command, env, log)
 
         def issue(msg):
             send(app, msg)
@@ -153,6 +160,8 @@ def exercise(screen, server, args, name, out):
         try:
             issue('grid Gentrix   /   Live divider     1100 x 480   |  Work and Review  /  Synthetic local profiles')
             until(screen.terminal, 'missing shell region')
+            if name in ('gpui', 'gpui-texture') and not args.wayland:
+                position_gpui(screen.conn)
             issue('open')
             until(lambda: boundary(screen) == 550, 'no complete initial pair')
             outer_covered = screen.colors(5, {0:MINT, 1099:BLUE})
@@ -205,10 +214,11 @@ def exercise(screen, server, args, name, out):
                                     if line.startswith(('rune: a surface draws', 'Texture reader:', 'PAINT '))])
             if args.hardware and name in ('fast', 'stream', 'rune', 'poll60', 'texture'):
                 assert 'a surface draws' in diagnostics and 'DiscreteGpu' in diagnostics, diagnostics
-            if name == 'texture':
+            if args.hardware and name in ('gpui', 'gpui-texture'):
+                assert gpu_ms > 0, 'no readable DRM graphics activity'
+            if name in ('texture', 'gpui-texture'):
                 assert all(f'PAINT {role} dma-buf' in diagnostics for role in ids), diagnostics
             if args.capabilities:
-                assert name in ('rune', 'fast', 'texture')
                 screen.click(230, 466)
                 login, signed = event('signed-in')
                 assert login['role'] == 'work' and signed
@@ -254,12 +264,13 @@ def main():
     p.add_argument('--wayland')
     p.add_argument('--out', required=True, type=Path)
     p.add_argument('--hardware', action='store_true', help='request GPU rendering; verify actual device from logs')
-    p.add_argument('--capabilities', action='store_true', help='extra browser gates on rune, fast or texture')
+    p.add_argument('--capabilities', action='store_true', help='extra browser gates on CEF clients')
     p.add_argument('--rounds', type=int, default=1)
-    p.add_argument('clients', nargs='+', choices=['rune','poll60','stream','fast','texture','electron','gtk','qt'])
+    capable = {'rune', 'fast', 'texture', 'gpui', 'gpui-texture'}
+    p.add_argument('clients', nargs='+', choices=sorted(capable | {'poll60','stream','electron','gtk','qt'}))
     args = p.parse_args()
-    if not __debug__ or args.rounds < 1 or (args.capabilities and set(args.clients) - {'rune','fast','texture'}):
-        p.error('require assertions, positive rounds and Rune clients for --capabilities')
+    if not __debug__ or args.rounds < 1 or (args.capabilities and set(args.clients) - capable):
+        p.error('require assertions, positive rounds and supported CEF clients for --capabilities')
     screen = Screen(args.screen)
     with ThreadingHTTPServer(('127.0.0.1',0), Site) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()

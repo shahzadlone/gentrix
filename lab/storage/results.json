@@ -1,0 +1,407 @@
+{
+  "manifest": {
+    "python": "3.14.10",
+    "linux": "7.3.8-1-cachyos",
+    "libc": [
+      "glibc",
+      "2.44"
+    ],
+    "arch": "x86_64",
+    "filesystem": "btrfs",
+    "sqlite": "3.54.1",
+    "source_id": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6alt1",
+    "sqlite_old": "3.53.2",
+    "defra": "0.20.0 lean",
+    "defra_old": "0.19.0",
+    "sha256": {
+      "sqlite3": "0730506bb157309fa882e6023fe99d002430c87c2a9c3de30c4447aa43b90dfb",
+      "libdefra_ffi.so": "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934",
+      "old/libdefra_ffi.so": "cc5042176c17f02d2eed6fa3c87e7bfdea676fb79c7f61c44cffed7b10f6669d",
+      "defra.h": "d56b613f43ccec406e4b19187eb3643f10dee0a446bd352d1f3e8b155b256381"
+    }
+  },
+  "sqlite": {
+    "series": {
+      "open_ms": 142.325,
+      "ready_ms": 525.54,
+      "initial": {
+        "logical": 102816,
+        "allocated": 106496
+      },
+      "checkpoint_held": [
+        1,
+        106,
+        16
+      ],
+      "pinned": {
+        "logical": 490000,
+        "allocated": 483328
+      },
+      "checkpoint_free": [
+        0,
+        0,
+        0
+      ],
+      "released": {
+        "logical": 57344,
+        "allocated": 57344
+      },
+      "p50_ms": 33.339,
+      "p95_ms": 41.682,
+      "samples_ms": [
+        33.342,
+        33.23,
+        41.682,
+        41.621,
+        41.582,
+        41.583,
+        41.696,
+        41.592,
+        33.246,
+        33.409,
+        33.121,
+        33.305,
+        41.676,
+        33.31,
+        33.29,
+        33.363,
+        33.236,
+        33.333,
+        33.364,
+        33.264,
+        33.302,
+        33.235,
+        33.339,
+        33.366,
+        33.23
+      ],
+      "retained": {
+        "logical": 24576,
+        "allocated": 24576
+      },
+      "peak_rss_kib": 26852
+    },
+    "race_approve_deny": [
+      "stale",
+      "accepted"
+    ],
+    "revoked_after_restart": true,
+    "cuts": [
+      {
+        "cut": "before intent commit",
+        "state": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "observed": "pending",
+        "effects": 0,
+        "read_ms": 0.959
+      },
+      {
+        "cut": "after intent commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          1
+        ],
+        "observed": "recorded",
+        "effects": 0,
+        "read_ms": 23.089
+      },
+      {
+        "cut": "before dispatch",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 0,
+        "read_ms": 1.676
+      },
+      {
+        "cut": "after dispatch",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 1,
+        "read_ms": 4.545
+      },
+      {
+        "cut": "before acknowledgement commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 1,
+        "read_ms": 2.388
+      },
+      {
+        "cut": "after acknowledgement commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          3
+        ],
+        "observed": "acknowledged",
+        "effects": 1,
+        "read_ms": 3.101
+      }
+    ],
+    "upgrade": {
+      "backup_bytes": 24576,
+      "restored_generation": 2,
+      "old_reader_on_copy": [
+        "Work|1|1",
+        "1|41|1|1|1|3",
+        "2|77",
+        "1|0|65",
+        "2|1|77"
+      ],
+      "v1_gate": "refused before open",
+      "rollback_before_writes": true,
+      "effects": 1
+    },
+    "outage": {
+      "backup_error": "SQLITE_FULL",
+      "prior_bytes_unchanged": 24576,
+      "intent": "SQLITE_FULL",
+      "pty_bytes": 65536,
+      "stop": "SIGTERM",
+      "effects": 0,
+      "after_space_returned": {
+        "decision": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "layout_revision": 1
+      }
+    },
+    "lineage": {
+      "legacy_files": 1,
+      "original_unchanged": true,
+      "recovered_marker": 2,
+      "legacy_retry": "duplicate",
+      "next_layout": [
+        2,
+        75
+      ]
+    }
+  },
+  "defra": {
+    "series": {
+      "open_ms": 360.807,
+      "ready_ms": 576.37,
+      "initial": {
+        "logical": 25754,
+        "allocated": 36864
+      },
+      "checkpoint_held": null,
+      "pinned": {
+        "logical": 177387,
+        "allocated": 188416
+      },
+      "checkpoint_free": null,
+      "released": {
+        "logical": 177387,
+        "allocated": 188416
+      },
+      "p50_ms": 35.381,
+      "p95_ms": 42.297,
+      "samples_ms": [
+        33.45,
+        41.652,
+        41.236,
+        41.924,
+        33.649,
+        32.884,
+        42.297,
+        41.41,
+        41.175,
+        33.767,
+        41.452,
+        33.742,
+        32.602,
+        33.189,
+        34.514,
+        41.545,
+        35.381,
+        38.55,
+        32.096,
+        41.729,
+        34.478,
+        41.266,
+        49.647,
+        32.794,
+        34.399
+      ],
+      "retained": {
+        "logical": 74470,
+        "allocated": 90112
+      },
+      "peak_rss_kib": 54868
+    },
+    "race_approve_deny": [
+      "stale",
+      "accepted"
+    ],
+    "revoked_after_restart": true,
+    "cuts": [
+      {
+        "cut": "before intent commit",
+        "state": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "observed": "pending",
+        "effects": 0,
+        "read_ms": 3067.819
+      },
+      {
+        "cut": "after intent commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          1
+        ],
+        "observed": "recorded",
+        "effects": 0,
+        "read_ms": 427.439
+      },
+      {
+        "cut": "before dispatch",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 0,
+        "read_ms": 277.598
+      },
+      {
+        "cut": "after dispatch",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 1,
+        "read_ms": 280.263
+      },
+      {
+        "cut": "before acknowledgement commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          2
+        ],
+        "observed": "unknown",
+        "effects": 1,
+        "read_ms": 229.316
+      },
+      {
+        "cut": "after acknowledgement commit",
+        "state": [
+          1,
+          41,
+          1,
+          1,
+          1,
+          3
+        ],
+        "observed": "acknowledged",
+        "effects": 1,
+        "read_ms": 252.687
+      }
+    ],
+    "upgrade": {
+      "backup_bytes": 655,
+      "restored_generation": 2,
+      "old_reader_on_copy": [
+        "Work|1|1",
+        "1|41|1|1|1|3",
+        "2|77",
+        "1|0|65",
+        "2|1|77"
+      ],
+      "v1_gate": "refused before open",
+      "rollback_before_writes": true,
+      "effects": 1
+    },
+    "outage": {
+      "backup_error": "ENOSPC",
+      "prior_bytes_unchanged": 654,
+      "intent": "ENOSPC",
+      "pty_bytes": 65536,
+      "stop": "SIGTERM",
+      "effects": 0,
+      "after_space_returned": {
+        "decision": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "layout_revision": 1
+      }
+    },
+    "lineage": {
+      "legacy_files": 4,
+      "original_unchanged": true,
+      "recovered_marker": 2,
+      "legacy_retry": "duplicate",
+      "next_layout": [
+        2,
+        75
+      ]
+    }
+  }
+}

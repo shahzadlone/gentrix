@@ -1,0 +1,82 @@
+{
+  "title": "What survives a restart? A Linux keeper and text client",
+  "lead": "Keep the PTY owner separate if control must be replaceable during a job. Both Rust designs survived the death of the typing client without submitting its unfinished command. Only the split design could replace its control process without losing Bash, Vim or a half-parsed cursor query. Killing the actual owner interrupted both designs. A new shell was never accepted as the old one.",
+  "tables": [
+    {
+      "title": "Failure transcript · one owner versus two processes",
+      "columns": ["Action", "Single daemon", "Keeper + replaceable node"],
+      "rows": [
+        ["Type printf OK > receipt, move left once, kill the Rust typing client", "Same shell, text and cursor (24, 0). No receipt.", "Same after killing and replacing the node too. No receipt."],
+        ["Read independently, reconnect, then explicitly send Return", "Observer saw the draft. Zero extra output bytes before handoff. Receipt: OK.", "Same. The independent observer stayed connected across node loss."],
+        ["Start a background producer, remove every client, release the producer", "PARKED-OUTPUT on rejoin", "PARKED-OUTPUT on rejoin"],
+        ["Stop the foreground job reading. Write 1 KiB chunks until refused. Disconnect.", "busy after 20,480 bytes; child read exactly 20,480", "busy after 20,480 bytes; child read exactly 20,480"],
+        ["Leave ESC [ 6 pending. Disconnect control, then emit n and a 1 MiB burst.", "Writer gone, daemon alive. One ESC [ 1 ; 11 R reply.", "Node killed, no replacement yet. Same single reply. Old control stream: revoked, including after restart."],
+        ["Keep one subscribed reader stalled throughout the burst", "One eviction. New view matched the live tail. FINAL-EXIT, exit 23, drained.", "Same. The foreground group did not change. A new node admitted the returning client."],
+        ["Launch a separate foreground process under Bash and remove control", "Removing the daemon also removes the PTY owner.", "Node killed. Child logged continued execution. Replacement found the original shell, foreground group and LOSS-OUTPUT."],
+        ["Kill the PTY owner with SIGKILL", "Observer lost its stream. Status unknown. Child recorded SIGHUP.", "Node and observer exited with errors. Status unknown. Child recorded SIGHUP."],
+        ["Explicitly start a different owner in the same directory and request the old identity", "wrong-owner; one original job start", "wrong-owner; one original job start"]
+      ],
+      "caption": "Separate drills, not one uninterrupted shell. The same executable provides both topologies. The single daemon accepts local streams itself. The split node reads the keeper inventory and passes admitted sockets to it; established readers do not depend on a relay. On node disconnection the keeper revokes both grants. The foreground witness logs its own process group, received bytes, response and completion or hangup outside the PTY. Identities were compared during the run and removed from the published trace. Unknown is the client's answer, not an inference from the independent witness."
+    },
+    {
+      "title": "Checks that a matching screenshot would miss",
+      "columns": ["Boundary", "Observed in both designs"],
+      "rows": [
+        ["Outer terminal", "A separate 120 × 40 PTY drove the Rust client in raw mode. Bash evaluated 33 × 13; both the ANSI repaint and the independent view showed 429. Ctrl+] released the writer, restored the outer terminal settings and left the shell foreground."],
+        ["Independent input and size", "Four observer attempts refused. A retained size after B took typing. B could not use A’s size grant. After transfer A could neither type nor resize. Bash stty size reported 31 rows × 99 columns."],
+        ["Duplicate and stale requests", "Reused writer generation and outdated grant request: stale. Duplicate input sequence: out-of-order. No second Return accepted."],
+        ["Output versus available capture", "1,048,589 new PTY bytes including the query suffix and OUTPUT-END. Capture from zero reported a 983,430-byte gap and 65,536 retained bytes, ending in the expected marker. The gap includes earlier shell activity."],
+        ["Exit before drain", "Watch stream pushed exit 31 while a descendant still held the slave. It then delivered LATE-OUTPUT and a drained state."],
+        ["Drain before exit", "Watch stream pushed drained with status pending when the child closed its terminal. Only after release did it report exit 32. Separately, a killed Bash reported signal 9."],
+        ["Real applications", "Reopened Vim in the same foreground group and alternate screen, then saved VIM-MARK-SAVED. Less reached line 400. Python returned 437. Nested tmux received inner and wrote it to a file."]
+      ],
+      "caption": "Linux pidfds observe child exit separately from PTY EOF. The owner uses a nonblocking master, reads at most 16 KiB per ready pane per poll turn, parses once with Ghostty VT and queues terminal replies independently of viewers. A full viewer socket loses the subscription, not the PTY. Recovery starts from a new full text viewport; it is not a replay of missed events. The split Vim check also replaced the node."
+    },
+    {
+      "title": "Local timings · milliseconds",
+      "columns": ["Path", "Samples", "p50", "p95", "p99", "Worst"],
+      "rows": [
+        ["New single daemon → command result", "20", "8.711", "11.394", "11.596", "11.596"],
+        ["New keeper + node → command result", "20", "8.485", "15.446", "16.983", "16.983"],
+        ["Single · attach, take writer, detach", "100", "2.487", "4.624", "6.297", "6.775"],
+        ["Split · attach, take writer, detach", "100", "2.538", "4.594", "5.901", "8.002"],
+        ["Single · quiet Vim", "100", "0.360", "0.806", "1.101", "1.489"],
+        ["Single · Vim + 29 producers", "100", "0.643", "1.797", "3.895", "4.446"],
+        ["Split · quiet Vim", "100", "0.362", "0.730", "1.038", "1.650"],
+        ["Split · Vim + 29 producers", "100", "0.566", "2.432", "6.444", "7.865"]
+      ],
+      "caption": "Nearest rank. New process to Bash evaluating 11 × 37 and returning 407 in the grid, not a cold filesystem. Each warm attachment spawns a new Rust client, validates its 120 × 40 repaint against the live text, acquires a writer grant and exits via Ctrl+]. The owner retained 9,639 history rows after 10,060 numbered lines; only the viewport crossed the socket. No change in shell or output offset over 100 grants and releases. Vim samples run from sending one character through the control stream to reading the matching full prefix in the canonical grid, with a file check at the end. These are not display or input-to-photon timings."
+    },
+    {
+      "title": "Idle processes · proportional memory in KiB",
+      "columns": ["Host · shells", "Host PSS · 1 / 4 views", "Host private dirty · 1 view", "Host FDs · 1 / 4 views", "Bash PSS total"],
+      "rows": [
+        ["Single · 1", "1,062 / 1,062", "860", "9 / 12", "725"],
+        ["Split · 1", "1,509 / 1,513", "796", "15 / 18", "736"],
+        ["Single · 10", "1,131 / 1,131", "932", "27 / 30", "7,026"],
+        ["Split · 10", "1,615 / 1,615", "932", "33 / 36", "7,019"],
+        ["Single · 100", "2,154 / 2,154", "1,960", "207 / 210", "64,629"],
+        ["Split · 100", "2,608 / 2,608", "1,932", "213 / 216", "64,571"]
+      ],
+      "caption": "Linux smaps_rollup and descriptor counts after every fresh prompt, with one or four open viewer connections to the first shell. Host means daemon alone or keeper and node together, excluding the probing client. History matters: with a deep scrollback the single host used 10,734 KiB PSS and 9 descriptors before and after the 100 attachments; split used 11,188 KiB and 15 descriptors at both points. Two endpoint observations do not prove a permanent plateau."
+    }
+  ],
+  "findings": [
+    "The separate node buys a specific recovery boundary, not a faster terminal. The keeper still owns child identity, grants, the master descriptor, terminal parser, query replies and output progress. A replacement cannot reconstruct those from the retained tail.",
+    "All 29 noisy panes progressed. Each wrote 2,040-byte blocks with 2 ms sleeps. Counters sampled around the 100 Vim edits advanced by 85,680–93,840 bytes per pane in single mode and 83,640–99,960 bytes in split mode. One non-reading subscription was evicted per pressure run. This is a short fairness check, not a sustained throughput limit.",
+    "A private, empty runtime and disposable home were used for each case. The host and client processes started with an empty environment; Bash received a small explicit environment, no profile, and no history file. The two expected error paths are a lost observer stream and a node reporting an interrupted owner. No model or desktop was involved."
+  ],
+  "limits": [
+    "One paired local run on Linux 7.3.8-1-cachyos x86-64, Ryzen 7 5800X, Rust 1.100.0 release, Ghostty VT 1.1.0, Bash 5.3.20, Vim 9.2, less 710, Python 3.14.10 and tmux 3.8. Shared machine, split first, no cache flushing or scheduler isolation. Do not rank small timing differences. No remote, GPU, UI, reboot, package upgrade or power-loss claim.",
+    "A laboratory admission service, not a security boundary against the same OS user. Directory ownership, peer UID, separate observer and control sockets, an owner epoch and per-connection generations are checked. Any unrestricted same-user process can request a control connection. A replacement ran the same binary; there is no durable catalog, policy service, timed lease, hold or client draft recovery.",
+    "Full text repaints with position and alternate-screen metadata, not a complete renderer, damage protocol or parser continuation. No styling, graphics, keyboard translation, resizing the local display, Unicode fidelity suite or hostile-input isolation. No proof for arbitrary partial pastes, response queue exhaustion, process-tree cleanup outside the fixture, or a stalled parser. A short native write is reported, not retried."
+  ],
+  "commands": "From lab/keeper on Linux with pidfd_open, procfs, a C compiler, pkg-config, Rust, Python 3, Bash, seq, Vim, less and tmux. Install Ghostty VT 1.1.0 development headers and libraries under GHOSTTY_PREFIX (default /usr), including its runtime dependencies. Populate the locked Cargo cache first with cargo fetch --locked if needed.\n\nexport CARGO_TARGET_DIR=$(mktemp -d)\ncargo build --release --locked --offline\nbin=$CARGO_TARGET_DIR/release/gentrix-keeper-lab\npython3 -I trial.py \"$bin\" \"$CARGO_TARGET_DIR/results.json\"\n\nExpected stderr includes interrupted-owner and lost-stream diagnostics during deliberate kills. For a hands-on session use a fresh mode-0700 directory as the working directory in separate disposable terminals, with the same absolute binary path. Run keeper 2, then node with the epoch printed by keeper, then observe 0 and attach 0. Supply the epoch after the pane index to pin an existing session. Ctrl+] detaches. peek 1 prints the other pane. Stop the lab processes when finished. For the one-process control use single 2 instead of keeper and node.",
+  "sources": [
+    {"title": "Linux PTY semantics", "url": "https://man7.org/linux/man-pages/man7/pty.7.html"},
+    {"title": "Unix peer credentials and descriptor passing", "url": "https://man7.org/linux/man-pages/man7/unix.7.html"},
+    {"title": "Process exit readiness with pidfd_open", "url": "https://man7.org/linux/man-pages/man2/pidfd_open.2.html"},
+    {"title": "Ghostty terminal library", "url": "https://ghostty.org/docs/vt"}
+  ],
+  "images": []
+}

@@ -23,7 +23,7 @@ from measure import (
     type_keys,
     xtest,
 )
-from run import CLIENTS, PAGE, Desk, site, wait_for, workspace
+from run import AVAILABLE, CLIENTS, PAGE, Desk, site, wait_for, workspace
 
 # The local document itself counts callbacks, even when it cannot present a frame.
 GUEST = PAGE.replace(
@@ -346,7 +346,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("dest", type=Path)
     p.add_argument("--seconds", type=int, default=30, choices=range(2, 37))
-    p.add_argument("--clients", nargs="+", choices=CLIENTS, default=CLIENTS)
+    p.add_argument("--clients", nargs="+", choices=AVAILABLE, default=CLIENTS)
     args = p.parse_args()
     if (
         not __debug__

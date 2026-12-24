@@ -59,6 +59,13 @@ MODES = {
     "preview": ("rune", {"TRIAL_AX": "0"}),
     "rune": ("rune", {}),
 }
+BASELINE_MODES = tuple(MODES)
+MODES.update({
+    "gpui": ("gpui", {}),
+    "gpui-live": ("gpui", {"TRIAL_GPUI_REFLOW": "1"}),
+    "gpui-full": ("gpui", {"TRIAL_FULL_FRAMES": "1", "TRIAL_AX": "0"}),
+    "gpui-noax": ("gpui", {"TRIAL_AX": "0"}),
+})
 # Destination points include motion beyond both bounds, a reversal, and a return.
 PATHS = [[670], [475], [660, 390, 585], [825], [275], [550]]
 FIELDS = {"work": "Work draft", "review": "Review draft"}
@@ -278,7 +285,7 @@ def exercise(desk, screen, bus, mode, turn, path):
     if inspect:
         result["recovered"] = observe(bus, notes, None)
     assert desk.output == grids
-    if mode == "rune":
+    if mode in ("rune", "gpui"):
         send(desk.app, "lose-renderer")
         wait_for(lambda: screen.seam() is None, "stale renderer still visible", 5)
         screen.click(1150, 434)
@@ -298,7 +305,7 @@ def exercise(desk, screen, bus, mode, turn, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=BASELINE_MODES)
     parser.add_argument("--rounds", type=int, default=3)
     args = parser.parse_args()
     if (
@@ -325,7 +332,7 @@ def main():
                 stats = re.findall(
                     r"PAINT_STATS \w+ (\d+) (\d+) (\d+)", logfile.read_text(errors="replace")
                 )
-                if MODES[mode][0] == "rune":
+                if MODES[mode][0] in ("rune", "gpui"):
                     assert len(stats) == 2
                     result["frames"], result["payload"], result["full_bytes"] = [
                         sum(map(int, values)) for values in zip(*stats, strict=True)

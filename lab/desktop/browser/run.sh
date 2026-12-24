@@ -15,6 +15,7 @@ unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER XDG_CURRENT_DESKT
 export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" \
        XDG_CONFIG_HOME="$work/config" XDG_SESSION_TYPE=x11 DISPLAY=:189 GDK_BACKEND=x11 GTK_A11Y=none \
        GSK_RENDERER=cairo QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
+if [ "$*" = gpui ]; then DISPLAY=:179; fi
 if [ -z "${BROWSER_AUTH:-}" ]; then
     export XAUTHORITY="$work/auth"
     touch "$XAUTHORITY"

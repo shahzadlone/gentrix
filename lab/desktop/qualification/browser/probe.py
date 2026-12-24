@@ -117,6 +117,10 @@ def journey(server, desk, host, extended, result):
     (desk.work / "release.txt").write_bytes(PAYLOADS["original"])
     desk.attach(host)
     main = run.wait_for(window, "studio")
+    geometry = main.get_geometry()
+    if geometry.x or geometry.y or geometry.border_width:
+        main.configure(x=0, y=0, border_width=0)
+        conn.sync()
     pending = []
     rects = {}
 
@@ -188,7 +192,7 @@ def journey(server, desk, host, extended, result):
     x("type", "--delay", 35, "live")
     sleep(0.2)
     capture(tag + "-draft", 240, 66, 1100, 480)
-    if host == "rune":
+    if host in ("rune", "gpui"):
         (desk.work / "inspect-work").touch()
         x("mousemove", 256, 79, "click", 1)
     else:
@@ -264,7 +268,7 @@ for host in sys.argv[3:] or run.CLIENTS:
                                     if match := re.search(rb"LAB_CANCEL (\d+)", line):
                                         progress.append(int(match[1]))
                                     denials += line.count(b"LAB_DENY")
-                            if host == "rune":
+                            if host in ("rune", "gpui"):
                                 result["explicitDenials"] = denials
                         result["streamDisconnected"] = server.disconnected
             finally:

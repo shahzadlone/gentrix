@@ -1,0 +1,397 @@
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{Child, Command, ExitStatus};
+use std::ptr;
+
+type Vt = *mut c_void;
+const JOURNAL: usize = 65536;
+const REPLY_LIMIT: usize = 16384;
+unsafe extern "C" {
+    fn vt_open(cols: u16, rows: u16, history: usize) -> Vt;
+    fn vt_state(term: Vt, x: *mut u16, y: *mut u16, history: *mut usize) -> bool;
+    fn vt_text(term: Vt, x: u16, y: u32, out: *mut u32, capacity: usize) -> usize;
+    fn subscribe(
+        term: Vt,
+        context: *mut c_void,
+        reply: unsafe extern "C" fn(Vt, *mut c_void, *const u8, usize),
+    ) -> bool;
+    fn ghostty_terminal_vt_write(term: Vt, data: *const u8, len: usize);
+    fn ghostty_terminal_resize(term: Vt, cols: u16, rows: u16, width: u32, height: u32) -> i32;
+    fn ghostty_terminal_free(term: Vt);
+}
+
+#[derive(Default)]
+struct Replies {
+    queue: VecDeque<u8>,
+    sent: u64,
+    overflow: bool,
+}
+
+// The parser calls synchronously; never block PTY drainage inside this callback.
+unsafe extern "C" fn reply(_: Vt, ptr: *mut c_void, data: *const u8, len: usize) {
+    let r = unsafe { &mut *ptr.cast::<Replies>() };
+    if len > REPLY_LIMIT - r.queue.len() {
+        r.overflow = true;
+    } else {
+        r.queue
+            .extend(unsafe { std::slice::from_raw_parts(data, len) });
+    }
+}
+
+#[derive(Default)]
+struct Grant {
+    holder: Option<u64>,
+    generation: u64,
+}
+impl Grant {
+    fn release(&mut self, id: Option<u64>) {
+        if id.is_none() || self.holder == id {
+            self.holder = None;
+            self.generation += 1;
+        }
+    }
+    fn matches(&self, id: u64, gen_str: &str) -> bool {
+        self.holder == Some(id) && gen_str.parse() == Ok(self.generation)
+    }
+}
+
+pub struct Pane {
+    child: Child,
+    pidfd: Option<File>,
+    master: File,
+    term: Vt,
+    replies: Box<Replies>,
+    exit: Option<ExitStatus>,
+    drained: bool,
+    cols: u16,
+    rows: u16,
+    writer: Grant,
+    size: Grant,
+    next_key: u64,
+    journal: VecDeque<u8>,
+    offset: u64,
+    pub revision: u64,
+}
+
+impl Pane {
+    pub fn open() -> io::Result<Self> {
+        let (cols, rows) = (120, 40);
+        let (mut master, mut slave) = (-1, -1);
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        if unsafe { libc::openpty(&mut master, &mut slave, ptr::null_mut(), ptr::null(), &size) }
+            < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let tty = unsafe { File::from_raw_fd(slave) };
+        let file = unsafe { File::from_raw_fd(master) };
+        unsafe {
+            if libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+                || libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+                || libc::fcntl(master, libc::F_SETFL, libc::O_NONBLOCK) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        let home = std::env::current_dir()?.join("home");
+        std::fs::create_dir_all(&home)?;
+        let mut cmd = Command::new("/bin/bash");
+        cmd.args(["--noprofile", "--norc", "-i"])
+            .current_dir(&home)
+            .env_clear()
+            .env("HOME", &home)
+            .env("TMPDIR", &home)
+            .env("TMUX_TMPDIR", &home)
+            .env("PATH", "./bin:/usr/bin:/bin")
+            .env("HISTFILE", "/dev/null")
+            .env("LANG", "C.UTF-8")
+            .env("TERM", "xterm-256color")
+            .env("PS1", "lab $ ")
+            .stdin(tty.try_clone()?)
+            .stdout(tty.try_clone()?)
+            .stderr(tty);
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn()?;
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };
+        if fd < 0 {
+            let cause = io::Error::last_os_error();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(cause);
+        }
+        let pidfd = Some(unsafe { File::from_raw_fd(fd as i32) });
+        let term = unsafe { vt_open(cols, rows, 10_000) };
+        let mut replies = Box::<Replies>::default();
+        assert!(unsafe { subscribe(term, ptr::from_mut(&mut *replies).cast(), reply) });
+        Ok(Self {
+            child,
+            pidfd,
+            master: file,
+            term,
+            replies,
+            exit: None,
+            drained: false,
+            cols,
+            rows,
+            writer: Grant::default(),
+            size: Grant::default(),
+            next_key: 1,
+            journal: VecDeque::new(),
+            offset: 0,
+            revision: 1,
+        })
+    }
+
+    pub fn interest(&self) -> libc::pollfd {
+        libc::pollfd {
+            fd: if self.drained {
+                -1
+            } else {
+                self.master.as_raw_fd()
+            },
+            events: libc::POLLIN
+                | if self.replies.queue.is_empty() {
+                    0
+                } else {
+                    libc::POLLOUT
+                },
+            revents: 0,
+        }
+    }
+
+    pub fn child_interest(&self) -> libc::pollfd {
+        libc::pollfd {
+            fd: self.pidfd.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+            events: libc::POLLIN,
+            revents: 0,
+        }
+    }
+
+    pub fn pump(&mut self, events: i16, exited: bool) -> io::Result<()> {
+        // A descendant can hold the slave long after the session leader exits.
+        if exited {
+            self.exit = Some(self.child.wait()?);
+            self.pidfd = None;
+            self.revision += 1;
+        }
+        if events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+            // At most one slab per ready pane per turn, even for a continuous producer.
+            let mut buf = [0; 16384];
+            match self.master.read(&mut buf) {
+                Ok(0) => self.drained = true,
+                Ok(n) => {
+                    let discard = (self.journal.len() + n).saturating_sub(JOURNAL);
+                    self.journal.drain(..discard);
+                    self.journal.extend(&buf[..n]);
+                    unsafe { ghostty_terminal_vt_write(self.term, buf.as_ptr(), n) };
+                    self.offset += n as u64;
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EIO) => self.drained = true,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) => return Err(e),
+            }
+            self.revision += 1;
+        }
+        if !self.drained && !self.replies.queue.is_empty() {
+            match self.master.write(self.replies.queue.as_slices().0) {
+                Ok(n) => {
+                    self.replies.queue.drain(..n);
+                    self.replies.sent += n as u64;
+                }
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.raw_os_error() == Some(libc::EIO) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn revoke(&mut self, id: Option<u64>) {
+        let old = (self.writer.generation, self.size.generation);
+        self.writer.release(id);
+        self.size.release(id);
+        if old != (self.writer.generation, self.size.generation) {
+            self.revision += 1;
+        }
+    }
+
+    pub fn inventory(&self) -> String {
+        let status = match self.exit {
+            None if self.drained => "pending".to_string(),
+            None => "running".to_string(),
+            Some(s) => match s.code() {
+                Some(code) => format!("exit:{code}"),
+                None => format!("signal:{}", s.signal().unwrap()),
+            },
+        };
+        format!(
+            "{} {} {} {} {} {} {}",
+            self.revision,
+            self.offset,
+            self.writer.generation,
+            self.size.generation,
+            self.child.id(),
+            status,
+            self.drained as u8
+        )
+    }
+
+    pub fn screen(&self, epoch: &str, evicted: u64) -> String {
+        let (mut x, mut y, mut history) = (0, 0, 0);
+        let alt = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
+        let mut text = String::with_capacity(self.rows as usize * self.cols as usize);
+        let mut chars = [0; 64];
+        for row in 0..self.rows {
+            for col in 0..self.cols {
+                let n = unsafe {
+                    vt_text(
+                        self.term,
+                        col,
+                        history as u32 + row as u32,
+                        chars.as_mut_ptr(),
+                        chars.len(),
+                    )
+                };
+                if n == 0 {
+                    text.push(' ');
+                }
+                for &v in &chars[..n] {
+                    text.push(
+                        char::from_u32(v)
+                            .filter(|c| !c.is_control())
+                            .unwrap_or(char::REPLACEMENT_CHARACTER),
+                    );
+                }
+            }
+            text.truncate(text.trim_end_matches(' ').len());
+            text.push('\n');
+        }
+        let fg = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        format!(
+            "screen {epoch} {} {fg} {} {} {x} {y} {} {history} {} {} {evicted} {}\n",
+            self.inventory(),
+            self.cols,
+            self.rows,
+            alt as u8,
+            self.replies.sent,
+            self.replies.overflow as u8,
+            hex::encode(text)
+        )
+    }
+
+    pub fn command(&mut self, id: u64, parts: &[&str]) -> String {
+        if let ["tail", begin] = parts {
+            let Ok(from) = begin.parse::<u64>() else {
+                return "invalid\n".into();
+            };
+            if from > self.offset {
+                return "future\n".into();
+            }
+            let floor = self.offset - self.journal.len() as u64;
+            let start = floor.max(from);
+            let tag = if from < floor { "gap" } else { "tail" };
+            let data = &self.journal.make_contiguous()[(start - floor) as usize..];
+            return format!("{tag} {start} {} {}\n", self.offset, hex::encode(data));
+        }
+        if self.drained || self.exit.is_some() {
+            return "closed\n".into();
+        }
+        let result = match parts {
+            [kind @ ("writer" | "size"), expected] => {
+                let grant = if *kind == "writer" {
+                    &mut self.writer
+                } else {
+                    &mut self.size
+                };
+                if expected.parse() != Ok(grant.generation) {
+                    return "stale\n".into();
+                }
+                grant.generation += 1;
+                grant.holder = Some(id);
+                if *kind == "writer" {
+                    self.next_key = 1;
+                }
+                format!("granted {}\n", grant.generation)
+            }
+            ["key", generation, seq, bytes] => {
+                if !self.writer.matches(id, generation) {
+                    return "stale\n".into();
+                }
+                if seq.parse() != Ok(self.next_key) {
+                    return "out-of-order\n".into();
+                }
+                if !self.replies.queue.is_empty() {
+                    return "busy\n".into();
+                }
+                let Ok(data) = hex::decode(bytes) else {
+                    return "invalid\n".into();
+                };
+                return match self.master.write(&data) {
+                    Ok(n) => {
+                        self.next_key += 1;
+                        if n == data.len() {
+                            format!("written {n}\n")
+                        } else {
+                            format!("partial {n}\n")
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => "busy\n".into(),
+                    Err(_) => "unknown\n".into(),
+                };
+            }
+            ["resize", generation, w, h] => {
+                if !self.size.matches(id, generation) {
+                    return "stale\n".into();
+                }
+                let (Ok(cols @ 10..=240), Ok(rows @ 2..=80)) = (w.parse(), h.parse()) else {
+                    return "invalid\n".into();
+                };
+                let size = libc::winsize {
+                    ws_row: rows,
+                    ws_col: cols,
+                    ws_xpixel: 0,
+                    ws_ypixel: 0,
+                };
+                if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) } < 0 {
+                    return "closed\n".into();
+                }
+                assert_eq!(
+                    unsafe { ghostty_terminal_resize(self.term, cols, rows, 8, 16) },
+                    0
+                );
+                (self.cols, self.rows) = (cols, rows);
+                "resized\n".into()
+            }
+            _ => return "invalid\n".into(),
+        };
+        self.revision += 1;
+        result
+    }
+}
+
+impl Drop for Pane {
+    fn drop(&mut self) {
+        if self.exit.is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        unsafe { ghostty_terminal_free(self.term) }
+    }
+}

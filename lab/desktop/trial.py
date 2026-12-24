@@ -176,6 +176,20 @@ def elapsed(start):
     return round(1000 * (monotonic() - start), 1)
 
 
+def position_gpui(conn):
+    """Stand in for the absent WM: the probes use root coordinates, not window coordinates."""
+    def placed():
+        for win in conn.screen().root.query_tree().children:
+            if win.get_attributes().map_state == X.IsViewable and win.get_geometry().width >= 800:
+                win.configure(x=0, y=0)
+                win.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+                conn.sync()
+                return True
+        return False
+
+    until(placed, 'missing GPUI top-level')
+
+
 def exercise(screen, server, env, command, pty, log, output, restart, test_sidecar):
     result = {'restart': restart}
     events = server.events = queue.Queue()
@@ -216,6 +230,8 @@ def exercise(screen, server, env, command, pty, log, output, restart, test_sidec
         until(screen.terminal, 'terminal glyphs missing')
         result['shell_ms'] = elapsed(start)
         result['shell'] = resources(app.pid)
+        if env.get('GENTRIX_SCENE') == 'classic' and 'DISPLAY' in env:
+            position_gpui(screen.conn)
         start = monotonic()
         issue('open')
         until(lambda: screen.colors(5, initial), 'missing initial page pixels')
@@ -319,7 +335,7 @@ def main():
     parser.add_argument('--pty', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--rounds', type=int, choices=range(1, 101), metavar='1..100', default=1)
-    parser.add_argument('clients', nargs='+', choices=['gtk', 'electron', 'qt', 'rune'])
+    parser.add_argument('clients', nargs='+', choices=['gtk', 'electron', 'qt', 'rune', 'gpui'])
     args = parser.parse_args()
     if not __debug__:
         parser.error('run without -O; assertions are part of the experiment')
@@ -328,6 +344,7 @@ def main():
         'electron': [os.environ.get('TRIAL_ELECTRON', 'electron'), str(HERE / 'electron.cjs')],
         'qt': [os.environ.get('TRIAL_QT', 'qt-trial')],
         'rune': [os.environ.get('TRIAL_RUNE', 'rune-trial')],
+        'gpui': [os.environ.get('TRIAL_GPUI', 'gentrix-gpui')],
     }
     screen = Screen(args.screen)
     failures = []
@@ -346,10 +363,14 @@ def main():
                         env.update(WAYLAND_DISPLAY=args.wayland, XDG_SESSION_TYPE='wayland', GDK_BACKEND='wayland', QT_QPA_PLATFORM='wayland')
                     else:
                         env.update(DISPLAY=args.screen, XDG_SESSION_TYPE='x11', GDK_BACKEND='x11', QT_QPA_PLATFORM='xcb')
-                    env['RUNE_UNIX_BACKEND'] = env['XDG_SESSION_TYPE']
+                    if name == 'gpui':
+                        env['GENTRIX_SCENE'] = 'classic'
+                    else:
+                        env['RUNE_UNIX_BACKEND'] = env['XDG_SESSION_TYPE']
                     pty = launch([str(args.pty.resolve())], env, log)
                     try:
-                        results = [exercise(screen, server, env, commands[name], pty, log, output, restart, name == 'rune')
+                        sidecar = name in ('rune', 'gpui')
+                        results = [exercise(screen, server, env, commands[name], pty, log, output, restart, sidecar)
                                    for restart in (False, True)]
                         (output / 'results.json').write_text(json.dumps(results, indent=2) + '\n')
                         print(output.name, results, flush=True)

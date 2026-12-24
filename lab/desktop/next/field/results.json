@@ -1,0 +1,7822 @@
+{
+  "display": {
+    "compositor": "sway version 1.12",
+    "trials": [
+      {
+        "client": "gpui",
+        "stages": [
+          {
+            "output": "A",
+            "scale": 1.0,
+            "shell": "xdg_shell",
+            "same_window": true,
+            "focused": true,
+            "logical": [
+              1344,
+              900
+            ],
+            "mode": [
+              1344,
+              900
+            ],
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 1
+            },
+            "vim_unchanged_by_pages": true,
+            "insert": true,
+            "vim_prefix": true,
+            "terminal_changed_pixels": 1281,
+            "codex_draft": true,
+            "same_pty_processes": true,
+            "vim_after_switch": true,
+            "sample": {
+              "review": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 1
+              },
+              "work": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 1
+              }
+            },
+            "capture": [
+              1344,
+              900
+            ],
+            "header_pixels": [
+              550,
+              550
+            ],
+            "work_ruler": {
+              "min": 0,
+              "max": 255,
+              "samples": 120,
+              "intermediate": 0,
+              "transitions": 119
+            }
+          },
+          {
+            "output": "B",
+            "scale": 1.25,
+            "shell": "xdg_shell",
+            "same_window": true,
+            "focused": true,
+            "logical": [
+              1344,
+              900
+            ],
+            "mode": [
+              1680,
+              1125
+            ],
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 2
+            },
+            "vim_unchanged_by_pages": true,
+            "insert": true,
+            "vim_prefix": true,
+            "terminal_changed_pixels": 2033,
+            "codex_draft": true,
+            "same_pty_processes": true,
+            "vim_after_switch": true,
+            "sample": {
+              "review": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 2
+              },
+              "work": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 2
+              }
+            },
+            "capture": [
+              1680,
+              1125
+            ],
+            "header_pixels": [
+              687,
+              687
+            ],
+            "work_ruler": {
+              "min": 0,
+              "max": 224,
+              "samples": 150,
+              "intermediate": 126,
+              "transitions": 119
+            }
+          },
+          {
+            "output": "A",
+            "scale": 1.0,
+            "shell": "xdg_shell",
+            "same_window": true,
+            "focused": true,
+            "logical": [
+              1344,
+              900
+            ],
+            "mode": [
+              1344,
+              900
+            ],
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 3
+            },
+            "vim_unchanged_by_pages": true,
+            "insert": true,
+            "vim_prefix": true,
+            "terminal_changed_pixels": 1278,
+            "codex_draft": true,
+            "same_pty_processes": true,
+            "vim_after_switch": true,
+            "sample": {
+              "review": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 3
+              },
+              "work": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 3
+              }
+            },
+            "capture": [
+              1344,
+              900
+            ],
+            "header_pixels": [
+              550,
+              550
+            ],
+            "work_ruler": {
+              "min": 0,
+              "max": 255,
+              "samples": 120,
+              "intermediate": 0,
+              "transitions": 119
+            }
+          },
+          {
+            "output": "B",
+            "scale": 2.0,
+            "shell": "xdg_shell",
+            "same_window": true,
+            "focused": true,
+            "logical": [
+              1344,
+              900
+            ],
+            "mode": [
+              2688,
+              1800
+            ],
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 4
+            },
+            "vim_unchanged_by_pages": true,
+            "insert": true,
+            "vim_prefix": true,
+            "terminal_changed_pixels": 4470,
+            "codex_draft": true,
+            "same_pty_processes": true,
+            "vim_after_switch": true,
+            "sample": {
+              "review": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 4
+              },
+              "work": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 4
+              }
+            },
+            "capture": [
+              2688,
+              1800
+            ],
+            "header_pixels": [
+              1100,
+              1100
+            ],
+            "work_ruler": {
+              "min": 64,
+              "max": 191,
+              "samples": 240,
+              "intermediate": 240,
+              "transitions": 119
+            }
+          },
+          {
+            "output": "A",
+            "scale": 1.0,
+            "shell": "xdg_shell",
+            "same_window": true,
+            "focused": true,
+            "logical": [
+              1344,
+              900
+            ],
+            "mode": [
+              1344,
+              900
+            ],
+            "work": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "review": {
+              "css": [
+                550,
+                480
+              ],
+              "dpr": 1,
+              "screen": [
+                550,
+                480
+              ],
+              "point": [
+                460,
+                429
+              ],
+              "same_document": true,
+              "profile_marker": true,
+              "draft_ok": true,
+              "characters": 5
+            },
+            "vim_unchanged_by_pages": true,
+            "insert": true,
+            "vim_prefix": true,
+            "terminal_changed_pixels": 1286,
+            "codex_draft": true,
+            "same_pty_processes": true,
+            "vim_after_switch": true,
+            "sample": {
+              "review": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 5
+              },
+              "work": {
+                "css": [
+                  550,
+                  480
+                ],
+                "dpr": 1,
+                "screen": [
+                  550,
+                  480
+                ],
+                "point": [
+                  460,
+                  429
+                ],
+                "same_document": true,
+                "profile_marker": true,
+                "draft_ok": true,
+                "characters": 5
+              }
+            },
+            "capture": [
+              1344,
+              900
+            ],
+            "header_pixels": [
+              550,
+              550
+            ],
+            "work_ruler": {
+              "min": 0,
+              "max": 255,
+              "samples": 120,
+              "intermediate": 0,
+              "transitions": 119
+            }
+          }
+        ],
+        "ready": [
+          "review",
+          "work"
+        ],
+        "fresh": {
+          "review": true,
+          "work": true
+        },
+        "exit": 0
+      }
+    ]
+  },
+  "access": {
+    "access": {
+      "client": "gpui",
+      "actions": [
+        {
+          "action": "Work",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work where am I",
+          "speech": [
+            "Gentrix · GPUI",
+            "enter",
+            "Gentrix · GPUI frame",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Tab",
+          "speech": [
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Shift+Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "document-web",
+              "Ridgeline · Gentrix lab"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim edit",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "A",
+            "space",
+            "x"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim read line",
+          "speech": [
+            "Gentrix · GPUI",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim next word",
+          "speech": [
+            "·"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent grid",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent edit",
+          "speech": [
+            "m",
+            "a",
+            "p"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent read line",
+          "speech": [
+            "Gentrix · GPUI"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work focus",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "n"
+            ],
+            [
+              "work",
+              "input",
+              "ni"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Work 2",
+          "speech": [
+            "2"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work check",
+          "speech": [
+            "Browse mode",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              "ni2"
+            ],
+            [
+              "work",
+              "check",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review focus",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Review Escape",
+          "speech": [
+            "escape"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review check",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ],
+            [
+              "review",
+              "check",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent ma",
+          "speech": [
+            "Gentrix · GPUI",
+            "m",
+            "a"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "› map"
+        },
+        {
+          "action": "Agent 2",
+          "speech": [
+            "2"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "› map马"
+        },
+        {
+          "action": "Shell",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim hao",
+          "speech": [
+            "h",
+            "a",
+            "o"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "# Ridgeline   /   route planner x"
+        },
+        {
+          "action": "Vim 1",
+          "speech": [
+            "1"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "# Ridgeline   /   route planner x好"
+        }
+      ],
+      "vim_echo": true,
+      "agent_echo": true,
+      "browser_preserved_grids": true,
+      "final_agent": "› map马",
+      "final_vim": "# Ridgeline   /   route planner x好",
+      "dispatches": 56
+    },
+    "access2": {
+      "client": "gpui",
+      "actions": [
+        {
+          "action": "Work",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work where am I",
+          "speech": [
+            "Gentrix · GPUI",
+            "enter",
+            "Gentrix · GPUI frame",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Tab",
+          "speech": [
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Shift+Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "document-web",
+              "Ridgeline · Gentrix lab"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim edit",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "A",
+            "space",
+            "x"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim read line",
+          "speech": [
+            "Gentrix · GPUI",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim next word",
+          "speech": [
+            "·"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent grid",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent edit",
+          "speech": [
+            "m",
+            "a",
+            "p"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent read line",
+          "speech": [
+            "Gentrix · GPUI"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work focus",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "n"
+            ],
+            [
+              "work",
+              "input",
+              "ni"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Work 2",
+          "speech": [
+            "2"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work check",
+          "speech": [
+            "Browse mode",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              "ni2"
+            ],
+            [
+              "work",
+              "check",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review focus",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Review Escape",
+          "speech": [
+            "escape"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review check",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ],
+            [
+              "review",
+              "check",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent ma",
+          "speech": [
+            "Gentrix · GPUI",
+            "m",
+            "a"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "› map"
+        },
+        {
+          "action": "Agent 2",
+          "speech": [
+            "2"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "› map马"
+        },
+        {
+          "action": "Shell",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim hao",
+          "speech": [
+            "h",
+            "a",
+            "o"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "# Ridgeline   /   route planner x"
+        },
+        {
+          "action": "Vim 1",
+          "speech": [
+            "1"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "# Ridgeline   /   route planner x好"
+        }
+      ],
+      "vim_echo": true,
+      "agent_echo": true,
+      "browser_preserved_grids": true,
+      "final_agent": "› map马",
+      "final_vim": "# Ridgeline   /   route planner x好",
+      "dispatches": 56
+    },
+    "access3": {
+      "client": "gpui",
+      "actions": [
+        {
+          "action": "Work",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web",
+            "Focus mode",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work where am I",
+          "speech": [
+            "Gentrix · GPUI",
+            "enter",
+            "Gentrix · GPUI frame",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Tab",
+          "speech": [
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Shift+Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "document-web",
+              "Ridgeline · Gentrix lab"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim edit",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "A",
+            "space",
+            "x"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim read line",
+          "speech": [
+            "Gentrix · GPUI",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim next word",
+          "speech": [
+            "·"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent grid",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent edit",
+          "speech": [
+            "m",
+            "a",
+            "p"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent read line",
+          "speech": [
+            "Gentrix · GPUI"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work focus",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web",
+            "Focus mode",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "n"
+            ],
+            [
+              "work",
+              "input",
+              "ni"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Work 2",
+          "speech": [
+            "2"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work check",
+          "speech": [
+            "Browse mode",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              "ni2"
+            ],
+            [
+              "work",
+              "check",
+              "ni2"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review focus",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Review Escape",
+          "speech": [
+            "escape"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review check",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ],
+            [
+              "review",
+              "check",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent ma",
+          "speech": [
+            "Gentrix · GPUI",
+            "m",
+            "a"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "› map"
+        },
+        {
+          "action": "Agent 2",
+          "speech": [
+            "2"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "› map马"
+        },
+        {
+          "action": "Shell",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim hao",
+          "speech": [
+            "h",
+            "a",
+            "o"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "# Ridgeline   /   route planner x"
+        },
+        {
+          "action": "Vim 1",
+          "speech": [
+            "1"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "# Ridgeline   /   route planner x好"
+        }
+      ],
+      "vim_echo": true,
+      "agent_echo": true,
+      "browser_preserved_grids": true,
+      "final_agent": "› map马",
+      "final_vim": "# Ridgeline   /   route planner x好",
+      "dispatches": 55
+    },
+    "review-first": {
+      "client": "gpui",
+      "actions": [
+        {
+          "action": "Work",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work where am I",
+          "speech": [
+            "Gentrix · GPUI",
+            "enter",
+            "Gentrix · GPUI frame",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Tab",
+          "speech": [
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Shift+Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "document-web",
+              "Ridgeline · Gentrix lab"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review",
+          "speech": [
+            "Focus mode",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review Tab",
+          "speech": [
+            "Gentrix · GPUI",
+            "tab",
+            "Browse mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim edit",
+          "speech": [
+            "Gentrix · GPUI",
+            "left shift",
+            "A",
+            "space",
+            "x"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim read line",
+          "speech": [
+            "Gentrix · GPUI",
+            "Gentrix embedded"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim next word",
+          "speech": [
+            "·"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent grid",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent edit",
+          "speech": [
+            "m",
+            "a",
+            "p"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent read line",
+          "speech": [
+            "Gentrix · GPUI"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review focus",
+          "speech": [
+            "Focus mode",
+            "Ridgeline · Gentrix lab",
+            "document web",
+            "Review draft entry"
+          ],
+          "events": [
+            [
+              "review",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [
+            [
+              "review",
+              "input",
+              "n"
+            ],
+            [
+              "review",
+              "input",
+              "ni"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Review Escape",
+          "speech": [
+            "escape"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Review draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Review check",
+          "speech": [
+            "Browse mode",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "review",
+              "blur:",
+              "ni"
+            ],
+            [
+              "review",
+              "check",
+              "ni"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work focus",
+          "speech": [
+            "Browse mode",
+            "Ridgeline · Gentrix lab document web",
+            "Focus mode",
+            "Work draft entry"
+          ],
+          "events": [
+            [
+              "work",
+              "focus:",
+              ""
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work ni",
+          "speech": [
+            "Gentrix · GPUI",
+            "n",
+            "i"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin"
+        },
+        {
+          "action": "Work 2",
+          "speech": [
+            "2"
+          ],
+          "events": [
+            [
+              "work",
+              "input",
+              "拟"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "entry",
+              "Work draft"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Work check",
+          "speech": [
+            "Browse mode",
+            "footer",
+            "Check note button"
+          ],
+          "events": [
+            [
+              "work",
+              "blur:",
+              "拟"
+            ],
+            [
+              "work",
+              "check",
+              "拟"
+            ]
+          ],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ],
+            [
+              "button",
+              "Check note"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Agent ma",
+          "speech": [
+            "Gentrix · GPUI",
+            "m",
+            "a"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "› map"
+        },
+        {
+          "action": "Agent 2",
+          "speech": [
+            "2"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "› map马"
+        },
+        {
+          "action": "Shell",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim refocus",
+          "speech": [],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0
+        },
+        {
+          "action": "Vim hao",
+          "speech": [
+            "h",
+            "a",
+            "o"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "engine": "pinyin",
+          "grid": "# Ridgeline   /   route planner x"
+        },
+        {
+          "action": "Vim 1",
+          "speech": [
+            "1"
+          ],
+          "events": [],
+          "focused": [
+            [
+              "embedded",
+              "Gentrix"
+            ]
+          ],
+          "unavailable": 0,
+          "grid": "# Ridgeline   /   route planner x好"
+        }
+      ],
+      "vim_echo": true,
+      "agent_echo": true,
+      "browser_preserved_grids": true,
+      "final_agent": "› map马",
+      "final_vim": "# Ridgeline   /   route planner x好",
+      "dispatches": 58
+    }
+  },
+  "browser": {
+    "samples": 384,
+    "payloads": {
+      "work/1": {
+        "bytes": 3939,
+        "sha256": "963178463d5c6af5def28d61d1739a42466dda34f620f856fcfb914868657411"
+      },
+      "work/2": {
+        "bytes": 3939,
+        "sha256": "0580a311aadef5cd154f0508ea7f36dfa488e2594d65fc8820d7070bd3fbd448"
+      },
+      "review/1": {
+        "bytes": 3941,
+        "sha256": "efab80de491eae8925b9ad29ca3725e8551b6efba7e245b01166c64a8982e3c6"
+      },
+      "review/2": {
+        "bytes": 3941,
+        "sha256": "756eb6e47d7bcc543bc6d0addacd7c84eaf0f7318f058f0ce75b3f2920017779"
+      },
+      "original": {
+        "bytes": 16,
+        "sha256": "838414ac606f8399cc2d8c22476e951b6e24ecba92077a231c9d1d94b5ec38df"
+      },
+      "work/3": {
+        "bytes": 524288,
+        "sha256": "826553a3c699a2d426ee77873aa246721afd2629af502185d89f0e4ef8ffe4d2"
+      }
+    },
+    "trials": [
+      {
+        "trial": "gpui-stock",
+        "events": [
+          {
+            "role": "review",
+            "event": "loaded",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "loaded",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "opened",
+            "detail": true,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "saved",
+            "trusted": true,
+            "note": "alpine"
+          },
+          {
+            "role": "work",
+            "event": "history",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "history",
+            "detail": true,
+            "note": "alpine",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "reload",
+            "trusted": true
+          },
+          {
+            "role": "work",
+            "event": "loaded",
+            "detail": true,
+            "note": "alpine",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "opened",
+            "detail": true,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "saved",
+            "trusted": true,
+            "note": "harbor"
+          },
+          {
+            "role": "review",
+            "event": "history",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "history",
+            "detail": true,
+            "note": "harbor",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "reload",
+            "trusted": true
+          },
+          {
+            "role": "review",
+            "event": "loaded",
+            "detail": true,
+            "note": "harbor",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "asked",
+            "trusted": true,
+            "before": "default"
+          },
+          {
+            "role": "review",
+            "event": "asked",
+            "trusted": true,
+            "before": "default"
+          },
+          {
+            "role": "work",
+            "event": "export",
+            "trusted": true,
+            "count": 1
+          },
+          {
+            "role": "work",
+            "event": "export",
+            "trusted": true,
+            "count": 2
+          },
+          {
+            "role": "review",
+            "event": "export",
+            "trusted": true,
+            "count": 1
+          }
+        ],
+        "pendingPermission": [
+          "work",
+          "review"
+        ],
+        "exports": [
+          {
+            "trigger": "work/1",
+            "files": [
+              {
+                "slot": "suggested",
+                "bytes": 3939,
+                "payload": "work/1"
+              }
+            ],
+            "requests": [
+              "work/1"
+            ],
+            "partials": 0
+          },
+          {
+            "trigger": "work/2",
+            "files": [
+              {
+                "slot": "suggested",
+                "bytes": 3939,
+                "payload": "work/2"
+              }
+            ],
+            "requests": [
+              "work/1",
+              "work/2"
+            ],
+            "partials": 0
+          },
+          {
+            "trigger": "review/1",
+            "files": [
+              {
+                "slot": "suggested",
+                "bytes": 3939,
+                "payload": "work/2"
+              }
+            ],
+            "requests": [
+              "work/1",
+              "work/2"
+            ],
+            "partials": 0
+          }
+        ],
+        "documentRequests": [
+          "work",
+          "review",
+          "work",
+          "review"
+        ]
+      },
+      {
+        "trial": "gpui-extension",
+        "events": [
+          {
+            "role": "work",
+            "event": "loaded",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "loaded",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "opened",
+            "detail": true,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "saved",
+            "trusted": true,
+            "note": "alpine"
+          },
+          {
+            "role": "work",
+            "event": "history",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "history",
+            "detail": true,
+            "note": "alpine",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "reload",
+            "trusted": true
+          },
+          {
+            "role": "work",
+            "event": "loaded",
+            "detail": true,
+            "note": "alpine",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "opened",
+            "detail": true,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "saved",
+            "trusted": true,
+            "note": "harbor"
+          },
+          {
+            "role": "review",
+            "event": "history",
+            "detail": false,
+            "note": "",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "history",
+            "detail": true,
+            "note": "harbor",
+            "peak": 43
+          },
+          {
+            "role": "review",
+            "event": "reload",
+            "trusted": true
+          },
+          {
+            "role": "review",
+            "event": "loaded",
+            "detail": true,
+            "note": "harbor",
+            "peak": 43
+          },
+          {
+            "role": "work",
+            "event": "asked",
+            "trusted": true,
+            "before": "default"
+          },
+          {
+            "role": "work",
+            "event": "permission",
+            "result": "denied",
+            "after": "denied"
+          },
+          {
+            "role": "review",
+            "event": "asked",
+            "trusted": true,
+            "before": "default"
+          },
+          {
+            "role": "review",
+            "event": "permission",
+            "result": "denied",
+            "after": "denied"
+          },
+          {
+            "role": "work",
+            "event": "export",
+            "trusted": true,
+            "count": 1
+          },
+          {
+            "role": "work",
+            "event": "export",
+            "trusted": true,
+            "count": 2
+          },
+          {
+            "role": "review",
+            "event": "export",
+            "trusted": true,
+            "count": 1
+          },
+          {
+            "role": "work",
+            "event": "export",
+            "trusted": true,
+            "count": 3
+          },
+          {
+            "role": "work",
+            "event": "console",
+            "value": "alpinelive",
+            "detail": true
+          }
+        ],
+        "exports": [
+          {
+            "trigger": "work/1",
+            "files": [
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/1"
+              },
+              {
+                "slot": "suggested",
+                "bytes": 16,
+                "payload": "original"
+              }
+            ],
+            "requests": [
+              "work/1"
+            ],
+            "partials": 0
+          },
+          {
+            "trigger": "work/2",
+            "files": [
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/1"
+              },
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/2"
+              },
+              {
+                "slot": "suggested",
+                "bytes": 16,
+                "payload": "original"
+              }
+            ],
+            "requests": [
+              "work/1",
+              "work/2"
+            ],
+            "partials": 0
+          },
+          {
+            "trigger": "review/1",
+            "files": [
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/1"
+              },
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/2"
+              },
+              {
+                "slot": "suggested",
+                "bytes": 16,
+                "payload": "original"
+              }
+            ],
+            "requests": [
+              "work/1",
+              "work/2"
+            ],
+            "partials": 0
+          },
+          {
+            "trigger": "work/3",
+            "files": [
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/1"
+              },
+              {
+                "slot": "assigned",
+                "bytes": 3939,
+                "payload": "work/2"
+              },
+              {
+                "slot": "suggested",
+                "bytes": 16,
+                "payload": "original"
+              }
+            ],
+            "requests": [
+              "work/1",
+              "work/2",
+              "work/3"
+            ],
+            "partials": 0
+          }
+        ],
+        "documentRequests": [
+          "work",
+          "review",
+          "work",
+          "review"
+        ],
+        "cancelAfterBytes": [
+          196608
+        ],
+        "explicitDenials": 2,
+        "streamDisconnected": true
+      }
+    ]
+  },
+  "release": {
+    "components": {
+      "common": {
+        "files": 4,
+        "bytes": 2788852,
+        "zstd": 1019064,
+        "signature": 72
+      },
+      "A": {
+        "files": 1,
+        "bytes": 487296,
+        "zstd": 230030,
+        "signature": 71
+      },
+      "B": {
+        "files": 1,
+        "bytes": 487216,
+        "zstd": 229943,
+        "signature": 70
+      }
+    },
+    "wrong_owner_signature_rejected": true,
+    "network": "loopback only",
+    "effective_capabilities": 0,
+    "cef": "156.0.35+gee5e2fa+chromium-156.0.8078.149",
+    "libcef_original": 1480954232,
+    "routes": {
+      "gpui": {
+        "app": {
+          "files": 837,
+          "bytes": 36649450,
+          "zstd": 11288200,
+          "signature": 71
+        },
+        "engine": {
+          "files": 233,
+          "bytes": 389534732,
+          "zstd": 143492319,
+          "signature": 70
+        },
+        "external_elf_bytes": {
+          "ld-linux-x86-64.so.2": 283632,
+          "libEGL.so.1.1.0": 67536,
+          "libGL.so.1.7.0": 460816,
+          "libGLX.so.0.0.0": 137160,
+          "libGLdispatch.so.0.0.0": 460896,
+          "libX11.so.6.4.0": 1537664,
+          "libXau.so.6.0.0": 14232,
+          "libXcomposite.so.1.0.0": 14208,
+          "libXdamage.so.1.1.0": 14208,
+          "libXdmcp.so.6.0.0": 26488,
+          "libXext.so.6.4.0": 97408,
+          "libXfixes.so.3.1.0": 30600,
+          "libXi.so.6.1.0": 88120,
+          "libXrandr.so.2.2.0": 55280,
+          "libXrender.so.1.3.0": 55440,
+          "libasound.so.2.0.0": 1178232,
+          "libatk-1.0.so.0.26211.1": 161752,
+          "libatk-bridge-2.0.so.0.0.0": 265032,
+          "libatspi.so.0.0.1": 280928,
+          "libavahi-client.so.3.2.9": 75992,
+          "libavahi-common.so.3.5.4": 55248,
+          "libblkid.so.1.1.0": 297856,
+          "libbrotlicommon.so.1.2.1": 141264,
+          "libbrotlidec.so.1.2.1": 59264,
+          "libbz2.so.1.0.8": 74720,
+          "libc.so.6": 2440544,
+          "libcairo.so.2.11806.6": 1764072,
+          "libcups.so.2": 612320,
+          "libdatrie.so.1.4.1": 30672,
+          "libdbus-1.so.3.38.5": 383160,
+          "libdl.so.2": 14352,
+          "libdrm.so.2.134.0": 100296,
+          "libexpat.so.1.14.0": 235464,
+          "libffi.so.8.5.3": 63792,
+          "libfontconfig.so.1.17.0": 554968,
+          "libfreetype.so.6.20.7": 1243080,
+          "libfribidi.so.0.4.0": 145464,
+          "libgbm.so.1.0.0": 18416,
+          "libgcc_s.so.1": 219376,
+          "libgio-2.0.so.0.9000.2": 2083808,
+          "libglib-2.0.so.0.9000.2": 1592776,
+          "libgmodule-2.0.so.0.9000.2": 22464,
+          "libgmp.so.10.5.0": 813696,
+          "libgnutls.so.30.43.0": 2500680,
+          "libgobject-2.0.so.0.9000.2": 464992,
+          "libgraphite2.so.3.3.1": 137160,
+          "libharfbuzz.so.0.61520.0": 1798288,
+          "libhogweed.so.7.0": 305176,
+          "libhwy.so.1.4.0": 59432,
+          "libidn2.so.0.4.0": 137160,
+          "libleancrypto.so.1.9.1": 3988008,
+          "libm.so.6": 1075616,
+          "libmount.so.1.1.0": 428656,
+          "libnettle.so.9.0": 424072,
+          "libnspr4.so": 250360,
+          "libnss3.so": 1356400,
+          "libnssutil3.so": 190656,
+          "libp11-kit.so.0.4.12": 1863296,
+          "libpango-1.0.so.0.5900.0": 528176,
+          "libpcre2-8.so.0.16.1": 850224,
+          "libpixman-1.so.0.46.4": 1378352,
+          "libplc4.so": 22504,
+          "libplds4.so": 18448,
+          "libpng16.so.16.59.0": 346136,
+          "libpthread.so.0": 14360,
+          "libsmime3.so": 190480,
+          "libstdc++.so.6.0.36": 3312696,
+          "libsystemd.so.0.45.0": 1345056,
+          "libtasn1.so.6.6.5": 100376,
+          "libthai.so.0.3.2": 48192,
+          "libudev.so.1.7.15": 326752,
+          "libunistring.so.5.2.2": 2103344,
+          "libxcb-render.so.0.0.0": 63464,
+          "libxcb-shm.so.0.0.0": 14304,
+          "libxcb-xkb.so.1.0.0": 141280,
+          "libxcb.so.1.1.0": 178176,
+          "libxkbcommon-x11.so.0.13.2": 38944,
+          "libxkbcommon.so.0.13.2": 440488,
+          "libz.so.1.3.1.zlib-ng": 223392
+        },
+        "launches": {
+          "initial": {
+            "owner": "A",
+            "ready": 2,
+            "vim": true,
+            "unsent_draft": true,
+            "previous_matching": 0,
+            "previous_foreign": 0
+          },
+          "upgrade": {
+            "owner": "B",
+            "ready": 2,
+            "vim": true,
+            "unsent_draft": true,
+            "previous_matching": 0,
+            "previous_foreign": 0
+          },
+          "rollback": {
+            "owner": "A",
+            "ready": 2,
+            "vim": true,
+            "unsent_draft": true,
+            "previous_matching": 0,
+            "previous_foreign": 0
+          },
+          "resumed": {
+            "owner": "A",
+            "ready": 2,
+            "vim": true,
+            "unsent_draft": true,
+            "previous_matching": 2,
+            "previous_foreign": 0
+          },
+          "same_foreground": true
+        }
+      }
+    },
+    "cargo": {
+      "target": "x86_64-unknown-linux-gnu",
+      "packages": [
+        {
+          "name": "accesskit",
+          "version": "0.24.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "accesskit_atspi_common",
+          "version": "0.19.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "accesskit_consumer",
+          "version": "0.38.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "accesskit_unix",
+          "version": "0.22.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "addr2line",
+          "version": "0.27.1",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "adler2",
+          "version": "2.0.1",
+          "license": "0BSD OR MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-0BSD",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "aes",
+          "version": "0.9.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ahash",
+          "version": "0.8.17",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "aho-corasick",
+          "version": "1.1.5",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "aligned",
+          "version": "0.4.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "aligned-vec",
+          "version": "0.6.4",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "allocator-api2",
+          "version": "0.2.22",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "anyhow",
+          "version": "1.0.105",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "arg_enum_proc_macro",
+          "version": "0.3.4",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "arrayref",
+          "version": "0.3.9",
+          "license": "BSD-2-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "arrayvec",
+          "version": "0.7.9",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "as-raw-xcb-connection",
+          "version": "1.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "as-slice",
+          "version": "0.2.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ash",
+          "version": "0.38.0+1.3.281",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ashpd",
+          "version": "0.13.13",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "ashpd",
+          "version": "0.14.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "async-broadcast",
+          "version": "0.7.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-channel",
+          "version": "2.5.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-executor",
+          "version": "1.14.1",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-fs",
+          "version": "2.3.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-io",
+          "version": "2.7.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-lock",
+          "version": "3.5.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-net",
+          "version": "2.0.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-process",
+          "version": "2.6.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-recursion",
+          "version": "1.2.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-signal",
+          "version": "0.2.15",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-task",
+          "version": "4.8.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "async-trait",
+          "version": "0.1.92",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "atomic-waker",
+          "version": "1.1.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-THIRD-PARTY"
+          ]
+        },
+        {
+          "name": "atspi",
+          "version": "0.29.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE2.txt",
+            "LICENSE-MIT.txt"
+          ]
+        },
+        {
+          "name": "atspi-common",
+          "version": "0.13.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE2.txt",
+            "LICENSE-MIT.txt"
+          ]
+        },
+        {
+          "name": "atspi-proxies",
+          "version": "0.13.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE2.txt",
+            "LICENSE-MIT.txt"
+          ]
+        },
+        {
+          "name": "autocfg",
+          "version": "1.5.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "av-scenechange",
+          "version": "0.14.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "av1-grain",
+          "version": "0.2.5",
+          "license": "BSD-2-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "avif-serialize",
+          "version": "0.8.9",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "backtrace",
+          "version": "0.3.77",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "base64",
+          "version": "0.23.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bit-set",
+          "version": "0.11.1",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bit-vec",
+          "version": "0.10.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bit_field",
+          "version": "0.10.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bitflags",
+          "version": "2.13.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bitstream-io",
+          "version": "4.10.0",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "block-buffer",
+          "version": "0.12.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "block-padding",
+          "version": "0.4.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "blocking",
+          "version": "1.7.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "built",
+          "version": "0.8.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "bumpalo",
+          "version": "3.20.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bytemuck",
+          "version": "1.25.2",
+          "license": "Zlib OR Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "bytemuck_derive",
+          "version": "1.12.1",
+          "license": "Zlib OR Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "byteorder",
+          "version": "1.5.1",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "byteorder-lite",
+          "version": "0.1.0",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "bytes",
+          "version": "1.12.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "calloop",
+          "version": "0.14.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "calloop-wayland-source",
+          "version": "0.4.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "cbc",
+          "version": "0.2.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cc",
+          "version": "1.15.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cfg-if",
+          "version": "1.0.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cfg_aliases",
+          "version": "0.2.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE",
+            "NOTICES.md"
+          ]
+        },
+        {
+          "name": "cipher",
+          "version": "0.5.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cmov",
+          "version": "0.5.4",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "codespan-reporting",
+          "version": "0.13.1",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "color_quant",
+          "version": "1.1.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "concurrent-queue",
+          "version": "2.5.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "const-oid",
+          "version": "0.10.3",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "const-random",
+          "version": "0.1.20",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "const-random-macro",
+          "version": "0.1.18",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "convert_case",
+          "version": "0.10.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "core_detect",
+          "version": "1.0.0",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "core_maths",
+          "version": "0.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "cosmic-text",
+          "version": "0.19.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cpubits",
+          "version": "0.1.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "cpufeatures",
+          "version": "0.3.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "crc32fast",
+          "version": "1.5.6",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "crossbeam-deque",
+          "version": "0.8.8",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "crossbeam-epoch",
+          "version": "0.9.21",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "crossbeam-utils",
+          "version": "0.8.23",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "crunchy",
+          "version": "0.2.4",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "crypto-common",
+          "version": "0.2.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ctutils",
+          "version": "0.4.9",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "data-url",
+          "version": "0.3.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "derive_more",
+          "version": "2.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "derive_more-impl",
+          "version": "2.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "digest",
+          "version": "0.11.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "dirs",
+          "version": "6.0.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "dirs-sys",
+          "version": "0.5.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "displaydoc",
+          "version": "0.2.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "dlib",
+          "version": "0.5.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "document-features",
+          "version": "0.2.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "downcast-rs",
+          "version": "1.2.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "dyn-clone",
+          "version": "1.0.20",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "either",
+          "version": "1.19.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "embed-resource",
+          "version": "3.0.12",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "encoding_rs",
+          "version": "0.8.44",
+          "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-WHATWG"
+          ]
+        },
+        {
+          "name": "endi",
+          "version": "1.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "enumflags2",
+          "version": "0.7.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "enumflags2_derive",
+          "version": "0.7.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "enumn",
+          "version": "0.1.14",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "equator",
+          "version": "0.4.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "equator-macro",
+          "version": "0.4.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "equivalent",
+          "version": "1.0.3",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "errno",
+          "version": "0.3.15",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "etagere",
+          "version": "0.2.15",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "euclid",
+          "version": "0.22.14",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "event-listener",
+          "version": "5.4.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "event-listener-strategy",
+          "version": "0.5.4",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "exr",
+          "version": "1.74.3",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "fastrand",
+          "version": "2.5.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "fax",
+          "version": "0.2.7",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "fdeflate",
+          "version": "0.3.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "filedescriptor",
+          "version": "0.8.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "find-msvc-tools",
+          "version": "0.1.18",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "flate2",
+          "version": "1.1.11",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "float-cmp",
+          "version": "0.9.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "float-ord",
+          "version": "0.3.2",
+          "license": "MIT / Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "flume",
+          "version": "0.12.0",
+          "license": "Apache-2.0/MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "foldhash",
+          "version": "0.2.0",
+          "license": "Zlib",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "font-types",
+          "version": "0.11.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "font-types",
+          "version": "0.12.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "fontconfig-parser",
+          "version": "0.5.9",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "fontdb",
+          "version": "0.23.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "fontdb",
+          "version": "0.24.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "form_urlencoded",
+          "version": "1.2.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "freetype-sys",
+          "version": "0.20.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "futures",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-channel",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-core",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-executor",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-io",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-lite",
+          "version": "2.7.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-THIRD-PARTY"
+          ]
+        },
+        {
+          "name": "futures-macro",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-sink",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-task",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "futures-util",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "gethostname",
+          "version": "1.1.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "getrandom",
+          "version": "0.2.17",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "getrandom",
+          "version": "0.3.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "getrandom",
+          "version": "0.4.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "gif",
+          "version": "0.14.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "gimli",
+          "version": "0.34.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "glow",
+          "version": "0.18.0",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "gpu-allocator",
+          "version": "0.28.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "gpui",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui-macros",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_derive_refineable",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_http_client",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_platform",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_platform_linux",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_refineable",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_renderer_wgpu",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_scheduler",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_shared_string",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_sum_tree",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "gpui_util",
+          "version": "0.3.0",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE"
+          ]
+        },
+        {
+          "name": "half",
+          "version": "2.7.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "harfrust",
+          "version": "0.12.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "harfrust",
+          "version": "0.5.2",
+          "license": "MIT",
+          "notices": []
+        },
+        {
+          "name": "hash32",
+          "version": "0.3.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hashbrown",
+          "version": "0.14.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hashbrown",
+          "version": "0.16.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hashbrown",
+          "version": "0.17.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "heapless",
+          "version": "0.9.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "heck",
+          "version": "0.5.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hex",
+          "version": "0.4.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hkdf",
+          "version": "0.13.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "hmac",
+          "version": "0.13.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "http",
+          "version": "1.6.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "http-body",
+          "version": "1.1.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "hybrid-array",
+          "version": "0.4.16",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "icu_collections",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_locale_core",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_locale_fallback",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_locale_fallback_data",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_normalizer",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_normalizer_data",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_properties",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_properties_data",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_provider",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_segmenter",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "icu_segmenter_data",
+          "version": "2.4.0",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "idna",
+          "version": "1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "idna_adapter",
+          "version": "1.2.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "image",
+          "version": "0.25.10",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "image-webp",
+          "version": "0.2.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "imagesize",
+          "version": "0.15.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "imgref",
+          "version": "1.12.3",
+          "license": "CC0-1.0 OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-CC0"
+          ]
+        },
+        {
+          "name": "indexmap",
+          "version": "2.15.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "inout",
+          "version": "0.2.6",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "inventory",
+          "version": "0.3.27",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "is-docker",
+          "version": "0.2.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "is-wsl",
+          "version": "0.4.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "itertools",
+          "version": "0.14.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "itoa",
+          "version": "1.0.19",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "jiff",
+          "version": "0.2.46",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "jiff-core",
+          "version": "0.1.8",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "jiff-static",
+          "version": "0.2.46",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "jobserver",
+          "version": "0.1.36",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "khronos-egl",
+          "version": "6.0.0",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "kurbo",
+          "version": "0.13.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "lazy_static",
+          "version": "1.5.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "lebe",
+          "version": "0.5.3",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE-BSD-3-Clause"
+          ]
+        },
+        {
+          "name": "libc",
+          "version": "0.2.192",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "libloading",
+          "version": "0.8.9",
+          "license": "ISC",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "libm",
+          "version": "0.2.16",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "linebender_resource_handle",
+          "version": "0.1.1",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "linux-raw-sys",
+          "version": "0.12.1",
+          "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-Apache-2.0_WITH_LLVM-exception",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "litemap",
+          "version": "0.8.3",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "litrs",
+          "version": "1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "lock_api",
+          "version": "0.4.14",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "log",
+          "version": "0.4.35",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "loop9",
+          "version": "0.1.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "lyon_geom",
+          "version": "1.0.20",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "lyon_path",
+          "version": "1.0.19",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "macro_rules_attribute",
+          "version": "0.2.3",
+          "license": "Apache-2.0 OR MIT OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "macro_rules_attribute-proc_macro",
+          "version": "0.2.3",
+          "license": "Apache-2.0 OR MIT OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "maybe-rayon",
+          "version": "0.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "md-5",
+          "version": "0.11.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "memchr",
+          "version": "2.8.4",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "memmap2",
+          "version": "0.9.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "miniz_oxide",
+          "version": "0.8.9",
+          "license": "MIT OR Zlib OR Apache-2.0",
+          "notices": [
+            "LICENSE",
+            "LICENSE-APACHE.md",
+            "LICENSE-MIT.md",
+            "LICENSE-ZLIB.md"
+          ]
+        },
+        {
+          "name": "miniz_oxide",
+          "version": "0.9.1",
+          "license": "MIT OR Zlib OR Apache-2.0",
+          "notices": [
+            "LICENSE",
+            "LICENSE-APACHE.md",
+            "LICENSE-MIT.md",
+            "LICENSE-ZLIB.md"
+          ]
+        },
+        {
+          "name": "mio",
+          "version": "1.2.6",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "moxcms",
+          "version": "0.8.2",
+          "license": "BSD-3-Clause OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE.md",
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "multiversion",
+          "version": "0.8.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "multiversion-macros",
+          "version": "0.8.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "multiversion_no_op",
+          "version": "1.0.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "naga",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "naga-types",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "new_debug_unreachable",
+          "version": "1.0.6",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "no_std_io2",
+          "version": "0.9.4",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "nom",
+          "version": "8.0.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "noop_proc_macro",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "notify-rust",
+          "version": "4.19.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-Apache",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num",
+          "version": "0.4.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-bigint",
+          "version": "0.4.8",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-bigint-dig",
+          "version": "0.9.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-complex",
+          "version": "0.4.6",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-derive",
+          "version": "0.4.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-integer",
+          "version": "0.1.47",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-iter",
+          "version": "0.1.46",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-rational",
+          "version": "0.4.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num-traits",
+          "version": "0.2.19",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "num_cpus",
+          "version": "1.17.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "object",
+          "version": "0.40.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "once_cell",
+          "version": "1.21.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "oo7",
+          "version": "0.7.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "open",
+          "version": "5.4.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "option-ext",
+          "version": "0.2.0",
+          "license": "MPL-2.0",
+          "notices": [
+            "LICENSE.txt"
+          ],
+          "source_included": true
+        },
+        {
+          "name": "ordered-float",
+          "version": "5.5.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ordered-stream",
+          "version": "0.2.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "parking",
+          "version": "2.2.1",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-THIRD-PARTY"
+          ]
+        },
+        {
+          "name": "parking_lot",
+          "version": "0.12.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "parking_lot_core",
+          "version": "0.9.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "paste",
+          "version": "1.0.15",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pastey",
+          "version": "0.1.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pastey",
+          "version": "0.2.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pathfinder_geometry",
+          "version": "0.5.1",
+          "license": "MIT/Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "pathfinder_simd",
+          "version": "0.5.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "pbkdf2",
+          "version": "0.13.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "percent-encoding",
+          "version": "2.3.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "phf",
+          "version": "0.13.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "phf_generator",
+          "version": "0.13.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "phf_macros",
+          "version": "0.13.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "phf_shared",
+          "version": "0.13.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "pico-args",
+          "version": "0.5.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "pin-project",
+          "version": "1.2.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pin-project-internal",
+          "version": "1.2.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pin-project-lite",
+          "version": "0.2.19",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "piper",
+          "version": "0.2.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pkg-config",
+          "version": "0.3.34",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "png",
+          "version": "0.18.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "polling",
+          "version": "3.12.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "pollster",
+          "version": "0.4.0",
+          "license": "Apache-2.0/MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "polycool",
+          "version": "0.4.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "potential_utf",
+          "version": "0.1.6",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "ppv-lite86",
+          "version": "0.2.21",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "presser",
+          "version": "0.3.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "proc-macro-crate",
+          "version": "3.5.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "proc-macro2",
+          "version": "1.0.107",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "profiling",
+          "version": "1.0.18",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "profiling-procmacros",
+          "version": "1.0.18",
+          "license": "MIT OR Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "pxfm",
+          "version": "0.2.3",
+          "license": "BSD-3-Clause OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE.md",
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "qoi",
+          "version": "0.4.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "quick-error",
+          "version": "2.0.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "quick-xml",
+          "version": "0.41.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT.md"
+          ]
+        },
+        {
+          "name": "quote",
+          "version": "1.0.47",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand",
+          "version": "0.8.8",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand",
+          "version": "0.9.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand_chacha",
+          "version": "0.3.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand_chacha",
+          "version": "0.9.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand_core",
+          "version": "0.6.4",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rand_core",
+          "version": "0.9.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rangemap",
+          "version": "1.10.0",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rav1e",
+          "version": "0.8.1",
+          "license": "BSD-2-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "ravif",
+          "version": "0.13.0",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "raw-window-handle",
+          "version": "0.6.2",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE.md",
+            "LICENSE-MIT.md",
+            "LICENSE-ZLIB.md"
+          ]
+        },
+        {
+          "name": "rayon",
+          "version": "1.12.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rayon-core",
+          "version": "1.13.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "read-fonts",
+          "version": "0.37.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "read-fonts",
+          "version": "0.41.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "read-fonts",
+          "version": "0.47.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ref-cast",
+          "version": "1.0.27",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ref-cast-impl",
+          "version": "1.0.27",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "regex",
+          "version": "1.13.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "regex-automata",
+          "version": "0.4.19",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "regex-syntax",
+          "version": "0.8.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "renderdoc-sys",
+          "version": "1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "resvg",
+          "version": "0.49.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rgb",
+          "version": "0.8.53",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "roxmltree",
+          "version": "0.21.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustc-demangle",
+          "version": "0.1.28",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustc-hash",
+          "version": "1.1.0",
+          "license": "Apache-2.0/MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustc-hash",
+          "version": "2.1.5",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustc_version",
+          "version": "0.4.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustix",
+          "version": "1.1.7",
+          "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-Apache-2.0_WITH_LLVM-exception",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "rustversion",
+          "version": "1.0.23",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "ryu",
+          "version": "1.0.23",
+          "license": "Apache-2.0 OR BSL-1.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-BOOST"
+          ]
+        },
+        {
+          "name": "same-file",
+          "version": "1.0.6",
+          "license": "Unlicense/MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "schemars",
+          "version": "1.2.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "schemars_derive",
+          "version": "1.2.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "scoped-tls",
+          "version": "1.0.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "scopeguard",
+          "version": "1.2.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "seahash",
+          "version": "4.1.0",
+          "license": "MIT",
+          "notices": []
+        },
+        {
+          "name": "self_cell",
+          "version": "1.3.0",
+          "license": "Apache-2.0 OR GPL-2.0-only",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-GPLv2"
+          ]
+        },
+        {
+          "name": "semver",
+          "version": "1.0.28",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde",
+          "version": "1.0.230",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_bytes",
+          "version": "0.11.19",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_core",
+          "version": "1.0.230",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_derive",
+          "version": "1.0.230",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_derive_internals",
+          "version": "0.30.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_json",
+          "version": "1.0.157",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_repr",
+          "version": "0.1.21",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_spanned",
+          "version": "1.1.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "serde_urlencoded",
+          "version": "0.7.1",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "sha1_smol",
+          "version": "1.0.1",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "sha2",
+          "version": "0.11.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "shlex",
+          "version": "2.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "signal-hook-registry",
+          "version": "1.4.9",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "simd-adler32",
+          "version": "0.3.10",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.md"
+          ]
+        },
+        {
+          "name": "simd_helpers",
+          "version": "0.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "simdutf8",
+          "version": "0.1.5",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-Apache",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "simplecss",
+          "version": "0.2.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "siphasher",
+          "version": "1.0.6",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYING",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "skrifa",
+          "version": "0.40.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "skrifa",
+          "version": "0.44.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "skrifa",
+          "version": "0.50.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "slab",
+          "version": "0.4.12",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "slotmap",
+          "version": "1.1.1",
+          "license": "Zlib",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "smallvec",
+          "version": "1.16.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "smol",
+          "version": "2.0.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "smol_str",
+          "version": "0.3.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "socket2",
+          "version": "0.6.7",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "spin",
+          "version": "0.10.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "spin",
+          "version": "0.9.9",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "spirv",
+          "version": "0.4.0+sdk-1.4.341.0",
+          "license": "Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "stable_deref_trait",
+          "version": "1.2.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "static_assertions",
+          "version": "1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "strict-num",
+          "version": "0.1.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "strum",
+          "version": "0.28.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "strum_macros",
+          "version": "0.28.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "subtle",
+          "version": "2.6.1",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "svg_fmt",
+          "version": "0.4.5",
+          "license": "MIT/Apache-2.0",
+          "notices": []
+        },
+        {
+          "name": "svgtypes",
+          "version": "0.16.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "swash",
+          "version": "0.2.11",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "syn",
+          "version": "2.0.119",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "syn",
+          "version": "3.0.10",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "synstructure",
+          "version": "0.14.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "sys-locale",
+          "version": "0.3.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "sysinfo",
+          "version": "0.31.4",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "taffy",
+          "version": "0.16.1",
+          "license": "MIT",
+          "notices": []
+        },
+        {
+          "name": "target-features",
+          "version": "0.1.6",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "termcolor",
+          "version": "1.4.1",
+          "license": "Unlicense OR MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "thiserror",
+          "version": "1.0.69",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "thiserror",
+          "version": "2.0.24",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "thiserror-impl",
+          "version": "1.0.69",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "thiserror-impl",
+          "version": "2.0.24",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "tiff",
+          "version": "0.11.3",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tiny-keccak",
+          "version": "2.0.2",
+          "license": "CC0-1.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tiny-skia",
+          "version": "0.12.0",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tiny-skia-path",
+          "version": "0.12.0",
+          "license": "BSD-3-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tinystr",
+          "version": "0.8.5",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tinyvec",
+          "version": "1.13.3",
+          "license": "Zlib OR Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE.md",
+            "LICENSE-MIT.md",
+            "LICENSE-ZLIB.md"
+          ]
+        },
+        {
+          "name": "tokio",
+          "version": "1.55.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "toml",
+          "version": "1.2.3+spec-1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "toml_datetime",
+          "version": "1.1.3+spec-1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "toml_edit",
+          "version": "0.25.22+spec-1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "toml_parser",
+          "version": "1.1.7+spec-1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "toml_writer",
+          "version": "1.2.0+spec-1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "tracing",
+          "version": "0.1.45",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tracing-attributes",
+          "version": "0.1.32",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "tracing-core",
+          "version": "0.1.37",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "ttf-parser",
+          "version": "0.25.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "typenum",
+          "version": "1.20.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "unicode-bidi",
+          "version": "0.3.18",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "unicode-ident",
+          "version": "1.0.27",
+          "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-UNICODE"
+          ]
+        },
+        {
+          "name": "unicode-linebreak",
+          "version": "0.1.5",
+          "license": "Apache-2.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "unicode-script",
+          "version": "0.5.9",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "unicode-segmentation",
+          "version": "1.14.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "unicode-vo",
+          "version": "0.1.0",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "url",
+          "version": "2.5.9",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "usvg",
+          "version": "0.49.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "utf8_iter",
+          "version": "1.1.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "utf_types",
+          "version": "1.0.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "COPYRIGHT",
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "uuid",
+          "version": "1.30.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "v_frame",
+          "version": "0.3.9",
+          "license": "BSD-2-Clause",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "version_check",
+          "version": "0.9.5",
+          "license": "MIT/Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "waker-fn",
+          "version": "1.2.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "walkdir",
+          "version": "2.5.1",
+          "license": "Unlicense/MIT",
+          "notices": [
+            "COPYING",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wasm-bindgen",
+          "version": "0.2.130",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wasm-bindgen-macro",
+          "version": "0.2.130",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wasm-bindgen-macro-support",
+          "version": "0.2.130",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wasm-bindgen-shared",
+          "version": "0.2.130",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wayland-backend",
+          "version": "0.3.17",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-client",
+          "version": "0.31.15",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-cursor",
+          "version": "0.31.14",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-protocols",
+          "version": "0.32.13",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-protocols-plasma",
+          "version": "0.3.12",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-protocols-wlr",
+          "version": "0.3.12",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-scanner",
+          "version": "0.31.11",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "wayland-sys",
+          "version": "0.31.11",
+          "license": "MIT",
+          "notices": [
+            "LICENSE.txt"
+          ]
+        },
+        {
+          "name": "web-time",
+          "version": "1.1.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "weezl",
+          "version": "0.1.12",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "wgpu",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-core",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-core-deps-linux-android-bsd",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-hal",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-naga-bridge",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-sync",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "wgpu-types",
+          "version": "31.0.1",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE.APACHE",
+            "LICENSE.MIT"
+          ]
+        },
+        {
+          "name": "winnow",
+          "version": "1.0.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "writeable",
+          "version": "0.6.4",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "x11",
+          "version": "2.21.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "x11rb",
+          "version": "0.13.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "x11rb-protocol",
+          "version": "0.13.2",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "xcb",
+          "version": "1.7.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "xcursor",
+          "version": "0.3.12",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "xkbcommon",
+          "version": "0.8.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "xkeysym",
+          "version": "0.2.1",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "xmlwriter",
+          "version": "0.1.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "y4m",
+          "version": "0.8.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "yazi",
+          "version": "0.2.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "yeslogic-fontconfig-sys",
+          "version": "6.0.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "yoke",
+          "version": "0.8.4",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "yoke-derive",
+          "version": "0.8.4",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus",
+          "version": "5.19.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus",
+          "version": "6.8.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus-lockstep",
+          "version": "0.5.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zbus-lockstep-macros",
+          "version": "0.5.2",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zbus_macros",
+          "version": "5.19.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus_macros",
+          "version": "6.8.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus_names",
+          "version": "4.3.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus_utils",
+          "version": "6.2.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zbus_xml",
+          "version": "5.2.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zcheapstr",
+          "version": "1.4.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zed-font-kit",
+          "version": "0.3.0",
+          "license": "MIT OR Apache-2.0",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zed-scap",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zed-xim",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zed-xim-ctext",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": []
+        },
+        {
+          "name": "zed-xim-parser",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": []
+        },
+        {
+          "name": "zeno",
+          "version": "0.3.3",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zerocopy",
+          "version": "0.8.66",
+          "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-BSD",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zerocopy-derive",
+          "version": "0.8.66",
+          "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-BSD",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zerofrom",
+          "version": "0.1.8",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zerofrom-derive",
+          "version": "0.1.8",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zeroize",
+          "version": "1.9.2",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zeroize_derive",
+          "version": "1.5.0",
+          "license": "Apache-2.0 OR MIT",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zerotrie",
+          "version": "0.2.5",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zerovec",
+          "version": "0.11.9",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zerovec-derive",
+          "version": "0.11.7",
+          "license": "Unicode-3.0",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zgvariant",
+          "version": "2.0.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zgvariant_derive",
+          "version": "2.0.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zlib-rs",
+          "version": "0.6.10",
+          "license": "Zlib",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zmij",
+          "version": "1.0.23",
+          "license": "MIT",
+          "notices": [
+            "LICENSE-MIT"
+          ]
+        },
+        {
+          "name": "zocket",
+          "version": "0.2.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zoter",
+          "version": "0.3.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zruntime",
+          "version": "0.2.5",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zune-core",
+          "version": "0.5.6",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "zune-inflate",
+          "version": "0.2.56",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "zune-jpeg",
+          "version": "0.5.19",
+          "license": "MIT OR Apache-2.0 OR Zlib",
+          "notices": [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "LICENSE-ZLIB"
+          ]
+        },
+        {
+          "name": "zvariant",
+          "version": "5.15.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zvariant_derive",
+          "version": "5.15.1",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        },
+        {
+          "name": "zvariant_utils",
+          "version": "4.2.0",
+          "license": "MIT",
+          "notices": [
+            "LICENSE"
+          ]
+        }
+      ]
+    },
+    "libcef_stripped": 278391960
+  }
+}

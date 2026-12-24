@@ -221,7 +221,10 @@ def exercise(screen, server, bus, name, scale, force_renderer, command, env):
     app = trial.launch(command, env, sys.stderr)
     try:
         issue('grid ' + LABEL)
-        trial.until(lambda: focus_window(screen), 'no visible client')
+        if name == 'gpui':
+            trial.position_gpui(screen.conn)
+        else:
+            trial.until(lambda: focus_window(screen), 'no visible client')
         issue('open')
         for _ in range(2):
             event('ready', None)
@@ -295,6 +298,9 @@ def run(screen, bus):
                     elif name == 'rune':
                         command = [env['TRIAL_RUNE']]
                         env.update(RUNE_UNIX_BACKEND='x11')
+                    elif name == 'gpui':
+                        command = [env['TRIAL_GPUI']]
+                        env.update(GENTRIX_SCENE='classic', TRIAL_AX='1')
                     else:
                         raise ValueError(name)
                     result = exercise(screen, server, bus, name, scale, force_renderer, command, env)

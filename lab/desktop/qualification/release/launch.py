@@ -17,10 +17,13 @@ os.environ.update(
     TRIAL_OWNER=str(root / "current/owner"),
     TRIAL_QT=str(root / "app/client"),
     TRIAL_RUNE=str(root / "app/client"),
+    TRIAL_GPUI=str(root / "app/client"),
     TRIAL_CEF=str(engine / "cef-host"),
     TRIAL_ELECTRON=str(engine / "electron"),
     LD_LIBRARY_PATH=f"{root}/common:{engine}",
 )
+if name == "gpui" and os.environ.get("GPUI_DRIVER_LIB"):
+    os.environ["LD_LIBRARY_PATH"] += ":" + os.environ["GPUI_DRIVER_LIB"]
 if route == "qt-private":
     os.environ.update(
         QTWEBENGINEPROCESS_PATH=str(engine / "QtWebEngineProcess"),

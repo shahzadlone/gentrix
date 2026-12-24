@@ -529,7 +529,7 @@ def render(brief):
 def document(title, label, intro, parts, chapters, evidence, stats, hero, *, brief=False, css="", script=""):
     fonts, notices = embedded_fonts()
     nav = "".join(
-        f'<a href="#{key}"><small>0{i}</small>{h(name)}</a>'
+        f'<a href="#{key}"><small>{i:02}</small>{h(name)}</a>'
         for i, (key, name) in enumerate(chapters.items(), 1)
     )
     metrics = "".join(f"<div><b>{h(value)}</b><small>{h(name)}</small></div>" for value, name in stats)
@@ -552,8 +552,10 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
-    from integrated.report import prototypes
     from integrated.bridge_report import report as boundaries
+    from integrated.report import prototypes
+    from next.panes import selections
+    from next.report import experiments
     from qualification.report import qualification
 
     validate()
@@ -580,6 +582,9 @@ if __name__ == "__main__":
                                           "\n".join([COMMANDS[0], build, displays, trials[0]]))),
         ("desktop-qualification", qualification(document, table, figure, bullets, caution, VERSIONS,
                                                 "\n".join([COMMANDS[0], build, displays]))),
+        ("desktop-next", experiments(document, table, figure, bullets, caution,
+                                      "\n".join([COMMANDS[0], build, displays]))),
+        ("desktop-panes", selections(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

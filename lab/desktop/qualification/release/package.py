@@ -11,6 +11,7 @@ from pathlib import Path
 
 desktop, here, ghost, qt, electron, rune, sidecar, cef = map(Path, sys.argv[1:])
 integrated = desktop / "integrated"
+gpui_result = os.environ.get("GPUI_RESULT")
 root = Path.cwd()
 installed = root / "relocated"
 assert [name for _, name in socket.if_nameindex()] == ["lo"] and os.getuid() != 0
@@ -88,7 +89,7 @@ def stage_engine(route):
         for file in Path("/usr/share/qt6/resources").glob("qtwebengine*.pak"):
             shutil.copy(file, res)
         shutil.copy("/usr/share/qt6/resources/v8_context_snapshot.bin", res)
-    elif route == "rune":
+    elif route in ("rune", "gpui"):
         shutil.copytree(cef / "Resources", target)
         for file in (cef / "Release").iterdir():
             if file.name == "libcef.so":
@@ -113,6 +114,9 @@ def stage_client(route):
         shutil.copytree(integrated / "electron", script / "electron")
         (app / "design/marks").mkdir(parents=True)
         shutil.copy(desktop.parents[1] / "design/marks/weave.svg", app / "design/marks")
+    elif route == "gpui":
+        shutil.copy(os.environ["TRIAL_GPUI"], app / "client")
+        shutil.copytree("notices", app / "notices")
     else:
         shutil.copy(rune if route == "rune" else qt, app / "client")
     return pack("app")
@@ -121,7 +125,7 @@ def stage_client(route):
 def dependencies(route):
     # Count the transitive loader closure, not development packages or disk usage of entire distros.
     targets = ["A/owner", "engine/electron" if route == "electron" else "app/client"]
-    if route == "rune":
+    if route in ("rune", "gpui"):
         targets.append("engine/cef-host")
     env = dict(os.environ, LD_LIBRARY_PATH=f"{installed}/common:{installed}/engine")
     external = {}
@@ -144,7 +148,8 @@ sp.run(["openssl", "pkey", "-in", "local.pem", "-pubout", "-out", "public.pem"],
 Path("common").mkdir()
 for lib in ["libghostty-vt.so.1", "libsimdutf.so.37"]:
     shutil.copy(ghost / "lib" / lib, "common")
-shutil.copytree(ghost / "share/licenses", "common/licenses")
+for component in ("libghostty-vt", "simdutf"):
+    shutil.copytree(ghost / "share/licenses" / component, Path("common/licenses") / component)
 result = {
     "components": {key: pack(key) for key in ("common", "A", "B")},
     "wrong_owner_signature_rejected": verify("B", "A") == 1,
@@ -152,19 +157,21 @@ result = {
     "effective_capabilities": 0,
     "qt_packages": output("pacman", "-Q", "qt6-base", "qt6-declarative", "qt6-webengine").splitlines(),
     "qt_chromium_and_security_patch": output("./versions").split(),
-    "electron": (electron.parent / "version").read_text().strip(),
+    "electron": None if gpui_result else (electron.parent / "version").read_text().strip(),
     "cef": re.search(r"CEF Version:\s+(\S+)", (cef / "README.txt").read_text())[1],
     "libcef_original": (cef / "Release/libcef.so").stat().st_size,
     "routes": {},
 }
-for route in ("qt", "qt-private", "electron", "rune"):
+if gpui_result:
+    result["cargo"] = json.loads(Path("notices/inventory.json").read_text())
+for route in (("gpui",) if gpui_result else ("qt", "qt-private", "electron", "rune")):
     print("Staging", route, flush=True)
     entry = result["routes"][route] = {
         "app": stage_client(route),
         "engine": stage_engine(route),
         "external_elf_bytes": dependencies(route),
     }
-    if route == "rune":
+    if route in ("rune", "gpui"):
         result["libcef_stripped"] = (installed / "engine/libcef.so").stat().st_size
     entry["launches"] = json.loads(output("python3", here / "launch.py", installed, route))
     print(route, entry["launches"], flush=True)
@@ -172,4 +179,6 @@ for route in ("qt", "qt-private", "electron", "rune"):
         if (installed / section).exists():
             shutil.rmtree(installed / section)
             Path(f"{section}.tar.zst").unlink()
-(here / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+destination = Path(gpui_result) if gpui_result else here / "results.json"
+with destination.open("x" if gpui_result else "w") as out:
+    print(json.dumps(result, indent=2), file=out)

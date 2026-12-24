@@ -1,0 +1,98 @@
+{
+  "title": "Local catalogs · what survives the crash?",
+  "lead": "Both stores preserved the decision across six forced exits and refused a new intent on a full volume. Neither can tell whether a call left the machine from the catalog alone. Keep the owner in charge of retries, keep terminal I/O independent and do not select a store from this run.",
+  "tables": [
+    {
+      "title": "One offline Space, one answer",
+      "columns": ["Probe", "SQLite 3.54.1", "DefraDB.rs 0.20.0 lean"],
+      "rows": [
+        ["Two clients read revision 0, then race approve vs deny", "Deny recorded · approve stale", "Deny recorded · approve stale"],
+        ["Retry the winner / change actor, answer or base", "Same receipt / three conflicts", "Same receipt / three conflicts"],
+        ["Revoke a viewer during a snapshot", "Old read works; publication denied", "Old read works; publication denied"],
+        ["Drop and rebuild the receipt lookup index", "31 receipts intact; retry found", "31 receipts intact; retry found"],
+        ["Hold revision 1 through 30 commits", "Old 1 · fresh 31", "Old 1 · fresh 31"],
+        ["Force maintenance with reader / after release", "TRUNCATE busy, 16 of 106 frames copied / WAL emptied", "No compaction control or progress in the tested FFI"],
+        ["Reopen an absent catalog", "Owner refused; no store created", "Owner refused; no store created"]
+      ],
+      "caption": "Two client threads read through a single serialized owner, then submit after a barrier. The winning direction is not a policy. Only the owner checks application grants; it emptied its cache and confirmed revocation after reopen. An existing snapshot is not an authorization check. This is not native ACL, replication, simultaneous DB writers or lease evidence. SQLite retained its operation primary key when the extra lookup index was dropped."
+    },
+    {
+      "title": "Kill the writer, reopen in a fresh process",
+      "columns": ["SIGKILL boundary", "Recovered on both", "Observed effects each", "SQLite ms", "Defra ms"],
+      "rows": [
+        ["Before intent commit", "Pending", "0", "0.959", "3067.819"],
+        ["After intent commit", "Recorded", "0", "23.089", "427.439"],
+        ["After dispatch reservation, before call", "Unknown", "0", "1.676", "277.598"],
+        ["After call", "Unknown", "1", "4.545", "280.263"],
+        ["Before acknowledgement commit", "Unknown", "1", "2.388", "229.316"],
+        ["After acknowledgement commit", "Acknowledged", "1", "3.101", "252.687"]
+      ],
+      "caption": "One run per cell. Reopen to first decision read, including binding initialization when needed, excluding interpreter startup. Each effect appends the operation number to a separate synced file. The recovery logic never consults that witness to choose an answer. We check it independently after retrying the same operation. Only a missing intent could be freshly accepted; none of the retries dispatched. A provider with no lookup would leave three ambiguous cases."
+    },
+    {
+      "title": "A full volume must not mean a frozen terminal",
+      "columns": ["Action", "SQLite", "Defra"],
+      "rows": [
+        ["Publish another backup at zero free blocks", "SQLITE_FULL", "ENOSPC"],
+        ["Prior backup verified byte for byte", "24,576 B", "654 B"],
+        ["Record approval while still full", "SQLITE_FULL · no effect", "ENOSPC · no effect"],
+        ["Independent PTY route during outage", "65,536 B drained · SIGTERM", "65,536 B drained · SIGTERM"],
+        ["Terminate owner, release space and reopen", "Pending · layout revision 1", "Pending · layout revision 1"]
+      ],
+      "caption": "Only this fault uses a private 64 MiB tmpfs mount. Preallocate its remaining capacity, stage a second native backup, check the previous publication, drain a real yes producer through a PTY and stop it without a catalog request. Then try the intent before releasing any space. This exercises a separate route, not the product keeper. No host filesystem was filled."
+    },
+    {
+      "title": "Recover, change installation, upgrade and retreat",
+      "columns": ["Test", "SQLite", "Defra"],
+      "rows": [
+        ["Live backup with acknowledged decision", "Online backup + integrity_check · 24,576 B", "basic_export JSON · 655 B"],
+        ["Restore offline into an empty location", "Original split and receipt, no later edit", "Schema + basic_import; same checked fields"],
+        ["Rebind to installation generation 2", "Old command retired; viewer cleared", "Old command retired; viewer cleared"],
+        ["Write original layout with old binary", "3.53.2 CLI", "0.19.0 full FFI"],
+        ["New engine migrates a clone, killed before switch", "Reopened v2, deduplicated old edit, wrote next", "Reopened v2, deduplicated old edit, wrote next"],
+        ["Separate staged upgrade, old app admission", "Rejected v2 before open", "Rejected v2 before open"],
+        ["Bypass gate only on a disposable v2 copy", "3.53.2 read all v1 fields", "0.19.0 read all v1 fields"],
+        ["Roll selection back before any new writes", "Original unchanged and readable", "Original unchanged and readable"]
+      ],
+      "caption": "Two drills. First, an older engine writes the original layout schema; the newer engine adds a version marker on a clone. SHA-256 checks on every original file matched after crash and subsequent writes to the clone. Second, export the current decision fixture, then make a later edit. Restore the older snapshot under a new application generation and separately migrate a fresh snapshot with the later edit. Select via a synced, atomically replaced generation file. The release binaries could read the compatible subset, so a successful open cannot enforce the application's version gate."
+    },
+    {
+      "title": "Local Btrfs · one run per engine",
+      "columns": ["Cost", "SQLite WAL · FULL", "Defra persistent · Regolith"],
+      "rows": [
+        ["Empty open / ready with first layout and pending decision", "142.325 / 525.540 ms", "360.807 / 576.370 ms"],
+        ["Layout mutation median / p95 / max", "33.339 / 41.682 / 41.696 ms", "35.381 / 42.297 / 49.647 ms"],
+        ["Process peak RSS through close", "26,852 KiB", "54,868 KiB"],
+        ["Allocated bytes: initial → held → released", "106,496 → 483,328 → 57,344", "36,864 → 188,416 → 188,416"],
+        ["Closed store logical / allocated bytes", "24,576 / 24,576", "74,470 / 90,112"]
+      ],
+      "caption": "Fresh process and empty path, not flushed OS caches. SQLite first. Five warmups, then 25 measured layout-and-receipt transactions with a pinned reader; nearest-rank p95 is the second slowest. Enter serial operation through commit return. Open includes library hashing, C declarations and load for Defra; SQLite was already imported. Peak RSS includes Python. Allocated bytes sum regular-file st_blocks × 512, not unique physical Btrfs extents. The retention sample precedes index removal."
+    }
+  ],
+  "findings": [
+    "Before and after the actual dispatch, the same durable reservation accompanied different external outcomes. Neither query language removes that gap. Reconcile with the issuer by operation ID or show unknown. Never redeliver on restart or grant renewal.",
+    "A busy checkpoint and a slow reopen matter more to interaction than this small difference between mutation medians. One Defra recovery took 3.068 seconds. This is a single observation, not an attributed engine defect. Keep dragging, terminal output and emergency control off the durable write path. Show a pending result until commit.",
+    "SQLite gave an explicit checkpoint result and an integrity-checked database image. Defra restored the tested documents under a separately installed schema. That JSON is not a whole-store image: a smaller export does not prove recovery of history, keys, authorization or peer state. Neither restore inherited authority to issue the old command.",
+    "Linux x86-64, CPython 3.14.10, glibc 2.44, cffi 2.0.0, pycparser 2.23. No network interfaces brought up; isolated home and private user, mount and network namespaces. SQLite BEGIN IMMEDIATE with a 40 ms busy timeout. The v0.20.0 Rust FFI opens Regolith with Immediate durability per pinned source, not a runtime-selected durability flag. The source lock names Regolith 0.1.7, versus 0.1.3 for v0.19.0. No peer or account used.",
+    "Stage only, do not redistribute. SQLite is public domain; Defra's workspace and the pinned Regolith 0.1.7 package declare Apache-2.0 OR MIT. cffi declares MIT and pycparser BSD-3-Clause. ELF dependencies include glibc, libm, the loader and libgcc_s for lean; the older full FFI also needs OpenSSL 3. The historical SQLite CLI needs zlib. Source declarations and hashes are not a complete binary license audit."
+  ],
+  "limits": [
+    "This is an owner contract in Python over released native code. It is not a Rust service, actual old-keeper/new-node protocol test, vendor-approved upgrade path, cross-machine recovery, signed distribution or native access-control qualification. The new identity is an application generation, not a replacement Defra signing key. No account, provider, model or user terminal was touched.",
+    "No power cut, mid-fsync failure, replay after writes to a newly promoted generation, encrypted backup, concurrent owner, data corruption or hardware fault. The migration adds an application marker; it does not force an incompatible vendor page-format change. The old binary reads only an expendable copy. Staging and rollback do not establish power-safe whole-tree publication.",
+    "No ability to force or attest Regolith compaction through this header. No history bound established. Index tests use supported removal and re-creation, not file damage. A short fixed-order run on one shared host cannot rank engines. The previous unpinned-reader measurements used a different workload."
+  ],
+  "commands": "From lab/storage, Linux x86-64, /usr/bin/python3.14 with SQLite 3.54.1, glibc, OpenSSL 3, zlib, uv, curl, tar, unzip, util-linux unshare and unprivileged user namespaces. Choose a fresh private kit path and an existing private directory on local disk. Only staging needs network. Keep the kit and logs private. The host interpreter and system libraries must be provisioned separately.\n\nbash fetch.sh \"$NEW_KIT\"\nbash run.sh \"$NEW_KIT\" \"$PRIVATE_DISK_DIR\" > trial.json\n\nThe launcher mounts the capacity-limited failure volume only inside its private namespace. It removes the disposable working directory on exit. results.json records the primary run plus the separately exercised historical-writer drill; the command runs both. No vendor binaries are included.",
+  "sources": [
+    {"title": "DefraDB.rs v0.20.0 · lean release", "url": "https://github.com/sourcenetwork/defradb.rs/releases/tag/v0.20.0"},
+    {"title": "DefraDB.rs v0.19.0 · historical full release", "url": "https://github.com/sourcenetwork/defradb.rs/releases/tag/v0.19.0"},
+    {"title": "Persistent FFI open", "url": "https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/crates/ffi/src/node.rs#L76-L105"},
+    {"title": "Regolith durability defaults", "url": "https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/crates/storage/src/backends/regolith/config.rs#L28-L39"},
+    {"title": "Defra release dependency lock", "url": "https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/Cargo.lock"},
+    {"title": "Defra workspace manifest", "url": "https://github.com/sourcenetwork/defradb.rs/blob/27342659b06960e3a3f86c2c8117aa86755e0198/Cargo.toml"},
+    {"title": "SQLite · online backup", "url": "https://www.sqlite.org/backup.html"},
+    {"title": "SQLite · WAL checkpoints and versions", "url": "https://www.sqlite.org/wal.html"},
+    {"title": "SQLite 3.53.2 · older CLI", "url": "https://www.sqlite.org/releaselog/3_53_2.html"},
+    {"title": "SQLite license", "url": "https://www.sqlite.org/copyright.html"}
+  ],
+  "images": []
+}

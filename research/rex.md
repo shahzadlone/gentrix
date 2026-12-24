@@ -7,7 +7,7 @@
 - [Availability, architecture and state](#availability-architecture-and-state) · [Workspace navigation](#workspace-navigation) · [Layout, focus and undo](#layout-focus-and-undo)
 - [Terminal behavior and personalization](#terminal-behavior-and-personalization) · [Activity and agents](#activity-and-agents) · [Restoration and trust](#restoration-and-trust)
 - [Hosts and transport](#hosts-and-transport) · [Files, links and tunnels](#files-links-and-tunnels) · [CLI, events and API](#cli-events-and-api) · [Lua, keys and prompts](#lua-keys-and-prompts)
-- [iPhone and iPad](#iphone-and-ipad) · [Windows](#windows) · [Operation and adoption](#operation-and-adoption) · [Video evidence](#video-evidence)
+- [iPhone and iPad](#iphone-and-ipad) · [Windows](#windows) · [Operation and adoption](#operation-and-adoption) · [Video evidence](#video-evidence) · [24 December · non-terminal blocks](#rv15--non-terminal-blocks)
 
 ## Availability, architecture and state
 
@@ -335,17 +335,43 @@
 [w56]: https://www.superlogical.com/rex/changelog#windows-0.1.1-preview.56
 [w57]: https://www.superlogical.com/rex/changelog#windows-0.1.1-preview.57
 [w58]: https://www.superlogical.com/rex/changelog#windows-0.1.1-preview.58
-+
-+## One request, several agents — 17 December 2026
-+
-+**Composable, not a documented native dispatcher.** The [agent skill][skill] lets one agent act on a natural-language request. Its repeatable `--agent` selects **installations**, not recipients of a prompt. [Program Status][status] can describe children that already exist; it does not create them. For “ask Claude Code to review and Codex to implement, each with a specified model, effort and account,” a caller can construct the layouts below. That caller must translate each assignment into supported harness options, arrange separate checkouts if needed, track replies by assignment and reconcile uncertain turns. Neither a shared prompt pasted twice nor two green process indicators establishes that contract.
-+
-+These are rolling API and Lua contracts, not a claim of support in every 1.0.1 bundle. Check [live server schemas][serverapi] and the executing CLI; [1.0.2-preview.1][sp1] separately documents atomic paste-and-submit, **not** a transaction across agents.
-+
-+| ID | Capability | Behavior, constraints and evidence |
-+| --- | --- | --- |
-+| R136 | One launch, different terminal assignments | A single `session.new_window` can start a split tree of labeled terminals. Each leaf can have its own command and arguments, directory, initial input and keep-open behavior. This permits concurrent, different CLI jobs without driving focus. Initial input goes to a started terminal, not necessarily a ready agent. The [worked example][scripts] runs a shell beside `htop`, not a model comparison. [Layout options][lr] · [Window API][api] |
-+| R137 | Batch startup and lost create replies | `session.create` publishes only after all initial windows are ready; failure closes the partial session. `session.new_window` and `new_split` also close already-started blocks on startup failure. A caller key of up to 128 bytes lets the same principal repeat the same method shortly after success and recover the earlier response without creating again. No precise retention interval stated. Closing blocks cannot undo prior file writes; this key does not deduplicate later prompts. [Creation contracts][api] |
-+| R138 | Fan-in without shifting recipients | The [test recipe][scripts] retains output, waits by block ID and zooms a failed job. `terminal.child_exited` tracks the launched program, usually the shell, **not** individual commands or agent turns. For a scripted collector, `rex.json.decode` drops null array elements: a missing middle answer can shift later answers. Correlate by explicit assignment IDs, not list position. [Event semantics][events] · [JSON conversion][lr] |
-+| R139 | Slow observers lose the connection | `session.attach_all` delivers ordered, gapless sequence numbers on the connection. More than 8 MiB behind, the server closes it instead of skipping events; `session.bootstrap` documents the same limit and a fresh bootstrap. A new snapshot shows current state, not every transition missed during disconnection. A supervisor cannot infer a missing child result from silence. [Subscription and bootstrap][api] |
-+| R140 | A dropped file can reach sibling jobs | On Mac, `server.apple.grant_file_access` first tries each path, then its access token if needed. A grant lets the server **and every program it runs** read the file until server exit, not just the receiving pane. Local transport only; up to 256 files, individual denials possible even on request success. Separate from copying a file to a remote host. [File access API][api] |
+
+## One request, several agents — 17 December 2026
+
+**Composable, not a documented native dispatcher.** The [agent skill][skill] lets one agent act on a natural-language request. Its repeatable `--agent` selects **installations**, not recipients of a prompt. [Program Status][status] can describe children that already exist; it does not create them. For “ask Claude Code to review and Codex to implement, each with a specified model, effort and account,” a caller can construct the layouts below. That caller must translate each assignment into supported harness options, arrange separate checkouts if needed, track replies by assignment and reconcile uncertain turns. Neither a shared prompt pasted twice nor two green process indicators establishes that contract.
+
+These are rolling API and Lua contracts, not a claim of support in every 1.0.1 bundle. Check [live server schemas][serverapi] and the executing CLI; [1.0.2-preview.1][sp1] separately documents atomic paste-and-submit, **not** a transaction across agents.
+
+| ID | Capability | Behavior, constraints and evidence |
+| --- | --- | --- |
+| R136 | One launch, different terminal assignments | A single `session.new_window` can start a split tree of labeled terminals. Each leaf can have its own command and arguments, directory, initial input and keep-open behavior. This permits concurrent, different CLI jobs without driving focus. Initial input goes to a started terminal, not necessarily a ready agent. The [worked example][scripts] runs a shell beside `htop`, not a model comparison. [Layout options][lr] · [Window API][api] |
+| R137 | Batch startup and lost create replies | `session.create` publishes only after all initial windows are ready; failure closes the partial session. `session.new_window` and `new_split` also close already-started blocks on startup failure. A caller key of up to 128 bytes lets the same principal repeat the same method shortly after success and recover the earlier response without creating again. No precise retention interval stated. Closing blocks cannot undo prior file writes; this key does not deduplicate later prompts. [Creation contracts][api] |
+| R138 | Fan-in without shifting recipients | The [test recipe][scripts] retains output, waits by block ID and zooms a failed job. `terminal.child_exited` tracks the launched program, usually the shell, **not** individual commands or agent turns. For a scripted collector, `rex.json.decode` drops null array elements: a missing middle answer can shift later answers. Correlate by explicit assignment IDs, not list position. [Event semantics][events] · [JSON conversion][lr] |
+| R139 | Slow observers lose the connection | `session.attach_all` delivers ordered, gapless sequence numbers on the connection. More than 8 MiB behind, the server closes it instead of skipping events; `session.bootstrap` documents the same limit and a fresh bootstrap. A new snapshot shows current state, not every transition missed during disconnection. A supervisor cannot infer a missing child result from silence. [Subscription and bootstrap][api] |
+| R140 | A dropped file can reach sibling jobs | On Mac, `server.apple.grant_file_access` first tries each path, then its access token if needed. A grant lets the server **and every program it runs** read the file until server exit, not just the receiving pane. Local transport only; up to 256 files, individual denials possible even on request success. Separate from copying a file to a remote host. [File access API][api] |
+
+## RV15 · Non-terminal blocks
+
+**24 December 2026 supplement.** [Mitchell Hashimoto’s recording and post][blocks] · [Gentrix walkthrough and paired experiment](desktop-panes.html). Reviewed the complete English timed captions and decoded images at five-second intervals across 592.85 seconds, plus detail frames at launch, host changes and tool calls. The initial 16 December cut above predates this demo. This is an author demonstration on Mac, not our own Rex benchmark or a public SDK guarantee. Cross-check the **client and server separately**: [Mac 1.0.2][mac102] lists support for displaying plugin blocks but bundles server 1.0.1. [Server preview.1][b1] describes external processes. “No child process” in the post distinguishes this view from a PTY program; do not infer that no helper runs.
+
+| ID | Capability | Behavior, constraints and evidence |
+| --- | --- | --- |
+| R141 | Runtime-registered pane types | 00:00–01:39. `rex block new com.superlogical.fs.browser '{"working_dir":"~/demo/files"}'`. Bundled external provider, CLI/API launch at recording time. Discover live types, list instances and restart providers separately. [Recording][blocks] · [Server][b1] |
+| R142 | Presentation is not execution | 01:40–03:05. Grid navigation by mouse and keys without a PTY, child shell or nested terminal layout. Multiple paradigms are described; graphical switching, native menus and streams are future work in the post. [Recording][blocks] |
+| R143 | Viewer as an independent peer | 03:06–04:56. Enter opens the viewer in a real split. It has its own sibling list and moves to another split. A tab is discussed but not performed. CSV/TSV, large-table paging, highlighted indented JSON and hex views. 150k rows is the author’s description, not a timing result. [Recording][blocks] · [Server][b2] |
+| R144 | Late-bound opener | 04:57–05:38. The producer requests an open without knowing a particular viewer. Server `open.handlers` maps types such as `text/csv` to a provider. [Recording][blocks] · [Server][b2] |
+| R145 | Inert previews | 05:39–06:40. Photo orientation, browse an archive without manual extraction, display control sequences as data. Archive safety is claimed, not verified here. [Recording][blocks] · [Formats][b2] |
+| R146 | Drag across hosts and apps | 06:41–07:48. Cross-window drop onto MBP produces a relative path, refresh shows the file. A Finder round trip includes rename. Mac notes describe a Mac relay, cancel in transfers, insert paths after all files arrive, and distinguish the terminal execution host from its server. [Recording][blocks] · [Mac][mac102] |
+| R147 | Ask about the selected item | 07:49–09:11. Claude loads the Rex skill, lists panes with `rex block ls --json`, calls `rex block call -b block:… selected`, reports `cities.csv` (651 bytes), then reads and describes 16 rows. No OCR. No demonstrated remote Claude process, transactional pin or permission model. [Recording][blocks] |
+| R148 | Actions double as methods | Browser and viewer expose commands including filter, go to, rename and view change. Clickable shortcut help, per-client bindings and printable text while editing. Only repeat movement, not acceptance. [Server][b3] · [Keys][b4] |
+| R149 | Provider recovery and pressure | Browser reopens its folder. Plugin reload can keep blocks. Lua state saves about two seconds after change; hidden animation throttles. Disk forbidden in draw; bounded filesystem calls. Profiling and memory figures are vendor reports. [Server][b1] · [Lua][b2] · [Pressure][b3] |
+| R150 | Application route vs data route | Preview allows remote blocks in a session. A Mac may open the block stream directly via the server’s known host while file drops relay via the client. Route diagnostics are per stream. A different view is not a migration. [Server][b1] · [Mac][mac102] |
+
+The closing 09:12–09:52.85 segment discusses graphical blocks and browsers. Do not mark those as demonstrated or infer a public third-party API from the shipped first-party examples. The Gentrix proposal keeps a single home for a Space and offers remote references instead of silently moving execution.
+
+[blocks]: https://x.com/mitchellh/status/2135139540893577598/video/1
+[mac102]: https://www.superlogical.com/rex/changelog#mac-1.0.2
+[b1]: https://www.superlogical.com/rex/changelog#server-1.1.0-preview.1
+[b2]: https://www.superlogical.com/rex/changelog#server-1.1.0-preview.2
+[b3]: https://www.superlogical.com/rex/changelog#server-1.1.0-preview.3
+[b4]: https://www.superlogical.com/rex/changelog#server-1.1.0-preview.4

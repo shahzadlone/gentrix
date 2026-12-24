@@ -1,0 +1,80 @@
+{
+  "title": "Qt terminal review, input handoff and software rendering",
+  "lead": "Orca read the actual Vim row and unsent Codex line with a Qt terminal adapter. A separate Qt raster change reduced busy desktop CPU from 447% to 73.5% of one core, but needed a new frame check to keep clicks working. GPUI accepted selected Chinese characters yet sent unfinished text into other panes, including a browser.",
+  "tables": [
+    {
+      "title": "Can the reader find the cursor?",
+      "columns": ["Action", "Stock Qt", "Adapted Qt · raster", "GPUI + CEF"],
+      "rows": [
+        ["Vim · 3j w, read line", "Entire grid with position", "Skyline Trail row", "Gentrix · GPUI / Gentrix embedded"],
+        ["Next word", "terminal", "Trail with punctuation", "·"],
+        ["Down, append x, read line", "Entire grid with INSERT", "Panorama Point row ending in x", "Gentrix · GPUI"],
+        ["Codex · read draft", "Help, draft and status", "› map trail", "Gentrix · GPUI"],
+        ["Left twice, review word / character", "Codex / C", "trail / blank", "· / ·"],
+        ["AT-SPI line + column matched owner", "0/38", "38/38", "No matching focused terminal"]
+      ],
+      "caption": "Orca 51.2 Flat Review, keypad 8 / 6 / 5 / 2, speech excerpts or summaries. Independently read the focused Shell or Codex terminal’s AT-SPI Text line at its reported caret; compare the trimmed line and zero-based column with the owner. Repeated observations, not 38 distinct edits. The adapter without the frame change also matched 38/38. In the draft, offset 392 minus line start 383 gave column 9 and AT-SPI returned i. Left spoke l then i, but Flat Review still said blank for current character after reviewing the word."
+    },
+    {
+      "title": "Where unfinished Pinyin landed",
+      "columns": ["Start → action", "Qt · stock and adapted", "GPUI + CEF"],
+      "rows": [
+        ["Codex ma → Vim, then z", "Codex gained ma; Vim gained z", "Vim gained maz; Codex unchanged"],
+        ["Vim hao → Park / Recover", "Vim gained hao at Park", "Vim gained hao only after recovery and IME deactivation"],
+        ["Codex ni → X focus loss / return", "Codex gained ni at blur", "No ni on return or after c"],
+        ["Codex ma → Work, then w", "Codex gained ma; Work read w", "Work emitted input m → ma → maw"],
+        ["Work ni → Park / Recover, check note", "compositionend:ni; Work read wni", "Work still maw; Codex gained ni"],
+        ["Choose ma #2 in Codex, hao #1 in Vim", "马 in Codex, 好 in Vim", "马 in Codex, 好 in Vim"]
+      ],
+      "caption": "Real Fcitx 5.1.25 Pinyin, Qt plugin 5.1.17. Unfinished letters are not selected candidates. Switches use visible controls; window blur gives a separate private X input window focus. The engine was switched off before each ordinary follow-up. Terminal comparisons use owner grids, not overlaid text. Work records native DOM events and the Check note value. No Return, submission or model turn."
+    },
+    {
+      "title": "Four busy desktops · software paths",
+      "columns": ["Build", "Busy CPU %", "Busy PSS MiB", "Parked CPU %", "Key p50 ms", "Key p95 ms", "Recover ms"],
+      "rows": [
+        ["Stock Qt", 447, 1020.5, 56.1, 31.6, 61.3, 20.2],
+        ["Qt + terminal adapter", 435.8, 972.5, 50.9, 15.5, 26.1, 12.4],
+        ["Stock Qt · raster", 47, 710.1, 9.8, 12.9, 15.4, 12.1],
+        ["Qt + adapter · raster", 47, 707.4, 10.3, 13.3, 15.9, 12.1],
+        ["Qt + adapter + frame fix · raster", 73.5, 725.4, 14.8, 17.2, 41.2, 14.7],
+        ["GPUI + CEF", 396.3, 1216.7, 142.1, 65.1, 134.9, 55.3]
+      ],
+      "caption": "Xvfb, software GL requested; raster explicitly selects Qt Quick’s software scene graph, GPUI uses Vulkan lavapipe. Two 8-second runs per build, three covered shells each writing 600 lines/s, eight updating pages, four unsent CLI drafts and foreground Vim. Medians of 16 one-second desktop-tree samples, excluding owner, PTYs, display server and driver. Parked CPU: median of two 3-second intervals. Key to changed terminal pixels after exact owner echo: nearest rank across 32 keys. Recover: median to a clean header across eight recoveries."
+    },
+    {
+      "title": "Does the next click survive the optimization?",
+      "columns": ["Build", "Immediate hits", "Return settle ms", "Matrix changes / 24"],
+      "rows": [
+        ["Stock Qt", "4/4", 53.7, 12],
+        ["Qt + adapter", "4/4", 39.5, 12],
+        ["Stock Qt · raster", "0/4", 257, 12],
+        ["Qt + adapter · raster", "0/4", 258, 12],
+        ["Qt + frame fix · default", "4/4", 80.2, 12],
+        ["Qt + frame fix · raster", "4/4", 74.2, 12],
+        ["GPUI + CEF", "4/4", 83.3, 15]
+      ],
+      "caption": "Drag Work from 550 to 670 px and click the moved Check note button immediately on release, without waiting for a repaint. Confirm the reporting page and width. Separately verify both notes, document identities and profile markers at rest. On the return drag measure median time to the first of three consecutive captures with both pages’ encoded widths correct. Matrix observations compare adjacent sidebar captures over one second."
+    }
+  ],
+  "findings": [
+    "The Qt adapter replaces a grid-sized description with a terminal role, caret, line boundaries, cell rectangles and changed-text notifications. It improves row and word review, not all input. In both adapted sessions, typing u or g directly after a sidebar click produced speech but no owner edit. Repeating after the observation pause worked. Stock Qt and GPUI delivered both keys. The cause of these misses was not isolated.",
+    "The GPUI routing failure repeated with a private instrumented build. Its input handler received 20 queries each for marked range, selection and bounds, but no surrounding-text read, preedit replacement or unmark callback. Of 34 text replacements, the handler received literal ma with Vim selected, ma with a page selected, and ni with Codex selected. The visible candidate popup did not mean the application had received the preedit. Bind composition to its source or end it before changing input targets; clearing a local string alone cannot solve this route.",
+    "Qt kept literal preedit with the source, not necessarily what the writer wanted. The Fcitx Qt plugin commits preedit on reset and when focus moves. Neither client demonstrated reliable spoken candidate selection.",
+    "The raster flag alone is unsafe here. Qt’s software pixmap texture always reports comparison key zero. The existing swap check never saw a changed key. The scratch fix requires the actual backing dimensions to change and equal the target in raster mode, in addition to the existing layout and source rectangle checks. It leaves the regular GPU key check intact. Both original raster configurations missed all immediate clicks; all settled checks passed.",
+    "All load runs drained each writer’s final marker, recovered the original pages and drafts, and left no sampled live client or owner processes. The initial four Qt configurations ran in forward and reverse order. GPUI and the repaired build ran separately. The raster advantage was already present before the frame fix; do not attribute differences between batches to that fix."
+  ],
+  "limits": [
+    "One English X11 reader journey per build, with private Orca and Speech Dispatcher using an ALSA null sink. This measures generated speech, not audible timing, braille or user success. Actions allow about 480 ms for observation. Real focus changes, no physical monitor or hardware input. GPUI’s first reader run preceded the X origin alignment; the aligned callback run reproduced the routing failures.",
+    "The adapter depends on the exact Qt 6.12.1 private Quick ABI. It projects only the visible 114 × 12 grid. The owner trims row ends and may pad wide characters. UTF-16 offsets and terminal columns can diverge for combining sequences or supplementary characters; no general grapheme, selection or scrollback guarantee.",
+    "Short runs overlapped other lab activity. The repaired raster runs had busy CPU medians of 93% and 57%; do not read small timing differences as rankings. The splitter is idle during the load test. No accelerated GPU, fractional scale, power or long-term measurements here. Qt disables partial updates by default at fractional scale."
+  ],
+  "commands": "From lab/desktop/next/qt with TRIAL_OWNER, TRIAL_QT, TRIAL_GPUI and TRIAL_CEF pointing to the integrated builds, ACCESS_PREFIX pointing to the extracted Fcitx usr tree, and VK_DRIVER_FILES pointing to lavapipe. Requires release dependency artifacts beside the GPUI binary, matching rustc, qmake6 with Quick private headers, WebEngine, Xvfb, xauth and the access study’s Orca, Python, font and IME dependencies. Leave displays :199–201 free.\n\nbash study.sh \"$NEW_PRIVATE_DIRECTORY\"\n\nInspect export/results.json and export/handoff.webp only. Keep raw logs, homes and captures private.",
+  "sources": [
+    {"title":"Qt Quick software adaptation and partial updates","url":"https://doc.qt.io/qt-6/qtquick-visualcanvas-adaptations-software.html"},
+    {"title":"Qt software pixmap texture comparison key","url":"https://github.com/qt/qtdeclarative/blob/dev/src/quick/scenegraph/adaptations/software/qsgsoftwarepixmaptexture.cpp"},
+    {"title":"Qt accessible text interface","url":"https://doc.qt.io/qt-6/qaccessibletextinterface.html"},
+    {"title":"Fcitx Qt 5.1.17 input context · reset and focus changes","url":"https://github.com/fcitx/fcitx5-qt/blob/5.1.17/qt5/platforminputcontext/qfcitxplatforminputcontext.cpp"},
+    {"title":"GNOME Orca Flat Review commands","url":"https://help.gnome.org/orca/commands_flat_review.html"}
+  ],
+  "images": [{"file":"handoff.webp","caption":"Native crops. Top: both clients choosing ma in Codex. Bottom: after switching to Vim, typing z and starting hao, Qt shows xz with inline preedit. GPUI shows xmaz, including the unselected Codex letters; its candidate window is still near the former draft location."}]
+}

@@ -32,7 +32,11 @@ The [decision record](../PLAN.md#technical-planning-baseline) takes precedence o
 | [Host and UI source review](platforms.md) | PTY wrappers control writer teardown, OS helpers control survival, and embedded browsers often live outside the DOM. | At the inspected Unix wrapper pin, releasing a writer can send newline + EOF. Do not tie wrapper lifetime to edit permission. Price browser clipping, crash recovery and assistive text before selecting a toolkit. |
 | [Gents, DefraDB.rs and Bay](integrations.md) · [Source ecosystem and transfer plan](source.md) | Typed session and request identities, local durable documents and a separately supervised sandbox are valuable independent services. | Never couple PTY progress to indexing, replication, provider callbacks or a sandbox manager. A design goal in Bay is not evidence that an installed version can do it. |
 
-The [734 comparison decisions](../design/landing.md) answer **which behaviors matter**. These studies follow critical execution paths and failure boundaries rather than adding competing product scores. Pins, license observations, evidence limits and counterexamples live beside each trace. Only a release-specific dependency review can clear an actual binary.
+The [744 comparison decisions](../design/landing.md) answer **which behaviors matter**. These studies follow critical execution paths and failure boundaries rather than adding competing product scores. Pins, license observations, evidence limits and counterexamples live beside each trace. Only a release-specific dependency review can clear an actual binary.
+
+**24 December · [paired experiments](desktop-next.html).** The replaceable-node design preserved unfinished input and a partial terminal query across control replacement; killing the actual keeper still interrupted the run. Favor that boundary over a single control daemon. Neither catalog can infer an external effect from a committed intent. Keep SQLite WAL as the local control for the next trial, not a production lock. Compare a genuine multi-device replication requirement before valuing Defra’s added surface. Test power loss, long retention and schema compatibility separately. Neither storage path belongs in the keystroke loop.
+
+The [Rex follow-up](desktop-panes.html) adds a second invariant: the thing a user points at has an identity independent of any terminal, toolkit or presentation. [Typed panes](../design/architecture.md#typed-panes-and-point-in-time-context) put this in the operation contract, before a public plugin system.
 
 ## The smallest useful system
 

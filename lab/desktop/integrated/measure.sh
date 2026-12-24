@@ -39,5 +39,6 @@ driver=measure
 case "${1:-}" in
     --bridge) driver=bridge; shift ;;
     --load) driver=../qualification/load/study; shift ;;
+    --selection) driver=../next/selection/study; shift ;;
 esac
 dbus-run-session --config-file="$src/../session.conf" -- python3 "$src/$driver.py" "$out" "$@"

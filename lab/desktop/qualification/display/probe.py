@@ -314,7 +314,7 @@ def main():
     data = {"compositor": sp.check_output(["sway", "--version"], text=True).strip(), "trials": []}
     with (out / "compositor.log").open("w") as journal, compositor(journal) as seat:
         for client in sys.argv[2:] or CLIENTS:
-            assert client in CLIENTS
+            assert client in (*CLIENTS, "gpui")
             with (out / f"{client}.log").open("w") as log:
                 data["trials"].append(trial(client, seat, log, out))
             (out / "results.json").write_text(json.dumps(data, indent=2) + "\n")

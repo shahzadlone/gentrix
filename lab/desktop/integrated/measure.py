@@ -10,7 +10,7 @@ from queue import Empty
 from time import monotonic, sleep
 
 from PIL import ImageChops
-from run import CLIENTS, HERE, site, wait_for, workspace
+from run import AVAILABLE, CLIENTS, HERE, site, wait_for, workspace
 from Xlib import X, display
 from Xlib.ext import xtest
 
@@ -137,6 +137,13 @@ def attach(desk, screen, name):
     start = monotonic()
     desk.attach(name)
     wait_for(lambda: focus_window(screen), "no desktop window")
+    # No WM on these servers. Place the actual client at the same root origin;
+    # otherwise a toolkit's X11 frame inset becomes a false drag-width error.
+    win = screen.conn.get_input_focus().focus
+    geometry = win.get_geometry()
+    if geometry.x or geometry.y or geometry.border_width:
+        win.configure(x=0, y=0, border_width=0)
+        screen.conn.sync()
     wait_for(lambda: screen.seam() and abs(screen.seam() - 550) <= 6, "both browser headers")
     headers = elapsed(start)
     pages = [page(desk.server, "ready") for _ in range(2)]
@@ -310,7 +317,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("output", type=Path)
     p.add_argument("--rounds", type=int, default=3)
-    p.add_argument("--clients", nargs="+", choices=CLIENTS, default=CLIENTS)
+    p.add_argument("--clients", nargs="+", choices=AVAILABLE, default=CLIENTS)
     args = p.parse_args()
     if not __debug__ or args.rounds < 1 or os.environ.get("GENTRIX_PRIVATE_DISPLAY") != os.environ["DISPLAY"]:
         p.error("use measure.sh with assertions on a private display")

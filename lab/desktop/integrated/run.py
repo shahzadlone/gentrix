@@ -16,6 +16,7 @@ from shutil import which
 HERE = Path(__file__).resolve().parent
 PAGE = (HERE / "guest.html").read_bytes()
 CLIENTS = ("qt", "electron", "rune")
+AVAILABLE = (*CLIENTS, "gpui")
 
 
 class Guest(BaseHTTPRequestHandler):
@@ -281,7 +282,7 @@ def workspace(server, log):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("host", choices=CLIENTS)
+    parser.add_argument("host", choices=AVAILABLE)
     args = parser.parse_args()
     with site() as server, workspace(server, None) as desk:
         desk.attach(args.host)

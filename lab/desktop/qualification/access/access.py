@@ -95,7 +95,10 @@ def run(client, bus, screen, reader, speech, server, desk):
     results["agent_echo"] = "map" in desk.output[1]
     act("Agent read line", keys("KP_Up"))
     before = desk.output.copy()
-    for name, x, button, end in [("Work", 390, 700, "2"), ("Review", 930, 1250, "Escape")]:
+    pages = [("Work", 390, 700, "2"), ("Review", 930, 1250, "Escape")]
+    if os.getenv("ACCESS_REVIEW_FIRST") == "1":
+        pages.reverse()
+    for name, x, button, end in pages:
         act(name + " focus", click(x, 434))
         remote("-s", "pinyin")
         sleep(0.3)
@@ -164,6 +167,6 @@ def main(clients):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("qt", "electron", "rune"):
-        sys.exit("choose one client per fresh session: qt, electron or rune")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("qt", "electron", "rune", "gpui"):
+        sys.exit("choose one client per fresh session: qt, electron, rune or gpui")
     main(sys.argv[1:])

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import sys
 import tempfile
 import threading
 from time import monotonic, sleep
@@ -107,7 +108,7 @@ class Trial:
     def capture(self, name):
         data = self.screen.get_image(0, 0, *SIZE, X.ZPixmap, 0xffffffff).data
         image = Image.frombytes('RGB', SIZE, data, 'raw', 'BGRX')
-        image.save(HERE / (name + '.webp'), quality=93, method=5)
+        image.save(self.out / (name + '.webp'), quality=93, method=5)
 
     def cadence(self, mode):
         self.move(1, 1)
@@ -189,7 +190,7 @@ class Trial:
         layouts['checks'] = self.snapshot()
         self.move(1, 1)
         sleep(.25)
-        if engine == 'electron':
+        if engine in ('electron', 'gpui'):
             self.capture('checks')
         self.click('#agents [data-agent="1"] button')
         layouts['return'] = self.snapshot()
@@ -206,7 +207,7 @@ class Trial:
         self.click('#agentViews [data-mode=inbox]')
         self.move(1,1)
         sleep(.3)
-        if engine == 'gtk':
+        if engine in ('gtk', 'gpui'):
             self.capture('inbox')
         check_layouts(layouts)
         assert matrix['changed_at'] and not off['changed_at']
@@ -245,27 +246,41 @@ def check_layouts(layouts):
 
 
 def main():
-    if os.environ.get('DISPLAY') != ':188':
-        raise SystemExit('Requires isolated Xvfb :188')
+    if len(sys.argv) == 3 and sys.argv[1] == '--gpui':
+        screen, out = ':178', Path(sys.argv[2])
+        out.mkdir()
+        commands = [('gpui', [sys.executable, HERE.parent / 'next/history/host.py'])]
+    elif len(sys.argv) == 1:
+        screen, out = ':188', HERE
+        commands = [('electron',[os.environ['ELECTRON'], '--ozone-platform=x11', HERE/'host.cjs']),
+                    ('gtk',[os.environ.get('GTK_PYTHON','python3'), HERE/'host.py'])]
+    else:
+        raise SystemExit('usage: run.py [--gpui NEW_DIRECTORY]')
+    if os.environ.get('DISPLAY') != screen or not __debug__:
+        raise SystemExit(f'Requires isolated Xvfb {screen} and assertions enabled')
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Offline, directory=HERE.parents[2]/'design'))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/spaces.html#desk'
     results = {}
-    for engine, command in [('electron',[os.environ['ELECTRON'], '--ozone-platform=x11', HERE/'host.cjs']),
-                            ('gtk',[os.environ.get('GTK_PYTHON','python3'), HERE/'host.py'])]:
+    for engine, command in commands:
         with tempfile.TemporaryDirectory(dir=os.environ['XDG_RUNTIME_DIR']) as home:
             env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home+'/config', XDG_CACHE_HOME=home+'/cache',
                        XDG_DATA_HOME=home+'/data', GSK_RENDERER='cairo', GTK_A11Y='none', GDK_BACKEND='x11')
             with subprocess.Popen([*command,url], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as host:
                 try:
-                    results[engine] = Trial(host).run(engine)
+                    trial = Trial(host)
+                    trial.out = out
+                    results[engine] = trial.run(engine)
                 finally:
                     host.stdin.close()
                     try:
                         host.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         host.kill()
-    (HERE/'results.json').write_text(json.dumps(results, separators=(',',':'))+'\n')
+            if host.returncode:
+                raise RuntimeError(f'{engine} host exited {host.returncode}')
+    server.shutdown()
+    (out/'results.json').write_text(json.dumps(results, separators=(',',':'))+'\n')
 
 
 if __name__ == '__main__':

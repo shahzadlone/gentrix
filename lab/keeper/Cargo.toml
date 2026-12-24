@@ -1,0 +1,12 @@
+[package]
+name = "gentrix-keeper-lab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+hex = "0.4"
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"

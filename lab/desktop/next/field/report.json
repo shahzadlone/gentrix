@@ -1,0 +1,119 @@
+{
+  "title": "GPUI + CEF · moving, typing and shipping",
+  "lead": "The GPUI window carried two live pages and two terminal jobs through five Wayland stops. Both terminals accepted Chinese selections after the browser exercises. But the first browser to use Pinyin received literal keys, Orca could not read either terminal line, and CEF stayed at 1×. The adapted browser fixed the observed download collisions without changing GPUI.",
+  "tables": [
+    {
+      "title": "One native Wayland window · five stops",
+      "columns": ["Output", "Physical pixels", "Both page DPRs", "Checks / PTY edits", "Intermediate stripes", "Green range"],
+      "rows": [
+        ["A · 100%", "1344 × 900", "1", "2 / 2", "0 of 120", "0–255"],
+        ["B · 125%", "1680 × 1125", "1", "2 / 2", "126 of 150", "0–224"],
+        ["A · 100%", "1344 × 900", "1", "2 / 2", "0 of 120", "0–255"],
+        ["B · 200%", "2688 × 1800", "1", "2 / 2", "240 of 240", "64–191"],
+        ["A · 100%", "1344 × 900", "1", "2 / 2", "0 of 120", "0–255"]
+      ],
+      "caption": "Sway 1.12, wlroots 0.20.3, headless Pixman, no XWayland. Same focused xdg-shell window, 1344 × 900 logical pixels. Both guests always reported a 550 × 480 screen and viewport. A one-CSS-pixel black/white ruler retained 119 crossings in each lossless capture. Intermediate means green channel 17–238, not an estimate of font quality. At 2× every sample lost contrast."
+    },
+    {
+      "title": "What Orca read · real keyboard and pointer events on a private X server",
+      "columns": ["Action", "Observed speech or focus", "Implication"],
+      "rows": [
+        ["Click Work / Review", "Work draft entry / Review draft entry", "Both CEF fields announced"],
+        ["Work · Where Am I", "Gentrix · GPUI frame, Gentrix embedded", "Not the current field"],
+        ["Tab in each page", "Check note button", "Both buttons announced"],
+        ["Shift+Tab in Work", "Left shift and document context; no draft focus event", "Reverse traversal did not restore the entry"],
+        ["Click Vim / select Codex", "No terminal focus speech", "AT-SPI focus showed Gentrix embedded, not a grid cursor"],
+        ["Vim Flat Review after x", "Gentrix · GPUI, Gentrix embedded", "No edited line; next word was ·"],
+        ["Codex Flat Review after map", "Gentrix · GPUI", "No draft"]
+      ],
+      "caption": "Representative Orca 51.2 speech excerpts, not inferred from object names. Keypad Enter queried location; keypad 8 requested the current line. Four fresh sessions logged 56, 56, 55 and 58 starts of playback through Speech Dispatcher to a null audio device. The owner grids showed both ASCII edits. Key echo is not cursor review."
+    },
+    {
+      "title": "Fcitx 5 Pinyin · change which page goes first",
+      "columns": ["Sequence", "Work · ni, 2", "Review · ni, Escape", "Codex · ma, 2", "Vim · hao, 1"],
+      "rows": [
+        ["Work first · 3 runs", "ni2 · literal", "Empty", "map → map马", "x → x好"],
+        ["Review first · 1 run", "拟", "ni · literal", "map → map马", "x → x好"]
+      ],
+      "caption": "Page values came from Check note; terminal suffixes came from the PTY owner before and after selection. Fcitx reported pinyin at all 16 checks. Each first field received ordinary n and i input events; the second received no draft text during candidate selection. No DOM composition events were recorded. Both page exercises left the grids unchanged."
+    },
+    {
+      "title": "Browser policy · same GPUI client, two CEF hosts",
+      "columns": ["Action", "Stock sidecar", "Adapted sidecar"],
+      "rows": [
+        ["Worker and IndexedDB", "Peak station 43; two notes recovered", "Same"],
+        ["Back / forward and reload", "Both notes restored in both tests", "Same"],
+        ["Request notifications", "Default → pending twice", "Default → denied twice"],
+        ["Two Work exports", "Each replaced the prior file", "Two distinct exact payloads; original retained"],
+        ["Review export", "No GET, no file", "No GET, no file"],
+        ["Cancel 512 KiB stream", "Not exercised", "Canceled at 192 KiB; server disconnected"],
+        ["Work inspector", "Not exercised", "Live console returned alpinelive"]
+      ],
+      "caption": "Two fresh profiles on one loopback origin per run. A worker processed 384 samples; alpine and harbor survived real document requests. Pending means no response within 1.5 seconds per page. Each 3,939-byte Work export suggested the same name as a seeded file. The adapted host assigned names; at 1.8 seconds neither a third export nor a partial remained. A host-only gesture opened DevTools; the query read an unsaved suffix, not just the stored note."
+    },
+    {
+      "title": "Offline Linux x86-64 package · MiB",
+      "columns": ["Component", "Installed", "Compressed"],
+      "rows": [
+        ["Terminal libraries and notices", "2.66", "0.97"],
+        ["Owner A", "0.46", "0.22"],
+        ["GPUI, bridge, page and notices", "34.95", "10.77"],
+        ["CEF, helper and resources", "371.49", "136.84"],
+        ["Total before detached signatures", "409.57", "148.80"]
+      ],
+      "caption": "Regular file lengths and sorted tar archives compressed with zstd level 6. The loader also found 79 distinct external shared libraries totaling 42.86 MiB, not an additional download estimate. Dynamic drivers, fonts and tools are outside that count. The package uses the stock CEF helper, not the experimental policy build."
+    },
+    {
+      "title": "Upgrade and rollback with the old workspace alive",
+      "columns": ["Launch", "Owner", "Guests ready", "Vim and unsent draft", "Prior own / foreign markers"],
+      "rows": [
+        ["Initial", "A", "2/2", "Both", "0 / 0"],
+        ["Upgrade · new workspace", "B", "2/2", "Both", "0 / 0"],
+        ["Rollback · new workspace", "A", "2/2", "Both", "0 / 0"],
+        ["Reattach original", "A", "2/2", "Both", "2 / 0"]
+      ],
+      "caption": "Relocated archives launched under an unprivileged user with only loopback and no effective capabilities. Atomic switches selected the owner; B numbered prompts and doubled scrollback. B cost 229,943 compressed bytes plus a 70-byte detached signature. The original shell and foreground identities matched after reattachment, and Vim took a further edit. No prompt was submitted."
+    },
+    {
+      "title": "Distribution review · what the test archive actually carries",
+      "columns": ["Component", "Included", "Before distribution"],
+      "rows": [
+        ["GPUI 0.3.0", "All 12 resolved gpui-prefixed packages declared Apache-2.0 and carried LICENSE-APACHE", "Retain applicable attributions and any NOTICE terms; mark modified files. This concerns the toolkit, not the Zed editor."],
+        ["Rust dependencies", "488 Linux Cargo package records excluding the app; 471 with matched top-level notices", "Resolve the 17 unmatched records, including harfrust, taffy and the XIM parsers. Review nested notices, dual licenses and linked artifacts separately."],
+        ["option-ext 0.2.0", "MPL-2.0 text and matching crate source in notices/option-ext-0.2.0", "Tell recipients where covered source is available; keep modifications to covered files available under MPL terms."],
+        ["CEF 156.0.35 · Chromium 156.0.8078.149", "BSD-3-Clause license and Chromium CREDITS.html", "Preserve the disclaimer and no-endorsement terms. Audit codecs and third-party duties. Track CEF fixes and republish the matched helper, library and resources."],
+        ["libghostty-vt and simdutf", "Shared objects and their MIT notices", "Keep notices with each distributed runtime; review external host prerequisites."]
+      ],
+      "caption": "Cargo metadata filtered for x86_64-unknown-linux-gnu counts package versions, not necessarily code in the final ELF. The inventory and top-level file scan are evidence for review, not legal clearance or a complete bill of materials."
+    }
+  ],
+  "findings": [
+    "Ten Check note clicks landed at guest coordinates (460, 429). The document identities, local-storage markers, Vim prefix, unsent Codex draft and foreground processes survived the five stops. At 200%, 4,470 editor-region pixels changed after the edit. The fixed page density is a CEF integration problem to solve separately from window movement; GPUI already requested Wayland Ozone for the sidecar.",
+    "The missed composition followed the first browser target when the order changed. The later PTY commits succeeded in all four sessions, but the candidate popup appeared near the Codex draft even when Review or Vim had focus. Require both correct delivery and correct candidate placement. The reversal does not establish the underlying cause.",
+    "The two CEF policies produced different results with the same GPUI binary. Keep assigned filenames, explicit permission decisions and cancellation in the host. Do not ship the inspector gesture as a general page capability.",
+    "The browser dominated the download. Separating the owner made a small owner update possible but does not patch a running process or update Chromium. Each archive verified with a disposable key; B failed against A’s signature. A production release still needs a trusted publisher and versioned update policy."
+  ],
+  "limits": [
+    "One settled virtual Wayland crossing sequence with software rendering, not a physical multi-monitor test, a GPU benchmark, hotplug or mixed-refresh qualification. Browser, speech and package exercises used separate private Xvfb displays, not native Wayland IME.",
+    "The same probes always exercised browser composition before terminal composition. No terminal-first or mid-composition pane switch, audible listening test, real user session, external website or model turn. The adapted sidecar is a lab build, not the stock client.",
+    "One prepared Linux host, not a clean installation. Python, Vim, Codex CLI, system libraries and a Vulkan implementation remained external. The offline change was owner-only; it did not migrate browser data, replace CEF, interrupt an install or authenticate a real publisher."
+  ],
+  "commands": "From the repository root, build the GPUI release and integrated owner, CEF and Qt trials. Export TRIAL_GPUI, TRIAL_OWNER, TRIAL_CEF, TRIAL_QT, CEF_ROOT, ACCESS_PREFIX and GHOSTTY_PREFIX. Keep the locked Linux Cargo dependencies cached. Use the field-study dependencies: Sway, grim, input protocol XML, Wayland scanner and headers, Xvfb, xauth, xdotool, Orca, Speech Dispatcher, Fcitx 5 Chinese addons, Python with Pillow, Xlib, GI and D-Bus, plus the Qt/CEF build and offline packaging tools. Select a software Vulkan ICD with VK_DRIVER_FILES; GPUI_DRIVER_LIB may point to its support libraries. Use an unprivileged disposable environment with user namespaces, free displays :196–198 and a short new scratch path.\n\nbash lab/desktop/next/field/run.sh \"$NEW_PRIVATE_DIR\" \"$XML_DIR\"\n\nInspect review/results.json and the crops before sharing. Keep logs and profiles private.",
+  "sources": [
+    {"title": "GPUI 0.3.0 · crate license", "url": "https://docs.rs/crate/gpui/0.3.0/source/LICENSE-APACHE"},
+    {"title": "Apache License 2.0 · redistribution", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
+    {"title": "Mozilla Public License 2.0 · executable distribution", "url": "https://www.mozilla.org/en-US/MPL/2.0/"},
+    {"title": "CEF · tested revision license", "url": "https://github.com/chromiumembedded/cef/blob/ee5e2fa6b9f1e76853dbb0e88f866bbbca58ee78/LICENSE.txt"},
+    {"title": "CEF off-screen screen geometry and paint scale", "url": "https://github.com/chromiumembedded/cef/blob/master/include/cef_render_handler.h"},
+    {"title": "Orca Flat Review", "url": "https://help.gnome.org/orca/commands_flat_review.html"},
+    {"title": "Fcitx 5 input setup", "url": "https://fcitx-im.org/wiki/Setup_Fcitx_5"},
+    {"title": "Virtual pointer protocol XML", "url": "https://raw.githubusercontent.com/swaywm/wlr-protocols/master/unstable/wlr-virtual-pointer-unstable-v1.xml"},
+    {"title": "Virtual keyboard protocol XML", "url": "https://raw.githubusercontent.com/swaywm/wlroots/master/protocol/virtual-keyboard-unstable-v1.xml"}
+  ],
+  "images": [
+    {"file": "gpui-1.webp", "caption": "125% · Both browser drafts have two checked characters. Vim holds the second edit."},
+    {"file": "gpui-detail.webp", "caption": "200% · The Work ruler and footer above the separately drawn Vim pane. Inspect at native size."},
+    {"file": "pinyin.webp", "caption": "First session, top to bottom: literal ni in Work; Review’s ni candidates over Codex; Codex ma candidates and committed 马; Vim hao candidates near the bottom, then committed 好 on the edited line."},
+    {"file": "gpui-extension-console.webp", "caption": "Adapted CEF host · Work’s own inspector read the unsaved alpinelive value."}
+  ]
+}

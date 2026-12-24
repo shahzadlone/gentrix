@@ -4,7 +4,7 @@
 
 **Every row below is proposed, not implemented.** The stage is when the whole family should qualify, not when the first button can be drawn. Stage 0 is a feasibility gate for B04/B05/B10/G01/K08. Local work comes first. A platform-specific detail still needs that platform's Stage 6 qualification; a gated dependency can push a detail later. Multiple group assignments mean multiple obligations, not multiple copies of the control. The inspector is a temporary side panel or full-width sheet. Every consequential action includes an explicit target and visible result.
 
-The master IDs are the scope of the product. Under them the 734 **source decisions** describe the exact affordance or system boundary and expected outcome for each finding. Include = adopt the capability; Adapt = solve the same need differently; Gate = conditional on support, permission, license or experiment; Avoid = reject that behavior and use the specified alternative. No launch is implied by a design-study control. Scenario IDs below refer to PLAN, not the similarly named research IDs.
+The master IDs are the scope of the product. Under them the 744 **source decisions** describe the exact affordance or system boundary and expected outcome for each finding. Include = adopt the capability; Adapt = solve the same need differently; Gate = conditional on support, permission, license or experiment; Avoid = reject that behavior and use the specified alternative. No launch is implied by a design-study control. Scenario IDs below refer to PLAN, not the similarly named research IDs.
 
 ## Enter and organize
 
@@ -62,7 +62,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | D02 | 3 | Multi-root tasks | Project → Roots | Select repositories and per-root policy. Show partial completion and recovery for each, not one green summary. | D01 | W02 |
 | D03 | 3 | Setup and cleanup | Project → Recipes | Diff trusted local vs suggested setup, preview costs and hooks. Retry only failed steps; keep commits and history independent. | D01 | W01 W06 |
 | D04 | 3 | Files and editor | Workspace header → Files | Open a resizable tree beside the tab. Follow or pin a checkout. Preview, keep, quick open, edit and reveal externally. On competing save show both versions and preserve the unsaved buffer. Require a verified remote editor route for a remote folder. | D01 | W02 W03 R12 W11 W12 |
-| D05 | 3 | Artifact viewer | Files → Preview | Detect data type, expose raw or rendered, bound large content and require explicit active-content trust. | D04 | W03 R04 |
+| D05 | 3 | Artifact viewer | Files → Preview | Resolve a scoped handler, open raw or rendered, bound large content, preserve location on Keep and require explicit active-content trust. | D04 | W03 R04 W15 W16 |
 | D06 | 3 | Integrated browser | Browser → Profile → Inspect | Open independent profiles, inspect the visible page, manage downloads and attach revision-linked evidence. Grant control to one agent and take it back. | C06 D05 | W03 W14 A04 P10 P11 |
 | D07 | 6 | Device testing | Preview → Devices | Choose real host and device, inspect owner and access, reset or release it. Unsupported platforms explain the missing capability. Display device owner after handoff and offer image-only capture. | D06 E01 | R06 R07 R11 |
 | D08 | 3 | Diff and comments | Workspace header → Changes | Toggle a Git tree beside the tab. Jump to a hunk or reveal in Files. Select turn, base or index, comment on ranges and route feedback. Mark an obsolete anchor rather than posting to a wrong line. | C08 D01 | W03 W04 W11 W12 |
@@ -79,7 +79,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | E02 | 5 | Pair and share | Machines → Share | Select viewer scope, audience and expiry, show route and revoke. New devices never acquire the keyboard by observation. | E01 C09 | R07 R10 P12 |
 | E03 | 5 | Place and relocate | Move tab or Space → linked machine / Machines → Add → Replicate Gentrix setup | View remotely, continue eligible work, hand off a Bay group or stage a whole setup on a new machine. Preview dependencies and omissions. Verify recovery, stage deltas and rehearse offline. Fence moves; copies get new identities. | E14 K09 | W08 P05 R12 R13 P12 R14 R15 R16 R17 |
 | E04 | 4 | Path picker | Terminal → Go to / Insert | Browse the emitting host, insert shell-safe text or open there. Reject controls; forget individual recents. | E01 B06 | R03 |
-| E05 | 4 | Remote drop | Composer or Terminal → Drop | Resolve original target, stage bytes or quote local path, show progress. A completed upload awaiting insertion cannot retarget itself. Distinguish model vision, staged bytes and publishable attachments. | E01 C06 | R04 R05 W09 |
+| E05 | 4 | Remote drop | Composer or Terminal → Drop | Resolve original target, stage bytes or quote local path, show progress. A completed upload awaiting insertion cannot retarget itself. Distinguish model vision, staged bytes and publishable attachments. | E01 C06 | R04 R05 W09 W17 |
 | E06 | 4 | Open on viewer | Link menu → Preview / Open | Pick a viewer, protect edited downloads and close short-lived callback routes. If ambiguous, ask rather than opening on another person's screen. | E05 E08 | R02 R06 |
 | E07 | 4 | Bulk file transfer | Files → Transfer | Preview manifest, conflicts, policy and quota. Stage before completion and recover a partial transfer without overwriting silently. | D04 E05 | R04 R05 |
 | E08 | 4 | Open localhost | Terminal link → Services | Resolve host, listener and port. Allocate an alternate on collision, preserve URL and show viewer/route lifetime. Copying text is inert. | E01 | R01 R02 P12 |
@@ -94,7 +94,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
-| F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped window, space, tab or pane IDs. Preview and apply background layout operations without transferring input. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 P09 A16 |
+| F01 | 1 | Scriptable operations | Palette → Show operation / CLI | Copy scoped window, space, tab or pane IDs. Preview and apply background layout operations without transferring input. Discover live verbs and version mismatches. Print commands without authority; check message recipient and grants again at delivery. | A08 | T06 P01 P09 A16 W16 P13 |
 | F02 | 1 | Watch and wait | Activity → Watch / CLI | Watch from a cursor, wait for actual child or object close, surface gaps distinctly and reconcile without stealing focus. | F01 | P01 T06 A18 T11 |
 | F03 | 4 | Scripting | Automation library → Scripts | Choose execution location, review grants and bind an event. No client, timeout and empty reply have different outcomes. | F02 C09 | P01 P04 P11 |
 | F04 | 2 | Skills and MCP | Settings → Integrations | Inspect resolved tools and sign-in per host, task and harness. Preview import, disable or revoke separately. Never copy grants to another host. | C04 F01 | P04 P08 A01 A21 P11 |
@@ -102,7 +102,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | F06 | 5 | Durable workflows | Automation library → Runs | Trace a job graph, stop at gates and reconcile uncertain effects before retry. Keep cancelled and completed distinct. | C10 F05 | P02 A06 A20 W13 P11 |
 | F07 | 7 | Resident bots | Automation library → Bots | Set persona, memory, owner and restricted work scope. Reassign jobs explicitly and retain auditable handoffs. | F06 | P03 |
 | F08 | 7 | Connectors | Automation library → Channels | Choose account, room and audience, preview outgoing data. On disconnect distinguish local removal from external uninstall. | F07 | P03 |
-| F09 | 7 | Extension gallery | Settings → Extensions | Preview grants, install a pinned revision and roll back on failure. Disconnect an embedded app without losing layout. Explain external-only support. Retain built-in safe mode. | G04 F01 | P04 R09 |
+| F09 | 7 | Extension gallery | Settings → Extensions | Preview grants, install a pinned revision and roll back on failure. Disconnect an embedded app without losing layout. Explain external-only support. Retain built-in safe mode. | G04 F01 | P04 R09 P13 |
 
 ## Reliability and original combinations
 
@@ -123,7 +123,7 @@ The master IDs are the scope of the product. Under them the 734 **source decisio
 | K08 | 1 | Local document catalog | Settings → Data health | Show saved state versus live keeper. If catalog is unavailable, typing and stopping survive; privileged mutations wait. | G01 | T07 T08 |
 | K09 | 5 | Selective replication | Machines → Shared data | Choose authorized records, inspect receipt per peer, expose rejected updates separately. Never promote an offline replica by timestamp. | K08 E02 | P05 R10 |
 | K10 | 7 | Bounded proposals | Extensions → Pack details | Show publisher, build, limits and proposed changes. Require distribution clearance and host validation; pack failure leaves the shell usable. | F09 | P04 P06 |
-| K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 |
+| K11 | 3 | Evidence tray | Work → Add context → Evidence | Gather selected lines, hunk and screenshot; remove individual items, inspect destination and show outdated evidence before sending. | C06 D06 D08 | W03 A05 W16 |
 | K12 | 2 | Review budget | Delegate → Limits | Bound concurrent writers and group reviewer evidence by decision. Missing or conflicting reports stay visible. | C10 C12 | A06 A07 |
 | K13 | 2 | Magnetic panes and Focus | Pane header → Arrange / Focus → Add | Hold and drag to split or swap. Focus starts read-only. Require clean explicit handoff. Exit preserves the set; Clear returns editors and restores hidden originals. Cross-host control also requires E01 and E12 in Stage 4. | A06 B02 B04 C01 | A09 A12 A14 A15 T03 |
 | K14 | 2 | Gather and Release | Projects → Gather | Compare existing views, not new delegates. Pick a project, waiting requests or individuals. Release restores the original desk. Revalidate any missing source. | K13 K01 C02 | A12 A13 R13 |
