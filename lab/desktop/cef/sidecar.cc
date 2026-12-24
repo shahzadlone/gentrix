@@ -84,6 +84,7 @@ struct Page {
     std::binary_semaphore created{0}, closed{0};
     cef_browser_host_t* host = nullptr; // UI thread only
     int width = 550;
+    float density = 1;
     std::string name, frame, temp;
 
     explicit Page(const char* id) : name(id) {
@@ -107,6 +108,19 @@ struct Page {
             *rect = {0, 0, Render::get(r)->width, 480};
             b->base.release(&b->base);
         };
+        if (auto mode = getenv("TRIAL_ADAPTIVE")) {
+            if (!strcmp(mode, "fixed")) density = 2;
+            render.api.get_screen_info = [](cef_render_handler_t* r, cef_browser_t* b,
+                                             cef_screen_info_t* info) {
+                info->device_scale_factor = Render::get(r)->density;
+                fprintf(stderr, "SCREEN %s %.2f\n", Render::get(r)->name.c_str(), info->device_scale_factor);
+                info->rect = info->available_rect = {info->device_scale_factor == 1 ? 0 : 1344, 0, 1344, 900};
+                info->depth = 24;
+                info->depth_per_component = 8;
+                b->base.release(&b->base);
+                return 1;
+            };
+        }
         render.api.on_paint = [](cef_render_handler_t* r, cef_browser_t* b,
                                  cef_paint_element_type_t type, size_t count, const cef_rect_t* dirty,
                                  const void* pixels, int w, int h) {
@@ -234,7 +248,9 @@ struct Page {
 
     bool create(const std::string& dir, const std::string& origin) {
         stream = getenv("TRIAL_STREAM") != nullptr;
-        bands = getenv("TRIAL_BANDS") != nullptr;
+        // The original band header carries row damage, not backing height.
+        // Use full frames for the dynamic density control.
+        bands = getenv("TRIAL_BANDS") && !getenv("TRIAL_ADAPTIVE");
         download_path = dir + "/release.txt";
         frame = dir + "/" + name + ".bgra";
         temp = frame + ".tmp";
@@ -269,6 +285,9 @@ void dispatch(cef_task_t* task) {
     cef_mouse_event_t mouse{};
     bool click = sscanf(line.c_str(), "click %6s %d %d", target, &mouse.x, &mouse.y) == 3;
     int left = 650, key = 0;
+    int percent = 0;
+    const bool density = line.starts_with("density ") && getenv("TRIAL_ADAPTIVE")
+        && sscanf(line.c_str(), "density %d", &percent) == 1 && percent >= 100 && percent <= 200;
     bool split = line == "split" || sscanf(line.c_str(), "split %d", &left) == 1;
     bool typing = !click && sscanf(line.c_str(), "key %6s %d", target, &key) == 2;
     bool arrow = !click && !typing && sscanf(line.c_str(), "arrow %6s %d", target, &key) == 2
@@ -280,6 +299,11 @@ void dispatch(cef_task_t* task) {
             host->close_browser(host, 1);
         } else if (p.lost) {
             continue;
+        } else if (density) {
+            p.density = percent / 100.f;
+            fprintf(stderr, "DENSITY %s %d\n", p.name.c_str(), percent);
+            host->notify_screen_info_changed(host);
+            host->was_resized(host);
         } else if (split && left >= 300 && left <= 800) {
             p.width = p.name == "work" ? left : 1100 - left;
             host->was_resized(host);

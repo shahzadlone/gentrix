@@ -60,14 +60,19 @@ int main(void) {
     xkb_context_unref(ctx);
     char op;
     unsigned a, b;
+    unsigned width = 2688;
     while (wl_display_roundtrip(d) >= 0) {
         puts("ok");
         fflush(stdout);
         if (scanf(" %c %u %u", &op, &a, &b) != 3) break;
         switch (op) {
         case 'm':
-            zwlr_virtual_pointer_v1_motion_absolute(p, ms(), a, b, 2688, 900);
+            zwlr_virtual_pointer_v1_motion_absolute(p, ms(), a, b, width, 900);
             zwlr_virtual_pointer_v1_frame(p);
+            break;
+        case 'w':
+            if (a != 1344 && a != 2688) return 1;
+            width = a;
             break;
         case 'b':
             zwlr_virtual_pointer_v1_button(p, ms(), BTN_LEFT, a);

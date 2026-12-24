@@ -1,0 +1,1543 @@
+{
+  "gpu": {
+    "source": {
+      "bay": "fcabe68bf300c2c709bfd8c207522c1b78560a88c70c458d5496209fed8abdea",
+      "live": {
+        "inspect": "capacity",
+        "pinned_download": "capacity",
+        "exec_busy_rc": 1,
+        "export_busy_rc": 1,
+        "extract_busy_rc": 1,
+        "phase_after_checkpoint": "running",
+        "checkpoint_extracted": true,
+        "stopped_download": "collected"
+      },
+      "bytes": 2106818,
+      "source_points": 4,
+      "sample_sha256": "e1999a843a635c4b2b4ad779dcf8c2961d3445cfbb3641c932d92b94de6393f3",
+      "final_source_exec": "original project and home verified"
+    },
+    "clients": {
+      "electron": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 4.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 4.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 6.1,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 5.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 4.6
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 172.3,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 23.6,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 46.8,
+        "restart_exec_ms": 37.7,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "gpui": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 17.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 17.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 13.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 9.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 17.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 9.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 9.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 12.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 17.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 22.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 8.7
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 217.9,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 23.6,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 43.9,
+        "restart_exec_ms": 39.2,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "gtk": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 22.2,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 17.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 8.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 4.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 18.1,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 5.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 4.6
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 206.8,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 23.6,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 44.9,
+        "restart_exec_ms": 43.4,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "qt": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 22.3,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 9.2,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 8.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 9.3,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 9.3,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 8.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 9.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 9.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 8.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 9.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 9.1
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 211.3,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 26.6,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 44.7,
+        "restart_exec_ms": 40.0,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "rune": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 26.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 13.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 5.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 30.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 5.3,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 5.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 5.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 5.2,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 10.2,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 5.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 5.2
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 249.2,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 25.4,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 49.6,
+        "restart_exec_ms": 40.3,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      }
+    }
+  },
+  "xvfb": {
+    "source": {
+      "bay": "fcabe68bf300c2c709bfd8c207522c1b78560a88c70c458d5496209fed8abdea",
+      "live": {
+        "inspect": "capacity",
+        "pinned_download": "capacity",
+        "exec_busy_rc": 1,
+        "export_busy_rc": 1,
+        "extract_busy_rc": 1,
+        "phase_after_checkpoint": "running",
+        "checkpoint_extracted": true,
+        "stopped_download": "collected"
+      },
+      "bytes": 2106818,
+      "source_points": 4,
+      "sample_sha256": "e1999a843a635c4b2b4ad779dcf8c2961d3445cfbb3641c932d92b94de6393f3",
+      "final_source_exec": "original project and home verified"
+    },
+    "clients": {
+      "rune": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 6.1,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 5.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 4.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 4.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 4.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 4.4
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 176.7,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 28.1,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 47.8,
+        "restart_exec_ms": 36.5,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "qt": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 8.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 8.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 8.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 8.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 8.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 8.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 8.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 8.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 8.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 8.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 8.6
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 167.8,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 26.0,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 42.3,
+        "restart_exec_ms": 36.3,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "gtk": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 21.3,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 17.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 8.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 5.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 4.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 5.8
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 181.4,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 26.2,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 47.5,
+        "restart_exec_ms": 37.9,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "gpui": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 13.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 18.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 8.7,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 21.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 17.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 9.8,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 21.9,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 15.2,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 9.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 14.6,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 21.4
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 188.9,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 30.4,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 41.0,
+        "restart_exec_ms": 48.0,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      },
+      "electron": {
+        "start_intent": "enter",
+        "events": [
+          {
+            "boundary": "64 MiB target",
+            "frame_bytes": 446,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Full volume",
+            "frame_bytes": 512,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Receiver lost",
+            "frame_bytes": 585,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Altered staging",
+            "frame_bytes": 659,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Explicit repair",
+            "frame_bytes": 736,
+            "highlight_ms": 13.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "1 KiB history cap",
+            "frame_bytes": 809,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Foreign review",
+            "frame_bytes": 885,
+            "highlight_ms": 4.5,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Private clone",
+            "frame_bytes": 958,
+            "highlight_ms": 5.0,
+            "intent": "enter"
+          },
+          {
+            "boundary": "History restored",
+            "frame_bytes": 1036,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold launch",
+            "frame_bytes": 1115,
+            "highlight_ms": 4.4,
+            "intent": "enter"
+          },
+          {
+            "boundary": "Cold restart",
+            "frame_bytes": 1196,
+            "highlight_ms": 4.6
+          }
+        ],
+        "space_rc": 1,
+        "initial": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 0,
+          "copied_bytes": 1048576,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 1,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "killed_at": 1114112,
+        "missing_pin_rc": 1,
+        "restart": {
+          "phase": "paused",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 1048576,
+          "copied_bytes": 0,
+          "verified_bytes": 1048576,
+          "missing_bytes": 1058242,
+          "total_chunks": 3,
+          "reused_chunks": 1,
+          "copied_chunks": 0,
+          "verified_chunks": 1,
+          "missing_chunks": 2
+        },
+        "damage_rc": 1,
+        "repair": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 65536,
+          "copied_bytes": 2041282,
+          "repaired_bytes": 1048576,
+          "reused_tail_bytes": 65536,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 0,
+          "copied_chunks": 3,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "replay": {
+          "phase": "complete",
+          "chunk_bytes": 1048576,
+          "total_bytes": 2106818,
+          "reused_bytes": 2106818,
+          "copied_bytes": 0,
+          "verified_bytes": 2106818,
+          "missing_bytes": 0,
+          "total_chunks": 3,
+          "reused_chunks": 3,
+          "copied_chunks": 0,
+          "verified_chunks": 3,
+          "missing_chunks": 0
+        },
+        "transfer_path_ms": 146.1,
+        "older_archive_rc": 1,
+        "budget_rc": 1,
+        "foreign_review_rc": 1,
+        "fork_ms": 30.3,
+        "foreign_binding": "setup_failed",
+        "local_binding": "collected",
+        "ancestry_points": 4,
+        "cold_exec_ms": 36.7,
+        "restart_exec_ms": 42.4,
+        "source_checks": [
+          "after receiver kill",
+          "after clone restart"
+        ]
+      }
+    }
+  },
+  "guest": {
+    "bay": "fcabe68bf300c2c709bfd8c207522c1b78560a88c70c458d5496209fed8abdea",
+    "image": "54e6d7e948b0e4f9b332c2523119eb8b772093d965f77f27959fa161ce7238fb",
+    "msb": "bf62cd2341690ae109d95f43dc1e7fffc5c2848710e28c40556e51d9e97b430a",
+    "source_exec_ms": 434.1,
+    "backup_bytes": 63405670,
+    "clone_import_ms": 1527.1,
+    "clone_exec_ms": 539.7,
+    "clone_restart_ms": 394.1,
+    "source_restart_ms": 415.8,
+    "retire_ms": 334.2,
+    "move_bytes": 63406800,
+    "partial_bytes": 1048576,
+    "truncated_rc": 1,
+    "wrong_owner_rc": 1,
+    "fork_move_rc": 1,
+    "retired_start_rc": 1,
+    "retarget_rc": 1,
+    "import_ms": 810.0,
+    "generation": [
+      1,
+      2
+    ],
+    "handoff_exec_ms": 392.6,
+    "replay_rc": 1,
+    "handoff_restart_ms": 415.6,
+    "verified": [
+      "running VM exec",
+      "running export refused",
+      "index",
+      "dirty project",
+      "untracked file",
+      "private home",
+      "clone-only edit",
+      "unmodified source",
+      "same-owner reissue",
+      "successor-only edit"
+    ]
+  }
+}

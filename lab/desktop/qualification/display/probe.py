@@ -56,8 +56,23 @@ def tree_nodes(node):
         yield from tree_nodes(child)
 
 
+MODE = os.getenv("GENTRIX_HANDOFF")
+HANDOFF = MODE in ("1", "adaptive", "fixed", "headless", "xft")
+
+
 def window(pid):
-    return next((n for n in tree_nodes(ipc("-t", "get_tree")) if n.get("pid") == pid), None)
+    # A privately mounted GTK runtime is launched via bwrap. Sway reports
+    # the Wayland peer's outer PID, not the launcher PID.
+    for n in tree_nodes(ipc("-t", "get_tree")):
+        current = n.get("pid")
+        while current and current > 1:
+            if current == pid:
+                return n
+            try:
+                current = int(Path(f"/proc/{current}/stat").read_text().rsplit(")", 1)[1].split()[1])
+            except FileNotFoundError:
+                break
+    return None
 
 
 @contextmanager
@@ -101,10 +116,16 @@ def adapter(client):
     # keeping the existing real Rust owner, relay and browser profile setup.
     host = client.split("-")[0].upper()
     flags = " --ozone-platform=wayland" if host in ("ELECTRON", "CEF") else ""
+    if host == "CEF" and MODE in ("adaptive", "headless"):
+        platform = "headless" if MODE == "headless" else "wayland"
+        # GPUI supplies an explicit Wayland preference when there is no X11
+        # display. Append the CEF override after that argument.
+        flags = f" --ozone-platform={platform} --enable-logging=stderr --vmodule=render_widget_host_view_base=1"
+    args = f'"$@"{flags}' if host == "CEF" else f'{flags} "$@"'
     path = ROOT / host
     path.write_text(f'''#!/bin/sh
 export QT_QPA_PLATFORM=wayland RUNE_UNIX_BACKEND=wayland
-exec "$REAL_{host}"{flags} "$@"
+exec "$REAL_{host}" {args}
 ''')
     path.chmod(0o700)
     os.environ.setdefault("REAL_" + host, os.environ["TRIAL_" + host])
@@ -113,12 +134,12 @@ exec "$REAL_{host}"{flags} "$@"
 
 def prepare(client):
     adapter(client)
-    if client == "rune-ozone":
+    if client == "rune-ozone" or MODE in ("headless", "adaptive"):
         adapter("cef")
     elif "REAL_CEF" in os.environ:
         os.environ["TRIAL_CEF"] = os.environ["REAL_CEF"]
     command(f"focus output {A}")
-    command(f"output {B} mode 1680x1125 scale 1.25")
+    command(f"output {B} enable mode 1680x1125 pos 1344 0 scale 1.25")
 
 
 class Input:
@@ -202,20 +223,53 @@ def processes(desk):
 
 def stage(desk, seat, output, index, start, out, client):
     node, procs, pages = start
-    if index:
+    transition = None
+    letters = "abcdeab"
+    if HANDOFF and index == 4:
+        command(f"output {B} disable")
+        run.wait_for(lambda: not any(o["active"] and o["name"] == B for o in ipc("-t", "get_outputs")), "disable B")
+        Input(seat, 0).event("w", 1344)
+        transition = "disable active output"
+    elif HANDOFF and index == 5:
+        command(f"output {B} enable mode 2016x1350 pos 1344 0 scale 1.5")
+        run.wait_for(lambda: any(o["active"] and o["name"] == B for o in ipc("-t", "get_outputs")), "enable B")
+        Input(seat, 0).event("w", 2688)
+        transition = "restore at 150%"
+    elif index:
         if index == 3:
             command(f"output {B} mode 2688x1800 scale 2")
         command(f"[con_id={node['id']}] move container to output {output}")
         command(f"[con_id={node['id']}] focus")
     sleep(0.55)
     current = window(desk.process.pid)
+    arrival = None
+    if transition:
+        assert current and current["id"] == node["id"]
+        arrival = {
+            "action": transition,
+            "focused": current["focused"],
+            "visible": current["visible"],
+            "output": "A" if current["rect"]["x"] == 0 else "B",
+        }
+        # Never type into a background surface. Test the explicit recovery path
+        # as well if Sway did not automatically bring the user back.
+        moved = current["rect"]["x"] != (0 if output == A else 1344)
+        if moved:
+            command(f"[con_id={node['id']}] move container to output {output}")
+        if moved or not current["focused"] or not current["visible"]:
+            command(f"[con_id={node['id']}] focus")
+            sleep(0.55)
+            current = window(desk.process.pid)
     screen = next(o for o in ipc("-t", "get_outputs") if o["name"] == output)
     scale = screen["scale"]
+    if MODE in ("adaptive", "headless"):
+        run.send(desk.process, f"density {round(scale * 100)}")
+        sleep(0.55)
     x = screen["rect"]["x"]
     assert current and current["rect"]["x"] == x and screen["rect"]["width"] == 1344
     assert screen["rect"]["height"] == 900 and screen["active"]
     result = {
-        "output": "ABABA"[index],
+        "output": "A" if output == A else "B",
         "scale": scale,
         "shell": current["shell"],
         "same_window": current["id"] == node["id"],
@@ -224,6 +278,21 @@ def stage(desk, seat, output, index, start, out, client):
         "mode": [screen["current_mode"][k] for k in ("width", "height")],
     }
     device = Input(seat, x)
+    if arrival:
+        result["arrival"] = arrival
+    if HANDOFF and index:
+        assert current["focused"] and current["visible"]
+        # Vim owned focus at departure. Exercise the first key *before* a
+        # pointer click can hide a lost-focus bug. Undo only a verified edit.
+        prefix = letters[:index]
+        device.type("x")
+        sleep(0.3)
+        result["first_key_vim"] = desk.output[0].startswith(prefix + "x# Ridgeline")
+        if result["first_key_vim"]:
+            device.event("k", 14, 1)
+            device.event("k", 14, 0)
+            sleep(0.2)
+        result["first_key_restored"] = desk.output[0].startswith(prefix + "# Ridgeline")
     # Work and Review: click into the draft, append one character then hit
     # the actual Check button. No injected DOM focus or page mutations.
     server = desk.server
@@ -249,22 +318,24 @@ def stage(desk, seat, output, index, start, out, client):
         return grab(output, scale).crop(box)
 
     prior = editor()
-    device.type("abcde"[index])
+    device.type(letters[index])
     sleep(0.3)
-    result["vim_prefix"] = desk.output[0].startswith("abcde"[: index + 1] + "# Ridgeline")
+    result["vim_prefix"] = desk.output[0].startswith(letters[: index + 1] + "# Ridgeline")
     delta = ImageChops.difference(prior, editor()).convert("L").histogram()
     result["terminal_changed_pixels"] = sum(delta[25:])
     # The agent receives a draft only, never Return. Return to Vim for capture.
     device.click(100, 350)
     device.click(410, 700)
-    device.type("xx" + "abcde"[index])
+    device.type("xx" + letters[index])
     sleep(0.22)
-    draft = "".join("xx" + ch for ch in "abcde"[: index + 1])
+    draft = "".join("xx" + ch for ch in letters[: index + 1])
     result["codex_draft"] = any(line.rstrip().endswith(draft) for line in desk.output[1].splitlines())
     device.click(100, 290)
+    if HANDOFF:
+        device.click(410, 700)
     sleep(0.25)
     result["same_pty_processes"] = processes(desk) == procs
-    result["vim_after_switch"] = desk.output[0].startswith("abcde"[: index + 1] + "# Ridgeline")
+    result["vim_after_switch"] = desk.output[0].startswith(letters[: index + 1] + "# Ridgeline")
     while not server.events.empty():
         server.events.get_nowait()
     live = sample(server, "sample", ROLES, 0.7) if pages else {}
@@ -299,7 +370,10 @@ def trial(client, seat, log, out):
         data["ready"] = sorted(pages)
         data["fresh"] = {r: p["previous"] is None for r, p in pages.items()}
         start = node, processes(desk), pages
-        for index, output in enumerate((A, B, A, B, A)):
+        if HANDOFF:
+            Input(seat, 0).event("w", 2688)
+        sequence = (A, B, A, B, A, B, A) if HANDOFF else (A, B, A, B, A)
+        for index, output in enumerate(sequence):
             result = stage(desk, seat, output, index, start, out, client)
             data["stages"].append(result)
             print(client, index, result["codex_draft"], result["work_ruler"], flush=True)
@@ -314,7 +388,10 @@ def main():
     data = {"compositor": sp.check_output(["sway", "--version"], text=True).strip(), "trials": []}
     with (out / "compositor.log").open("w") as journal, compositor(journal) as seat:
         for client in sys.argv[2:] or CLIENTS:
-            assert client in (*CLIENTS, "gpui")
+            assert client in (*CLIENTS, "gpui", "gtk")
+            if MODE in ("adaptive", "headless", "fixed"):
+                assert client in ("gpui", "rune")
+                os.environ["TRIAL_ADAPTIVE"] = MODE
             with (out / f"{client}.log").open("w") as log:
                 data["trials"].append(trial(client, seat, log, out))
             (out / "results.json").write_text(json.dumps(data, indent=2) + "\n")

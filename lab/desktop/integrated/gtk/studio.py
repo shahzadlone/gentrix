@@ -60,6 +60,8 @@ def name(widget, text):
 def guest(role):
     path = Path(os.environ["TRIAL_DIR"]) / role
     path.mkdir(exist_ok=True)
+    if os.getenv("GENTRIX_HANDOFF") == "xft":
+        Gtk.Settings.get_default().set_property("gtk-xft-dpi", 96 * 1024)
     session = WebKit.NetworkSession.new(str(path), str(path / "cache"))
     session.get_cookie_manager().set_persistent_storage(
         str(path / "cookies.db"), WebKit.CookiePersistentStorage.SQLITE

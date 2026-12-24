@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 ulimit -c 0
-out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote] [driver options]}
+out=${1:?usage: measure.sh NEW_OUTPUT_DIR [--bridge|--load|--selection|--inspect|--mixed|--remote|--resilience|--endurance|--relocation|--inputlab] [driver options]}
 shift
 mkdir "$out"
 out=$(realpath "$out")
@@ -26,6 +26,10 @@ case "${1:-}" in
     --inspect) driver=../next/inspect/study; screen=193; shift ;;
     --mixed) driver=../next/mixed/study; geometry=2304x900; shift ;;
     --remote) driver=../next/remote/study; screen=195; shift ;;
+    --resilience) driver=../next/resilience/study; screen=201; shift ;;
+    --endurance) driver=../next/endurance/study; screen=203; shift ;;
+    --relocation) driver=../next/relocation/study; screen=205; shift ;;
+    --inputlab) driver=../next/inputlab/study; screen=207; shift ;;
 esac
 if [[ $GENTRIX_BACKEND == gpu ]]; then screen=$((screen+1)); fi
 if [[ -e /tmp/.X11-unix/X$screen || -e /tmp/.X$screen-lock ]]; then echo "Display :$screen in use" >&2; exit 1; fi

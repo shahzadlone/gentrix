@@ -59,7 +59,19 @@ function navigation() {
 }
 
 function terminal() {
-  const work = byId('work'), park = byId('park'), input = byId('cursor');
+  const work = byId('work'), park = byId('park');
+  const isolated = process.argv.includes('--trial-ime=1');
+  const listeners = isolated || process.argv.includes('--trial-ime=listeners');
+  let input = byId('cursor');
+  const fields = [input];
+  if (isolated) {
+    const agent = input.cloneNode(false);
+    agent.removeAttribute('autofocus');
+    agent.removeAttribute('id');
+    agent.hidden = true;
+    input.after(agent);
+    fields.push(agent);
+  }
   const grid = byId('grid'), buttons = document.querySelectorAll('[data-terminal]');
   const frames = [];
   let selected = 0;
@@ -75,7 +87,16 @@ function terminal() {
   });
   for (const button of buttons) {
     button.onclick = () => {
-      selected = Number(button.dataset.terminal);
+      const target = Number(button.dataset.terminal);
+      if (isolated && target !== selected) {
+        input.blur();
+        input.hidden = true;
+        input.removeAttribute('id');
+        input = fields[target];
+        input.id = 'cursor';
+        input.hidden = false;
+      }
+      selected = target;
       document.body.dataset.session = selected;
       const name = selected ? 'Codex' : 'Shell';
       byId('contents').textContent = `2 browsers · ${name}`;
@@ -101,14 +122,12 @@ function terminal() {
   };
 
   byId('screen').onclick = () => input.focus();
-  input.onfocus = () => { byId('focus').textContent = 'Keyboard focus'; };
-  input.onblur = () => { byId('focus').textContent = 'Click to focus'; };
   const controls = {
     Enter: '\r', Escape: '\x1b', Tab: '\t', Backspace: '\x7f', Delete: '\x1b[3~',
     ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D',
     Home: '\x1b[H', End: '\x1b[F', PageUp: '\x1b[5~', PageDown: '\x1b[6~',
   };
-  input.onkeydown = event => {
+  function keydown(event) {
     if (event.isComposing) return;
     let sequence = controls[event.key];
     if (event.ctrlKey && !event.altKey && /^[a-z]$/i.test(event.key)) {
@@ -118,19 +137,36 @@ function terminal() {
       event.preventDefault();
       action('key', sequence);
     }
-  };
-  // Native text editing handles dead keys, paste and IME composition. Forward
-  // only committed text and leave the visible document owned by Ghostty.
-  function commit() {
-    if (!work.hidden && input.value) action('key', input.value);
-    input.value = '';
   }
-  input.oncompositionstart = () => input.classList.add('composing');
-  input.oncompositionend = () => {
-    input.classList.remove('composing');
-    commit();
-  };
-  input.oninput = event => { if (!event.isComposing) commit(); };
+  // Keep the control path reproducible. In the treatment a late native
+  // edit belongs only to the original field, never to the current PTY.
+  for (const field of fields) {
+    function commit() {
+      if (field !== input || work.hidden) return;
+      if (field.value) action('key', field.value);
+      field.value = '';
+    }
+    field.onfocus = () => { byId('focus').textContent = 'Keyboard focus'; };
+    field.onblur = () => {
+      byId('focus').textContent = 'Click to focus';
+      if (isolated && !field.classList.contains('composing')) commit();
+    };
+    field.onkeydown = keydown;
+    const start = () => field.classList.add('composing');
+    const end = () => {
+      field.classList.remove('composing');
+      commit();
+    };
+    if (listeners) {
+      field.addEventListener('compositionstart', start);
+      field.addEventListener('compositionend', end);
+    } else {
+      // Historical control: Chromium treats these as ordinary properties.
+      field.oncompositionstart = start;
+      field.oncompositionend = end;
+    }
+    field.oninput = event => { if (!event.isComposing) commit(); };
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {

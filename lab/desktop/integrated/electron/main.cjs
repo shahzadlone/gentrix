@@ -32,7 +32,10 @@ async function run() {
     return view;
   }
 
-  const shell = attach({ preload: join(__dirname, 'preload.cjs') });
+  const shell = attach({
+    preload: join(__dirname, 'preload.cjs'),
+    additionalArguments: process.env.TRIAL_IME_OWNER ? [`--trial-ime=${process.env.TRIAL_IME_OWNER}`] : [],
+  });
   shell.setBounds(bounds);
   const host = shell.webContents;
   const names = ['work', 'review'];

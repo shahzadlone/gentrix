@@ -17,7 +17,8 @@ pub const PAGES: [&str; 2] = ["work", "review"];
 // canonical surface only for band updates. Never render an incomplete pair.
 fn listen(mut pipe: impl Read, tx: &Sender<Event>, scene: Scene) -> io::Result<()> {
     let mut previous: [Vec<u8>; 2] = Default::default();
-    let height = if scene == Scene::Workspace { 960 } else { 480 };
+    let logical = if scene == Scene::Workspace { 960 } else { 480 };
+    let adaptive = scene == Scene::Studio && env::var_os("TRIAL_ADAPTIVE").is_some();
     loop {
         let mut bytes = [0; 12];
         pipe.read_exact(&mut bytes)?;
@@ -32,8 +33,11 @@ fn listen(mut pipe: impl Read, tx: &Sender<Event>, scene: Scene) -> io::Result<(
         let event = if width == 0 && packed == 0 {
             Event::Lost(i)
         } else {
+            let height = if adaptive && !bands { rows } else { logical };
             if width == 0
-                || width > 1280
+                || height < logical
+                || height > 960
+                || width > if adaptive { 1600 } else { 1280 }
                 || rows == 0
                 || top + rows > height
                 || (!bands && rows != height)
@@ -55,7 +59,8 @@ fn listen(mut pipe: impl Read, tx: &Sender<Event>, scene: Scene) -> io::Result<(
                 std::mem::take(buffer)
             };
             let frame = Frame::new(RgbaImage::from_raw(width, height, data).unwrap());
-            Event::Paint(i, width, Arc::new(RenderImage::new(vec![frame])))
+            let dip = (width * logical + height / 2) / height;
+            Event::Paint(i, dip, Arc::new(RenderImage::new(vec![frame])))
         };
         if tx.send_blocking(event).is_err() {
             return Ok(());

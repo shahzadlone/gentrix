@@ -1,0 +1,1344 @@
+[
+  {
+    "client": "electron",
+    "backend": "gpu",
+    "cleanup": {
+      "focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 7,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 573.3,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 488.3,
+    "profiles": [],
+    "forms": [],
+    "verified_ms": 1142.0,
+    "pty_drafts": 2,
+    "journal": "profile changed",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        380,
+        10,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        20,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "electron",
+      "backend": "gpu",
+      "cleanup": {
+        "end": {
+          "adopted": 9,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          400,
+          10,
+          0
+        ],
+        "review_cpu_ms": [
+          400,
+          10,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "electron",
+    "backend": "xvfb",
+    "cleanup": {
+      "focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 7,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 359.8,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 362.4,
+    "profiles": [],
+    "forms": [],
+    "verified_ms": 1011.6,
+    "pty_drafts": 2,
+    "journal": "profile changed",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "review",
+      "work"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        400,
+        10,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        10,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "electron",
+      "backend": "xvfb",
+      "cleanup": {
+        "end": {
+          "adopted": 7,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          400,
+          10,
+          10
+        ],
+        "review_cpu_ms": [
+          400,
+          10,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "gpui",
+    "backend": "gpu",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 672.7,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 566.5,
+    "profiles": [
+      "review",
+      "work"
+    ],
+    "forms": [],
+    "verified_ms": 1218.3,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        410,
+        0,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        0,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "gpui",
+      "backend": "gpu",
+      "cleanup": {
+        "end": {
+          "adopted": 7,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          410,
+          0,
+          0
+        ],
+        "review_cpu_ms": [
+          410,
+          0,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "gpui",
+    "backend": "xvfb",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 655.8,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 395.0,
+    "profiles": [
+      "work",
+      "review"
+    ],
+    "forms": [],
+    "verified_ms": 1045.0,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        400,
+        10,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        0,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "gpui",
+      "backend": "xvfb",
+      "cleanup": {
+        "end": {
+          "adopted": 8,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          400,
+          10,
+          0
+        ],
+        "review_cpu_ms": [
+          400,
+          10,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "gtk",
+    "backend": "gpu",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 2,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 2,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 1155.6,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 725.5,
+    "profiles": [
+      "review",
+      "work"
+    ],
+    "forms": [],
+    "verified_ms": 1382.6,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        400,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        0
+      ],
+      "work_header": true,
+      "same_field_pixels": true,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "gtk",
+      "backend": "gpu",
+      "cleanup": {
+        "end": {
+          "adopted": 5,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          410,
+          0
+        ],
+        "review_cpu_ms": [
+          410,
+          0
+        ],
+        "work_header": true,
+        "same_field_pixels": true,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "gtk",
+    "backend": "xvfb",
+    "cleanup": {
+      "focus": {
+        "adopted": 1,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 1,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 2,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 2237.7,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 1781.3,
+    "profiles": [
+      "work",
+      "review"
+    ],
+    "forms": [],
+    "verified_ms": 2474.5,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "review",
+      "work"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "review",
+      "work"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        410,
+        0
+      ],
+      "review_cpu_ms": [
+        460,
+        0
+      ],
+      "work_header": true,
+      "same_field_pixels": true,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "gtk",
+      "backend": "xvfb",
+      "cleanup": {
+        "end": {
+          "adopted": 5,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          750,
+          0
+        ],
+        "review_cpu_ms": [
+          470,
+          0
+        ],
+        "work_header": true,
+        "same_field_pixels": true,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "review",
+        "work"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "qt",
+    "backend": "gpu",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 2,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 657.7,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 633.9,
+    "profiles": [],
+    "forms": [],
+    "verified_ms": 1284.4,
+    "pty_drafts": 2,
+    "journal": "profile changed",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        410,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "qt",
+      "backend": "gpu",
+      "cleanup": {
+        "end": {
+          "adopted": 7,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          400,
+          0
+        ],
+        "review_cpu_ms": [
+          410,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "review",
+        "work"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "qt",
+    "backend": "xvfb",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 2,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 816.4,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 640.1,
+    "profiles": [],
+    "forms": [],
+    "verified_ms": 1294.9,
+    "pty_drafts": 2,
+    "journal": "profile changed",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "review",
+      "work"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        410,
+        10
+      ],
+      "review_cpu_ms": [
+        400,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "qt",
+      "backend": "xvfb",
+      "cleanup": {
+        "end": {
+          "adopted": 8,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          410,
+          0
+        ],
+        "review_cpu_ms": [
+          410,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "rune",
+    "backend": "gpu",
+    "cleanup": {
+      "focus": {
+        "adopted": 1,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 5,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 382.2,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 340.8,
+    "profiles": [
+      "review",
+      "work"
+    ],
+    "forms": [],
+    "verified_ms": 990.0,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        400,
+        0,
+        0
+      ],
+      "review_cpu_ms": [
+        410,
+        0,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "rune",
+      "backend": "gpu",
+      "cleanup": {
+        "end": {
+          "adopted": 7,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          400,
+          0,
+          0
+        ],
+        "review_cpu_ms": [
+          420,
+          0,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  },
+  {
+    "client": "rune",
+    "backend": "xvfb",
+    "cleanup": {
+      "focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "desktop": {
+        "adopted": 3,
+        "forced": 0,
+        "remaining": 0
+      },
+      "second_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "established": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "revoked_focus": {
+        "adopted": 0,
+        "forced": 0,
+        "remaining": 0
+      },
+      "owner": {
+        "adopted": 6,
+        "forced": 0,
+        "remaining": 0
+      },
+      "protected_owner": {
+        "adopted": 8,
+        "forced": 0,
+        "remaining": 0
+      },
+      "end": {
+        "adopted": 4,
+        "forced": 0,
+        "remaining": 0
+      }
+    },
+    "first_ms": 367.8,
+    "surviving_writer": true,
+    "focus": [
+      "source fenced",
+      "typed",
+      "killed with command pending",
+      "source resumed",
+      "late key refused under new grant",
+      "desktop killed",
+      "late key refused after holder death"
+    ],
+    "reopen_ms": 387.8,
+    "profiles": [
+      "review",
+      "work"
+    ],
+    "forms": [],
+    "verified_ms": 1045.1,
+    "pty_drafts": 2,
+    "journal": "committed only",
+    "clean_profiles": [
+      "work",
+      "review"
+    ],
+    "revoked_after_loss": true,
+    "established_profiles": [
+      "work",
+      "review"
+    ],
+    "established_forms": 0,
+    "established_journal": "committed only",
+    "renderer": {
+      "work_cpu_ms": [
+        410,
+        0,
+        0
+      ],
+      "review_cpu_ms": [
+        400,
+        0,
+        0
+      ],
+      "work_header": false,
+      "same_field_pixels": false,
+      "replacement_ready": false,
+      "work_reply": false,
+      "review_edited": true,
+      "vim_edited": true
+    },
+    "cold_pty_drafts": 0,
+    "owner_journal": true,
+    "swap_recovered": true,
+    "repair": {
+      "client": "rune",
+      "backend": "xvfb",
+      "cleanup": {
+        "end": {
+          "adopted": 9,
+          "forced": 0,
+          "remaining": 0
+        }
+      },
+      "renderer": {
+        "work_cpu_ms": [
+          410,
+          0,
+          0
+        ],
+        "review_cpu_ms": [
+          410,
+          0,
+          0
+        ],
+        "work_header": false,
+        "same_field_pixels": false,
+        "replacement_ready": false,
+        "work_reply": false,
+        "review_edited": true,
+        "vim_edited": true
+      },
+      "after_park_pixels": false,
+      "after_park_ready": false,
+      "after_park_reply": false,
+      "profiles": [
+        "work",
+        "review"
+      ],
+      "review_restored": true,
+      "work_edited": true,
+      "same_owner": true
+    }
+  }
+]

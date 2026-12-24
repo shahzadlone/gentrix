@@ -1,7 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
-export GDK_BACKEND=x11
+if [[ -n ${LAB_WAYLAND:-} ]]; then
+    export GDK_BACKEND=wayland
+else
+    export GDK_BACKEND=x11
+fi
 if [[ -n ${TRIAL_GTK_ROOT:-} ]]; then
     # The sandboxed WebKit subprocesses also need their helpers, libraries and
     # xdg-dbus-proxy under /usr. Mount the packages only in this user namespace.

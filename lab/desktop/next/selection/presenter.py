@@ -23,6 +23,7 @@ def command(app):
         return [
             os.environ["TRIAL_ELECTRON"],
             "--ozone-platform=x11",
+            *(["--force-renderer-accessibility"] if os.getenv("TRIAL_PICK_AX") else []),
             str(HERE / "electron.cjs"),
         ]
     if app == "gtk":

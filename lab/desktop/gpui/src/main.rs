@@ -267,7 +267,7 @@ impl Studio {
                     }),
                     "park" | "recover" => self.park(cmd == "park"),
                     "overlay" | "clear" => self.overlay = cmd == "overlay",
-                    "inspect" | "act" | "lose-renderer" => {
+                    "inspect" | "act" | "lose-renderer" | "density" => {
                         self.browser.as_mut().unwrap().send(&line)
                     }
                     _ => panic!("unknown lab command {cmd}"),

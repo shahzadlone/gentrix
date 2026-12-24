@@ -1,0 +1,960 @@
+{
+  "title": "Endurance · what keeps working when a workspace is parked?",
+  "lead": "10 fresh workspaces, 3 timed stream blocks each. All 240 rapid park and recovery pairs returned both browser headers. Both unsaved notes were checked after each block, not after every click. 1 of 240 loaded edits and 0 of 240 recoveries exceeded 100 ms. Lowest observed medians by task: XWayland: GTK 4 (17.8% CPU), Electron (6.4 ms edit), Rune (6.7 ms recovery). Xvfb: Rune (20.9% CPU), Rune (10.9 ms edit), Qt Quick (11.9 ms recovery). These are short stress and rest windows (33.675–36.521 s per workspace), not an overnight leak or battery test.",
+  "tables": [
+    {
+      "title": "Idle is not one workload · client CPU %",
+      "columns": [
+        "Client",
+        "Display",
+        "Quiet",
+        "Matrix",
+        "Timers",
+        "Both",
+        "End / later"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          0.8,
+          3.2,
+          7.2,
+          10.3,
+          "2.4 / 0.8"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          0.8,
+          4.0,
+          15.8,
+          16.6,
+          "0.8 / 0.0"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          0.0,
+          1.6,
+          5.6,
+          6.3,
+          "0.0 / 0.0"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          0.0,
+          2.4,
+          12.7,
+          14.3,
+          "0.0 / 0.0"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          0.8,
+          1.6,
+          14.3,
+          17.4,
+          "0.0 / 1.6"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          0.8,
+          8.6,
+          7.9,
+          8.7,
+          "0.8 / 0.0"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          0.8,
+          38.7,
+          46.4,
+          84.3,
+          "0.8 / 0.8"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          0.8,
+          4.0,
+          15.9,
+          21.3,
+          "0.8 / 0.0"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          0.0,
+          20.7,
+          28.6,
+          52.5,
+          "0.0 / 0.0"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          0.0,
+          4.0,
+          15.8,
+          13.5,
+          "0.0 / 0.0"
+        ]
+      ],
+      "caption": "Same workspace, no stream. Matrix animation alone first, then off; two local browser pages toggled from static to a 100 ms counter apiece, then Matrix added again. Each CPU window targets 1.25 s after a short settle. End and later are consecutive quiet windows after all loads, both effects off. The initial editor is Vim; the final view is a shell. Zero means no observed tick, not zero energy."
+    },
+    {
+      "title": "Parking versus stopping the work",
+      "columns": [
+        "Client",
+        "Display",
+        "Quiet %",
+        "Timers %",
+        "Callbacks W / R",
+        "Hidden W / R",
+        "Bracket s",
+        "Stream % open / parked"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          0.0,
+          2.4,
+          "19 / 19",
+          "0 / 0",
+          1.902,
+          "21.5 / 3.1"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          0.8,
+          0.0,
+          "4 / 4",
+          "1 / 1",
+          1.919,
+          "7.3 / 5.2"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          0.0,
+          1.6,
+          "5 / 5",
+          "2 / 2",
+          1.917,
+          "7.3 / 1.0"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          0.0,
+          0.0,
+          "6 / 5",
+          "2 / 2",
+          1.905,
+          "5.8 / 4.7"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          0.0,
+          0.0,
+          "6 / 6",
+          "2 / 2",
+          1.937,
+          "7.8 / 0.5"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          0.0,
+          3.2,
+          "20 / 20",
+          "0 / 0",
+          1.91,
+          "24.6 / 3.1"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          1.6,
+          0.8,
+          "5 / 4",
+          "2 / 2",
+          1.953,
+          "126.6 / 6.2"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          0.0,
+          0.8,
+          "6 / 5",
+          "3 / 2",
+          1.934,
+          "44.3 / 0.5"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          0.0,
+          0.8,
+          "4 / 4",
+          "1 / 1",
+          1.91,
+          "88.1 / 47.2"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          1.6,
+          0.8,
+          "5 / 5",
+          "1 / 1",
+          1.913,
+          "6.3 / 4.2"
+        ]
+      ],
+      "caption": "First two columns: parked desktop CPU with and without the timers, Matrix off. Work / Review callback counts come from checks bracketing the park, CPU sample and recovery; they include the brief visible edges. Hidden counts are the subset for which the page itself reported document.hidden. A hidden window is not necessarily a hidden document. Last pair: fresh PTY streams with no typing, timers or Matrix, first visible and then parked. The same owner reached the final line and shell prompt in both cases."
+    },
+    {
+      "title": "A real PTY under the browser editor",
+      "columns": [
+        "Client",
+        "Display",
+        "Keys only %",
+        "+ stream %",
+        "Owner %",
+        "GFX ms/s",
+        "Drain ms"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          12.0,
+          29.3,
+          1.0,
+          8.5,
+          "2010.7–2012.63"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          20.4,
+          25.6,
+          1.6,
+          17.1,
+          "2012.03–2014.62"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          9.4,
+          17.8,
+          1.0,
+          9.7,
+          "2011.22–2013.02"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          19.4,
+          22.5,
+          1.6,
+          12.5,
+          "2011.99–2012.63"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          19.4,
+          26.1,
+          1.6,
+          22.2,
+          "2011.57–2014.24"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          12.6,
+          36.7,
+          1.6,
+          "Unavailable",
+          "2012.29–2013.76"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          68.8,
+          158.4,
+          2.1,
+          "Unavailable",
+          "2015.87–2024.54"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          28.2,
+          77.2,
+          1.6,
+          "Unavailable",
+          "2011.56–2022.42"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          44.6,
+          109.5,
+          1.0,
+          "Unavailable",
+          "2011.07–2013.68"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          17.8,
+          20.9,
+          1.0,
+          "Unavailable",
+          "2011.42–2012.61"
+        ]
+      ],
+      "caption": "Median loaded window per client. Compare the same four edits per second with and without a 2 s, 600 line/s Python child (50 flushes/s) beneath the two live counters. Main CPU columns exclude the separate PTY owner tree. Owner includes the producer when present at both boundaries. Client DRM graphics engine time is summed over surviving IDs; unavailable is not zero. Drain: command to parsed shell prompt, loaded range. Including the visibility controls, 50 drains took 2010.7–2024.54 ms."
+    },
+    {
+      "title": "When did the edit actually appear? · ms",
+      "columns": [
+        "Client",
+        "Display",
+        "No stream",
+        "Loaded p50 / p95",
+        "Max",
+        "Recover p50 / p95",
+        "Max",
+        ">100 edit / recover"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          5.9,
+          "6.4 / 22.3",
+          22.9,
+          "17.7 / 18.5",
+          23.1,
+          "0 / 0"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          27.7,
+          "22.1 / 28.4",
+          33.8,
+          "17.0 / 22.1",
+          23.4,
+          "0 / 0"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          17.3,
+          "27.9 / 34.4",
+          34.7,
+          "17.9 / 19.4",
+          19.6,
+          "0 / 0"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          17.9,
+          "23.0 / 53.8",
+          55.9,
+          "17.7 / 19.1",
+          19.1,
+          "0 / 0"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          11.7,
+          "13.4 / 29.4",
+          29.5,
+          "6.7 / 8.3",
+          9.6,
+          "0 / 0"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          10.9,
+          "16.1 / 21.8",
+          22.5,
+          "17.6 / 23.1",
+          23.5,
+          "0 / 0"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          36.5,
+          "29.4 / 71.9",
+          89.7,
+          "22.9 / 35.6",
+          43.0,
+          "0 / 0"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          27.4,
+          "46.4 / 90.0",
+          104.4,
+          "21.4 / 51.8",
+          53.1,
+          "1 / 0"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          16.9,
+          "16.1 / 16.7",
+          26.8,
+          "11.9 / 13.0",
+          13.5,
+          "0 / 0"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          5.7,
+          "10.9 / 31.4",
+          42.0,
+          "19.0 / 23.5",
+          23.9,
+          "0 / 0"
+        ]
+      ],
+      "caption": "XTest x and Backspace alternate in Work. The guest changes a dedicated color marker on input. Poll that exact color on the X display, then verify the same document and expected draft via loopback. 240/240 loaded probes still saw producer output without a completion marker after the response. No-stream median over 8 probes; loaded and recovery p95 use nearest rank over 24 edits and 24 returns each. Recovery ends at a valid two-color header, not input readiness or physical scanout."
+    },
+    {
+      "title": "Does memory return? · MiB",
+      "columns": [
+        "Client",
+        "Display",
+        "Warm PSS",
+        "First / last",
+        "High",
+        "Δ dirty",
+        "Final",
+        "Owner"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          304.8,
+          "305.4 / 310.5",
+          310.5,
+          4.8,
+          308.7,
+          96.0
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          267.1,
+          "266.2 / 271.3",
+          271.3,
+          5.2,
+          274.7,
+          82.4
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          341.7,
+          "335.4 / 341.0",
+          341.0,
+          -1.9,
+          341.4,
+          84.4
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          322.3,
+          "321.0 / 326.6",
+          326.6,
+          2.6,
+          241.6,
+          84.5
+        ],
+        [
+          "Rune",
+          "XWayland",
+          349.3,
+          "351.4 / 343.3",
+          351.4,
+          -19.9,
+          289.1,
+          96.5
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          231.1,
+          "234.9 / 237.0",
+          237.0,
+          4.9,
+          236.3,
+          80.8
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          322.2,
+          "325.0 / 328.8",
+          332.7,
+          6.2,
+          362.3,
+          90.3
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          530.7,
+          "530.7 / 527.5",
+          530.7,
+          -3.7,
+          528.8,
+          81.2
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          370.8,
+          "375.1 / 380.1",
+          380.1,
+          3.2,
+          387.5,
+          109.1
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          264.2,
+          "266.2 / 340.2",
+          360.4,
+          46.1,
+          341.6,
+          93.3
+        ]
+      ],
+      "caption": "Warm: after 12,000 prefill lines and the no-stream edit block. First / last and high: client-tree PSS sampled 350 ms after checking both notes at the end of each 8-cycle block; Δ private dirty compares those same endpoints. Retained terminal history ranged from 9955–9969 rows. Final and separate owner PSS follow the last quiet interval. Shared-page accounting, caches and delayed frees can all move PSS; this cannot establish a leak."
+    },
+    {
+      "title": "Descriptors and descendants",
+      "columns": [
+        "Client",
+        "Display",
+        "FD first / last",
+        "Final FD",
+        "Processes first / last",
+        "Owner FD / processes",
+        "Live / zombie"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "464 / 464",
+          443,
+          "9 / 9",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "668 / 668",
+          652,
+          "11 / 11",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "229 / 229",
+          229,
+          "16 / 16",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "283 / 283",
+          267,
+          "6 / 6",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "654 / 654",
+          638,
+          "11 / 11",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          "401 / 401",
+          398,
+          "9 / 9",
+          "64 / 4",
+          "0 / 0"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "629 / 629",
+          625,
+          "11 / 11",
+          "66 / 4",
+          "0 / 0"
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          "232 / 232",
+          232,
+          "16 / 16",
+          "66 / 4",
+          "0 / 0"
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          "223 / 223",
+          219,
+          "6 / 6",
+          "66 / 4",
+          "0 / 0"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "590 / 590",
+          586,
+          "11 / 11",
+          "64 / 4",
+          "0 / 0"
+        ]
+      ],
+      "caption": "10/10 client trees had the same FD and process counts at the first and last settled snapshots. Process counts include the root. Owner is sampled at final quiet. After both roots close, check the last observed client and owner trees for live processes and zombies after a further 350 ms. This is not an exhaustive search for reparented helpers."
+    },
+    {
+      "title": "Repeat the outliers · original / fresh run",
+      "columns": [
+        "Client",
+        "Display",
+        "CPU stall %",
+        "Client CPU %",
+        "Edit p50 ms",
+        "Edit max ms",
+        "Δ dirty MiB"
+      ],
+      "rows": [
+        [
+          "GTK 4",
+          "Xvfb",
+          "21.5 / 8.2",
+          "77.2 / 74.5",
+          "46.4 / 40.4",
+          "104.4 / 149.3",
+          "-3.7 / -2.2"
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          "23.7 / 9.0",
+          "158.4 / 171.1",
+          "29.4 / 28.2",
+          "89.7 / 49.2",
+          "6.2 / 2.4"
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          "0.8 / 0.3",
+          "20.9 / 19.9",
+          "10.9 / 5.7",
+          "42.0 / 41.7",
+          "46.1 / 3.5"
+        ]
+      ],
+      "caption": "GTK and GPUI saw the highest host CPU pressure in the original software pass. Rune had the largest rise in settled private dirty memory. Each got another fresh profile and three two-second streams with eight cycles per block. Compare medians across loaded windows, edit medians and maxima, and the first-to-last settled change. Pressure is observed, not controlled; a different window is not a causal test of contention. Repeats are separate from the totals above."
+    },
+    {
+      "title": "Isolate parking and the cost of delivering hidden grids",
+      "columns": [
+        "Client",
+        "Display",
+        "Δ dirty",
+        "After rest",
+        "Delivered %",
+        "Withheld %",
+        "Restored %"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "Xvfb",
+          2.6,
+          -16.0,
+          3.3,
+          0.0,
+          2.2
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          2.9,
+          2.9,
+          1.1,
+          0.0,
+          1.1
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          -0.3,
+          -0.3,
+          1.1,
+          0.0,
+          1.1
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          1.3,
+          1.3,
+          48.7,
+          0.0,
+          43.2
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          2.3,
+          0.0,
+          1.1,
+          0.0,
+          0.0
+        ]
+      ],
+      "caption": "Fresh software runs, no Matrix, page timers or typing. First, three blocks of eight park cycles over static Vim. Private dirty MiB relative to block 1: after block 3 and after two more quiet seconds. Then park the shell. In three one-second bursts the owner still parsed 600 lines each. During the middle burst only, the driver withheld grids from the desktop, restoring a snapshot afterward. CPU over the first 0.9 s isolates the cost of receiving updates, not the child or parser. This is an experimental host intervention, not automatic throttling."
+    },
+    {
+      "title": "Why did a moving timer button miss a click?",
+      "columns": [
+        "Client",
+        "Display",
+        "DOM hold ms",
+        "Ticked / 16",
+        "Replace: text",
+        "Padding",
+        "Update: text",
+        "Padding"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          "139.1–141.9",
+          16,
+          "4/4",
+          "4/4",
+          "4/4",
+          "4/4"
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          "0–0.3",
+          0,
+          "4/4",
+          "4/4",
+          "4/4",
+          "4/4"
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          "138–146",
+          16,
+          "0/4",
+          "4/4",
+          "4/4",
+          "4/4"
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          "139.7–143",
+          16,
+          "4/4",
+          "4/4",
+          "4/4",
+          "4/4"
+        ],
+        [
+          "Rune",
+          "XWayland",
+          "0–3.4",
+          0,
+          "4/4",
+          "4/4",
+          "4/4",
+          "4/4"
+        ]
+      ],
+      "caption": "An initial GTK timer-stop click over changing text produced no response. The completed GTK run used the button padding. Fresh controls: XTest held for 140.5–145.1 ms across down/up, and both handlers ran. DOM hold is the browser-time range between handlers. Ticked counts holds with an intervening 100 ms update. Replace swaps the button text node; update edits the same node. Both treatments used both panes. Cells count DOM clicks, not just releases. A compressed hold cannot establish behavior across a timer tick."
+    },
+    {
+      "title": "Host contention and the available power sensor",
+      "columns": [
+        "Client",
+        "Display",
+        "Run s",
+        "CPU stall %",
+        "Quiet W",
+        "Loaded W",
+        "Final W"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          34.043,
+          "1.51–3.12",
+          13.0,
+          15.0,
+          11.0
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          34.284,
+          "4.71–5.77",
+          11.0,
+          18.0,
+          14.0
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          36.521,
+          "4.38–6.44",
+          13.0,
+          15.0,
+          12.0
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          34.269,
+          "3.96–6.2",
+          11.0,
+          15.0,
+          12.0
+        ],
+        [
+          "Rune",
+          "XWayland",
+          33.675,
+          "3.08–4.33",
+          11.0,
+          15.5,
+          12.0
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          34.822,
+          "3.25–6.53",
+          13.0,
+          14.0,
+          13.0
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          35.694,
+          "19.73–23.69",
+          16.0,
+          16.0,
+          13.0
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          35.975,
+          "16.03–21.63",
+          11.0,
+          12.0,
+          14.0
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          34.014,
+          "2.67–5.06",
+          13.0,
+          15.5,
+          11.0
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          33.959,
+          "0.42–1.9",
+          12.0,
+          11.5,
+          15.0
+        ]
+      ],
+      "caption": "Linux CPU pressure: fraction of time at least one task anywhere on the shared host waited for CPU; range across loaded blocks. Memory stalls across loaded windows: 0.0–1.34%. No system battery (only a device supply) and no permission to read package or core energy. Watts are the median of 4 Hz readings of the AMDGPU PPT average sensor, not client power. This shared device also served other workloads. No battery-life conversion or energy winner."
+    }
+  ],
+  "images": [
+    {
+      "file": "gtk.webp",
+      "caption": "GTK 4 · XWayland. First timed edit during a real shell stream. The coral block in Work changes with the note, independently of the two page counters and the terminal."
+    },
+    {
+      "file": "rune.webp",
+      "caption": "Rune · XWayland. First timed edit during a real shell stream. The coral block in Work changes with the note, independently of the two page counters and the terminal."
+    }
+  ],
+  "limits": [
+    "One pass per path, reverse client order on software. Private 1344 × 900 XWayland on accelerated headless Weston versus software Xvfb with lavapipe available. Other studies and some follow-up controls ran concurrently on this shared host. No physical display, thermal steady state, suspend or overnight run.",
+    "CPU is per process tree, 100% per logical core, based on 100 Hz ticks for PIDs present at both ends. 0/30 loaded samples changed client or owner membership. Sampling targets 100 ms before producer exit; raw data records actual intervals. Excludes the Python driver, display server, compositor and loopback server. A single screen grab followed the first loaded edit per workspace.",
+    "Rapid parking took 6.0–51.2 ms to lose the header. After the last return of each block, both scripted note checks and replies took 181.5–189.2 ms together. This includes deliberate pointer delays, not just browser processing.",
+    "Real Vim, shell and local Codex CLI; the Codex input remained unsent. Only the local fixture changed color and counted callbacks. Repeated blocks reuse the same clients and cannot supply independent confidence intervals. The latency threshold is diagnostic, not a release criterion.",
+    "For a longer deployment test, increase the bounded counts. For example --epochs 120 --seconds 30 --cycles 8 --idle 10 requests 3,600 seconds of mixed streaming per client and display plus setup, controls and recovery. Use a dedicated host with comparable telemetry. That configuration was not run here."
+  ],
+  "commands": "bash lab/desktop/next/endurance/run.sh NEW_OUTPUT_DIR"
+}

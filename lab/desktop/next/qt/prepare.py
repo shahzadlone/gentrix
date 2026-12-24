@@ -10,6 +10,7 @@ LAB = HERE.parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("out", type=Path)
 parser.add_argument("--original-gate", action="store_true", help="Control: require a changed texture key")
+parser.add_argument("--tab-focus", action="store_true", help="Keep session buttons in tab order without taking pointer focus")
 args = parser.parse_args()
 qt = args.out.resolve()
 shutil.copytree(LAB / "integrated/qt", qt)
@@ -107,5 +108,11 @@ replace(
     "            Accessible.role: Accessible.StaticText\n            Accessible.name: text",
     "            Accessible.ignored: true",
 )
+if args.tab_focus:
+    replace(
+        "Main.qml",
+        "        property bool inSidebar: false",
+        "        property bool inSidebar: false\n        focusPolicy: Qt.TabFocus",
+    )
 subprocess.run(["qmake6", "trial.pro"], cwd=qt, check=True)
 subprocess.run(["make", "-j2"], cwd=qt, check=True)

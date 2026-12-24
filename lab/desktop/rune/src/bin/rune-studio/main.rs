@@ -173,8 +173,8 @@ fn main() -> io::Result<()> {
             if line == "quit" {
                 break;
             }
-            if line == "lose-renderer" {
-                driver.update(|s, _| s.guests.send(format_args!("lose-renderer")));
+            if line == "lose-renderer" || line.starts_with("density ") {
+                driver.update(move |s, _| s.guests.send(format_args!("{line}")));
                 continue;
             }
             if let Some(snapshot) = terminal::Snapshot::parse(line) {

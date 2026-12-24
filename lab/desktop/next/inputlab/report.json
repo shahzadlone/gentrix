@@ -1,0 +1,86 @@
+{
+  "title": "Which pane gets the next character?",
+  "lead": "A visible candidate list did not establish ownership. Electron sent an already selected character to a different terminal. GPUI let an unfinished choice cross both terminals and browser panes. GTK 4 kept the selected characters in the right terminals but doubled unfinished browser text. Qt Quick kept text local, yet its reader spoke entire grids. Rune typed the Pinyin keys literally.",
+  "tables": [
+    {
+      "title": "Choose in Codex, wait, switch to Vim",
+      "columns": ["Client", "Codex · ma then 2", "Vim · next z", "Control · k before leaving Codex", "Vim · hao then 1, then v"],
+      "rows": [
+        ["Electron", "No write", "马z", "马k in Codex; only z in Vim", "No write until 好v"],
+        ["GPUI", "ma2 literally", "z", "ma2k", "好, then v"],
+        ["GTK 4", "马", "z", "马, then k", "好, then v"],
+        ["Qt Quick", "马", "z", "马, then k", "好, then v"],
+        ["Rune", "ma2 literally", "z", "ma2k", "hao1, then v"]
+      ],
+      "caption": "Frontend writes to the PTY owner, matched to its Codex draft and Vim first line. We waited 1.15 s after 2, disabled Pinyin, switched, waited again and typed z. In a fresh run we inserted k before switching. Electron needed another ordinary key, not just more time within this window. GPUI reported pinyin but showed no chooser for this first ma in either run. A separate Codex refocus trial produced candidates on three consecutive ma selections."
+    },
+    {
+      "title": "Leave before choosing · where does 2 land?",
+      "columns": ["Client", "Codex ni → Vim", "Work ma → Review", "Codex ni → Work"],
+      "rows": [
+        ["Electron", "Vim received 2ni", "Work kept ma; Review got 2", "Work got 2; later z sent zni to Vim"],
+        ["GPUI", "Vim received 你", "Review got 马; Work unchanged", "Work got 拟"],
+        ["GTK 4", "No ni write; Vim got 2", "Work kept mama; Review got 2", "Work got 2"],
+        ["Qt Quick", "Codex got ni on switch; Vim got 2", "Work kept ma; Review got 2", "Codex got ni; Work got 2"],
+        ["Rune", "Codex already had ni; Vim got 2", "Work already had ma; Review got 2", "Work got 2"]
+      ],
+      "caption": "Switch by click during preedit, then press 2. The first two routes ran twice, in sessions with opposite initial page order. The last used a fresh session. Values are changes, not whole fields. Candidate order can learn within a session: follow the text and destination, not the number alone. GTK 4’s extra Work trials appended ma with Pinyin off, nothing with Escape, 马 with explicit selection and mama with unfinished blur."
+    },
+    {
+      "title": "Keyboard return and line review · Orca’s words versus actual edits",
+      "columns": ["Client", "Tab / back + edit", "On terminal focus", "Vim · keypad 8 after x", "Codex · keypad 8 after map"],
+      "rows": [
+        ["Electron", "3/4 · 3/4", "Shell input / Codex input", "Edited line + Shell input entry", "Help: /init, not map"],
+        ["GPUI", "4/4 · 0/4", "No terminal announcement", "Gentrix · GPUI, Gentrix embedded", "Gentrix · GPUI"],
+        ["GTK 4", "4/4 · 4/4", "Shell input / Codex input", "separator", "separator"],
+        ["Qt Quick", "4/4 · 4/4", "Shell / Codex terminal text + contents", "Includes x and rest of grid", "Includes map and help region"],
+        ["Rune", "4/4 · 0/4", "No terminal announcement", "blank", "blank"]
+      ],
+      "caption": "Each of two fresh runs clicked both fields, then tested Tab, Shift+Tab and a marker in each. Counts are same-page Check note focus / marker inserted back in the draft. Electron’s first Work click was followed by Work blur and Review button focus; Tab went to Review. With 1.5 s extra startup time, both additional Work trials took the marker. GPUI and Rune announced the button but neither took the marker even on those retries. Speech excerpts are from the Work-first run. Both owner grids contained the requested ASCII edits."
+    },
+    {
+      "title": "Park while typing · visible focus, hidden input",
+      "columns": ["Client", "Parked AT-SPI fields", "Spoken Tab cycle while parked", "Work hao → park", "Vim ma → park"],
+      "rows": [
+        ["Electron", "Both; Work still focused", "Recover Studio, Nested, Inbox, Matrix, Recover", "hao stayed in Work", "Recovered key t sent tma"],
+        ["GPUI", "Neither", "Only “tab”", "haoh sent to Vim after recovery", "mah sent to Vim after recovery"],
+        ["GTK 4", "Neither", "Nested, Inbox, Matrix, Recover Studio, Recover", "haohao stayed in Work", "No ma write; t reached Vim"],
+        ["Qt Quick", "Both; Work still focused", "Nested, Inbox, Matrix, Recover", "hao stayed in Work", "ma sent on park; t not sent"],
+        ["Rune", "Neither", "Only “tab”", "Literal hao already in Work", "Literal ma before park; t reached Vim"]
+      ],
+      "caption": "Work-first session: park from Work during hao. Review-first: park from Vim during ma. Type h and Tab while hidden, recover, turn off the engine, type a marker. Separately, ten Tab → h pairs from parked Work produced no browser input or PTY write on any client. Electron and Qt exposed hidden focused fields alongside Recover despite Work blur. The stale flag alone did not predict whether text escaped."
+    },
+    {
+      "title": "Electron follow-up · which change mattered?",
+      "columns": ["Trial", "Codex ma + 2 / Vim z", "Codex ni → Vim 2", "Vim ma → park, recover, t", "Codex line after map"],
+      "rows": [
+        ["Stock shared field", "No write / 马z", "2ni in Vim", "tma after recovery", "/init · both runs"],
+        ["Early split-field attempt", "Literal ma2 / z", "Literal ni, then 2", "Literal ma before park, then t", "› map Codex input entry · both"],
+        ["Shared field + listeners", "马 / z", "ni in Codex, 2 in Vim", "ma on park, t after", "/init · both runs"],
+        ["Per-PTY fields + listeners", "马 / z", "ni in Codex, 2 in Vim", "ma on park, t after", "› map Codex input entry · both"]
+      ],
+      "caption": "Registering native composition listeners was sufficient for the measured handoffs. Both corrected routes also wrote ni to Codex when leaving for Work, followed by 2 in Work and only z in Vim. Separate fields changed Flat Review despite matching accessible focus labels. The superseded attempt (owner-* traces) tried to flush outside composition. Its native trace shows compositionstart and a composing input while the field’s composing flag remained false; the owner received n before selection. Timing and literal text matter: routing 2 to the right pane is not by itself a pass."
+    }
+  ],
+  "images": [
+    {"file":"crossover.webp","caption":"Electron: choosing ma in Codex, then 马 beside z in Vim. Bottom: in the separate same-pane control, k delivered the character to Codex instead."},
+    {"file":"duplicate.webp","caption":"GTK 4 Work: composing ma, after focus moved to Review, then after parking and recovering while composing hao. Both unfinished strings doubled."},
+    {"file":"parked.webp","caption":"GPUI: the chooser remained after parking. A hidden h extended hao. After recovery, turning off the engine sent haoh to Vim."}
+  ],
+  "findings": [
+    "Better line review still missed the caret. With each corrected Electron route we typed map trail, moved left twice and asked Orca for the current word and character. Both said “Codex” and “C”. Typing q produced map traqil, proving the caret was inside trail. Both then read the edited line, but after returning to Vim only the split-field route read the edited xy line; the shared field read a print statement.",
+    "GPUI: the active engine mattered even after Escape. In four extra Work → park trials with no hidden Tab, h did nothing with the engine off. With hao pending, disabling Pinyin while hidden caused no write. Disabling it after recovery sent haoh to Vim before the next key. Even canceling hao before park left h free to start a new composition behind the parked screen; it too went to Vim.",
+    "Separate input focus, assistive focus and composition ownership. Resolve text in its original field before hiding or switching, and test that hidden keys cannot start new preedit. A clean PTY log at the instant of parking is not enough.",
+    "A successful click path can mask a broken return path. After keyboard traversal we clicked each field again. Work ni + 2 then produced 拟 and Review ni + Escape added nothing on Electron, GPUI, GTK 4 and Qt Quick. Rune gave ni2 and ni. No client read the numbered choices in those Orca speech windows.",
+    "GPUI’s browser chooser appeared at x=0, y=795 for both pages, below the fields. During the Codex → Vim switch it stayed at the old location. The original selection, the popup’s coordinates and the eventual writer are three distinct observations."
+  ],
+  "limits": [
+    "Integrated Linux X11 trials at 1344 × 900, software rendering, XTest and clicks for initial focus. Fcitx 5 Pinyin with a fresh dictionary per session; the Qt launcher replaces the trial’s compose setting. Not native Wayland, other languages, a user study or a guarantee about the toolkits.",
+    "Orca debug speech and AT-SPI snapshots in private sessions; Speech Dispatcher with eSpeak NG sent to ALSA null. No audible output or audio-quality assessment. Usually 390 ms before collection; asynchronous page events are in arrival order. A missing write or utterance means none in that observation window. No prompt submitted or Vim file saved."
+  ],
+  "commands": "From the checkout root with the integrated trial exports, ACCESS_PREFIX from qualification/access, HISTORY_LAVAPIPE, Orca, Speech Dispatcher, eSpeak NG and Bubblewrap. Keep private session logs out of published results. The discarded property-handler experiment is archived only.\nexport VK_DRIVER_FILES=$HISTORY_LAVAPIPE\nunset TRIAL_IME_OWNER\nlab=lab/desktop/next/inputlab\nscratch=$(mktemp -d)\nfor mode in forward reverse boundary; do bash \"$lab/run.sh\" \"$scratch/$mode\" \"$mode\" || exit 1; done\nfor mode in forward reverse boundary cursor; do\n  TRIAL_IME_OWNER=listeners bash \"$lab/run.sh\" \"$scratch/listeners-$mode\" \"$mode\" electron || exit 1\n  TRIAL_IME_OWNER=1 bash \"$lab/run.sh\" \"$scratch/isolated-$mode\" \"$mode\" electron || exit 1\ndone\nbash \"$lab/run.sh\" \"$scratch/parking\" parking gpui\npython3 \"$lab/collect.py\" \"$scratch\" \"$scratch/review\"\n# Alternative private display for any run above:\n# GENTRIX_BACKEND=xvfb bash lab/desktop/integrated/measure.sh \"$scratch/another\" --inputlab forward electron",
+  "sources": [
+    {"title":"Orca Flat Review commands","url":"https://help.gnome.org/orca/commands_flat_review.html"},
+    {"title":"Fcitx toolkit setup","url":"https://fcitx-im.org/wiki/Setup_Fcitx_5"}
+  ]
+}

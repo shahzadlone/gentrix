@@ -80,6 +80,15 @@ Use the same fixtures, rotated run order and disclosure rules. Publish failed pr
 - B — distinguish a retained document from a reloaded URL and a retained PTY from a new process. Require explicit input transfer, cancellation of pending composition and proof of return on view loss. Exercise real IME, forced process death, parked focus and physical displays. The paired relay is not a distributed lease service.
 - C — separate view, export and migration. The delayed TCP experiment first staged the whole closed Draft on the host. Require bounded guest reads, two authenticated machines, interruption during disk pressure, verified restart and no source removal before health checks and cutover approval.
 
+### Desktop failure trials and decision gates
+
+[Under load](research/desktop-fieldwork.html) · [Methods and limits](research/desktop-trial.md#desktop-fieldwork). **Use Qt Quick with the terminal text adapter and direct pointer focus as the engineering baseline, not a production selection.** Keep Electron with per-terminal composition as the browser comparison. Both handled the complete virtual display sequence without a density workaround. Keep GTK 4 (accelerated CPU), Rune (rapid return) and GPUI (custom rendering and native inspection) in the same acceptance matrix. Do not average a wrong-terminal write away with fast paint.
+
+- **Input:** Resolve IME state on the originating pane before a switch or Park. A hidden pane must not receive keystrokes. Compare owner bytes and cursor with spoken line, word and character. The Qt button-focus control recovered keys even when immediate input followed a full reader journey. Recheck keyboard traversal and accessible actions without requiring private API stability. Never sleep or retry a potentially delivered key.
+- **Trust and recovery:** Retain PTYs outside the UI. Invalidate the writer generation explicitly when its lease ends. Distinguish live reattachment, deliberate swap recovery and a consented site draft. If identity, renderer health or revision is uncertain, disable writing and show recovery choices. Require idempotent recipient receipts; local commit is not proof of remote execution.
+- **Transfers:** For both tabs and spaces, preflight resources, create and retain an independent recovery checkpoint, stage a non-authoritative copy, validate boot, project and private state, then explicitly approve cutover. Never implement preview by invoking the current native owner move: retirement can precede complete delivery. Keep the transfer record, backup and intended receiver identity available independently of both workspaces. Do not promise transparent live migration.
+- **Remaining evidence:** Separate authenticated physical hosts with interrupted transport and independent storage, hardware monitor hotplug and mixed scale, a real keyboard and assistive-technology users, long-duration soak and metered laptop energy remain unqualified. Require target-platform packaging, distribution/license review and accessibility checks before selecting a production desktop.
+
 ## Experiments supplied in this project
 
 | Experiment | Run from project root | What it can and cannot establish |

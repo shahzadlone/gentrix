@@ -212,7 +212,7 @@ fn browsers(s: &Studio) -> El {
         let mut pane = rect(x, 0.0, width as f32, HEIGHT as f32, PANEL).key(key);
         if s.guests.lost[i] {
             pane = pane.center().child(label("Page stopped · Draft unavailable", 14.0, 500.0, 0xffbc79));
-        } else if image.size().1 != HEIGHT {
+        } else if image.size().1 == 0 {
             pane = pane.center().child(label("Opening page…", 14.0, 400.0, MUTED));
         } else {
             pane = pane.pixels(image).role("group").label_static(["Work browser", "Review browser"][i])

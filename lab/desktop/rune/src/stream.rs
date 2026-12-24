@@ -10,6 +10,7 @@ use std::{
 #[derive(Default)]
 pub struct Frame {
     pub width: u32,
+    backing: (u32, u32),
     rgba: Vec<u8>,
     pub lost: bool,
     // Retained surfaces accumulate damage even when the UI skips a wake.
@@ -26,7 +27,7 @@ impl Frame {
                 &[[0, y.start, self.width, y.end - y.start]],
             );
         } else {
-            self.rgba = pixels.replace(self.width, HEIGHT, std::mem::take(&mut self.rgba));
+            self.rgba = pixels.replace(self.backing.0, self.backing.1, std::mem::take(&mut self.rgba));
         }
         self.width = 0;
     }
@@ -83,6 +84,7 @@ pub type Mailbox = Arc<Mutex<[Frame; 2]>>;
 
 pub fn listen(mut pipe: ChildStdout, frames: Mailbox, wake: impl Fn()) -> io::Result<()> {
     let mut next = Vec::new();
+    let adaptive = std::env::var_os("TRIAL_ADAPTIVE").is_some();
     loop {
         let mut header = [0; 12];
         pipe.read_exact(&mut header)?;
@@ -104,10 +106,12 @@ pub fn listen(mut pipe: ChildStdout, frames: Mailbox, wake: impl Fn()) -> io::Re
         }
         if index > 1
             || width == 0
-            || width >= WIDTH
             || height == 0
-            || top + height > HEIGHT
-            || (!bands && height != HEIGHT)
+            || if adaptive {
+                bands || top != 0 || width > 1600 || !(HEIGHT..=2 * HEIGHT).contains(&height)
+            } else {
+                width >= WIDTH || top + height > HEIGHT || (!bands && height != HEIGHT)
+            }
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -122,7 +126,8 @@ pub fn listen(mut pipe: ChildStdout, frames: Mailbox, wake: impl Fn()) -> io::Re
             if bands {
                 slot.merge(width, top..top + height, &mut next)?;
             } else {
-                slot.width = width;
+                slot.backing = (width, height);
+                slot.width = (width * HEIGHT + height / 2) / height;
                 std::mem::swap(&mut next, &mut slot.rgba);
             }
         }

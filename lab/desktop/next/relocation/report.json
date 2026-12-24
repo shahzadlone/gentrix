@@ -1,0 +1,256 @@
+{
+  "title": "Relocation · a clone and a change of owner",
+  "lead": "All five presenters guided a real Bay Draft through receiver loss, repair and cold relaunch on both displays. The original remained usable. A separate KVM handoff behaved differently: the source refused to start even when the receiver had only the first MiB. Recovery depended on the intended owner, not on retrying the old machine.",
+  "tables": [
+    {
+      "title": "Can the source still run?",
+      "columns": [
+        "Operation",
+        "Interruption or control",
+        "Observed outcome"
+      ],
+      "rows": [
+        [
+          "Process Draft fork",
+          "Kill the copy process group during a write, then corrupt a previously verified chunk.",
+          "Source checkpoint, ledger and archive still matched immediately after loss and after each clone restarted. The final source command also checked the private home and sample hash."
+        ],
+        [
+          "VM backup and fork",
+          "Restore a 63,405,670 B encrypted backup under a new name. Edit inside the cold clone, stop and reopen.",
+          "The edit persisted there only. Restarting the original returned its staged Git bytes, different working copy, untracked file and private note intact."
+        ],
+        [
+          "VM move",
+          "Retire for a pinned owner, deliver only 1,048,576 of 63,406,800 B and attempt import.",
+          "Incomplete read, no destination registration. Starting the retired source and redirecting the move to another owner were both refused. The earlier backup still verified."
+        ],
+        [
+          "Who may recover?",
+          "Offer the full move to an empty third registry, then request a normal fork at the right registry.",
+          "Both refused with the same owner-bound error. Reissuing to the original destination succeeded and verified. The intended owner imported the complete original archive."
+        ],
+        [
+          "Successor",
+          "Check generation, write a successor-only value, replay the handoff and reboot the guest.",
+          "Generation 1 → 2, new VM identity, network off and no binding. Replay refused; the new value survived."
+        ]
+      ],
+      "caption": "Fork and Move are not interchangeable. Only the independent VM used Bay’s owner-bound move. The Draft had two independent writable copies, not an ownership transfer. The empty registry isolated the wrong-owner test from a name collision."
+    },
+    {
+      "title": "The same interrupted copy in ten windows",
+      "columns": [
+        "Presenter",
+        "Display",
+        "Row ms",
+        "Copy drill ms",
+        "Fork ms",
+        "Exec ms",
+        "Reopen ms"
+      ],
+      "rows": [
+        [
+          "Electron",
+          "XWayland",
+          4.7,
+          172.3,
+          23.6,
+          46.8,
+          37.7
+        ],
+        [
+          "Electron",
+          "Xvfb",
+          4.5,
+          146.1,
+          30.3,
+          36.7,
+          42.4
+        ],
+        [
+          "GPUI",
+          "XWayland",
+          13.4,
+          217.9,
+          23.6,
+          43.9,
+          39.2
+        ],
+        [
+          "GPUI",
+          "Xvfb",
+          15.2,
+          188.9,
+          30.4,
+          41.0,
+          48.0
+        ],
+        [
+          "GTK 4",
+          "XWayland",
+          4.9,
+          206.8,
+          23.6,
+          44.9,
+          43.4
+        ],
+        [
+          "GTK 4",
+          "Xvfb",
+          4.6,
+          181.4,
+          26.2,
+          47.5,
+          37.9
+        ],
+        [
+          "Qt Quick",
+          "XWayland",
+          9.3,
+          211.3,
+          26.6,
+          44.7,
+          40.0
+        ],
+        [
+          "Qt Quick",
+          "Xvfb",
+          8.7,
+          167.8,
+          26.0,
+          42.3,
+          36.3
+        ],
+        [
+          "Rune",
+          "XWayland",
+          5.5,
+          249.2,
+          25.4,
+          49.6,
+          40.3
+        ],
+        [
+          "Rune",
+          "Xvfb",
+          4.7,
+          176.7,
+          28.1,
+          47.8,
+          36.5
+        ]
+      ],
+      "caption": "Each window returned eleven scripted Enter commands and showed eleven corresponding highlights. Row = median frame send to selected-pixel observation, not physical presentation. Copy drill = low-space attempt through verified replay, including key turns, fault injection and source checks. Fork = confirmation only. Exec and Reopen = separate cold Process commands through exit. One run per pair; these are not toolkit rankings. Encrypted size 2,106,818 B."
+    },
+    {
+      "title": "What was safe to reuse?",
+      "columns": [
+        "Test",
+        "Failure",
+        "Discriminating control"
+      ],
+      "rows": [
+        [
+          "Disk versus history limit",
+          "64 MiB tmpfs refused before copying: Bay requires a 256 MiB reserve. A separate 1 KiB checkpoint budget later blocked fork confirmation.",
+          "Normal volume accepted the transfer. Removing the history cap and reviewing again allowed the clone. No host filesystem was filled."
+        ],
+        [
+          "Lost receiver",
+          "Pause at 1 MiB, resume at 4 MiB/s and send SIGKILL on the first new write. Staging held 1,114,112 B. Inspection without the original digest was refused.",
+          "Restart with the pin: 1,048,576 B counted as verified. Inspection copied nothing. Repair later reused 65,536 B from the incomplete tail."
+        ],
+        [
+          "Damaged bytes",
+          "Flip a bit in the first staged chunk. Ordinary resume refused; no published file or clone.",
+          "Explicit repair replaced 1 MiB. Whole ciphertext hash matched the independent pin. Replaying the completed transfer copied zero bytes."
+        ],
+        [
+          "Right workspace, wrong revision",
+          "An earlier valid backup from the same source and key verified on its own but failed with the handover digest.",
+          "The selected archive passed the same digest check. A key and a workspace ID alone did not identify the reviewed backup."
+        ],
+        [
+          "Wrong registry",
+          "A fork plan produced on the source was rejected at the target. A source adapter handle at the target returned setup_failed and no bytes.",
+          "Local review succeeded with a fresh UUID and offline shell. A locally inspected handle then returned the expected ledger."
+        ],
+        [
+          "History versus working files",
+          "The clone listed all 4 source points. A list alone does not prove that a checkpoint is readable.",
+          "Verified source points individually, extracted the handover point from target ancestry and checked the ledger and sample hash. Verified the clone’s own Beginning separately."
+        ]
+      ],
+      "caption": "Bay performed the encrypted copy, inspection, repair, review and fork. The controller injected the faults and checked the receipts. A readonly mount presented the carrier and a separate key to an isolated receiver; neither was sent through the viewport."
+    },
+    {
+      "title": "What can be read before Stop?",
+      "columns": [
+        "Runtime",
+        "While running",
+        "After stopping"
+      ],
+      "rows": [
+        [
+          "Process Draft",
+          "Adapter inspect and previously bound download returned capacity, no payload. CLI exec and export returned busy. A manual checkpoint succeeded while status remained running; extracting it returned busy.",
+          "The same download returned the Draft ledger. The saved point verified and extracted with identical samples. Full export succeeded."
+        ],
+        [
+          "Independent VM",
+          "A second CLI exec read the guest’s dirty file while runtime status was running. Full export required Stop.",
+          "Cold backup and restore preserved both Git index and working tree, plus files outside Git and in the private home."
+        ]
+      ],
+      "caption": "Live command access is not live migration. No terminal, process memory, network session or active account was transferred. The Draft test concerns a running copy, not Bay’s Live Mode for editing a host directory."
+    },
+    {
+      "title": "Separate KVM drill · native launches",
+      "columns": [
+        "Guest",
+        "Import ms",
+        "First exec ms",
+        "Restart ms"
+      ],
+      "rows": [
+        [
+          "Original",
+          "Enrolled",
+          434.1,
+          415.8
+        ],
+        [
+          "Backup fork",
+          1527.1,
+          539.7,
+          394.1
+        ],
+        [
+          "Successor",
+          810.0,
+          392.6,
+          415.6
+        ]
+      ],
+      "caption": "One 384 MiB offline shell guest at a time. Exec and restart measure a cold command through its reply, excluding the subsequent Stop. Commands differed. The source move command took 334.2 ms. No desktop client controlled these VMs."
+    }
+  ],
+  "images": [
+    {
+      "file": "qt-refusal.webp",
+      "caption": "Qt Quick · XWayland. A damaged staged chunk blocks normal resume. No destination archive was published."
+    },
+    {
+      "file": "gpui-recovery.webp",
+      "caption": "GPUI · XWayland. The new Draft kept its own edit on the next launch. The original Draft still returned the old ledger."
+    }
+  ],
+  "limits": [
+    "One Linux host, separate private homes, registries and owners. The transfer receiver used separate mount, PID and network namespaces. Trusted Bay controllers shared the host UID, kernel and storage. The VM drill used local archives, not a network or a second physical computer.",
+    "Two private displays, one synthetic source per display and a fresh target per presenter. The shared controller drove Bay and scripted the approvals. The five clients rendered bounded status rows and returned commands, not native migration or key-management interfaces.",
+    "Receiver death was real. VM delivery loss was a deliberately shortened archive, not a killed hypervisor or interrupted disk install. No evidence for a host outage, independent backup survival, distributed fencing, key exchange, WAN throughput or split-brain recovery. Do not restart a retired registration.",
+    "Requires a trusted Rust Bay binary, its paired shell image and MSB, KVM, a user systemd scope, delegated Process cgroups, bubblewrap and an isolated Weston socket. The VM launcher checks host reserves and runs in a 6 GiB scope with swap disabled. Stage the selection tools, Electron and lavapipe first."
+  ],
+  "commands": "source lab/desktop/next/selection/build.sh\nbash lab/desktop/next/relocation/run.sh NEW_OUTPUT_DIR"
+}

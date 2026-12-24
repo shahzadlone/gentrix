@@ -1,0 +1,433 @@
+{
+  "pin": {
+    "kind": "JSON",
+    "source": "survey.json",
+    "selector": "/legs/1/height~1m",
+    "revision": "e564596ede31c0c621a8570e13c5d4388b70f35deb8db794452a51807cd8b782",
+    "epoch": 1,
+    "pos": 6,
+    "alt": false
+  },
+  "events": [
+    {
+      "case": "Send A to Build",
+      "results": [
+        "other recipient"
+      ],
+      "inbox": []
+    },
+    {
+      "case": "Change a field after approval",
+      "results": [
+        "source changed"
+      ],
+      "inbox": []
+    },
+    {
+      "case": "Revoke D with a receiver waiting",
+      "results": [
+        "revoked"
+      ],
+      "inbox": []
+    },
+    {
+      "case": "Kill A during the write",
+      "results": [
+        "killed before commit"
+      ],
+      "inbox": []
+    },
+    {
+      "case": "Retry A twice alongside B",
+      "results": [
+        "accepted",
+        "accepted",
+        "receipt found"
+      ],
+      "inbox": [
+        [
+          "A",
+          "Review",
+          "2140"
+        ],
+        [
+          "B",
+          "Build",
+          "2140"
+        ]
+      ]
+    },
+    {
+      "case": "Kill E before its acknowledgement",
+      "results": [
+        "killed after commit"
+      ],
+      "inbox": [
+        [
+          "A",
+          "Review",
+          "2140"
+        ],
+        [
+          "B",
+          "Build",
+          "2140"
+        ],
+        [
+          "E",
+          "Review",
+          "2140"
+        ]
+      ]
+    },
+    {
+      "case": "Reconnect E twice",
+      "results": [
+        "receipt found",
+        "receipt found"
+      ],
+      "inbox": [
+        [
+          "A",
+          "Review",
+          "2140"
+        ],
+        [
+          "B",
+          "Build",
+          "2140"
+        ],
+        [
+          "E",
+          "Review",
+          "2140"
+        ]
+      ]
+    }
+  ],
+  "integrity": "ok",
+  "baseline": {
+    "rune": {
+      "Files": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "Git changes": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "JSON": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "CSV": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "Image": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      }
+    },
+    "qt": {
+      "Files": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "Git changes": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "JSON": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "CSV": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "Image": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      }
+    },
+    "gtk": {
+      "Files": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Git changes": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "JSON": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "CSV": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Image": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      }
+    },
+    "gpui": {
+      "Files": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Git changes": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "JSON": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "CSV": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Image": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      }
+    },
+    "electron": {
+      "Files": {
+        "nodes": 2,
+        "unavailable": 1,
+        "row": false,
+        "focused": false
+      },
+      "Git changes": {
+        "nodes": 2,
+        "unavailable": 1,
+        "row": false,
+        "focused": false
+      },
+      "JSON": {
+        "nodes": 2,
+        "unavailable": 1,
+        "row": false,
+        "focused": false
+      },
+      "CSV": {
+        "nodes": 2,
+        "unavailable": 1,
+        "row": false,
+        "focused": false
+      },
+      "Image": {
+        "nodes": 2,
+        "unavailable": 1,
+        "row": false,
+        "focused": false
+      }
+    }
+  },
+  "force_renderer_accessibility": {
+    "rune": {
+      "Files": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "Git changes": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "JSON": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "CSV": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      },
+      "Image": {
+        "nodes": 0,
+        "unavailable": 0,
+        "row": false,
+        "focused": false
+      }
+    },
+    "qt": {
+      "Files": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "Git changes": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "JSON": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "CSV": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      },
+      "Image": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": false
+      }
+    },
+    "gtk": {
+      "Files": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Git changes": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "JSON": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "CSV": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Image": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      }
+    },
+    "gpui": {
+      "Files": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Git changes": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "JSON": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "CSV": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Image": {
+        "nodes": 14,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      }
+    },
+    "electron": {
+      "Files": {
+        "nodes": 33,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Git changes": {
+        "nodes": 33,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "JSON": {
+        "nodes": 33,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "CSV": {
+        "nodes": 33,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      },
+      "Image": {
+        "nodes": 34,
+        "unavailable": 0,
+        "row": true,
+        "focused": true
+      }
+    }
+  }
+}
