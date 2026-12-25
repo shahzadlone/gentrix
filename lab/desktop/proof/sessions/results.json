@@ -1,0 +1,4432 @@
+{
+  "gpu": {
+    "mode": "gpu",
+    "runs": {
+      "tk": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 128,
+          "departed": 172,
+          "absent_ms": 196.74,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.68,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 2.34,
+          "restored": 1756,
+          "same_jobs": true,
+          "restore_ms": 307.42,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 160.2,
+          "live_grids": 177,
+          "unseen_in_grids": 1266,
+          "repeated_in_grids": 1284,
+          "history": {
+            "rows": 1919,
+            "pages": 160,
+            "expected": 1916,
+            "first": 1,
+            "last": 1916,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.57
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 120,
+          "departed": 152,
+          "absent_ms": 195.15,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.43,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.82,
+          "restored": 1736,
+          "same_jobs": true,
+          "restore_ms": 245.79,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 159.1,
+          "live_grids": 102,
+          "unseen_in_grids": 1484,
+          "repeated_in_grids": 685,
+          "history": {
+            "rows": 1883,
+            "pages": 157,
+            "expected": 1880,
+            "first": 1,
+            "last": 1880,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.4
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.55
+          }
+        }
+      },
+      "imgui": {
+        "loss": {
+          "phase": "replacement",
+          "owner_fds": [
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.23,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 92,
+          "departed": 120,
+          "absent_ms": 193.15,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.7,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.71,
+          "restored": 1704,
+          "same_jobs": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.48
+          },
+          "error": "TimeoutError",
+          "diagnostic": "terminal pixels",
+          "prompt_delta": {
+            "max": 1,
+            "changed_channels": 3
+          }
+        },
+        "park": {
+          "phase": "replacement",
+          "owner_fds": [
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.29,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 112,
+          "departed": 156,
+          "absent_ms": 190.11,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.64,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 1.7,
+          "restored": 1740,
+          "same_jobs": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.53
+          },
+          "error": "TimeoutError",
+          "diagnostic": "terminal pixels",
+          "prompt_delta": {
+            "max": 1,
+            "changed_channels": 3
+          }
+        }
+      },
+      "swing": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 63.75,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 184,
+          "departed": 248,
+          "absent_ms": 192.62,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.83,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.95,
+          "restored": 1832,
+          "same_jobs": true,
+          "restore_ms": 397.23,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 158.72,
+          "live_grids": 228,
+          "unseen_in_grids": 1268,
+          "repeated_in_grids": 1748,
+          "history": {
+            "rows": 2015,
+            "pages": 168,
+            "expected": 2012,
+            "first": 1,
+            "last": 2012,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.43
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.42,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 176,
+          "departed": 200,
+          "absent_ms": 183.8,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.44,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 1.34,
+          "restored": 1784,
+          "same_jobs": true,
+          "restore_ms": 471.3,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 160.01,
+          "live_grids": 173,
+          "unseen_in_grids": 1412,
+          "repeated_in_grids": 1294,
+          "history": {
+            "rows": 1991,
+            "pages": 166,
+            "expected": 1988,
+            "first": 1,
+            "last": 1988,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.84
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.49
+          }
+        }
+      },
+      "gtk": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.45,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 152,
+          "departed": 184,
+          "absent_ms": 188.78,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.46,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.83,
+          "restored": 1768,
+          "same_jobs": true,
+          "restore_ms": 265.19,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 169.27,
+          "live_grids": 180,
+          "unseen_in_grids": 1134,
+          "repeated_in_grids": 1185,
+          "history": {
+            "rows": 1919,
+            "pages": 160,
+            "expected": 1916,
+            "first": 1,
+            "last": 1916,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.9
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.41
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 63.54,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 144,
+          "departed": 204,
+          "absent_ms": 189.31,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.52,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 3.03,
+          "restored": 1788,
+          "same_jobs": true,
+          "restore_ms": 313.95,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 165.6,
+          "live_grids": 131,
+          "unseen_in_grids": 1429,
+          "repeated_in_grids": 874,
+          "history": {
+            "rows": 1959,
+            "pages": 164,
+            "expected": 1956,
+            "first": 1,
+            "last": 1956,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.5
+          }
+        }
+      },
+      "qt": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 92,
+          "departed": 132,
+          "absent_ms": 180.17,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.4,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.89,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 147.4,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 153.01,
+          "live_grids": 173,
+          "unseen_in_grids": 1136,
+          "repeated_in_grids": 1168,
+          "history": {
+            "rows": 1839,
+            "pages": 154,
+            "expected": 1836,
+            "first": 1,
+            "last": 1836,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.38
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.22,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 116,
+          "absent_ms": 193.58,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.32,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.86,
+          "restored": 1700,
+          "same_jobs": true,
+          "restore_ms": 119.07,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 155.92,
+          "live_grids": 152,
+          "unseen_in_grids": 1175,
+          "repeated_in_grids": 1023,
+          "history": {
+            "rows": 1811,
+            "pages": 151,
+            "expected": 1808,
+            "first": 1,
+            "last": 1808,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.59
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.51
+          }
+        }
+      },
+      "electron": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.6,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 11.95
+          },
+          "before": 180,
+          "departed": 216,
+          "absent_ms": 184.87,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.65,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 11.03
+          },
+          "snapshot_ms": 1.07,
+          "restored": 1800,
+          "same_jobs": true,
+          "restore_ms": 452.5,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 174.7,
+          "live_grids": 197,
+          "unseen_in_grids": 1322,
+          "repeated_in_grids": 1497,
+          "history": {
+            "rows": 1999,
+            "pages": 167,
+            "expected": 1996,
+            "first": 1,
+            "last": 1996,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.72
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.47
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 113.87,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 0.72
+          },
+          "before": 188,
+          "departed": 264,
+          "absent_ms": 200.05,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 64.08,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 0.56
+          },
+          "snapshot_ms": 0.85,
+          "restored": 1848,
+          "same_jobs": true,
+          "restore_ms": 494.37,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 184.95,
+          "live_grids": 218,
+          "unseen_in_grids": 1214,
+          "repeated_in_grids": 1542,
+          "history": {
+            "rows": 2059,
+            "pages": 172,
+            "expected": 2056,
+            "first": 1,
+            "last": 2056,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.53
+          }
+        }
+      },
+      "rune": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.35,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 160,
+          "departed": 208,
+          "absent_ms": 183.72,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.37,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.93,
+          "restored": 1792,
+          "same_jobs": true,
+          "restore_ms": 138.31,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 158.72,
+          "live_grids": 176,
+          "unseen_in_grids": 1142,
+          "repeated_in_grids": 1163,
+          "history": {
+            "rows": 1907,
+            "pages": 159,
+            "expected": 1904,
+            "first": 1,
+            "last": 1904,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.6
+          }
+        },
+        "loss": {
+          "phase": "owner death",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.29,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 120,
+          "absent_ms": 192.4,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.82,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 4.05,
+          "restored": 1704,
+          "same_jobs": true,
+          "restore_ms": 171.19,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 156.15,
+          "live_grids": 175,
+          "unseen_in_grids": 1144,
+          "repeated_in_grids": 1169,
+          "history": {
+            "rows": 1831,
+            "pages": 153,
+            "expected": 1828,
+            "first": 1,
+            "last": 1828,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.74
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.35
+          },
+          "error": "TimeoutError",
+          "diagnostic": "terminal pixels"
+        }
+      },
+      "vizia": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.4,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 104,
+          "departed": 136,
+          "absent_ms": 193.51,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.69,
+          "restored": 1720,
+          "same_jobs": true,
+          "restore_ms": 174.92,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 152.16,
+          "live_grids": 159,
+          "unseen_in_grids": 1228,
+          "repeated_in_grids": 1127,
+          "history": {
+            "rows": 1843,
+            "pages": 154,
+            "expected": 1840,
+            "first": 1,
+            "last": 1840,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.66
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.43
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 31.45,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 112,
+          "departed": 160,
+          "absent_ms": 186.74,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 16.28,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.65,
+          "restored": 1744,
+          "same_jobs": true,
+          "restore_ms": 168.03,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 152.48,
+          "live_grids": 96,
+          "unseen_in_grids": 1498,
+          "repeated_in_grids": 659,
+          "history": {
+            "rows": 1867,
+            "pages": 156,
+            "expected": 1864,
+            "first": 1,
+            "last": 1864,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.44
+          }
+        }
+      },
+      "floem": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.32,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 108,
+          "departed": 148,
+          "absent_ms": 193.0,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.33,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.72,
+          "restored": 1732,
+          "same_jobs": true,
+          "restore_ms": 135.45,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 151.94,
+          "live_grids": 144,
+          "unseen_in_grids": 1263,
+          "repeated_in_grids": 987,
+          "history": {
+            "rows": 1843,
+            "pages": 154,
+            "expected": 1840,
+            "first": 1,
+            "last": 1840,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.4
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 31.52,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 96,
+          "departed": 128,
+          "absent_ms": 182.82,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.35,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.62,
+          "restored": 1712,
+          "same_jobs": true,
+          "restore_ms": 139.28,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 154.07,
+          "live_grids": 156,
+          "unseen_in_grids": 1104,
+          "repeated_in_grids": 994,
+          "history": {
+            "rows": 1827,
+            "pages": 153,
+            "expected": 1824,
+            "first": 1,
+            "last": 1824,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.6
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.32
+          }
+        }
+      },
+      "freya": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.2,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 124,
+          "absent_ms": 193.2,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.23,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.58,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 104.65,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 151.96,
+          "live_grids": 141,
+          "unseen_in_grids": 1228,
+          "repeated_in_grids": 945,
+          "history": {
+            "rows": 1815,
+            "pages": 152,
+            "expected": 1812,
+            "first": 1,
+            "last": 1812,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.83
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.43
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 3.15,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 124,
+          "absent_ms": 182.99,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.23,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.6,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 105.49,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 151.31,
+          "live_grids": 151,
+          "unseen_in_grids": 1194,
+          "repeated_in_grids": 1017,
+          "history": {
+            "rows": 1815,
+            "pages": 152,
+            "expected": 1812,
+            "first": 1,
+            "last": 1812,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.35
+          }
+        }
+      },
+      "dioxus": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 7.25,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 100,
+          "departed": 144,
+          "absent_ms": 194.66,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.23,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.83,
+          "restored": 1728,
+          "same_jobs": true,
+          "restore_ms": 112.43,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 193.32,
+          "live_grids": 165,
+          "unseen_in_grids": 1108,
+          "repeated_in_grids": 1053,
+          "history": {
+            "rows": 1855,
+            "pages": 155,
+            "expected": 1852,
+            "first": 1,
+            "last": 1852,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.37
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.18,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 104,
+          "departed": 128,
+          "absent_ms": 183.28,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.23,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.67,
+          "restored": 1712,
+          "same_jobs": true,
+          "restore_ms": 95.17,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 194.2,
+          "live_grids": 111,
+          "unseen_in_grids": 1373,
+          "repeated_in_grids": 733,
+          "history": {
+            "rows": 1831,
+            "pages": 153,
+            "expected": 1828,
+            "first": 1,
+            "last": 1828,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.51
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.36
+          }
+        }
+      },
+      "gpui": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.37,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 128,
+          "departed": 156,
+          "absent_ms": 193.63,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.33,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.61,
+          "restored": 1740,
+          "same_jobs": true,
+          "restore_ms": 201.79,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 163.58,
+          "live_grids": 166,
+          "unseen_in_grids": 1184,
+          "repeated_in_grids": 1118,
+          "history": {
+            "rows": 1883,
+            "pages": 157,
+            "expected": 1880,
+            "first": 1,
+            "last": 1880,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.63
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.41
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.33,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 112,
+          "departed": 156,
+          "absent_ms": 193.82,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.66,
+          "restored": 1740,
+          "same_jobs": true,
+          "restore_ms": 190.61,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 168.8,
+          "live_grids": 171,
+          "unseen_in_grids": 1121,
+          "repeated_in_grids": 1114,
+          "history": {
+            "rows": 1875,
+            "pages": 157,
+            "expected": 1872,
+            "first": 1,
+            "last": 1872,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.44
+          }
+        }
+      },
+      "slint": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 80,
+          "departed": 120,
+          "absent_ms": 188.71,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 3.92,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.75,
+          "restored": 1704,
+          "same_jobs": true,
+          "restore_ms": 71.31,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 151.42,
+          "live_grids": 150,
+          "unseen_in_grids": 1126,
+          "repeated_in_grids": 972,
+          "history": {
+            "rows": 1799,
+            "pages": 150,
+            "expected": 1796,
+            "first": 1,
+            "last": 1796,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.51
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.17,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 80,
+          "departed": 108,
+          "absent_ms": 193.55,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 3.17,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 1.02,
+          "restored": 1692,
+          "same_jobs": true,
+          "restore_ms": 76.72,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 156.42,
+          "live_grids": 144,
+          "unseen_in_grids": 1164,
+          "repeated_in_grids": 956,
+          "history": {
+            "rows": 1791,
+            "pages": 150,
+            "expected": 1788,
+            "first": 1,
+            "last": 1788,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.65
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.45
+          }
+        }
+      },
+      "iced": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.2,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 80,
+          "departed": 104,
+          "absent_ms": 198.02,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 3.15,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.72,
+          "restored": 1688,
+          "same_jobs": true,
+          "restore_ms": 77.9,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 152.37,
+          "live_grids": 142,
+          "unseen_in_grids": 1133,
+          "repeated_in_grids": 886,
+          "history": {
+            "rows": 1787,
+            "pages": 149,
+            "expected": 1784,
+            "first": 1,
+            "last": 1784,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.69
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.4
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 3.15,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 80,
+          "departed": 120,
+          "absent_ms": 192.78,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 3.16,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.79,
+          "restored": 1704,
+          "same_jobs": true,
+          "restore_ms": 77.88,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 153.32,
+          "live_grids": 149,
+          "unseen_in_grids": 1171,
+          "repeated_in_grids": 981,
+          "history": {
+            "rows": 1803,
+            "pages": 151,
+            "expected": 1800,
+            "first": 1,
+            "last": 1800,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.37
+          }
+        }
+      },
+      "egui": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 92,
+          "departed": 132,
+          "absent_ms": 193.23,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.35,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.69,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 117.08,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 169.26,
+          "live_grids": 155,
+          "unseen_in_grids": 1104,
+          "repeated_in_grids": 968,
+          "history": {
+            "rows": 1835,
+            "pages": 153,
+            "expected": 1832,
+            "first": 1,
+            "last": 1832,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.5
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.33,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 92,
+          "departed": 116,
+          "absent_ms": 182.8,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.37,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.57,
+          "restored": 1700,
+          "same_jobs": true,
+          "restore_ms": 109.02,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 170.49,
+          "live_grids": 146,
+          "unseen_in_grids": 1162,
+          "repeated_in_grids": 946,
+          "history": {
+            "rows": 1811,
+            "pages": 151,
+            "expected": 1808,
+            "first": 1,
+            "last": 1808,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.76
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.57
+          }
+        }
+      }
+    },
+    "default": {
+      "rows": 9972,
+      "pages": 831,
+      "expected": 14000,
+      "first": 4030,
+      "last": 14000,
+      "gaps": 4029,
+      "duplicates": 0,
+      "exact": false,
+      "contiguous": true
+    },
+    "expanded": {
+      "rows": 14002,
+      "pages": 1167,
+      "expected": 14000,
+      "first": 1,
+      "last": 14000,
+      "gaps": 0,
+      "duplicates": 0,
+      "exact": true,
+      "contiguous": true
+    }
+  },
+  "xvfb": {
+    "mode": "xvfb",
+    "runs": {
+      "egui": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 31.44,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 116,
+          "departed": 164,
+          "absent_ms": 183.45,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.76,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 2.09,
+          "restored": 1748,
+          "same_jobs": true,
+          "restore_ms": 131.19,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 200.2,
+          "live_grids": 167,
+          "unseen_in_grids": 1181,
+          "repeated_in_grids": 1117,
+          "history": {
+            "rows": 1883,
+            "pages": 157,
+            "expected": 1880,
+            "first": 1,
+            "last": 1880,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.65
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 112,
+          "departed": 140,
+          "absent_ms": 184.66,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.77,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.91,
+          "restored": 1724,
+          "same_jobs": true,
+          "restore_ms": 151.19,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 197.92,
+          "live_grids": 149,
+          "unseen_in_grids": 1411,
+          "repeated_in_grids": 1170,
+          "history": {
+            "rows": 1859,
+            "pages": 155,
+            "expected": 1856,
+            "first": 1,
+            "last": 1856,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.95
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.5
+          }
+        }
+      },
+      "iced": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 1.17,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 84,
+          "departed": 108,
+          "absent_ms": 184.13,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.28,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.65,
+          "restored": 1692,
+          "same_jobs": true,
+          "restore_ms": 78.06,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 150.24,
+          "live_grids": 71,
+          "unseen_in_grids": 1496,
+          "repeated_in_grids": 456,
+          "history": {
+            "rows": 1791,
+            "pages": 150,
+            "expected": 1788,
+            "first": 1,
+            "last": 1788,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.8
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.39
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 3.17,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 80,
+          "departed": 124,
+          "absent_ms": 188.72,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.41,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.69,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 88.71,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 162.33,
+          "live_grids": 156,
+          "unseen_in_grids": 1151,
+          "repeated_in_grids": 1047,
+          "history": {
+            "rows": 1811,
+            "pages": 151,
+            "expected": 1808,
+            "first": 1,
+            "last": 1808,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.57
+          }
+        }
+      },
+      "slint": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 8.09,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 88,
+          "departed": 140,
+          "absent_ms": 199.38,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 1.97,
+          "restored": 1724,
+          "same_jobs": true,
+          "restore_ms": 117.56,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 153.78,
+          "live_grids": 93,
+          "unseen_in_grids": 1451,
+          "repeated_in_grids": 593,
+          "history": {
+            "rows": 1843,
+            "pages": 154,
+            "expected": 1840,
+            "first": 1,
+            "last": 1840,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.46
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.37,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 88,
+          "departed": 124,
+          "absent_ms": 193.9,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 3.18,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.76,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 109.42,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 157.26,
+          "live_grids": 176,
+          "unseen_in_grids": 1372,
+          "repeated_in_grids": 1490,
+          "history": {
+            "rows": 1823,
+            "pages": 152,
+            "expected": 1820,
+            "first": 1,
+            "last": 1820,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 11.1
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.47
+          }
+        }
+      },
+      "gpui": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 64.75,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 304,
+          "departed": 360,
+          "absent_ms": 192.68,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 64.51,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.73,
+          "restored": 1944,
+          "same_jobs": true,
+          "restore_ms": 313.17,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 236.67,
+          "live_grids": 264,
+          "unseen_in_grids": 1417,
+          "repeated_in_grids": 2189,
+          "history": {
+            "rows": 2135,
+            "pages": 178,
+            "expected": 2132,
+            "first": 1,
+            "last": 2132,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.62
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.5
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 31.81,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 176,
+          "departed": 236,
+          "absent_ms": 191.85,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.89,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.87,
+          "restored": 1820,
+          "same_jobs": true,
+          "restore_ms": 351.04,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 224.02,
+          "live_grids": 198,
+          "unseen_in_grids": 1423,
+          "repeated_in_grids": 1573,
+          "history": {
+            "rows": 2015,
+            "pages": 168,
+            "expected": 2012,
+            "first": 1,
+            "last": 2012,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.44
+          }
+        }
+      },
+      "dioxus": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 7.34,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 104,
+          "departed": 148,
+          "absent_ms": 190.36,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 2.49,
+          "restored": 1732,
+          "same_jobs": true,
+          "restore_ms": 128.18,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 193.38,
+          "live_grids": 168,
+          "unseen_in_grids": 1226,
+          "repeated_in_grids": 1194,
+          "history": {
+            "rows": 1863,
+            "pages": 156,
+            "expected": 1860,
+            "first": 1,
+            "last": 1860,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.46
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.29,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 104,
+          "departed": 132,
+          "absent_ms": 188.71,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.76,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 107.79,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 192.61,
+          "live_grids": 122,
+          "unseen_in_grids": 1331,
+          "repeated_in_grids": 798,
+          "history": {
+            "rows": 1847,
+            "pages": 154,
+            "expected": 1844,
+            "first": 1,
+            "last": 1844,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.86
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.62
+          }
+        }
+      },
+      "freya": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 92,
+          "departed": 124,
+          "absent_ms": 190.02,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 8.36,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.76,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 122.82,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 153.09,
+          "live_grids": 157,
+          "unseen_in_grids": 1301,
+          "repeated_in_grids": 1191,
+          "history": {
+            "rows": 1823,
+            "pages": 152,
+            "expected": 1820,
+            "first": 1,
+            "last": 1820,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.91
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.48
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 92,
+          "departed": 132,
+          "absent_ms": 184.31,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.61,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 112.74,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 152.57,
+          "live_grids": 130,
+          "unseen_in_grids": 1330,
+          "repeated_in_grids": 888,
+          "history": {
+            "rows": 1823,
+            "pages": 152,
+            "expected": 1820,
+            "first": 1,
+            "last": 1820,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.39
+          }
+        }
+      },
+      "floem": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.34,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 108,
+          "departed": 148,
+          "absent_ms": 183.32,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.32,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.76,
+          "restored": 1732,
+          "same_jobs": true,
+          "restore_ms": 148.5,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 168.25,
+          "live_grids": 165,
+          "unseen_in_grids": 1074,
+          "repeated_in_grids": 1028,
+          "history": {
+            "rows": 1855,
+            "pages": 155,
+            "expected": 1852,
+            "first": 1,
+            "last": 1852,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.41
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.29,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 112,
+          "departed": 144,
+          "absent_ms": 193.94,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.51,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.03
+          },
+          "snapshot_ms": 1.21,
+          "restored": 1728,
+          "same_jobs": true,
+          "restore_ms": 161.53,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 168.75,
+          "live_grids": 139,
+          "unseen_in_grids": 1340,
+          "repeated_in_grids": 987,
+          "history": {
+            "rows": 1859,
+            "pages": 155,
+            "expected": 1856,
+            "first": 1,
+            "last": 1856,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.89
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.44
+          }
+        }
+      },
+      "vizia": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.39,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 140,
+          "departed": 164,
+          "absent_ms": 183.37,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.41,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.83,
+          "restored": 1748,
+          "same_jobs": true,
+          "restore_ms": 248.11,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 164.68,
+          "live_grids": 180,
+          "unseen_in_grids": 1168,
+          "repeated_in_grids": 1237,
+          "history": {
+            "rows": 1895,
+            "pages": 158,
+            "expected": 1892,
+            "first": 1,
+            "last": 1892,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.84
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.45
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.35,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 112,
+          "departed": 160,
+          "absent_ms": 183.78,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.6,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.72,
+          "restored": 1744,
+          "same_jobs": true,
+          "restore_ms": 197.38,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 159.1,
+          "live_grids": 172,
+          "unseen_in_grids": 1137,
+          "repeated_in_grids": 1145,
+          "history": {
+            "rows": 1879,
+            "pages": 157,
+            "expected": 1876,
+            "first": 1,
+            "last": 1876,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.45
+          }
+        }
+      },
+      "rune": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 8.73,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 84,
+          "departed": 124,
+          "absent_ms": 188.72,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.82,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.58,
+          "restored": 1708,
+          "same_jobs": true,
+          "restore_ms": 124.53,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 155.45,
+          "live_grids": 113,
+          "unseen_in_grids": 1449,
+          "repeated_in_grids": 837,
+          "history": {
+            "rows": 1819,
+            "pages": 152,
+            "expected": 1816,
+            "first": 1,
+            "last": 1816,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.59
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.2,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 112,
+          "absent_ms": 194.08,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 7.26,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.78,
+          "restored": 1696,
+          "same_jobs": true,
+          "restore_ms": 91.99,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 157.43,
+          "live_grids": 152,
+          "unseen_in_grids": 1124,
+          "repeated_in_grids": 990,
+          "history": {
+            "rows": 1799,
+            "pages": 150,
+            "expected": 1796,
+            "first": 1,
+            "last": 1796,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.56
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.42
+          }
+        }
+      },
+      "electron": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 15.39,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 11.12
+          },
+          "before": 176,
+          "departed": 212,
+          "absent_ms": 193.5,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.53,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 0.78
+          },
+          "snapshot_ms": 0.7,
+          "restored": 1796,
+          "same_jobs": true,
+          "restore_ms": 403.86,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 187.04,
+          "live_grids": 191,
+          "unseen_in_grids": 1144,
+          "repeated_in_grids": 1252,
+          "history": {
+            "rows": 1983,
+            "pages": 166,
+            "expected": 1980,
+            "first": 1,
+            "last": 1980,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.89
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.44
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 63.75,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 0.68
+          },
+          "before": 172,
+          "departed": 232,
+          "absent_ms": 189.62,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.51,
+            "tracked": 6,
+            "forced": 0,
+            "cleanup_ms": 0.76
+          },
+          "snapshot_ms": 0.75,
+          "restored": 1816,
+          "same_jobs": true,
+          "restore_ms": 459.19,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 172.29,
+          "live_grids": 129,
+          "unseen_in_grids": 1473,
+          "repeated_in_grids": 841,
+          "history": {
+            "rows": 2011,
+            "pages": 168,
+            "expected": 2008,
+            "first": 1,
+            "last": 2008,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.51
+          }
+        }
+      },
+      "qt": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 96,
+          "departed": 132,
+          "absent_ms": 188.1,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.8,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 98.54,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 150.85,
+          "live_grids": 156,
+          "unseen_in_grids": 1140,
+          "repeated_in_grids": 1012,
+          "history": {
+            "rows": 1819,
+            "pages": 152,
+            "expected": 1816,
+            "first": 1,
+            "last": 1816,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.32
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.24,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 88,
+          "departed": 112,
+          "absent_ms": 198.03,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.35,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.69,
+          "restored": 1696,
+          "same_jobs": true,
+          "restore_ms": 108.08,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 150.62,
+          "live_grids": 147,
+          "unseen_in_grids": 1182,
+          "repeated_in_grids": 983,
+          "history": {
+            "rows": 1799,
+            "pages": 150,
+            "expected": 1796,
+            "first": 1,
+            "last": 1796,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.61
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.31
+          }
+        }
+      },
+      "gtk": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 31.56,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 180,
+          "departed": 216,
+          "absent_ms": 193.63,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.4,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.71,
+          "restored": 1800,
+          "same_jobs": true,
+          "restore_ms": 285.38,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 183.35,
+          "live_grids": 192,
+          "unseen_in_grids": 1194,
+          "repeated_in_grids": 1323,
+          "history": {
+            "rows": 1963,
+            "pages": 164,
+            "expected": 1960,
+            "first": 1,
+            "last": 1960,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.73
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.38
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 31.42,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "before": 148,
+          "departed": 196,
+          "absent_ms": 193.16,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 31.42,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.91,
+          "restored": 1780,
+          "same_jobs": true,
+          "restore_ms": 270.25,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 200.9,
+          "live_grids": 185,
+          "unseen_in_grids": 1126,
+          "repeated_in_grids": 1198,
+          "history": {
+            "rows": 1939,
+            "pages": 162,
+            "expected": 1936,
+            "first": 1,
+            "last": 1936,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.5
+          }
+        }
+      },
+      "swing": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 63.55,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 136,
+          "departed": 188,
+          "absent_ms": 188.19,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.93,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.7,
+          "restored": 1772,
+          "same_jobs": true,
+          "restore_ms": 290.97,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 152.47,
+          "live_grids": 169,
+          "unseen_in_grids": 1321,
+          "repeated_in_grids": 1250,
+          "history": {
+            "rows": 1923,
+            "pages": 161,
+            "expected": 1920,
+            "first": 1,
+            "last": 1920,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.37
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.22,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 140,
+          "departed": 160,
+          "absent_ms": 184.92,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 63.47,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.67,
+          "restored": 1744,
+          "same_jobs": true,
+          "restore_ms": 266.18,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 150.53,
+          "live_grids": 167,
+          "unseen_in_grids": 1240,
+          "repeated_in_grids": 1183,
+          "history": {
+            "rows": 1887,
+            "pages": 158,
+            "expected": 1884,
+            "first": 1,
+            "last": 1884,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.61
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          }
+        }
+      },
+      "imgui": {
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 7.21,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 108,
+          "departed": 132,
+          "absent_ms": 198.69,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.85,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.73,
+          "restored": 1716,
+          "same_jobs": true,
+          "restore_ms": 126.99,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 170.69,
+          "live_grids": 133,
+          "unseen_in_grids": 1297,
+          "repeated_in_grids": 902,
+          "history": {
+            "rows": 1835,
+            "pages": 153,
+            "expected": 1832,
+            "first": 1,
+            "last": 1832,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.92
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.3
+          }
+        },
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 100,
+          "departed": 140,
+          "absent_ms": 188.06,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.32,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 1.62,
+          "restored": 1724,
+          "same_jobs": true,
+          "restore_ms": 108.6,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 165.48,
+          "live_grids": 159,
+          "unseen_in_grids": 1189,
+          "repeated_in_grids": 1092,
+          "history": {
+            "rows": 1835,
+            "pages": 153,
+            "expected": 1832,
+            "first": 1,
+            "last": 1832,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.41
+          }
+        }
+      },
+      "tk": {
+        "park": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": 0,
+            "exit_ms": 15.31,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 116,
+          "departed": 156,
+          "absent_ms": 198.16,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.33,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.02
+          },
+          "snapshot_ms": 0.98,
+          "restored": 1740,
+          "same_jobs": true,
+          "restore_ms": 206.64,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 150.75,
+          "live_grids": 131,
+          "unseen_in_grids": 1275,
+          "repeated_in_grids": 813,
+          "history": {
+            "rows": 1875,
+            "pages": 157,
+            "expected": 1872,
+            "first": 1,
+            "last": 1872,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.38
+          }
+        },
+        "loss": {
+          "phase": "complete",
+          "owner_fds": [
+            7,
+            7
+          ],
+          "original": {
+            "rc": -9,
+            "exit_ms": 3.21,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "before": 104,
+          "departed": 128,
+          "absent_ms": 192.93,
+          "absent_rows": 1584,
+          "replacement": {
+            "rc": 0,
+            "exit_ms": 15.3,
+            "tracked": 0,
+            "forced": 0,
+            "cleanup_ms": 0.01
+          },
+          "snapshot_ms": 0.65,
+          "restored": 1712,
+          "same_jobs": true,
+          "restore_ms": 197.04,
+          "cursor_filled": [
+            true,
+            true
+          ],
+          "replay": true,
+          "edit_ms": 149.89,
+          "live_grids": 160,
+          "unseen_in_grids": 1094,
+          "repeated_in_grids": 1004,
+          "history": {
+            "rows": 1839,
+            "pages": 154,
+            "expected": 1836,
+            "first": 1,
+            "last": 1836,
+            "gaps": 0,
+            "duplicates": 0,
+            "exact": true,
+            "contiguous": true
+          },
+          "single_commit": true,
+          "owner": {
+            "rc": -9,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 10.78
+          },
+          "stale_after_owner": true,
+          "jobs_gone": true,
+          "reset": true,
+          "fresh": {
+            "rc": 0,
+            "reader_stopped": true,
+            "tracked": 4,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          }
+        }
+      }
+    },
+    "default": {
+      "rows": 9972,
+      "pages": 831,
+      "expected": 14000,
+      "first": 4030,
+      "last": 14000,
+      "gaps": 4029,
+      "duplicates": 0,
+      "exact": false,
+      "contiguous": true
+    },
+    "expanded": {
+      "rows": 14002,
+      "pages": 1167,
+      "expected": 14000,
+      "first": 1,
+      "last": 14000,
+      "gaps": 0,
+      "duplicates": 0,
+      "exact": true,
+      "contiguous": true
+    }
+  },
+  "pilots": {
+    "gpu": {
+      "tk": {
+        "park": [
+          "initial launch",
+          "unexpected desktop exit"
+        ],
+        "loss": [
+          "initial launch",
+          "unexpected desktop exit"
+        ]
+      },
+      "imgui": {
+        "loss": [
+          "replacement",
+          "terminal pixels"
+        ],
+        "park": [
+          "replacement",
+          "terminal pixels"
+        ]
+      },
+      "swing": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "gtk": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "qt": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "electron": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "rune": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "vizia": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "floem": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "freya": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "dioxus": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "gpui": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "slint": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "iced": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "egui": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      }
+    },
+    "xvfb": {
+      "egui": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "iced": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "slint": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "gpui": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "dioxus": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "freya": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "floem": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "vizia": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "rune": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "electron": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "qt": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "gtk": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "swing": {
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "imgui": {
+        "loss": [
+          "history replay",
+          "live window differs from indexed replay"
+        ],
+        "park": [
+          "history replay",
+          "live window differs from indexed replay"
+        ]
+      },
+      "tk": {
+        "park": [
+          "initial launch",
+          "unexpected desktop exit"
+        ],
+        "loss": [
+          "initial launch",
+          "unexpected desktop exit"
+        ]
+      }
+    }
+  },
+  "pressure": {
+    "drained": {
+      "grids": 782,
+      "pipe_bytes": 65536,
+      "samples": [
+        [
+          125.68,
+          8192
+        ],
+        [
+          225.79,
+          8192
+        ],
+        [
+          325.89,
+          8192
+        ],
+        [
+          426.0,
+          8192
+        ]
+      ],
+      "finished_ms": 77.96,
+      "written": 8192
+    },
+    "paused": {
+      "grids": 738,
+      "pipe_bytes": 65536,
+      "samples": [
+        [
+          130.7,
+          474
+        ],
+        [
+          230.8,
+          474
+        ],
+        [
+          330.9,
+          474
+        ],
+        [
+          431.01,
+          474
+        ]
+      ],
+      "finished_ms": 479.39,
+      "written": 8192
+    }
+  },
+  "diagnostics": [
+    {
+      "mode": "gpu",
+      "runs": {
+        "imgui": {
+          "park": {
+            "phase": "complete",
+            "owner_fds": [
+              7,
+              7
+            ],
+            "original": {
+              "rc": 0,
+              "exit_ms": 15.32,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.02
+            },
+            "before": 92,
+            "departed": 132,
+            "absent_ms": 182.93,
+            "absent_rows": 1584,
+            "replacement": {
+              "rc": 0,
+              "exit_ms": 15.3,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.01
+            },
+            "snapshot_ms": 0.61,
+            "restored": 1716,
+            "same_jobs": true,
+            "restore_ms": 171.0,
+            "cursor_filled": [
+              true,
+              true
+            ],
+            "replay": true,
+            "edit_ms": 153.06,
+            "live_grids": 159,
+            "unseen_in_grids": 1179,
+            "repeated_in_grids": 1067,
+            "history": {
+              "rows": 1847,
+              "pages": 154,
+              "expected": 1844,
+              "first": 1,
+              "last": 1844,
+              "gaps": 0,
+              "duplicates": 0,
+              "exact": true,
+              "contiguous": true
+            },
+            "single_commit": true,
+            "owner": {
+              "rc": 0,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 0.36
+            }
+          },
+          "loss": {
+            "phase": "complete",
+            "owner_fds": [
+              7,
+              7
+            ],
+            "original": {
+              "rc": -9,
+              "exit_ms": 7.27,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.01
+            },
+            "before": 92,
+            "departed": 124,
+            "absent_ms": 192.5,
+            "absent_rows": 1584,
+            "replacement": {
+              "rc": 0,
+              "exit_ms": 15.36,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.01
+            },
+            "snapshot_ms": 0.72,
+            "restored": 1708,
+            "same_jobs": true,
+            "restore_ms": 155.58,
+            "cursor_filled": [
+              true,
+              true
+            ],
+            "replay": true,
+            "edit_ms": 151.99,
+            "live_grids": 160,
+            "unseen_in_grids": 1161,
+            "repeated_in_grids": 1069,
+            "history": {
+              "rows": 1843,
+              "pages": 154,
+              "expected": 1840,
+              "first": 1,
+              "last": 1840,
+              "gaps": 0,
+              "duplicates": 0,
+              "exact": true,
+              "contiguous": true
+            },
+            "single_commit": true,
+            "owner": {
+              "rc": -9,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 10.78
+            },
+            "stale_after_owner": true,
+            "jobs_gone": true,
+            "reset": true,
+            "fresh": {
+              "rc": 0,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 0.52
+            }
+          }
+        },
+        "rune": {
+          "loss": {
+            "phase": "complete",
+            "owner_fds": [
+              7,
+              7
+            ],
+            "original": {
+              "rc": -9,
+              "exit_ms": 15.41,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.02
+            },
+            "before": 160,
+            "departed": 188,
+            "absent_ms": 189.72,
+            "absent_rows": 1584,
+            "replacement": {
+              "rc": 0,
+              "exit_ms": 15.91,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.02
+            },
+            "snapshot_ms": 0.71,
+            "restored": 1772,
+            "same_jobs": true,
+            "restore_ms": 136.22,
+            "cursor_filled": [
+              true,
+              true
+            ],
+            "replay": true,
+            "edit_ms": 158.88,
+            "live_grids": 105,
+            "unseen_in_grids": 1473,
+            "repeated_in_grids": 675,
+            "history": {
+              "rows": 1903,
+              "pages": 159,
+              "expected": 1900,
+              "first": 1,
+              "last": 1900,
+              "gaps": 0,
+              "duplicates": 0,
+              "exact": true,
+              "contiguous": true
+            },
+            "single_commit": true,
+            "owner": {
+              "rc": -9,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 10.69
+            },
+            "stale_after_owner": true,
+            "jobs_gone": true,
+            "reset": true,
+            "fresh": {
+              "rc": 0,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 0.52
+            }
+          },
+          "park": {
+            "phase": "complete",
+            "owner_fds": [
+              7,
+              7
+            ],
+            "original": {
+              "rc": 0,
+              "exit_ms": 15.44,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.02
+            },
+            "before": 88,
+            "departed": 136,
+            "absent_ms": 190.24,
+            "absent_rows": 1584,
+            "replacement": {
+              "rc": 0,
+              "exit_ms": 7.22,
+              "tracked": 0,
+              "forced": 0,
+              "cleanup_ms": 0.01
+            },
+            "snapshot_ms": 0.62,
+            "restored": 1720,
+            "same_jobs": true,
+            "restore_ms": 142.51,
+            "cursor_filled": [
+              true,
+              true
+            ],
+            "replay": true,
+            "edit_ms": 156.88,
+            "live_grids": 157,
+            "unseen_in_grids": 1174,
+            "repeated_in_grids": 1030,
+            "history": {
+              "rows": 1847,
+              "pages": 154,
+              "expected": 1844,
+              "first": 1,
+              "last": 1844,
+              "gaps": 0,
+              "duplicates": 0,
+              "exact": true,
+              "contiguous": true
+            },
+            "single_commit": true,
+            "owner": {
+              "rc": 0,
+              "reader_stopped": true,
+              "tracked": 4,
+              "forced": 0,
+              "cleanup_ms": 0.41
+            }
+          }
+        }
+      },
+      "rounding": 1,
+      "default": {
+        "rows": 9972,
+        "pages": 831,
+        "expected": 14000,
+        "first": 4030,
+        "last": 14000,
+        "gaps": 4029,
+        "duplicates": 0,
+        "exact": false,
+        "contiguous": true
+      },
+      "expanded": {
+        "rows": 14002,
+        "pages": 1167,
+        "expected": 14000,
+        "first": 1,
+        "last": 14000,
+        "gaps": 0,
+        "duplicates": 0,
+        "exact": true,
+        "contiguous": true
+      }
+    }
+  ]
+}

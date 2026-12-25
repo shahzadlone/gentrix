@@ -593,6 +593,32 @@ python3 -B "$b/checkpoint/collect.py" "$r" "$WIDE_SAMPLES" "$r/checkpoint" "$r/v
 
 `WIDE_SAMPLES` is the independent wide presenter's `samples.jsonl`. The collector freezes the last common epoch. Supply multiple disjoint variant directories before `--optimized`, and all guard directories in attempt order after `--guards` when split. Archive `focus/results.json` under `scheduling/` and the collected JSON/WebPs under the other four corresponding study folders in a disposable checkout. Never publish temporary homes, speech logs, browser profiles or raw compositor traces. Inspect the report's per-study methods and export the embedded JSON for the recorded measurements.
 
+## Workspace handoffs
+
+[Compare all 15](desktop-proof.html#compare) · [Replay delayed input](desktop-proof.html#handoff) · [Frozen clients](desktop-proof.html#cover) · [Interrupted transactions](desktop-proof.html#journal) · [Diagnostic renderer](desktop-proof.html#atlas)
+
+The unit is a journey, not a launch. A correct logical result can coexist with a blank pane; an identical image can hide the wrong keyboard target. Keep the visible pixels, delivery, authority, receipt and next action separate. These are engineering probes on Linux, not product promises.
+
+| Question | Observation | What still needs proving |
+| --- | --- | --- |
+| Can we switch safely? | Across 30 checked journeys, routing to the current pane misplaced 30 keys and accepted 60 across an expired writer. Pane ID alone stopped only the first 30. A generation check refused all 90; resolving before a planned switch saved all 90. The broker imposed the ordering. | Combine revocation, IME, slow acknowledgments and client death. Keep uncertain edits with the author. |
+| Is a cover enough? | In 90 pause/resume trials, only explicitly moving keyboard focus to the cover prevented the test key reaching the stopped client after resume. | Native focus, accessibility and capture behavior on every target OS. Two crop samples cannot exclude intermediate flashes. |
+| Did the draft save? | SQLite and DefraDB.rs each passed both crash boundaries on 30 checked pairs. A source image could still be blank. The checked run withheld 20 naturally flat images and replaced 30 deliberately lost images without entering the letter twice. | Multi-writer arbitration, receipt retention, correlated failure and encryption. The controller and original request survived. |
+| [Can I edit with assistive technology?](desktop-proof.html#editor) | Six exposed the label initially, none an AT-SPI writer. A shared GTK 3 entry passed 14 editing states and both pointer targets on each client. The masked length was visible. | Native IME, candidate placement and transcript navigation, not only an overlay. |
+| [Can I trust an agent handoff?](desktop-proof.html#review) | 60 correct local deliveries and 90 refusals across 30 journeys. Late pages, stale hunks, altered text and the wrong target were tested separately. Only 29 journeys passed every visual check. | A permissioned remote transport and interrupted receipt delivery. No real agent service was contacted. |
+| [Do partial images reach the GPU?](desktop-proof.html#damage) | 84.3% fewer final stream bytes on matched traces. The parser still read two full images. A separate Dear ImGui texture test reduced submitted bytes with more calls. | Retain damage across skipped frames, changing scale and more than one outstanding update. |
+| [Does my terminal survive the viewer?](desktop-proof.html#sessions) | 58/60 replacements edited and submitted exactly once; 57/60 passed the whole journey. Two Dear ImGui pixel checks and a Rune owner-reset check timed out. Separate controls passed. | Broker death and machine loss are different failures. Keep draining the PTY even when no window is attached; disclose expired history. |
+
+**Inspect the failures.** The packaged Floem GL client failed repeatedly after its initial pair. Rebuilding the same diagnostic source with two bounded streaming slots instead of accumulating image identities passed seven handoff frames, fourteen review frames and all three damage traces including the resize and repair sequence. This is a narrow, fixed-capacity intervention, not a released toolkit fix. No failed release cell was replaced by a diagnostic rerun.
+
+**Reproduce.** Start with the [workspace matrix](#native-workspace-matrix) release tree, Electron runtime, offline Cargo dependencies and the [live composition](#live-composition) environment. Use a short executable scratch path and independent displays. The [handoff runner](../lab/desktop/proof/replay.sh) takes the staged matrix, a **new** private directory and the existing resident monitor JSONL. It fetches the pinned storage kit, runs both reference policies, compares covers and rebuilds the Floem controls in scratch. The historical unchecked batch and its screenshot are observations, not a promise that a blank image recurs.
+
+```sh
+bash lab/desktop/proof/replay.sh "$M" "$R" "$MONITOR"
+```
+
+The [editor](desktop-proof.html#editor), [review](desktop-proof.html#review), [damage](desktop-proof.html#damage) and [terminal](desktop-proof.html#sessions) chapters contain their own commands, dependencies and evidence boundaries. These tracks can overlap; the clients within each display run sequentially. Keep private captures and logs local. Publish only reviewed fixtures and measurements. The [endurance panel](desktop-proof.html#resident) extends the earlier presenter run through the last complete shared sample at collection. Do not add these overlapping observations to prior checkpoints.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all fourteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all fifteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

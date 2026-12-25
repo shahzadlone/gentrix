@@ -562,6 +562,7 @@ if __name__ == "__main__":
     from next.panes import selections
     from next.report import experiments
     from next.workflows import workflows
+    from proof.report import proof
     from qualification.report import qualification
     from wide.report import wide
 
@@ -599,6 +600,7 @@ if __name__ == "__main__":
         ("desktop-effects", effects(document, table, figure, bullets, caution)),
         ("desktop-composition", composition(document, table, figure, bullets, caution)),
         ("desktop-continuity", continuity(document, table, figure, bullets, caution)),
+        ("desktop-proof", proof(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

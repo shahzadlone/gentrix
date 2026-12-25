@@ -1,0 +1,4965 @@
+{
+  "egui": {
+    "client": "egui",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      1
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "egui",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "egui",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "iced": {
+    "client": "iced",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "iced",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "iced",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "slint": {
+    "client": "slint",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 57,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "slint",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "slint",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "gpui": {
+    "client": "gpui",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 57,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 62,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 57,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 57,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "gpui",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "gpui",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "dioxus": {
+    "client": "dioxus",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 7,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 12,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 7,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 7,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "dioxus",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "dioxus",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "freya": {
+    "client": "freya",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 57,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 52,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "freya",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "freya",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "floem": {
+    "client": "floem",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "floem",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "floem",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "vizia": {
+    "client": "vizia",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 63,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "vizia",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "vizia",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "rune": {
+    "client": "rune",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "rune",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "rune",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "electron": {
+    "client": "electron",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 80,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "paragraph",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        },
+        {
+          "role": "static",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 83,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 55,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 80,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "paragraph",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        },
+        {
+          "role": "static",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "electron",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "electron",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "qt": {
+    "client": "qt",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 63,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 58,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "qt",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "qt",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "gtk": {
+    "client": "gtk",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 70,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 75,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 70,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 70,
+      "missing": 0,
+      "matches": [
+        {
+          "role": "label",
+          "focused": false,
+          "editable": false,
+          "writer": false
+        }
+      ],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "gtk",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "gtk",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "swing": {
+    "client": "swing",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "swing",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "swing",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "imgui": {
+    "client": "imgui",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      0
+    ],
+    "pty_writes": 0,
+    "hit_failed": {
+      "client": "imgui",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "imgui",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  },
+  "tk": {
+    "client": "tk",
+    "stage": "complete",
+    "states": {
+      "open": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "select": {
+        "matches": true,
+        "count": 5,
+        "caret": 4,
+        "range": [
+          4,
+          5
+        ],
+        "field": true,
+        "ok": true
+      },
+      "replace": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "caret": {
+        "matches": true,
+        "count": 9,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "assist": {
+        "matches": true,
+        "count": 9,
+        "caret": 9,
+        "range": [
+          5,
+          9
+        ],
+        "field": true,
+        "ok": true
+      },
+      "assisted_edit": {
+        "matches": true,
+        "count": 6,
+        "caret": 6,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "paste": {
+        "matches": true,
+        "count": 21,
+        "caret": 21,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "route": {
+        "matches": true,
+        "count": 23,
+        "caret": 23,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "backward": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "resize": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restore": {
+        "matches": true,
+        "count": 23,
+        "caret": 16,
+        "range": [
+          16,
+          23
+        ],
+        "field": true,
+        "ok": true
+      },
+      "restored_replace": {
+        "matches": true,
+        "count": 18,
+        "caret": 18,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "sibling": {
+        "matches": true,
+        "count": 3,
+        "caret": 3,
+        "range": [],
+        "field": true,
+        "ok": true
+      },
+      "right_edit": {
+        "matches": true,
+        "count": 5,
+        "caret": 5,
+        "range": [],
+        "field": true,
+        "ok": true
+      }
+    },
+    "guards": {
+      "blur": "focus",
+      "unchanged": true,
+      "parked": "closed",
+      "dead_at": "ServiceUnknown",
+      "park_focus": true,
+      "reopen": "stale",
+      "preserved": true,
+      "dismissed": true,
+      "wrong_pane": "recipient",
+      "old_pane": "stale",
+      "wire": "wire",
+      "separate": true,
+      "password": "closed",
+      "targets": true,
+      "quiet": true,
+      "intentional": true
+    },
+    "painted": true,
+    "label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "entry": {
+      "role": "text",
+      "focused": true,
+      "editable": true,
+      "writer": true
+    },
+    "initial_rect": [
+      224,
+      440,
+      560,
+      68
+    ],
+    "covered": {
+      "nodes": 5,
+      "missing": 0,
+      "matches": [],
+      "writers": 1
+    },
+    "assist": {
+      "write": true,
+      "caret": true,
+      "select": true
+    },
+    "resized_rect": [
+      224,
+      440,
+      688,
+      68
+    ],
+    "park": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_label": {
+      "nodes": 0,
+      "missing": 0,
+      "matches": [],
+      "writers": 0
+    },
+    "return_painted": true,
+    "right_rect": [
+      912,
+      440,
+      432,
+      68
+    ],
+    "password": {
+      "role": "password-text",
+      "focused": true,
+      "editable": true,
+      "writer": true,
+      "plaintext": false,
+      "missing": 0,
+      "text_length": 6,
+      "mask_only": true,
+      "offsets": "masked",
+      "entered": true,
+      "copy_blocked": true
+    },
+    "changed_grids": [
+      0,
+      1
+    ],
+    "pty_writes": 0,
+    "prelaunch": {
+      "client": "tk",
+      "stage": "launch",
+      "states": {},
+      "guards": {},
+      "failure": "RuntimeError"
+    },
+    "hit_failed": {
+      "client": "tk",
+      "stage": "left",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ]
+      },
+      "failure": "DBusException"
+    },
+    "hit": {
+      "client": "tk",
+      "stage": "complete",
+      "baseline": [
+        0,
+        0
+      ],
+      "left": {
+        "selected": [
+          2332,
+          805
+        ],
+        "character": [
+          379,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 5,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 6,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          2332,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "selected": [
+          1368,
+          448
+        ],
+        "character": [
+          1047,
+          462,
+          9,
+          23
+        ],
+        "inside": true,
+        "caret": {
+          "matches": true,
+          "count": 3,
+          "caret": 1,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "typed": {
+          "matches": true,
+          "count": 4,
+          "caret": 2,
+          "range": [],
+          "field": true,
+          "ok": true
+        },
+        "after_click": [
+          1368,
+          0
+        ],
+        "accepted": "accepted",
+        "withdrawn": [
+          0,
+          0
+        ]
+      },
+      "projection": true
+    }
+  }
+}
