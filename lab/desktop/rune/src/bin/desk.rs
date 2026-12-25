@@ -129,7 +129,14 @@ fn view(desk: &Desk) -> El {
         .h_full()
         .fill(Color::srgb(RAIL))
         .key("desk")
-        .focusable(true);
+        .focusable(true)
+        .hit()
+        .on_drag(|_: &mut Desk, drag: &mut rune::Drag, tx| {
+            if drag.phase == rune::Phase::Down && tx.button() == rune::PointerButton::Primary {
+                frame::send(&format!("click {} {}", drag.x as i32, drag.y as i32));
+            }
+            tx.live_only();
+        });
     let Some(frame) = &desk.frame else {
         return root;
     };

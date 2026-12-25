@@ -5,7 +5,7 @@ use frame::{Frame, Pane};
 use iced::futures::{SinkExt, channel::mpsc, executor::block_on};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Column, Space, container, image, row, text};
-use iced::{Color, Element, Fill, Font, Point, Task, color, font, window};
+use iced::{Color, Element, Fill, Font, Point, Task, color, font, mouse, window};
 
 const RAIL: Color = color!(0x0c1512);
 const PANEL: Color = color!(0x101916);
@@ -25,12 +25,15 @@ struct Workspace {
     data: Frame,
     left: Option<image::Handle>,
     right: Option<image::Handle>,
+    cursor: Option<Point>,
 }
 
 #[derive(Debug)]
 enum Message {
     Draw(Box<Frame>),
     Key(Key),
+    Cursor(Option<Point>),
+    Press,
 }
 
 fn boot() -> (Option<Workspace>, Task<Message>) {
@@ -76,10 +79,21 @@ fn update(state: &mut Option<Workspace>, message: Message) {
             *state = Some(Workspace {
                 left: texture(&mut data.left, data.split),
                 right: texture(&mut data.right, 1120 - data.split),
+                cursor: state.as_ref().and_then(|s| s.cursor),
                 data,
             });
         }
         Message::Key(key) => send(key),
+        Message::Cursor(position) => {
+            if let Some(desk) = state {
+                desk.cursor = position;
+            }
+        }
+        Message::Press => {
+            if let Some(point) = state.as_ref().and_then(|s| s.cursor) {
+                frame::send(&format!("click {} {}", point.x as i32, point.y as i32));
+            }
+        }
     }
 }
 
@@ -232,8 +246,17 @@ fn main() -> iced::Result {
         .resizable(false)
         .default_font(SANS)
         .subscription(|_| {
-            keyboard::listen().filter_map(|event| match event {
-                keyboard::Event::KeyPressed { key, .. } => Some(Message::Key(key)),
+            iced::event::listen().filter_map(|event| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+                    Some(Message::Key(key))
+                }
+                iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    Some(Message::Cursor(Some(position)))
+                }
+                iced::Event::Mouse(mouse::Event::CursorLeft) => Some(Message::Cursor(None)),
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    Some(Message::Press)
+                }
                 _ => None,
             })
         })

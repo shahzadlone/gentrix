@@ -8,6 +8,14 @@ release=$(realpath "${1:?extracted release}")
 mkdir "${2:?new private output}"
 out=$(realpath "$2")
 shift 2
+driver=(python3 "$src/probe.py")
+if [[ ${1:-} == --peer ]]; then
+    # Bring up only the new namespace's loopback; drop setup privileges
+    # before starting any study process or release client.
+    driver=(--keep-caps sh -ec 'ip link set lo up; exec setpriv --inh-caps=-all --ambient-caps=-all "$@"' peer
+        python3 "$src/../../resilience/peer/probe.py")
+    shift
+fi
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \
     QT_AUTO_SCREEN_SCALE_FACTOR VK_DRIVER_FILES TRIAL_TEXTURE CODEX_HOME GENTRIX_WESTON_SOCKET WAYLAND_DEBUG \
@@ -53,4 +61,4 @@ fi
 timeout 8 sh -c 'until xdpyinfo >/dev/null 2>&1; do sleep .04; done'
 glxinfo -B >"$out/gl.txt"
 if [[ $GENTRIX_BACKEND == gpu ]]; then grep 'Accelerated: yes' "$out/gl.txt"; else grep llvmpipe "$out/gl.txt"; fi
-dbus-run-session --config-file="$src/../../session.conf" -- unshare -Ucn python3 "$src/probe.py" "$out" "$release" "$@"
+dbus-run-session --config-file="$src/../../session.conf" -- unshare -Ucn "${driver[@]}" "$out" "$release" "$@"

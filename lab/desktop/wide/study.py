@@ -279,9 +279,16 @@ def main():
     p.add_argument("--interval", type=int, default=120)
     p.add_argument("--rates", type=int, choices=range(1, 11))
     p.add_argument("--inside", action="store_true")
+    p.add_argument("--remap", choices=("direct", "marker"))
     args = p.parse_args()
     screen = Surface()
     try:
+        if args.remap:
+            sys.path.insert(0, str(HERE.parent))
+            from resilience.remap import compare
+
+            compare(screen, args.output, CLIENTS, args.remap)
+            return
         if args.inside:
             from inside import inside
 

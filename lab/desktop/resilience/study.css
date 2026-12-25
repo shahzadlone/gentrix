@@ -1,0 +1,214 @@
+#compare .toggle,
+.choice {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  border: 1px solid var(--rule);
+  padding: 4px;
+  background: #090d0b;
+  border-radius: 12px;
+  margin: 0 0 8px;
+}
+.choice.seat {
+  grid-template-columns: 1fr 1fr;
+}
+#compare .toggle button,
+.choice button {
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.25;
+  min-height: 36px;
+  padding: 6px 3px;
+}
+.choice button[aria-pressed="true"] {
+  background: #184330;
+  color: #92f7c7;
+  box-shadow: inset 0 0 0 1px #367952;
+}
+.profile {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 15px 0;
+}
+.profile a,
+#split-lab {
+  background: linear-gradient(140deg, #14221c, #0e1411);
+  border: 1px solid var(--rule);
+  border-radius: 15px;
+  padding: 16px;
+  text-decoration: none;
+  min-width: 0;
+}
+.profile a:hover {
+  border-color: var(--mint);
+}
+.profile a b {
+  display: block;
+  font: 450 27px/1.26 var(--display);
+  color: var(--mint);
+  margin: 9px 0;
+}
+.profile a.warn b,
+#split-lab.risk h3 {
+  color: var(--gold);
+}
+.profile a small,
+.keyline {
+  color: var(--soft);
+  line-height: 1.5;
+  font-size: 12px;
+  display: block;
+}
+.profile a span,
+.stamp {
+  font: 500 12px/1.4 var(--mono);
+  color: var(--soft);
+}
+.profile a span:after {
+  content: " ↗";
+  color: var(--mint);
+}
+#split-lab {
+  padding: clamp(10px, 2.4vw, 24px);
+}
+#split-lab + p {
+  margin-top: 16px;
+}
+#split-lab .line {
+  margin: 15px 0 10px;
+  justify-content: space-between;
+}
+#split-lab .line button {
+  border: 1px solid #35473e;
+  min-width: 43px;
+  font-size: 17px;
+  margin-left: 4px;
+}
+.plane {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  justify-content: space-between;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 25px, #a7ccbd0b 25px 26px),
+    #0b100e;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  overflow: hidden;
+  height: clamp(134px, 17vw, 195px);
+  padding: 20px;
+  color: #ccd8d2;
+  font: 500 17px/1.2 var(--display);
+}
+.plane .seen,
+.plane .wanted {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+}
+.plane .seen {
+  width: var(--current);
+  background: linear-gradient(115deg, #17422d99, #1a583e44);
+  border-right: 2px solid var(--mint);
+}
+.plane.unknown .seen {
+  visibility: hidden;
+}
+.plane .wanted {
+  width: var(--issued);
+  border-right: 2px dashed #b9c7fa;
+}
+.plane .touch {
+  position: absolute;
+  top: var(--height);
+  left: var(--tap);
+  transform: translate(-50%, -50%);
+  width: 13px;
+  height: 13px;
+  border: 2px solid #10130f;
+  background: var(--gold);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 6px #ffca8033,
+    0 0 34px #ffca8066;
+}
+.keyline {
+  display: flex;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.keyline span:before {
+  content: "";
+  display: inline-block;
+  margin-right: 7px;
+  vertical-align: middle;
+  width: 18px;
+  border-top: 2px solid var(--mint);
+}
+.keyline span:nth-child(2):before {
+  border-top: 2px dashed #b9c7fa;
+}
+.keyline span:last-child:before {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 100%;
+  background: var(--gold);
+}
+#split-lab h3 {
+  margin: 16px 0 5px;
+  color: var(--mint);
+}
+#split-lab p {
+  margin: 0;
+  min-height: 3.2em;
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plane .seen,
+  .plane .wanted {
+    transition: width 0.16s ease-out;
+  }
+}
+@media (max-width: 690px) {
+  .profile {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .profile a {
+    padding: 10px;
+  }
+  .profile a b {
+    font-size: 22px;
+  }
+  .profile a span {
+    font-size: 11px;
+  }
+  #compare .toggle,
+  .choice.desk {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #compare .toggle button,
+  .choice button {
+    font-size: 11px;
+  }
+  .choice.arm {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .arm button {
+    grid-column: span 2;
+  }
+  .arm button:nth-last-child(-n + 2) {
+    grid-column: span 3;
+  }
+  .plane {
+    padding: 12px;
+  }
+  .keyline {
+    font-size: 11px;
+    gap: 8px;
+  }
+}

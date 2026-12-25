@@ -3,6 +3,8 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
@@ -85,6 +87,13 @@ public final class Desk extends JComponent {
             }
         });
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(Desk::key);
+        addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    System.out.println("click " + event.getX() + " " + event.getY());
+                }
+            }
+        });
     }
 
     private static boolean key(KeyEvent event) {

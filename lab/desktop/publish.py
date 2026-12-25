@@ -564,6 +564,7 @@ if __name__ == "__main__":
     from next.workflows import workflows
     from proof.report import proof
     from qualification.report import qualification
+    from resilience.report import resilience
     from wide.report import wide
 
     validate()
@@ -601,6 +602,7 @@ if __name__ == "__main__":
         ("desktop-composition", composition(document, table, figure, bullets, caution)),
         ("desktop-continuity", continuity(document, table, figure, bullets, caution)),
         ("desktop-proof", proof(document, table, figure, bullets, caution)),
+        ("desktop-resilience", resilience(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:
