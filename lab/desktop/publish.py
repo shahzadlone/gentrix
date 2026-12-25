@@ -552,6 +552,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
+    from composition.report import composition
     from effects.report import effects
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
@@ -595,6 +596,7 @@ if __name__ == "__main__":
         ("desktop-wide", wide(document, table, figure, bullets, caution)),
         ("desktop-matrix", matrix(document, table, figure, bullets, caution)),
         ("desktop-effects", effects(document, table, figure, bullets, caution)),
+        ("desktop-composition", composition(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

@@ -470,6 +470,57 @@ bash "$e/sustained/run.sh" "$scratch" "$scratch/stress"
 
 The collector accepts multiple fresh per-client directories and optional `--shared-seat` observations, never choosing the fastest trial. Publish only reviewed results, not temporary homes. The pre-fix Iced capture is a historical comparison. The sustained collector deliberately signals failed primary checks; keep them, then append client names for separately numbered diagnostics (recorded groups: `iced rune qt imgui`, then `swing tk imgui`). The per-study JSON is the source for the report. Use the window and toolkit versions recorded in the matrix and platform studies; a changed package, feature set or renderer is a new experiment.
 
+## Live composition
+
+[Interactive Prism](desktop-composition.html#prism) · [Deadline explorer](desktop-composition.html#explore) · [GPU readbacks](desktop-composition.html#shader) · [Guest recovery](desktop-composition.html#live) · [Display routes](desktop-composition.html#ports) · [Harnesses](../lab/desktop/composition/)
+
+These are separate experiments, not an end-to-end score. The primary tracks ran in parallel on the same Linux workstation with dedicated displays. Hardware contention, sampling and cold starts matter. The fixed-divider control ran later. Do not subtract these latencies from one another.
+
+| Question | Evidence and limits |
+|---|---|
+| Can Gentrix keep a distinctive appearance? | Ten direct programs draw the same 24-strand effect twice using GL, GLES, WGSL, SkSL or WebGL2. Compare X root pixels to Qt, not shader compilation alone. All 15 also display the captures as ordinary pane images on two seats. This is a separate compatibility check. |
+| Can every host use advanced motion? | All 15 supplied a pane to a shared GPU compositor for reversible parking, pointer trail, breakup and immediate reduced-motion endpoints. 4,320 elapsed-time queries exclude acquisition, toolkit paint and presentation. 375 reference comparisons within 615 readbacks check restoration, reversal, thumbnail and clearing. This is not evidence of 15 toolkit-native shader APIs. |
+| Can the user type while a split moves? | Two passes per condition, typed and untyped at 60/120 updates/s, moving and stationary. 240 trials in total. Decode calibrated terminal IDs and actual draft prefixes independently. Treat unseen updates as misses, retain backpressure and sampling gaps, and distinguish “late” from “not observed.” Weston feedback is for a separate surface. XRandR reported 59.984 Hz at both settings. No physical scanout claims. |
+| What happens with two live applications? | Two sandboxed local Electron pages per client, separate clocks, profiles and editable notes. Check the composite after input, eight resizes, a stall, parking, recovery and loss of one renderer. 29/30 release seat runs completed. Paint suppression left both page clocks running; explicit cancellation stopped them. Distrust stale frames and old input leases independently. |
+| What causes a missing image? | [Guard and atlas controls](desktop-composition.html#coverage) separate deliberately malformed alpha, missing output and failed allocation. A transparent pane and a final pixel at alpha 254 must both be rejected, replaced, then followed by a good pair. In [floem-vger 0.3.1](https://docs.rs/crate/floem-vger/0.3.1/source/src/glyphs.rs) inspect `add_region` and `check_usage` against [atlas packing](https://docs.rs/crate/floem-vger/0.3.1/source/src/atlas.rs). The instrumented split missed allocations at 40.97% usage. Clearing on reuse restored the image and passed the separate live case. This expensive debug control is not a shipping repair. |
+| Which display routes work? | 45 primary Linux cells, nine repeated-write checks and 15 additional variant cells. Require protocol commits, expected pixels and clean exit. Retain release and debug results separately. No authorized macOS or Windows desktop was available. [Native runner](../lab/desktop/composition/ports/native.py) requires explicit consent and a disposable local desktop; it has not been validated on those systems. |
+| Can a presenter stay open? | [Resident snapshot](desktop-composition.html#resident) comes from the separate eight-hour request in the wide lab. Report only completed epochs. These presenters are hidden between two-minute probes; this is not continuous live-guest stress. |
+
+### Replay live composition
+
+Use the matrix prerequisites, extracted `"$t/build/packed"` and the same JDK, Electron, lavapipe, ImGui and two Skia archives as for motion. Use Python 3.11+ with Pillow/WebP and python-xlib, Weston with headless GL, kiosk, presentation-shm and screenshooter, Wayland tools, Xwayland glamor, Xvfb, xauth, X utilities, jq, C++20, epoxy, GLFW, GTK 4, Qt 6 OpenGLWidgets, Mesa DRM, XCB Composite and DRI3 development packages. Keep displays :217–218, :751–752, :754–755, :835 and :842 free. For Prism provide a separate private 1344×900 GL Weston socket named `integrated-gl` in `GENTRIX_WESTON_SOCKET`. Do not use an existing user seat. Build where scratch executables can run. Allow Cargo to resolve additional features in the disposable projects.
+
+```bash
+c=lab/desktop/composition
+s=$(mktemp -d)
+mkdir "$s/prism"
+ln -s "$t/build/packed" "$s/release"
+for name in owner chat sdk; do ln -s "$t/build/$name" "$s/$name"; done
+bash "$c/shader/run.sh" "$s" "$s/shader"
+bash "$c/pacing/run.sh" "$s" "$s/moving"
+PACING_FIXED=1 bash "$c/pacing/run.sh" "$s" "$s/fixed"
+bash "$c/live/run.sh" "$s" "$s/live"
+LIVE_PATH=xvfb bash "$c/live/run.sh" "$s" "$s/software" tk imgui swing gtk qt electron rune vizia floem freya dioxus gpui slint iced egui
+bash "$c/ports/run.sh" "$s/release" "$s/ports"
+bash "$c/ports/run.sh" "$s/release" "$s/double" --double floem electron imgui
+python3 -B "$c/ports/collect.py" "$s/ports" "$s/double" "$s/export"
+for name in egui iced slint vizia electron; do bash "$c/ports/variant.sh" "$s/prism" "$name"; done
+bash "$c/ports/run.sh" "$s/prism/variants" "$s/variants" egui iced slint vizia electron
+
+bash "$c/prism/gl.sh" "$s/prism"
+for name in rune egui vizia freya iced slint; do bash "$c/prism/rust.sh" "$s/prism" "$name"; done
+bash "$c/prism/run.sh" "$s/prism" "$s/release" gpu "$s/gpu"
+bash "$c/prism/run.sh" "$s/prism" "$s/release" xvfb "$s/soft" --source "$s/gpu"
+bash "$c/prism/atlas.sh" "$s/prism"
+a=$s/prism/atlas
+for name in owner chat sdk; do ln -s "$s/$name" "$a/$name"; done
+bash "$c/prism/run.sh" "$s/prism" "$a/release" gpu "$s/stock" --source "$s/gpu" --clients floem
+PRISM_RESET_IMAGES=1 bash "$c/prism/run.sh" "$s/prism" "$a/release" gpu "$s/reset" --source "$s/gpu" --clients floem
+PRISM_RESET_IMAGES=1 bash "$c/live/run.sh" "$a" "$s/intervention" floem
+```
+
+Run in a disposable checkout before updating evidence. Keep raw compositor traces, browser profiles, temporary homes and logs private. `python3 "$c/collect.py" --gpu "$s/gpu" --soft "$s/soft" --variants "$s/variants" --baseline "$s/stock" --reset "$s/reset" --live "$s/intervention" --samples "$WIDE_SAMPLES"` takes the wide monitor’s `samples.jsonl` and writes only Prism evidence and four lossless captures. The moving and fixed batches produce `results.json` for `pacing/results.json` and `pacing/fixed.json` respectively. Use the report’s protocol disclosures for live diagnostics, per-host captures and optional native-machine runs. Never overwrite a failure with a diagnostic pass.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all twelve offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all thirteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

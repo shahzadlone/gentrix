@@ -1,0 +1,1374 @@
+{
+  "system": "Linux",
+  "machine": "x86_64",
+  "weston": "weston 15.0.1",
+  "xwayland": "The X.Org Foundation Xwayland Version 24.1.15 (12401015)",
+  "phases": [
+    "structured",
+    "images",
+    "resized",
+    "restored"
+  ],
+  "clients": {
+    "egui": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "error": "BrokenPipeError",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 41,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    },
+    "iced": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 101,
+        "error": "structured: early exit",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "exit": 101,
+        "error": "structured: early exit",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    },
+    "slint": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "enable the `winit/wayland` feature",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    },
+    "gpui": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 5,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 5,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 10,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148,
+        "images": 148,
+        "resized": 148,
+        "restored": 148
+      }
+    },
+    "dioxus": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "shm",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "shm",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148,
+        "images": 148,
+        "resized": 148,
+        "restored": 148
+      }
+    },
+    "freya": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 5,
+          "last_buffer": [
+            "shm",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 5,
+          "last_buffer": [
+            "shm",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148,
+        "images": 148,
+        "resized": 148,
+        "restored": 148
+      }
+    },
+    "floem": {
+      "direct": {
+        "visible": [
+          "structured"
+        ],
+        "passed": false,
+        "error": "images: no matching frame",
+        "last_rgb": [
+          [
+            65,
+            229,
+            140
+          ],
+          [
+            16,
+            25,
+            22
+          ],
+          [
+            52,
+            85,
+            71
+          ],
+          [
+            12,
+            21,
+            18
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 2,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        },
+        "content_box": [
+          0,
+          0,
+          1344,
+          900
+        ]
+      },
+      "hidpi": {
+        "visible": [
+          "structured"
+        ],
+        "passed": false,
+        "error": "images: no matching frame",
+        "last_rgb": [
+          [
+            65,
+            229,
+            140
+          ],
+          [
+            16,
+            25,
+            22
+          ],
+          [
+            52,
+            85,
+            71
+          ],
+          [
+            12,
+            21,
+            18
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 3,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        },
+        "content_box": [
+          0,
+          0,
+          1344,
+          900
+        ]
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148
+      }
+    },
+    "vizia": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 101,
+        "error": "structured: early exit",
+        "diagnostic": "provided native window is not supported",
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "exit": 101,
+        "error": "structured: early exit",
+        "diagnostic": "provided native window is not supported",
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    },
+    "rune": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 10,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 7107,
+        "images": 0,
+        "resized": 0,
+        "restored": 0
+      }
+    },
+    "electron": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "dma-buf",
+            1376,
+            942
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "error": "structured: no matching frame",
+        "last_rgb": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            8,
+            14,
+            12
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 5,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        },
+        "content_box": [
+          0,
+          0,
+          673,
+          451
+        ]
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 10,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 0,
+        "images": 0,
+        "resized": 0,
+        "restored": 0
+      }
+    },
+    "qt": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "shm",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "shm",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148,
+        "images": 148,
+        "resized": 148,
+        "restored": 148
+      }
+    },
+    "gtk": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 4,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 4,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 7,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 469,
+        "images": 469,
+        "resized": 469,
+        "restored": 469
+      }
+    },
+    "swing": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "java.awt.HeadlessException",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "java.awt.HeadlessException",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    },
+    "imgui": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 4,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "error": "structured: no matching frame",
+        "last_rgb": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            12,
+            21,
+            18
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 1,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        },
+        "content_box": [
+          336,
+          225,
+          1008,
+          675
+        ]
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 6,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 0,
+        "images": 0,
+        "resized": 0,
+        "restored": 0
+      }
+    },
+    "tk": {
+      "direct": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "no display name and no $DISPLAY",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "exit": 1,
+        "error": "structured: early exit",
+        "diagnostic": "no display name and no $DISPLAY",
+        "weston": {
+          "toplevels": 0,
+          "acknowledgements": 0,
+          "buffer_commits": 0
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 12,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {}
+    }
+  },
+  "local": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "tools": {
+      "cl": false,
+      "link.exe": false,
+      "fxc.exe": false,
+      "xcrun": false,
+      "sw_vers": false,
+      "wine": false,
+      "wine64": false,
+      "qemu-system-x86_64": false,
+      "virsh": false,
+      "VBoxManage": false,
+      "vmrun": false
+    }
+  },
+  "second_write_ms": 250,
+  "double": {
+    "floem": {
+      "direct": {
+        "visible": [
+          "structured"
+        ],
+        "passed": false,
+        "error": "images: no matching frame",
+        "last_rgb": [
+          [
+            65,
+            229,
+            140
+          ],
+          [
+            16,
+            25,
+            22
+          ],
+          [
+            52,
+            85,
+            71
+          ],
+          [
+            12,
+            21,
+            18
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 3,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured"
+        ],
+        "passed": false,
+        "error": "images: no matching frame",
+        "last_rgb": [
+          [
+            65,
+            229,
+            140
+          ],
+          [
+            16,
+            25,
+            22
+          ],
+          [
+            52,
+            85,
+            71
+          ],
+          [
+            12,
+            21,
+            18
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 3,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images"
+        ],
+        "passed": false,
+        "x_frames": [
+          "structured",
+          "images"
+        ],
+        "error": "resized: no matching frame",
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 9,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 148
+      }
+    },
+    "electron": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            1376,
+            942
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [],
+        "passed": false,
+        "error": "structured: no matching frame",
+        "last_rgb": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            8,
+            14,
+            12
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 3,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "x_frames": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 12,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 0,
+        "images": 0,
+        "resized": 0,
+        "restored": 0
+      }
+    },
+    "imgui": {
+      "direct": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "hidpi": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0,
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            2688,
+            1800
+          ]
+        }
+      },
+      "xwayland": {
+        "visible": [
+          "structured",
+          "images"
+        ],
+        "passed": false,
+        "x_frames": [
+          "structured",
+          "images"
+        ],
+        "error": "resized: no matching frame",
+        "weston": {
+          "toplevels": 1,
+          "acknowledgements": 2,
+          "buffer_commits": 8,
+          "last_buffer": [
+            "dma-buf",
+            1344,
+            900
+          ]
+        }
+      },
+      "changed_pixels": {
+        "structured": 0,
+        "images": 0
+      }
+    }
+  }
+}

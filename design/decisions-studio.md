@@ -176,6 +176,8 @@
 
 **Rendering boundary.** A scene observes committed state, never owns it. Bind its target to the view ID, generation, operation ID and layout revision; drop obsolete callbacks. Block input to departing decorations while keeping unrelated work responsive. On lost acknowledgement show pending/unknown and reconcile instead of replaying the operation. Announce the final result once. Never persist animation snapshots or transfer them as session state. For protected surfaces, untrusted captures or revoked grants replace contents immediately with safe geometry and discard borrowed textures. Prefer compositor transforms of cached layers, bounded damage and frames in flight. On missed budgets reduce samples, then use a fade or settle. Test at 16.7/8.3 ms frame intervals with typing and telemetry running; report actual presentation and input separately from submission. Stop clocks and release temporary resources when hidden, detached or complete.
 
+**Motion under load.** [Prism, GPU readbacks and deadline explorer](../research/desktop-composition.html#prism) are studies, not new defaults. Keep Source and Matrix. Preserve typing and selection before decorative frames. When a live pane parks, remove its input authority immediately; an animation, thumbnail or hidden web page is not a suspension guarantee. If the surface is revoked, invalid or unavailable, show a neutral tile rather than stale private pixels. Restoring or reversing the animation cannot by itself restore write access.
+
 ## ST09 · Browser lab, evidence and temporary control
 
 [Browser lab](browser.html) · [Mobile inspection walkthrough](handbook.html#browsers) · [Browser FAQ](studio.html#/help/D06) · Features D06–D07, K11 · Scenarios W03, W14, A04–A05, R06

@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Ridgeline · Live stations</title>
+<style>
+  body { margin:0; overflow:hidden; background:#0e1e1e; color:#e9f4ed; font:16px 'DejaVu Sans' }
+  canvas { display:block }
+  label { position:absolute; inset:335px 28px auto; color:#b4cec6; font:13px 'DejaVu Sans Mono' }
+  input { display:block; box-sizing:border-box; width:100%; margin-top:8px; border-radius:6px; padding:10px 14px; border:1px solid #709285; outline:none; font:18px 'DejaVu Sans'; background:#0a1312; color:inherit }
+</style>
+<canvas height="448"></canvas>
+<label>FIELD NOTE<input maxlength="5" autocomplete="off" spellcheck="false" placeholder="Add a note"></label>
+<script>
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', {alpha:false});
+const note = document.querySelector('input');
+let index, generation, animation, next = 0, count = 0;
+const events = [];
+for (const name of ['keydown', 'input', 'keyup']) {
+  note.addEventListener(name, e => events.push([e.type, e.key ?? e.data, e.isTrusted]));
+}
+function inspect() {
+  return {draft:note.value, focused:document.activeElement === note, visibility:document.visibilityState,
+          ready:document.readyState, width:innerWidth, count, events};
+}
+function boot(side, version, draft) {
+  index = side;
+  note.value = draft;
+  resume(version);
+}
+function suspend() {
+  cancelAnimationFrame(animation);
+  note.disabled = true;
+}
+function resume(version) {
+  generation = version;
+  note.disabled = false;
+  note.focus();
+  animation = requestAnimationFrame(frame);
+}
+function frame(t) {
+  animation = requestAnimationFrame(frame);
+  if (t < next) return;
+  next = Math.max(t, next + 1000 / (index ? 12 : 30));
+  if (canvas.width !== innerWidth) canvas.width = innerWidth;
+  const w = canvas.width, stamp = Date.now(), accent = index ? '#8cc9ff' : '#78eaae';
+  const label = (text, x, y, font, color) => {
+    ctx.fillStyle = color; ctx.font = font; ctx.fillText(text, x, y);
+  };
+  ctx.fillStyle = index ? '#101d2a' : '#0e231e';
+  ctx.fillRect(0, 0, w, 448);
+  label(index ? '02   /   PANORAMA' : '01   /   SKYLINE', 28, 54, 'bold 16px DejaVu Sans Mono', accent);
+  label(`LIVE   #${String(++count).padStart(4,'0')}`, w-130, 54, '14px DejaVu Sans Mono', accent);
+  const value = x => Math.sin(x/32 - t/380) * 24 + Math.cos(x/13 + t/320) * (index ? 23 : 9) + Math.sin(x/6 - t/190) * 4;
+  label((index ? 8 + value(w)/5 : 21 + value(w)/12).toFixed(1) + (index ? ' km/h' : ' °C'), 28, 111, 'bold 38px DejaVu Sans', '#f3faf6');
+  label(index ? 'Crosswind' : 'Temperature', w-144, 109, '17px DejaVu Sans', '#b4cec6');
+  ctx.fillStyle = '#ffffff15';
+  for (let y=145; y<=305; y+=40) ctx.fillRect(28,y,w-56,1);
+  for (let x=28; x<=w-28; x+=40) ctx.fillRect(x,145,1,160);
+  ctx.beginPath();
+  for (let x=28; x<=w-28; x++) ctx.lineTo(x,225+value(x));
+  ctx.strokeStyle=accent; ctx.lineWidth=3; ctx.stroke();
+  ctx.lineTo(w-28,305); ctx.lineTo(28,305); ctx.closePath();
+  ctx.fillStyle=accent+'22'; ctx.fill();
+
+  // Two spatially distant copies. The 24-bit base-27 word represents the full field.
+  let word = 0;
+  for (const c of note.value) word = word*27 + c.charCodeAt(0)-96;
+  const bytes = [0xd0+index, generation, w/4, count>>8, count, word>>16, word>>8, word, stamp>>16, stamp>>8, stamp];
+  bytes.push(bytes.reduce((a,b) => a^b,0));
+  let x = (w-384)/2;
+  for (const byte of bytes) for (let bit=7; bit>=0; bit--, x+=4) {
+    ctx.fillStyle = (byte>>bit)&1 ? accent : '#243b3c';
+    ctx.fillRect(x,9,4,6); ctx.fillRect(x,433,4,6);
+  }
+}
+</script>
