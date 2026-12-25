@@ -9,6 +9,11 @@ build=$(realpath "${1:?matrix build directory}")
 mkdir "${2:?new private output directory}"
 out=$(realpath "$2")
 shift 2
+driver=$src/probe.py
+case "${1:-}" in
+    --checkpoint) driver=$src/../../boundaries/checkpoint/probe.py; shift ;;
+    --residency) driver=$src/../../boundaries/residency.py; shift ;;
+esac
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \
     QT_AUTO_SCREEN_SCALE_FACTOR VK_DRIVER_FILES TRIAL_TEXTURE CODEX_HOME GENTRIX_WESTON_SOCKET
@@ -58,4 +63,4 @@ if [[ $GENTRIX_BACKEND == gpu ]]; then
 else
     grep 'llvmpipe' "$out/gl.txt"
 fi
-dbus-run-session --config-file="$src/../../session.conf" -- python3 "$src/probe.py" "$out" "$build/release" "$@"
+dbus-run-session --config-file="$src/../../session.conf" -- python3 "$driver" "$out" "$build/release" "$@"

@@ -521,6 +521,78 @@ PRISM_RESET_IMAGES=1 bash "$c/live/run.sh" "$a" "$s/intervention" floem
 
 Run in a disposable checkout before updating evidence. Keep raw compositor traces, browser profiles, temporary homes and logs private. `python3 "$c/collect.py" --gpu "$s/gpu" --soft "$s/soft" --variants "$s/variants" --baseline "$s/stock" --reset "$s/reset" --live "$s/intervention" --samples "$WIDE_SAMPLES"` takes the wide monitor’s `samples.jsonl` and writes only Prism evidence and four lossless captures. The moving and fixed batches produce `results.json` for `pacing/results.json` and `pacing/fixed.json` respectively. Use the report’s protocol disclosures for live diagnostics, per-host captures and optional native-machine runs. Never overwrite a failure with a diagnostic pass.
 
+## Workspace continuity
+
+[Compare clients](desktop-continuity.html#compare) · [Keyboard and Orca](desktop-continuity.html#editing) · [Gents crash replay](desktop-continuity.html#checkpoint) · [Typing](desktop-continuity.html#scheduling) · [Guest traffic](desktop-continuity.html#transport) · [Texture reuse](desktop-continuity.html#slots) · [Moving displays](desktop-continuity.html#scaling) · [Parking](desktop-continuity.html#parking) · [Presenter monitor](desktop-continuity.html#resident) · [Harnesses](../lab/desktop/boundaries/)
+
+The common unit is a **host**, not a benchmark score. All 15 matrix builds ran in each primary comparison. Independent studies used separate virtual displays on the same Linux host in parallel. Shared GPU, CPU, compilation and observer load rule out close performance rankings. Snapshots below concern these adapters and builds, not abstract framework capabilities.
+
+| Question | Result and interpretation |
+|---|---|
+| Can a reader review a draft safely? | Run the normal editor sequence and an independent unfiltered review. On egui, Iced, Dioxus Native and Rune, keypad Up became navigation and the next `r` appeared in a Codex prompt. Floem moved a divider. No turn was sent. Compare a third session separating editing and explicit command dispatch. Keep reader start failures, wrong destinations and missing semantics distinct. None of the 15 exposed the embedded draft pair to AT-SPI. |
+| Does a draft survive a crash? | Two real Gents composers from local fixtures, a sampled Vim grid and 13 visible checkpoints per host per seat. All 30 journeys recovered committed text and a backward selection **with** explicit restoration. The fresh selection was initially 0–0. The adapter saw provisional text twice per journey; an ordinary draft callback is not a commit signal. Electron DevTools drove composition, not a system input method. An initial pilot's trusted `compositionend` assumption failed; record event trust rather than requiring it. |
+| Could a stale image pass? | Compare a deliberately held prior right-hand image to the accepted one, without sending the old frame. Only 22 pixels exceeded 8/255 per channel. The old mean-error criterion would have passed. Check both interiors after the header, including on replacement and return. GL Floem failed nine phases; logical edits still succeeded. A changed withdrawal image alone cannot certify privacy. |
+| Should we reduce animation frequency? | 180 primary one-second arms plus 24 focused Iced/Rune controls. Immediate draft publication alongside 30 motion updates/s beat queuing on 120/s motion for median visible prefix on all 15. Merely capping updates worsened 11. This deliberately skips positions; neither 120 Hz presentation nor native IME latency is established. |
+| Where does partial transfer help? | Full and changed rectangles for two producers, with discontinuity, replay and resynchronization cases. Matched traces saved 78.3% upstream but zero bytes at the desk interface. Count faults separately. Replacing per-image allocations with two bounded reusable slots repaired the tested Floem GL workloads without flushing the whole cache. Not a general allocator or a GPU sharing benchmark. |
+| Can a user keep clicking while moving displays? | 45 release journeys from 1× to 2× to 1.5× and back, plus 24 controls. Require retained content, new content and correct hit coordinates throughout. Five release clients passed on native Wayland; ten passed on fixed-root Xwayland; none passed both on dynamic Xwayland. Original Dioxus reported physical coordinates. Converting before rounding passed native and fixed-root tests in the optimized control; preserve the debug timeouts too. |
+| What does parking cost? | Two offscreen pages, clocks at 30 and 12 updates/s. Under paint suppression the clocks kept ticking; on Xvfb even paint callbacks continued. Explicit page suspension stopped both. Reopen, reject old images, stream, then type. One GL streaming timeout retained. CPU is ticks over a short process-tree window, not watts or evidence that user jobs should be stopped. The long-run presenter samples are a separate partial snapshot. |
+
+### Replay workspace continuity
+
+Use the live-composition prerequisites and the same matrix build. `M` below is an absolute staging directory containing `owner`, `chat/dist`, `sdk/bundle/surface.cjs` and `release/` (extracted desks). Link `release` to the extracted `packed` directory and `sdk/bundle` to the directory containing `surface.cjs`. Do not alter a shared build. Use short private paths on an executable filesystem. Set `TRIAL_ELECTRON`, `HISTORY_LAVAPIPE`, `VIZIA_SKIA` and the release runtime environment. Keep :754–755 and :761–766 free. Add psutil, Orca, Speech Dispatcher with `sd_generic`, bubblewrap, dbus-python, GI AT-SPI, Sway, grim, XRandR, Wayland client headers, `wayland-scanner`, wlr-protocols and a GLES2 render node. The scaling harness accepts `WLR_PROTOCOLS_DIR` and `WLR_RENDER_DRM_DEVICE`. Do not target an interactive desktop.
+
+```bash
+b=lab/desktop/boundaries
+c=lab/desktop/composition
+r=$(mktemp -d)
+mkdir "$r/features" "$r/floem"
+bash "$b/scheduling/run.sh" "$M" "$r/main" rune iced egui slint gpui dioxus freya floem vizia electron qt gtk swing imgui tk
+SCHEDULING_BASE="$r/main/results.json" bash "$b/scheduling/run.sh" "$M" "$r/focus" rune iced
+bash "$b/transport/run.sh" "$M/release" "$r/charts"
+TRANSPORT_PATH=xvfb bash "$b/transport/run.sh" "$M/release" "$r/softcharts"
+python3 -B "$b/transport/collect.py" "$r/charts" "$r/softcharts" "$r/transport"
+bash "$b/editing/run.sh" "$M" "$r/editor"
+EDITING_JOURNEY=route bash "$b/editing/run.sh" "$M" "$r/route"
+EDITING_JOURNEY=guard bash "$b/editing/run.sh" "$M" "$r/guard"
+python3 -B "$b/editing/collect.py" "$r/editor" --routes "$r/route" --output "$r/editing"
+bash "$b/scaling/run.sh" "$M/release" "$r/outputs"
+python3 -B "$b/scaling/collect.py" "$r/outputs" "$r/scaling"
+
+reverse=(tk imgui swing gtk qt electron rune vizia floem freya dioxus gpui slint iced egui)
+bash "$c/live/run.sh" "$M" "$r/accelerated" --checkpoint
+LIVE_PATH=xvfb bash "$c/live/run.sh" "$M" "$r/fallback" --checkpoint "${reverse[@]}"
+bash "$c/live/run.sh" "$M" "$r/active" --residency
+LIVE_PATH=xvfb bash "$c/live/run.sh" "$M" "$r/software" --residency "${reverse[@]}"
+```
+
+For each failing run inspect the phase and exception before proceeding. These commands can return nonzero **with** useful results, notably the GL streaming timeout. Keep alternate attempts separate. The reader can split disjoint client lists across :764 and `EDITING_DISPLAY=765`. If the private speech socket fails before launching a desk, preserve the failed attempt and supply the fresh launch directory as well. No retries of measured failures to improve the denominator.
+
+```bash
+bash "$c/prism/atlas.sh" "$r/floem"
+bash "$b/checkpoint/slots.sh" "$r/floem" "$M"
+for arm in stock reset slots; do
+  (
+    base=$r/floem/control
+    if [[ $arm == slots ]]; then base=$r/floem/slots; fi
+    if [[ $arm == reset ]]; then export PRISM_RESET_IMAGES=1; fi
+    bash "$c/live/run.sh" "$base" "$r/test-$arm" --checkpoint floem
+    bash "$c/live/run.sh" "$base" "$r/stream-$arm" floem
+    bash "$b/transport/run.sh" "$base/release" "$r/transport-$arm" floem
+  )
+done
+for name in egui iced slint vizia electron; do
+  bash "$c/ports/variant.sh" "$r/features" "$name"
+done
+bash "$b/scaling/logical.sh" "$r/features"
+ln -s "$r/floem/slots/release/floem" "$r/features/variants/floem"
+bash "$b/scaling/run.sh" "$r/features/variants" "$r/variants" egui electron floem iced dioxus vizia slint
+bash "$b/scaling/run.sh" "$r/features/optimized" "$r/optimized" dioxus
+python3 -B "$b/checkpoint/collect.py" "$r" "$WIDE_SAMPLES" "$r/checkpoint" "$r/variants" \
+  --optimized "$r/optimized" --guards "$r/guard"
+```
+
+`WIDE_SAMPLES` is the independent wide presenter's `samples.jsonl`. The collector freezes the last common epoch. Supply multiple disjoint variant directories before `--optimized`, and all guard directories in attempt order after `--guards` when split. Archive `focus/results.json` under `scheduling/` and the collected JSON/WebPs under the other four corresponding study folders in a disposable checkout. Never publish temporary homes, speech logs, browser profiles or raw compositor traces. Inspect the report's per-study methods and export the embedded JSON for the recorded measurements.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all thirteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all fourteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
