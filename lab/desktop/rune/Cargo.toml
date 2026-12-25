@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4", default-features = false, features = ["cpu-boot", "embedded-fonts", "terminal-grid", "x11", "uber-shaders", "retained-paint", "partial-damage"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4", default-features = false, features = ["cpu-boot", "embedded-fonts", "terminal-grid", "x11", "uber-shaders", "retained-paint", "partial-damage", "text-edit", "accessibility"] }
 
 # Rune's no-codec feature set omits the image atlas used by El::pixels.
 rune-image = { git = "https://github.com/anomalyco/rune", rev = "b6c9b4de0da611c9da4a9647fd4b6cd2d0e144d4", default-features = false, features = ["runtime"] }

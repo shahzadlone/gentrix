@@ -3,14 +3,19 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#ifdef Q_OS_WIN
+#include <QTimer>
+#include <qt_windows.h>
+#else
 #include <QSocketNotifier>
+#include <unistd.h>
+#endif
 #include <QVBoxLayout>
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -225,9 +230,17 @@ public:
             target = reinterpret_cast<char *>(images[pane].bits()) + copied;
             capacity = images[pane].sizeInBytes() - copied;
         }
+#ifdef Q_OS_WIN
+        // Bypass CRT text translation; pixels may contain CR/LF or Ctrl-Z.
+        DWORD size;
+        if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), target, DWORD(capacity), &size, nullptr))
+            return QApplication::exit(GetLastError() == ERROR_BROKEN_PIPE ? 0 : 1);
+        if (!size) return QApplication::exit(0);
+#else
         const auto size = ::read(STDIN_FILENO, target, capacity);
         if (size < 0 && (errno == EINTR || errno == EAGAIN)) return;
         if (size <= 0) return QApplication::exit(size < 0 ? 1 : 0);
+#endif
         QByteArrayView data(target, size);
         while (!data.empty()) {
             if (pane == 2) {
@@ -269,8 +282,23 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     Workspace window;
     Reader reader;
+#ifdef Q_OS_WIN
+    // An inherited pipe isn't a Winsock socket. Only this thread reads it;
+    // drain one available chunk per turn, yielding between chunks to paint.
+    QTimer input;
+    input.setSingleShot(true);
+    QObject::connect(&input, &QTimer::timeout, [&] {
+        DWORD available;
+        if (!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &available, nullptr))
+            return QApplication::exit(GetLastError() == ERROR_BROKEN_PIPE ? 0 : 1);
+        if (available) reader.receive(window);
+        input.start(available ? 0 : 8);
+    });
+    input.start(0);
+#else
     QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
     QObject::connect(&input, &QSocketNotifier::activated, [&] { reader.receive(window); });
+#endif
     window.show();
     return app.exec();
 }

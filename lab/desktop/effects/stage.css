@@ -1,0 +1,295 @@
+.fx {
+  --tint: #46e492;
+  --line: #293d35;
+  border: 1px solid #30463c;
+  border-radius: 19px;
+  padding: 14px;
+  background: linear-gradient(140deg, #11271e, #0c1311 36%, #101816);
+  box-shadow: 0 26px 58px #0004;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.fx.is-wide {
+  position: fixed;
+  inset: 8px;
+  overflow: auto;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: #09110f;
+}
+.fx.is-wide > * {
+  width: min(100%, max(700px, calc((100dvh - 340px) * 1.806)));
+  flex-shrink: 0;
+}
+.fx.is-wide .fxNote {
+  display: none;
+}
+.fx.is-wide .fxRun, .fx.is-wide .fxTools {
+  padding-block: 0;
+}
+.fx.is-wide .fxScrub, .fx.is-wide .fxMessage {
+  margin-top: 0;
+}
+#atlas .toggle, #replay .toggle {
+  flex-wrap: wrap;
+  width: 100%;
+}
+.tracePlot {
+  width: 100%;
+  max-width: 690px;
+  margin: 12px 0;
+  display: block;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: #0a120f;
+}
+body:has(.fx.is-wide) {
+  overflow: hidden;
+}
+.fx .fxTools,
+.fx .fxModes,
+.fx .fxRun,
+.fx .fxScrub,
+.fxConfirm > div > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.fx .fxTools {
+  padding-bottom: 12px;
+}
+.fx .fxModes {
+  gap: 2px;
+  border: 1px solid var(--line);
+  padding: 3px;
+  background: #080e0c;
+  border-radius: 12px;
+  margin-right: auto;
+}
+.fx button {
+  color: #d2ded7;
+  cursor: pointer;
+  background: #18231f;
+  border: 1px solid #34423c;
+  font:
+    550 13px/1.35 Inter,
+    sans-serif;
+  border-radius: 9px;
+  min-height: 36px;
+  padding: 7px 12px;
+  letter-spacing: -0.015em;
+  transition:
+    background-color 95ms,
+    color 95ms,
+    border-color 95ms;
+}
+.fx button:hover:not(:disabled) {
+  background: #253c30;
+  color: white;
+  border-color: #548068;
+}
+.fx button:focus-visible,
+.fx input:focus-visible,
+.fx canvas:focus-visible {
+  outline: 2px solid #96ffbf;
+  outline-offset: 2px;
+}
+.fxModes button {
+  border-color: transparent;
+  background: none;
+  min-height: 31px;
+}
+.fx button[aria-pressed='true'] {
+  color: #74fcb6;
+  border-color: #357352;
+  background: #143326;
+}
+.fx button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.fx button[data-scene='park'] {
+  background: var(--tint);
+  color: #07180f;
+  border-color: var(--tint);
+  font-weight: 660;
+}
+.fx button[data-scene='park']:hover:not(:disabled) {
+  background: #a0ffcc;
+  color: black;
+}
+.fxStage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #33473e;
+}
+.fx canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  aspect-ratio: 1120/620;
+}
+.fxStage:focus-within {
+  box-shadow: 0 0 0 2px #69f4ac;
+}
+.fx .fxRun {
+  padding-top: 14px;
+}
+.fx .fxRun button {
+  flex: auto;
+}
+.fx .fxEnds {
+  padding-top: 8px;
+}
+.fx .fxEnds button {
+  flex: none;
+  background: transparent;
+}
+.fx .fxEnds button[data-end]:hover {
+  color: #ffb6aa;
+  border-color: #83534a;
+  background: #2a1917;
+}
+.fx .fxEnds span {
+  color: #e9b2a9;
+  font-size: 13px;
+  margin-right: 4px;
+}
+.fx [data-action='reset'] {
+  margin-left: auto;
+}
+.fx .fxScrub {
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.fxScrub input {
+  accent-color: var(--tint);
+  flex: 1;
+  min-width: 60px;
+  cursor: ew-resize;
+  height: 24px;
+}
+.fxScrub output {
+  color: var(--tint);
+  font: 14px var(--mono);
+  min-width: 4ch;
+  text-align: right;
+}
+.fx .fxMessage {
+  font:
+    500 15px/1.45 Inter,
+    sans-serif;
+  color: #e7f9f0;
+  min-height: 1.5em;
+  margin: 12px 0 0;
+}
+.fx .fxNote {
+  font-size: 12px;
+  color: #a6bdb1;
+  line-height: 1.55;
+  margin: 5px 0 0;
+}
+.fxConfirm:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #020806bb;
+  backdrop-filter: blur(5px);
+  overflow: auto;
+}
+.fxConfirm > div {
+  width: min(390px, 95%);
+  padding: 22px;
+  border: 1px solid #684f49;
+  background: #161917;
+  border-radius: 16px;
+  box-shadow: 0 24px 45px #0009;
+}
+.fxConfirm small {
+  font: 11px var(--mono);
+  color: #ffb9ac;
+}
+.fxConfirm h3 {
+  margin: 8px 0;
+  font: 500 23px var(--display);
+}
+.fxConfirm p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 20px;
+}
+.fxConfirm > div > div {
+  justify-content: flex-end;
+}
+.fx [data-action='confirm'] {
+  background: #fa9c89;
+  color: #341511;
+  border-color: #faa18d;
+}
+.fxConfirm:not([hidden]) ~ * {
+  pointer-events: none;
+}
+@container (max-width:570px) {
+  .fx button {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .fx .fxModes {
+    width: 100%;
+    margin: 0;
+  }
+  .fx .fxTools button {
+    flex: auto;
+  }
+  .fx .fxEnds span {
+    width: 100%;
+  }
+  .fx .fxEnds button {
+    flex: auto;
+  }
+  .fx .fxEnds [data-action='reset'] {
+    margin: 0;
+  }
+  .fxConfirm > div {
+    padding: 10px;
+  }
+  .fxConfirm h3 {
+    font-size: 17px;
+    margin: 3px 0;
+  }
+  .fxConfirm p {
+    font-size: 12px;
+    margin: 4px 0;
+  }
+  .fxConfirm small {
+    display: none;
+  }
+  .fxStage:has(.fxConfirm:not([hidden])) {
+    min-height: 210px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx button {
+    transition: none;
+  }
+}
+@media print {
+  .fx .fxTools,
+  .fx .fxEnds,
+  .fx .fxScrub,
+  .fx .fxRun {
+    display: none;
+  }
+  .fx.is-wide {
+    position: static;
+  }
+}

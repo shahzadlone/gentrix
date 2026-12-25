@@ -1583,6 +1583,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
 image = { version = "0.25", default-features = false }
 async-channel = "2"
+unicode-segmentation = "=1.14.0"
 
 [profile.release]
 debug = 0

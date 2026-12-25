@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+compose-clipboard = ["blitz-shell/clipboard"]
+
 [dependencies]
 anyrender_vello_cpu = { version = "0.8", features = ["softbuffer_window_renderer"] }
 blitz-dom = { version = "0.2", default-features = false }

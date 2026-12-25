@@ -11,6 +11,10 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 constexpr int rail = 224, workspace = 1120, paneHeight = 448;
 constexpr ImU32 mint = IM_COL32(65,229,140,255), ink = IM_COL32(219,232,225,255),
@@ -175,6 +179,9 @@ int main(int argc, char **argv) {
     for (auto &texture : desk.textures) glGenTextures(1, &texture.id);
 
     // Keep the byte reader off the GL thread and hand over only complete frames.
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1) return 1;
+#endif
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     std::mutex lock;

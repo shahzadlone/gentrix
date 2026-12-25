@@ -1,0 +1,52 @@
+<div class="fx" data-studio>
+  <div class="fxTools">
+    <div class="fxModes" role="group" aria-label="Motion policy">
+      <button data-policy="full" aria-pressed="true">Expressive</button>
+      <button data-policy="quiet" aria-pressed="false">Subtle</button>
+      <button data-policy="off" aria-pressed="false">Still</button>
+    </div>
+    <button data-action="slow" aria-pressed="false">Slow · ¼×</button>
+    <button data-action="trail" aria-pressed="true">Caret echo</button>
+    <button data-action="pointer" aria-pressed="true">Pointer shadow</button>
+    <button data-action="expand" aria-pressed="false">Expand</button>
+  </div>
+  <div class="fxStage">
+    <canvas
+      width="1120"
+      height="620"
+      tabindex="0"
+      aria-label="Sample workspace. Move the pointer or use arrow keys to trace the terminal caret. Use the buttons below to control the demo."
+    ></canvas>
+    <div class="fxConfirm" hidden role="alertdialog" aria-labelledby="fxQuestion" aria-describedby="fxScope">
+      <div>
+        <small>SIMULATION · PERMANENT ACTION</small>
+        <h3 id="fxQuestion"></h3>
+        <p id="fxScope"></p>
+        <div>
+          <button data-action="cancel">Cancel</button><button data-action="confirm">End sample</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="fxRun">
+    <button data-scene="park">Park tab</button><button data-scene="recover">Recover tab</button>
+    <button data-scene="space">New space</button><button data-scene="focus">Focus pane</button
+    ><button data-scene="trace">Trace cursor</button>
+  </div>
+  <div class="fxRun fxEnds">
+    <span>End sample</span><button data-end="pane">Pane</button><button data-end="tab">Tab</button
+    ><button data-end="window">Window</button><button data-action="reset">Reset desk</button>
+  </div>
+  <div class="fxScrub">
+    <button data-action="replay">Replay</button
+    ><input type="range" min="0" max="100" step="1" value="0" aria-label="Scrub the motion study" /><output
+      >0%</output
+    >
+  </div>
+  <p class="fxMessage" role="status" aria-live="polite"></p>
+  <p class="fxNote">
+    Local motion study · Each scene uses fresh sample data. No real job can be ended. Recover can reverse a
+    park in flight. Use ← → ↑ ↓ on the desk for the terminal cursor. Esc cancels a prompt or exits expanded
+    view.
+  </p>
+</div>

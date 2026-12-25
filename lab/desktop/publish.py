@@ -552,6 +552,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
+    from effects.report import effects
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
     from matrix.report import matrix
@@ -570,7 +571,7 @@ if __name__ == "__main__":
         destinations.append(args.notes / "artifacts/gentrix")
     integrated, followup = WORKSPACE.split("\n## Browser boundaries\n")
     commands = re.findall(r"```sh\n(.*?)```", integrated, re.DOTALL)
-    trials = re.findall(r"```sh\n(.*?)```", followup, re.DOTALL)
+    trials = re.findall(r"```sh\n(.*?)```", followup.partition("\n## ")[0], re.DOTALL)
     if len(commands) != 2 or len(trials) != 1:
         raise ValueError("Missing integrated workspace reproduction block")
     build = commands[0].split("# Keep TRIAL_ELECTRON")[0]
@@ -593,6 +594,7 @@ if __name__ == "__main__":
         ("desktop-fieldwork", fieldwork(document, table, figure, bullets, caution)),
         ("desktop-wide", wide(document, table, figure, bullets, caution)),
         ("desktop-matrix", matrix(document, table, figure, bullets, caution)),
+        ("desktop-effects", effects(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

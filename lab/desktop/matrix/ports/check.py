@@ -68,10 +68,6 @@ NOTES = {
     "imgui": ("Dear ImGui 1.92.5 / GLFW / OpenGL", "Bundle the three font files or replace fc-match. Include ImGui and GLFW notices. Check context and shader versions, especially on macOS."),
     "tk": ("CPython / tkinter / Pillow ImageTk", "Ship _tkinter, Tcl/Tk scripts and Pillow's native components. Solve uses Tk 8.6.13, not the Linux lab's 8.6.16. Test Aqua and Win32 scaling separately."),
 }
-PORT_BLOCKERS = {
-    ("qt", "windows"): ["qt.cpp uses unistd.h, ::read and a QSocketNotifier on stdin. MSVC needs a Windows pipe reader; a pipe is not a Winsock socket."],
-    ("imgui", "windows"): ["Set binary mode for stdin before std::cin reads RGBA. Windows CRT text translation can change bytes or signal premature EOF."],
-}
 MARKERS = {
     "linux": "x11 x11-dl x11rb wayland-client gpui_platform_linux gpui_renderer_wgpu rune-x11",
     "macos": "objc2-app-kit metal gpui_platform_apple gpui_platform_macos rune-objc",
@@ -286,7 +282,7 @@ async def run(args):
             else:
                 info, rows = cargo(name, manifest, os_name)
             info["resolved"] = bool(rows) and ("archive" not in info or bool(info["archive"]["sha256"]))
-            info["blockers"] = list(PORT_BLOCKERS.get((name, os_name), ()))
+            info["blockers"] = []
             if not info["resolved"]:
                 info["blockers"].append("Expected release archive or digest missing; dependency path incomplete.")
             client["targets"][os_name] = info

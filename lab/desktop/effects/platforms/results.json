@@ -1,0 +1,549 @@
+{
+  "scope": "Matrix desk executables, not the compose cards or the PTY / guest host. Linux was the only execution host. Neither cross-linking nor shared transport code generation counts as a native run.",
+  "linux": {
+    "machine": "x86_64",
+    "display": "private Xvfb 1344x900x24, software rendering",
+    "release": {
+      "egui": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "iced": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "slint": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "gpui": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "dioxus": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "freya": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "floem": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "vizia": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "rune": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "electron": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "qt": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "gtk": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "swing": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "imgui": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "tk": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      }
+    },
+    "restaged": {
+      "qt": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "imgui": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "swing": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "gtk": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "tk": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      },
+      "electron": {
+        "visible": [
+          "structured",
+          "images",
+          "resized",
+          "restored"
+        ],
+        "passed": true,
+        "exit": 0
+      }
+    },
+    "assertions": "One launch per recorded adapter: match alternating header colors on every paint; require contrast in both structured pane headings; sample both RGBA images at 15 positions per frame including both sides of the moving seam (448 and 672); restore structured headings; require exit 0 on EOF. A CR/LF and Ctrl-Z pixel leads both panes. No keystrokes, IME, PTY, accessibility, live guests or performance tested here."
+  },
+  "targets": {
+    "windows": {
+      "architecture": "x86_64",
+      "native_runs": 0,
+      "native_status": "not run",
+      "toolchain": "LLVM-MinGW 20261215 (Clang 23.1.8, UCRT) on Linux. These PE links do not establish MSVC parity, cold-start, DLL closure or rendering."
+    },
+    "macos": {
+      "architecture": "arm64",
+      "native_runs": 0,
+      "native_status": "not run",
+      "toolchain": "Rust target std and Clang/ld64.lld on Linux; no MacOSX.sdk, Apple frameworks or Xcode tools."
+    }
+  },
+  "inputs": {
+    "windows": [
+      {
+        "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+        "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be"
+      },
+      {
+        "url": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-qt6-base-6.12.1-3-any.pkg.tar.zst",
+        "sha256": "8b7bbd436028ad495b8210126f180b3810c40024f474d866afc96c3eeb801193"
+      },
+      {
+        "url": "https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.bin.WIN64.zip",
+        "sha256": "34c6766043e09ad9c6e88b5636a5f34d1f2857aae828768c5bf2016dc8821a93"
+      },
+      {
+        "source": "https://github.com/ocornut/imgui/tree/6d910d5487d11ca567b61c7824b0c78c569d62f0"
+      }
+    ],
+    "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+    "rust_std_base": "https://static.rust-lang.org/dist/2026-11-12/",
+    "rust_std_sha256": {
+      "rust-std-1.100.0-aarch64-apple-darwin.tar.xz": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+      "rust-std-1.100.0-x86_64-pc-windows-gnu.tar.xz": "f96259e34f86f270d75944cfd870b40003c9601678269a2751708e5a0000ab06",
+      "rust-std-1.100.0-x86_64-pc-windows-gnullvm.tar.xz": "5e63b95c73bd783864b4350792c27292d67aab8e3033bf49381d0e55ef4384cf",
+      "rust-std-1.100.0-x86_64-pc-windows-msvc.tar.xz": "24ad2f28791e08a573b9c7df5efa3ace884eecd1fa7e7f5b62c65f4b49bb4532"
+    },
+    "verification": "Private extraction only. Rust hashes checked against installed rustup channel manifest; Qt against MSYS2 clang64.db; LLVM-MinGW and GLFW against upstream release asset digests."
+  },
+  "wire": {
+    "source": "effects/platforms/wire.rs + matrix/frame.rs",
+    "scope": "Same generic Rust stdin parser, RGBA reader and stdout sender as the nine Rust clients. Console control only, no window or toolkit.",
+    "linux_stdout": [
+      "structured 560 0",
+      "images 448 2",
+      "resized 672 2",
+      "restored 560 0"
+    ],
+    "x86_64-pc-windows-msvc": {
+      "format": "COFF-x86-64 object",
+      "bytes": 185033,
+      "sha256": "f56604979cf7886fa8a6ba78d3ccbee8c693a8a3ed1ef200f748a62f71b49cc9",
+      "link_error": "lld-link: could not open 'kernel32.lib' (also ntdll.lib, userenv.lib, ws2_32.lib, dbghelp.lib and synchronization.lib)."
+    },
+    "x86_64-pc-windows-gnu": {
+      "link_error": "LLVM-MinGW lld: unable to find -lgcc_eh and -lgcc. Use the distinct gnullvm target with LLVM-MinGW."
+    },
+    "x86_64-pc-windows-gnullvm": {
+      "format": "PE32+ x86-64 console executable",
+      "bytes": 4511744,
+      "sha256": "0f6ce3bf29050feeea6d45f5182187c21dc56afec03e063e2b1ee12ece6d0379",
+      "executed": false
+    },
+    "aarch64-apple-darwin": {
+      "format": "Mach-O arm64 object",
+      "bytes": 107224,
+      "sha256": "47aaa45e0ec08a861a8caf8dd9a889be767a3bb2482bf1486d6da56e4a45cca3",
+      "link_error": "xcrun --sdk macosx --show-sdk-path failed; ld64.lld: library not found for -lSystem."
+    }
+  },
+  "clients": {
+    "egui": {
+      "source": "wide/egui/src/bin/desk.rs",
+      "observation": "eframe NativeOptions requests Glow with vsync off. Verify an actual GL surface and texture uploads on WGL and macOS; linking alone does not test a renderer.",
+      "windows": {
+        "desk": "cross-linked",
+        "target": "x86_64-pc-windows-gnullvm",
+        "profile": "dev, unoptimized",
+        "format": "PE32+ x86-64 console executable",
+        "bytes": 63379968,
+        "sha256": "bcb25efe0758df53f89537155c8546cce3ad69bb2a685cfe05d479eef32c53db",
+        "imports_observed": ["OPENGL32.dll", "wglGetProcAddress", "user32.dll", "CreateWindowExW"],
+        "msvc": "cargo check passed (no link)"
+      },
+      "macos": {
+        "desk": "cargo check passed (no link)",
+        "target": "aarch64-apple-darwin"
+      }
+    },
+    "iced": {
+      "source": "wide/iced/src/bin/desk.rs",
+      "observation": "iced uses tiny-skia and image::Handle::from_rgba, not a GPU fallback path. Its default font is DejaVu Sans; supply it or assess fallback and clipping on each platform.",
+      "windows": {
+        "desk": "cargo check passed (no link)",
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "macos": {
+        "desk": "cargo check passed (no link)",
+        "target": "aarch64-apple-darwin"
+      }
+    },
+    "slint": {
+      "source": "wide/slint/src/bin/desk.rs",
+      "observation": "The desk uses Slint software images and positions via LogicalPosition. Check that the 1344 × 900 window and 448-pixel panes survive target scaling and the timer-to-event-loop handoff.",
+      "windows": {
+        "desk": "not built",
+        "shared": "wire only"
+      },
+      "macos": {
+        "desk": "not built",
+        "shared": "wire only"
+      }
+    },
+    "gpui": {
+      "source": "gpui/src/bin/desk.rs",
+      "observation": "The desk converts RGBA to BGRA in place before RenderImage. The native D3D11 and Metal shader pipelines differ from Linux wgpu; an empty shader debug check is not a runnable Windows renderer.",
+      "windows": {
+        "desk": "D3D11 shader build script blocked before desk link",
+        "shared": "wire only",
+        "diagnostic": "Executed gpui_renderer_d3d11 0.3.0 build.rs with CARGO_CFG_TARGET_OS=windows and no debug assertions on Linux. It panicked at build.rs:55:13: release builds need fxc.exe or GPUI_SHADERS_DIR with the matching .cso files. This was the dependency build script, not a full desk build."
+      },
+      "macos": {
+        "desk": "not built",
+        "shared": "wire only",
+        "diagnostic": "Source inspection: gpui_platform_apple 0.3.0 build.rs gates shader generation on an Apple build host. The default non-runtime_shaders path invokes xcrun metal and metallib; no Xcode tools here."
+      }
+    },
+    "dioxus": {
+      "source": "wide/dioxus/src/bin/desk.rs",
+      "observation": "The client binds raw resources directly to Blitz DOM nodes and starts VelloCpuWindowRenderer. This needs a working native softbuffer window, not a WebView2 or WKWebView installation.",
+      "windows": {
+        "desk": "not built",
+        "shared": "wire only"
+      },
+      "macos": {
+        "desk": "not built",
+        "shared": "wire only"
+      }
+    },
+    "freya": {
+      "source": "wide/freya/src/bin/desk.rs",
+      "observation": "ImageHandle::from_rgba takes opaque RGBA with nearest sampling. The forked freya-skia-bindings 0.104.0 needs a different prebuilt native archive than Vizia. No target Skia link asserted.",
+      "windows": {
+        "desk": "not built",
+        "required_archive": "skia-binaries-746613b43b596b9d2114-x86_64-pc-windows-msvc-jpegd-jpege-svg-textlayout-webpd-webpe.tar.gz",
+        "shared": "wire only"
+      },
+      "macos": {
+        "desk": "not built",
+        "required_archive": "skia-binaries-746613b43b596b9d2114-aarch64-apple-darwin-jpegd-jpege-svg-textlayout-webpd-webpe.tar.gz",
+        "shared": "wire only"
+      }
+    },
+    "floem": {
+      "source": "wide/floem/src/bin/desk.rs",
+      "observation": "The custom Surface View uses floem_renderer::Img with its data ID as the texture hash. Verify the Vger/wgpu adapter and image invalidation after a split change.",
+      "windows": {
+        "desk": "not built",
+        "shared": "wire only"
+      },
+      "macos": {
+        "desk": "not built",
+        "shared": "wire only"
+      }
+    },
+    "vizia": {
+      "source": "wide/vizia/src/bin/desk.rs",
+      "observation": "Surface draws vg::images::raster_from_data via canvas.draw_image at bounds coordinates. Check physical scaling and the target archive for skia-bindings 0.157.0; unlike Freya this includes target-specific graphics features.",
+      "windows": {
+        "desk": "not built",
+        "required_archive": "skia-binaries-30669978c3f39a73e8a7-x86_64-pc-windows-msvc-d3d-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-vulkan.tar.gz",
+        "shared": "wire only"
+      },
+      "macos": {
+        "desk": "not built",
+        "required_archive": "skia-binaries-30669978c3f39a73e8a7-aarch64-apple-darwin-ganesh-gl-jpegd-jpege-metal-pdf-svg-textlayout.tar.gz",
+        "shared": "wire only"
+      }
+    },
+    "rune": {
+      "source": "rune/src/bin/desk.rs",
+      "observation": "The desk passes the original RGBA bytes to rune_image::Pixels. The Linux forced CPU startup is not evidence of the Win32 or Cocoa backend, nor a GPU transition.",
+      "windows": {
+        "desk": "cross-linked",
+        "target": "x86_64-pc-windows-gnullvm",
+        "profile": "dev, unoptimized",
+        "format": "PE32+ x86-64 console executable",
+        "bytes": 122024448,
+        "sha256": "2d858aed867bb0a08624a11ce7e2abccbaea95d5f47835e32d61916f0c052605",
+        "imports_observed": [
+          "user32.dll!CreateWindowExW",
+          "user32.dll!GetMessageW",
+          "gdi32.dll",
+          "dwmapi.dll",
+          "imm32.dll",
+          "uiautomationcore.dll"
+        ],
+        "msvc": {
+          "stage": "objects emitted, link failed",
+          "desk_objects": 16,
+          "format": "COFF-x86-64",
+          "desk_object_bytes": 2179170,
+          "symbol": "desk::main",
+          "link_error": "linker `link.exe` not found"
+        }
+      },
+      "macos": {
+        "desk": "Mach-O objects emitted, link failed",
+        "target": "aarch64-apple-darwin",
+        "desk_objects": 16,
+        "format": "Mach-O arm64",
+        "desk_object_bytes": 1462888,
+        "symbol": "desk::main",
+        "link_error": "Missing xcrun and MacOSX.sdk. Host cc rejected '-framework'."
+      }
+    },
+    "electron": {
+      "source": "matrix/electron/main.cjs",
+      "observation": "The main process reads stdin as bytes, sends transferable pane data over IPC and expects a local file URL allowlist. The smoke driver removes Linux-only ozone flags off Linux. Check inherited stdio, URL matching and the sandbox on the actual Electron distribution.",
+      "windows": {
+        "desk": "Host JavaScript syntax only; no target runtime"
+      },
+      "macos": {
+        "desk": "Host JavaScript syntax only; no target runtime"
+      }
+    },
+    "qt": {
+      "source": "matrix/qt.cpp",
+      "observation": "The original POSIX stdin notifier is not a Windows pipe transport. The new Q_OS_WIN path waits for available pipe data with PeekNamedPipe and drains binary ReadFile chunks on Qt timer turns. Windows runtime behavior remains unmeasured.",
+      "windows": {
+        "desk": "cross-linked",
+        "format": "PE32+ x86-64 console executable",
+        "bytes": 149504,
+        "sha256": "8d823b6f84b3455b0fd60dc254bb423ab4993301f04714d7139b97d6a7f09606",
+        "imports_observed": [
+          "Qt6Widgets.dll",
+          "Qt6Gui.dll",
+          "Qt6Core.dll",
+          "libc++.dll",
+          "libunwind.dll",
+          "PeekNamedPipe",
+          "ReadFile"
+        ]
+      },
+      "macos": {
+        "desk": "compile blocked: no Apple Qt headers",
+        "diagnostic": "clang++ --target=aarch64-apple-darwin -c matrix/qt.cpp: fatal error: 'QApplication' file not found. No target Qt headers configured."
+      }
+    },
+    "gtk": {
+      "source": "matrix/gtk_desk.py",
+      "observation": "gtk_desk.py requires GI Gtk/Gdk 4.0, Pango, and Gdk.MemoryTexture with R8G8B8A8. Python bytecode alone cannot load native GI typelibs, backends or schemas.",
+      "windows": {
+        "desk": "Host Python bytecode only; no target runtime"
+      },
+      "macos": {
+        "desk": "Host Python bytecode only; no target runtime"
+      }
+    },
+    "swing": {
+      "source": "matrix/Desk.java",
+      "observation": "Desk hides its JComponent until windowGainedFocus and disables auto-request focus. An unfocused AWT window can remain blank; use a desktop-enabled JDK and focus it in the isolated session.",
+      "windows": {
+        "desk": "Java 21 JAR only; no target JRE"
+      },
+      "macos": {
+        "desk": "Java 21 JAR only; no target JRE"
+      }
+    },
+    "imgui": {
+      "source": "matrix/imgui.cpp",
+      "observation": "The new _WIN32 branch puts stdin in _O_BINARY before std::cin reads texture bytes. Pass three font paths, ship GLFW and check the actual default OpenGL context and shader support. No runtime claim from the PE import table.",
+      "windows": {
+        "desk": "cross-linked",
+        "format": "PE32+ x86-64 console executable",
+        "bytes": 1378816,
+        "sha256": "f1490a2f21aa3216f79f9020e0acf6ea8f0302f22f5f05f37684d1fcf3ffd069",
+        "imports_observed": [
+          "glfw3.dll",
+          "OPENGL32.dll",
+          "libc++.dll",
+          "libunwind.dll",
+          "_setmode"
+        ]
+      },
+      "macos": {
+        "desk": "compile blocked: no Apple SDK",
+        "diagnostic": "Clang with no Apple SDK resolved the host /usr/include/string.h from imgui.h; compilation failed at string.h:48: expected semicolon after top level declarator. Host libc is not an Apple sysroot.",
+        "source_risk": "matrix/imgui.cpp does not request a context version or profile. Its pinned backends/imgui_impl_opengl3.cpp defaults to GLSL #version 150 on Apple. The matching examples/example_glfw_opengl3/main.cpp requests forward-compatible 3.2 core on Apple; a legacy 2.1 context cannot run those shaders. Not observed on hardware."
+      }
+    },
+    "tk": {
+      "source": "matrix/tk_desk.py",
+      "observation": "tk_desk.py uses a borderless override-redirect window and Pillow ImageTk.PhotoImage. Check Aqua/Win32 scaling and provide matching _tkinter, Tcl/Tk scripts and Pillow native components.",
+      "windows": {
+        "desk": "Host Python bytecode only; no target runtime"
+      },
+      "macos": {
+        "desk": "Host Python bytecode only; no target runtime"
+      }
+    }
+  },
+  "replay": {
+    "cwd": "lab/desktop/effects/platforms; use fresh external OUT directories. stage.py --help and smoke.py --help list runtime and setup requirements.",
+    "native": "python stage.py OUT && python smoke.py OUT run.json --isolated-desktop --fonts regular.ttf bold.ttf mono.ttf",
+    "linux_release": "bash xvfb.sh MATRIX_RELEASE run.json",
+    "linux_restage": "python stage.py OUT --clients qt imgui swing gtk tk electron && bash xvfb.sh OUT fresh.json --clients qt imgui swing gtk tk electron",
+    "windows_cpp": "Extract pinned inputs into private directories; set MINGW, QTTGT (clang64), GLFW and IMGUI_ROOT as described in mingw.sh. bash mingw.sh OUT. Import evidence: llvm-readobj --file-headers --coff-imports OUT/<client>/desk.exe.",
+    "wire_host": "rustc --edition=2024 wire.rs -o OUT/wire && python smoke.py --packets | OUT/wire",
+    "rust_sysroot": "For each target T, verify the inputs.rust_std_sha256 digest. Unpack into a private SYS: tar -xJf rust-std-1.100.0-$T.tar.xz --strip-components=2 -C \"$SYS\" rust-std-1.100.0-$T/rust-std-$T/lib",
+    "wire_objects": "rustc --edition=2024 --target \"$T\" --sysroot \"$SYS\" --emit=obj,link --out-dir OUT --crate-name \"wire_${T//-/_}\" -C linker=\"$LINKER\" wire.rs. MSVC: lld-link. GNU: x86_64-w64-mingw32-gcc. Apple: clang with -C link-arg=--target=arm64-apple-macosx12.0 -C link-arg=-fuse-ld=lld. Inspect .o even if link fails.",
+    "windows_wire": "PATH=\"$MINGW/bin:$PATH\" rustc --edition=2024 --target x86_64-pc-windows-gnullvm --sysroot \"$SYS\" -C linker=x86_64-w64-mingw32-clang wire.rs -o OUT/wire-win.exe",
+    "gpui_shader_gate": "rustc --edition=2024 <cargo source>/gpui_renderer_d3d11-0.3.0/build.rs -o OUT/gpui-d3d-build; CARGO_CFG_TARGET_OS=windows OUT_DIR=OUT OUT/gpui-d3d-build",
+    "limits": "Only smoke.py writes a native execution record; it derives system and machine from the executing Python host. Use an isolated native process and desktop, not Wine, emulation or a remote user session. Hashes identify these artifacts, not reproducible-build guarantees.",
+    "rust_desk_env": "Set CARGO_TARGET_DIR to private build directory, CARGO_INCREMENTAL=0, CARGO_PROFILE_DEV_DEBUG=0, CARGO_PROFILE_DEV_OPT_LEVEL=0, RUSTFLAGS=\"--sysroot=$SYS -C codegen-units=16\" (or equivalent CARGO_ENCODED_RUSTFLAGS). For gnullvm put $MINGW/bin on PATH and set CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=$MINGW/bin/x86_64-w64-mingw32-clang.",
+    "rune": "cargo rustc --offline --locked --jobs 1 --target \"$T\" --manifest-path ../../rune/Cargo.toml --bin desk -- --emit=obj; inspect the resulting objects or executables with llvm-readobj.",
+    "check": "cargo check --offline --locked --jobs 1 --target \"$T\" --manifest-path ../../wide/NAME/Cargo.toml --bin desk. Type checking is not code generation, linking or execution.",
+    "egui_windows": "cargo build --offline --locked --jobs 1 --target x86_64-pc-windows-gnullvm --manifest-path ../../wide/egui/Cargo.toml --bin desk"
+  },
+  "host_builds": {
+    "swing": "javac --release 21 produced class major 65. jdeps: java.base, java.desktop.",
+    "electron": "main.cjs and preload.cjs parsed with Electron 44.11.2 in Node mode (--check).",
+    "python": "CPython 3.14.10 py_compile: gtk_desk.py, tk_desk.py and wire.py on Linux."
+  }
+}

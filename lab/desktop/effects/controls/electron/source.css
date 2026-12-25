@@ -1,0 +1,102 @@
+* { box-sizing: border-box; }
+body {
+  margin: 48px;
+  background: #070d10;
+  color: #ecf8f3;
+  font: 16px 'DejaVu Sans', sans-serif;
+  user-select: none;
+}
+main {
+  width: 744px;
+  height: 324px;
+  padding: 30px 41px 0;
+  border: 1px solid #294940;
+  border-radius: 24px;
+  background: linear-gradient(to bottom right, #142725, #0c151a);
+  box-shadow: 0 9px 24px #0006;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 19px;
+  border-bottom: 1px solid #243839;
+  color: #9ab4ae;
+}
+h1 { margin: 0; font: bold 26px/34px 'DejaVu Sans', sans-serif; color: #ecf8f3; }
+strong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100px;
+  height: 32px;
+  margin-left: auto;
+  border: 1px solid #294940;
+  border-radius: 16px;
+  color: #91efbe;
+  background: #14352b;
+  font-size: 14px;
+}
+strong::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #41e58c;
+}
+label {
+  display: block;
+  margin: 20px 0 13px;
+  color: #d7e9e4;
+  line-height: 24px;
+  font-weight: bold;
+}
+input {
+  display: block;
+  width: 100%;
+  height: 58px;
+  padding: 0 17px;
+  border: 2px solid #34534f;
+  border-radius: 13px;
+  outline: none;
+  background: #081316;
+  color: inherit;
+  caret-color: #41e58c;
+  font: 21px 'DejaVu Sans', sans-serif;
+  user-select: text;
+}
+input:focus { border-color: #41e58c; box-shadow: 0 0 0 4px #41e58c12; }
+input::selection { background: #76e7ad; color: #07130e; }
+.track {
+  position: relative;
+  overflow: hidden;
+  margin-top: 42px;
+  height: 46px;
+}
+.track::before, .thumb::before {
+  content: '';
+  position: absolute;
+  height: 4px;
+  border-radius: 2px;
+}
+.track::before { inset: 20px 20px auto; background: #2a4143; }
+.thumb {
+  position: absolute;
+  left: 11px;
+  top: 13px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #41e58c;
+  box-shadow: 0 0 13px #41e58c99;
+  transition: transform 450ms cubic-bezier(.3333, 1, .6667, 1);
+}
+.thumb::before {
+  top: 7px;
+  right: 9px;
+  width: 84px;
+  background: linear-gradient(to right, transparent, #41e58c94);
+}
+.thumb.filled { transform: translateX(620px); }
+.thumb.reduced { transition: none; }

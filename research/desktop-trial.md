@@ -429,6 +429,47 @@ uv run "$m/ports/check.py" --inventory "$t/inventory.json" > "$t/ports.json"
 
 For a single host append just its name after a fresh run directory. `bash lab/desktop/matrix/sdk/replay.sh` runs the protocol and isolated Firefox controls separately. The platform probe resolves 27 locked Cargo graphs, 12 prospective conda-forge environments and six release manifest entries. It does **not** run native Windows or macOS code. Review all generated captures before publishing. In a disposable checkout, `python3 "$m/collect.py" "$t/build/packed" "$t/gpu" "$t/xvfb"` validates measurements and replaces the matrix evidence and images. Optional `--samples PATH` adds a separate resident snapshot. Update the SDK and platform snapshots only from reviewed matching runs. Never publish temporary homes or private logs.
 
+## Motion and interaction
+
+[Try the motion desk](desktop-effects.html#studio) · [Native controls](desktop-effects.html#atlas) · [Keyboard traces](../lab/desktop/effects/results.json) · [Orca](../lab/desktop/effects/reader/results.json) · [GPU relay](../lab/desktop/effects/texture/results.json) · [Sustained stress](../lab/desktop/effects/sustained/results.json) · [Target evidence](../lab/desktop/effects/platforms/results.json).
+
+These are **different experiments** on the same 15 candidates. A native editable card uses each toolkit’s own drawing and text paths. The interactive desk uses Canvas and synthetic content. Playback sends its captured pixels into the existing release workspace clients. The independent GPU experiment moves authorized pixels between two EGL processes; it does not import directly into the toolkit. Compare results within a workload only. Qt here is Widgets, not Quick.
+
+- **Native editing.** One real single-line control, physical XTEST input, stdout edits, a separately checked clipboard and Fcitx Pinyin. Test selection, exact combining/RTL/CJK/non-BMP paste, candidate cancellation, Space commit and immediate Latin follow-up. A popup alone is not a pass. Electron delivered the correct combined text on follow-up but missed the commit deadline. Qt paste varied by run; do not generalize an individual miss. The reader test uses a new private X server, a private accessibility bus, isolated Orca and a log-only speech sink per control. Count the words Orca emits, not text copied out of its accessibility tree. Never run a reader on a user’s session.
+- **Native animation.** Sample the right edge of the green thumb in the accent rail while a committed letter starts a nominal 450 ms transition; repeat in reverse, interrupt and check the final marker against actual text. Restart with reduced motion. An Iced blur originally left persistent patches outside the damage region; compare the preserved capture with the bounded halo. Dioxus Native needed its optional clipboard backend and optimized Vello CPU packages. Debug-build event backlog and stale pixels are different failure modes. Extra concurrent seats are separate diagnostics; occlusion can throttle a hidden surface.
+- **Guest playback.** Eight scenes × seven positions × three mount/resize paths × two display paths × 15. Check both interiors after the header pulse; record timeouts and worst mean channel error. Floem’s GL pane interiors failed even with a structured first frame or alternating geometry; its software-seat images passed. This observation is specific to this release adapter and pipeline. Never infer that a compositor can animate a private surface from this fixture.
+- **GPU handoff.** Capture the client window through XComposite/DRI3. Compare a broker crop plus DMA-BUF and fence to a raw socket transfer; measure to consumer completion and separately across the redraw cycle. Test stale epochs, parked thumbnails, producer exit, PTY drainage and descriptor counts. Earlier development runs exposed a Rune marker/content mismatch and Floem marker timeout. The final recorded 15-host run passed. It does not establish cross-device portability or secure revocation of previously exported handles.
+- **Sustained work.** At least 30 s per completed workload, with four Vim sessions, four Codex drafts, two streaming PTYs, two isolated Gents pages and a temporary Pi Roam route fixture. Kill only the dedicated guest renderer, not the host. Record 23/30 primary successes and retain seven unsuccessful passes alongside seven diagnostics. Six additional diagnostic mismatches involved nonopaque source pixels. An incomplete guest image must not replace a verified frame or become an input target. This is distinct from the long-running resident monitor.
+- **Platforms.** The Linux release smoke switches structured → images → resized → restored. A second staging pass covers six non-Rust adapters. Source and cross-toolchain results for each other target are listed separately; native Windows and macOS execution, signing, GPU import, VoiceOver/Narrator, keyboard layouts and deployment remain unverified. Use `effects/platforms/stage.py` and `smoke.py` only on disposable native desktops.
+
+### Replay the motion lab
+
+Use the matrix checkout and staging prerequisites above. Pin Java 21, Qt 6 Widgets, GLFW, Dear ImGui, GTK 4/PyGObject, Tk, Xlib/Pillow, Orca, Speech Dispatcher, `bwrap`, `xclip`, Xvfb, Xwayland and private headless Weston. Set `ACCESS_PREFIX` to an extracted `/usr` containing Fcitx 5, GTK and Qt IM modules, Chinese addons, libime dictionaries and models, and xclip. Retain the existing `HISTORY_LAVAPIPE`, `TRIAL_ELECTRON`, `IMGUI_ROOT` and `GENTRIX_WESTON_SOCKET` settings. Prime Cargo and both Skia archives; the editor build is locked and offline. Use a new scratch directory. Do not run two GL foreground tests on the same kiosk output.
+
+```bash
+e=lab/desktop/effects
+scratch=$(mktemp -d)
+bash "$e/build.sh" "$scratch/edit"
+bash "$e/reader/run.sh" "$scratch/edit/bin" "$scratch/reader"
+clients=(egui iced slint gpui dioxus freya floem vizia rune electron qt gtk swing imgui tk)
+for mode in gpu xvfb; do
+    bash "$e/run.sh" "$scratch/edit/bin" "$mode" "$scratch/$mode"
+    bash "$e/run.sh" "$t/build/packed" "$mode" "$scratch/cold-$mode" --replay
+    for test in warm resize; do
+        bash "$e/run.sh" "$t/build/packed" "$mode" "$scratch/$test-$mode" --replay \
+            "--$test" --frames "$scratch/cold-$mode/frames" "${clients[@]}"
+    done
+done
+python3 "$e/collect.py" --gpu "$scratch/gpu" --xvfb "$scratch/xvfb" --reader "$scratch/reader" \
+    --replays "$scratch"/{cold,warm,resize}-{gpu,xvfb}
+ln -s "$t/build/packed" "$scratch/release"
+for resource in owner chat sdk; do ln -s "$t/build/$resource" "$scratch/$resource"; done
+bash "$e/texture/run.sh" "$scratch" "$scratch/relay"
+bash "$e/sustained/run.sh" "$scratch" "$scratch/stress"
+```
+
+The collector accepts multiple fresh per-client directories and optional `--shared-seat` observations, never choosing the fastest trial. Publish only reviewed results, not temporary homes. The pre-fix Iced capture is a historical comparison. The sustained collector deliberately signals failed primary checks; keep them, then append client names for separately numbered diagnostics (recorded groups: `iced rune qt imgui`, then `swing tk imgui`). The per-study JSON is the source for the report. Use the window and toolkit versions recorded in the matrix and platform studies; a changed package, feature set or renderer is a new experiment.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all eleven offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all twelve offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
