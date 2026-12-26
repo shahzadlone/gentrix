@@ -1,0 +1,1946 @@
+{
+  "run": 51916956880,
+  "sha": "d3c1ec9696d5db8961d7312d5d1b47110e02ae08",
+  "seats": {
+    "windows-2025": {
+      "gtk": {
+        "job": 160514988698,
+        "result": "success",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:43:59Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "gtk",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                1.625,
+                1.691,
+                1.71,
+                1.228,
+                1.731,
+                1.559,
+                1.262,
+                1.471,
+                1.463,
+                1.526
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                720
+              ],
+              "last_miss": 2.732,
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.768,
+                1.691
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                720
+              ],
+              "last_miss": 36.267,
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.625,
+                1.691
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                720
+              ],
+              "last_miss": 2.732,
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "rune": {
+        "job": 160514988892,
+        "result": "success",
+        "start": "2026-12-26T07:45:02Z",
+        "end": "2026-12-26T07:49:20Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "rune",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "tk": {
+        "job": 160514988936,
+        "result": "success",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:42:22Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "tk",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "iced": {
+        "job": 160514988947,
+        "result": "failure",
+        "start": "2026-12-26T07:42:58Z",
+        "end": "2026-12-26T07:45:00Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "iced",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 0.649,
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 12.763,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "slint": {
+        "job": 160514988949,
+        "result": "failure",
+        "start": "2026-12-26T07:42:58Z",
+        "end": "2026-12-26T07:47:10Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "slint",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 12.763,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "floem": {
+        "job": 160514988977,
+        "result": "failure",
+        "start": "2026-12-26T07:44:56Z",
+        "end": "2026-12-26T07:48:25Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "floem",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 0.649,
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 12.763,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 1.408,
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "electron": {
+        "job": 160514988981,
+        "result": "failure",
+        "start": "2026-12-26T07:42:24Z",
+        "end": "2026-12-26T07:43:13Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "electron",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "swing": {
+        "job": 160514988983,
+        "result": "failure",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:42:56Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "swing",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 1.408,
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 12.763,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "egui": {
+        "job": 160514988987,
+        "result": "failure",
+        "start": "2026-12-26T07:43:15Z",
+        "end": "2026-12-26T07:45:19Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "egui",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "qt": {
+        "job": 160514988988,
+        "result": "failure",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:43:16Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "qt",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 4,
+              "visible": 3,
+              "errors": [
+                0.0,
+                0.035,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "last_miss": 2.778,
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.035
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "gpui": {
+        "job": 160514988997,
+        "result": "success",
+        "start": "2026-12-26T07:43:17Z",
+        "end": "2026-12-26T07:47:00Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "gpui",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                1.604,
+                1.647,
+                1.547,
+                1.186,
+                1.681,
+                1.524,
+                1.251,
+                1.413,
+                1.453,
+                1.51
+              ],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 1.996,
+              "matched_overlap": [
+                21.388,
+                21.476,
+                21.435,
+                15.167,
+                21.428,
+                247.225,
+                20.694,
+                22.098,
+                21.068,
+                21.235
+              ],
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 21.235,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.727,
+                1.647
+              ],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 18.32,
+              "matched_overlap": [
+                36.519,
+                21.476
+              ],
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 21.476,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.604,
+                1.647
+              ],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 2.737,
+              "matched_overlap": [
+                21.388,
+                21.476
+              ],
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 21.476,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "pty": {
+        "job": 160514989002,
+        "result": "success",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:42:55Z",
+        "receipt": {
+          "conpty": {
+            "status": "passed",
+            "frontends": 2,
+            "same_process": true,
+            "draft_recovered": true,
+            "sizes": [
+              [
+                86,
+                24
+              ],
+              [
+                107,
+                31
+              ]
+            ],
+            "fresh_reply": true,
+            "clean_close": true
+          },
+          "wsl": {
+            "status": "unavailable",
+            "reason": "no_distribution"
+          }
+        }
+      },
+      "dioxus": {
+        "job": 160514989011,
+        "result": "failure",
+        "start": "2026-12-26T07:44:01Z",
+        "end": "2026-12-26T07:48:13Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "dioxus",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 18.061,
+              "matched_overlap": [
+                0.0,
+                0.0
+              ],
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 0.0,
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "imgui": {
+        "job": 160514989012,
+        "result": "failure",
+        "start": "2026-12-26T07:41:48Z",
+        "end": "2026-12-26T07:42:56Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "imgui",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error",
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error",
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error",
+                "opengl"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "quick": {
+        "job": 160514989016,
+        "result": "success",
+        "start": "2026-12-26T07:42:57Z",
+        "end": "2026-12-26T07:44:54Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "quick",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                2.111,
+                1.435,
+                8.984,
+                2.874,
+                228.083,
+                3.287,
+                4.922,
+                4.674,
+                5.239
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "last_miss": 2.257,
+              "overlap_mae": 5.239,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 36.267,
+              "matched_overlap": [
+                0.0,
+                18.674
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 18.674,
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "matched_overlap": [
+                0.0,
+                2.111
+              ],
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "overlap_mae": 2.111,
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "freya": {
+        "job": 160514989056,
+        "result": "failure",
+        "start": "2026-12-26T07:45:21Z",
+        "end": "2026-12-26T07:48:46Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "freya",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 12.763,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "nonuniform": true,
+              "overlap": [
+                1024,
+                768
+              ],
+              "last_miss": 7.147,
+              "overlap_mae": 0.0,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "vizia": {
+        "job": 160514990477,
+        "result": "failure",
+        "start": "2026-12-26T07:47:01Z",
+        "end": "2026-12-26T07:49:00Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "vizia",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      }
+    }
+  }
+}

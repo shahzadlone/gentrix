@@ -1,0 +1,2885 @@
+{
+  "run": 51916406264,
+  "sha": "fb15a4a79daab6343df81471ef397de91392f268",
+  "seats": {
+    "windows-2025": {
+      "quick": {
+        "job": 160513215828,
+        "result": "failure",
+        "start": "2026-12-26T07:41:34Z",
+        "end": "2026-12-26T07:43:52Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "quick",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "gtk": {
+        "job": 160513215855,
+        "result": "success",
+        "start": "2026-12-26T07:38:54Z",
+        "end": "2026-12-26T07:41:33Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "gtk",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                1.625,
+                1.691,
+                1.71,
+                1.228,
+                1.731,
+                1.559,
+                1.262,
+                1.471,
+                1.463,
+                1.526
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "error": "TimeoutExpired"
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.768,
+                1.691
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.625,
+                1.691
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                720
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "pty": {
+        "job": 160513215920,
+        "result": "success",
+        "start": "2026-12-26T07:36:24Z",
+        "end": "2026-12-26T07:36:38Z",
+        "receipt": {
+          "conpty": {
+            "status": "passed",
+            "frontends": 2,
+            "same_process": true,
+            "draft_recovered": true,
+            "sizes": [
+              [
+                86,
+                24
+              ],
+              [
+                107,
+                31
+              ]
+            ],
+            "fresh_reply": true,
+            "clean_close": true
+          },
+          "wsl": {
+            "status": "unavailable",
+            "reason": "no_distribution"
+          }
+        }
+      },
+      "imgui": {
+        "job": 160513215948,
+        "result": "failure",
+        "start": "2026-12-26T07:38:07Z",
+        "end": "2026-12-26T07:39:17Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "imgui",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "tk": {
+        "job": 160513215953,
+        "result": "failure",
+        "start": "2026-12-26T07:36:46Z",
+        "end": "2026-12-26T07:38:05Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "tk",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "swing": {
+        "job": 160513215981,
+        "result": "failure",
+        "start": "2026-12-26T07:36:23Z",
+        "end": "2026-12-26T07:37:48Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "swing",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "qt": {
+        "job": 160513215988,
+        "result": "failure",
+        "start": "2026-12-26T07:36:23Z",
+        "end": "2026-12-26T07:38:51Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "qt",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "electron": {
+        "job": 160513216032,
+        "result": "failure",
+        "start": "2026-12-26T07:39:45Z",
+        "end": "2026-12-26T07:40:35Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "electron",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 0,
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "slint": {
+        "job": 160513217355,
+        "result": "failure",
+        "start": "2026-12-26T07:41:59Z",
+        "end": "2026-12-26T07:45:15Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "slint",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "gpui": {
+        "job": 160513217464,
+        "result": "failure",
+        "start": "2026-12-26T07:45:34Z",
+        "end": "2026-12-26T07:50:00Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "gpui",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1028,
+                780
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "iced": {
+        "job": 160513217487,
+        "result": "failure",
+        "start": "2026-12-26T07:43:42Z",
+        "end": "2026-12-26T07:46:05Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "iced",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "dioxus": {
+        "job": 160513217506,
+        "result": "failure",
+        "start": "2026-12-26T07:46:55Z",
+        "end": "2026-12-26T07:50:26Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "dioxus",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 7,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "egui": {
+        "job": 160513217640,
+        "result": "failure",
+        "start": "2026-12-26T07:45:17Z",
+        "end": "2026-12-26T07:46:53Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "egui",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "floem": {
+        "job": 160513218804,
+        "result": "failure",
+        "start": "2026-12-26T07:49:17Z",
+        "end": "2026-12-26T07:52:59Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "floem",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "rune": {
+        "job": 160513219019,
+        "result": "failure",
+        "start": "2026-12-26T07:50:02Z",
+        "end": "2026-12-26T07:53:18Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "rune",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 3,
+                "role": "ControlType.Button",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "vizia": {
+        "job": 160513219041,
+        "result": "failure",
+        "start": "2026-12-26T07:53:01Z",
+        "end": "2026-12-26T07:55:08Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "vizia",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 101,
+              "diagnosis": [
+                "panic"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "freya": {
+        "job": 160513219047,
+        "result": "failure",
+        "start": "2026-12-26T07:51:29Z",
+        "end": "2026-12-26T07:54:58Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "freya",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "input": true,
+              "access": {
+                "seen": 2,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      }
+    },
+    "macos-15": {
+      "pty": {
+        "job": 160513215585,
+        "result": "cancelled",
+        "start": "2026-12-26T07:36:21Z",
+        "end": "2026-12-26T07:51:27Z",
+        "interrupted": []
+      },
+      "swing": {
+        "job": 160513215852,
+        "result": "success",
+        "start": "2026-12-26T07:41:55Z",
+        "end": "2026-12-26T07:42:27Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "swing",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "None",
+                "seen": 62,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.564
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "None",
+                "seen": 62,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "None",
+                "seen": 62,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "quick": {
+        "job": 160513215898,
+        "result": "failure",
+        "start": "2026-12-26T07:41:59Z",
+        "end": "2026-12-26T07:43:40Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "quick",
+          "stage": "input",
+          "windows": [
+            {
+              "stage": "input",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 0,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": false,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "gtk": {
+        "job": 160513215974,
+        "result": "success",
+        "start": "2026-12-26T07:40:54Z",
+        "end": "2026-12-26T07:41:52Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "gtk",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                1.699,
+                1.749,
+                1.778,
+                1.354,
+                1.803,
+                1.556,
+                1.36,
+                1.565,
+                1.546,
+                1.615
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                681
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 1,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.857,
+                1.765
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                684
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 1,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.71,
+                1.765
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                684
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 1,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "qt": {
+        "job": 160513215976,
+        "result": "success",
+        "start": "2026-12-26T07:36:59Z",
+        "end": "2026-12-26T07:38:52Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "qt",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": false,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 45,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "electron": {
+        "job": 160513216002,
+        "result": "success",
+        "start": "2026-12-26T07:41:26Z",
+        "end": "2026-12-26T07:41:58Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "electron",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.069,
+                0.069,
+                0.069,
+                0.069,
+                0.069,
+                0.018,
+                0.069,
+                0.069,
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "imgui": {
+        "job": 160513216027,
+        "result": "failure",
+        "start": "2026-12-26T07:44:47Z",
+        "end": "2026-12-26T07:45:32Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "imgui",
+          "stage": "launch",
+          "windows": [
+            {
+              "stage": "launch",
+              "capture": true,
+              "input": true,
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "capture": true,
+              "input": true,
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            },
+            {
+              "stage": "launch",
+              "capture": true,
+              "input": true,
+              "sent": 0,
+              "visible": 0,
+              "errors": [],
+              "f8": 0,
+              "exit": 1,
+              "diagnosis": [
+                "glfw error"
+              ],
+              "error": "BrokenPipeError"
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "tk": {
+        "job": 160513216087,
+        "result": "failure",
+        "start": "2026-12-26T07:38:38Z",
+        "end": "2026-12-26T07:39:43Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "tk",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "capture": true,
+              "input": true,
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1024,
+                681
+              ],
+              "foreground": false,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "capture": true,
+              "input": true,
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1024,
+                684
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "capture": true,
+              "input": true,
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1024,
+                684
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 128,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "dioxus": {
+        "job": 160513217459,
+        "result": "success",
+        "start": "2026-12-26T07:46:57Z",
+        "end": "2026-12-26T07:49:15Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "dioxus",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 51,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 51,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 51,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "egui": {
+        "job": 160513217467,
+        "result": "success",
+        "start": "2026-12-26T07:45:20Z",
+        "end": "2026-12-26T07:46:55Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "egui",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.995,
+                1.051,
+                1.047,
+                0.783,
+                1.083,
+                0.991,
+                0.785,
+                0.936,
+                0.863,
+                0.861
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                768
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                1.107,
+                1.051
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                768
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.995,
+                1.051
+              ],
+              "f8": 1,
+              "window": [
+                1024,
+                768
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "iced": {
+        "job": 160513217473,
+        "result": "success",
+        "start": "2026-12-26T07:43:55Z",
+        "end": "2026-12-26T07:45:18Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "iced",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "slint": {
+        "job": 160513217485,
+        "result": "success",
+        "start": "2026-12-26T07:47:29Z",
+        "end": "2026-12-26T07:49:24Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "slint",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "gpui": {
+        "job": 160513217502,
+        "result": "success",
+        "start": "2026-12-26T07:57:05Z",
+        "end": "2026-12-26T07:59:11Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "gpui",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.069,
+                0.069,
+                0.069,
+                0.069,
+                0.069,
+                0.018,
+                0.069,
+                0.069,
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 3,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 3,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.069,
+                0.069
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 3,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "vizia": {
+        "job": 160513219009,
+        "result": "success",
+        "start": "2026-12-26T07:55:01Z",
+        "end": "2026-12-26T07:56:33Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "vizia",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "floem": {
+        "job": 160513219027,
+        "result": "failure",
+        "start": "2026-12-26T07:56:08Z",
+        "end": "2026-12-26T07:58:11Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "floem",
+          "stage": "pixels",
+          "windows": [
+            {
+              "stage": "pixels",
+              "capture": true,
+              "input": true,
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                1344,
+                653
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.893,
+                0.904
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                656
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.848,
+                0.904
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                656
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": true,
+                "role": "AXWindow",
+                "seen": 44,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "rune": {
+        "job": 160513219072,
+        "result": "success",
+        "start": "2026-12-26T07:50:28Z",
+        "end": "2026-12-26T07:52:53Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "rune",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 47,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      },
+      "freya": {
+        "job": 160513219074,
+        "result": "success",
+        "start": "2026-12-26T07:53:28Z",
+        "end": "2026-12-26T07:55:14Z",
+        "receipt": {
+          "system": "Darwin",
+          "arch": "arm64",
+          "client": "freya",
+          "stage": "pass",
+          "windows": [
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 46,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 46,
+                "fields": 0
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "capture": true,
+              "input": true,
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                1344,
+                900
+              ],
+              "foreground": true,
+              "access": {
+                "trusted": true,
+                "focused": false,
+                "role": null,
+                "seen": 46,
+                "fields": 0
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ],
+          "adhoc": true
+        }
+      }
+    }
+  }
+}

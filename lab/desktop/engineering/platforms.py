@@ -3,6 +3,7 @@
 from .report import ARMS, NAMES, read, page, IMAGE, panels, cards, details
 from .delivery import report as shipping
 from .input import report as input_lab
+from .native import report as hosted
 
 
 def evaluation(row):
@@ -76,6 +77,28 @@ def displays(data, table, bullets, caution):
             "This test never touches a login session. It cannot measure physical connector timing, hardware cursor positions, color profiles, actual display blur or macOS and Windows coordinate systems."
         )
         + details(
+            "Physical retest · requires a second connected display",
+            """Use an isolated lab login, two independently scaled physical displays and disposable drafts.
+Do not point a headless test harness at a regular desktop. Repeat for each presenter,
+including the separate Qt Quick build. Record the build, backend, OS, display scales
+and refresh rates. Do not publish monitor serials or personal desktop captures.
+
+1. Start on 100%. Mark a split, focus the right shell and enter a draft without submitting.
+   Put a different draft in its neighbor. Record the shell identity and focus announcement.
+2. Drag halfway across the 150% boundary, reverse direction, then finish on the second screen.
+   Compare a stationary frame and the first changed frame. Check the caret and pointer
+   against the divider, tab map and browser target. Record physical and logical coordinates.
+3. Begin composition, move again and unplug the second cable during the drag. Require
+   a reachable window, released drag capture and no input reaching the other pane.
+   Commit once on the correct shell or explicitly cancel and retain the original draft.
+4. Reconnect at a different position. Confirm one writer, both drafts and the original job.
+   Repeat with the reverse scale order and unequal refresh rates. Record clipping,
+   stale pixels, blur, unexpected focus changes, and the first correctly targeted input.
+
+Only a real connector change counts. Use a camera or external timing equipment for
+scan-out delay. Keep missing runs separate from failed ones.""",
+        )
+        + details(
             "Reproduce all four display arms",
             """# From Gentrix root in the desktop matrix environment. Provide absolute paths.
 # Sway 1.12, wlroots, Wayland scanner, wlr-protocols, Xwayland, grim, Xlib,
@@ -102,6 +125,7 @@ def platforms(document, table, figure, bullets, caution):
         key: read(key)
         for key in ("input", "displays", "delivery", "composed", "rollover")
     }
+    data["hosted"] = hosted.evidence()
     tests = data["displays"]
 
     def count(key):
@@ -138,7 +162,7 @@ def platforms(document, table, figure, bullets, caution):
                     not phase.startswith("Pass"),
                 )
             )
-        return cards(rows)
+        return cards(rows + hosted.compare(data["hosted"], k))
 
     chapters = {
         "compare": (
@@ -146,6 +170,18 @@ def platforms(document, table, figure, bullets, caution):
             "Separate the presenter from the editor",
             "Choose a host. Only the original 15 have the original editor and installer evidence. The additional Quick client never inherits Qt Widgets results.",
             panels("client", [(label, card(k)) for k, label in ARMS.items()]),
+        ),
+        "native": (
+            "Native seats",
+            "Can the desktop draw and take input after an update?",
+            "Run each presenter on macOS and Windows. Check the window, the actual F8 receipt and the installer separately. All results are included offline; job numbers open the public evidence.",
+            hosted.desktop(data["hosted"], table, bullets, caution),
+        ),
+        "consoles": (
+            "Native terminals",
+            "A draft must outlive its first writer",
+            "Separate the native terminal from the presentation test. Put two different frontends in front of the same job, without starting another shell or supplying the original draft to the replacement.",
+            hosted.terminals(data["hosted"], table, bullets, caution),
         ),
         "outputs": (
             "Displays",

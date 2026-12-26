@@ -102,7 +102,8 @@ def section(data, table, bullets, details):
         f'{data["connected"]} connected of {data["drm_outputs"]} non-writeback outputs. No physical mixed-density pair established. '
         'No user display was opened. The native console gate rejected this Linux host (exit 2). PATH checks below are local only; '
         'they do not inventory external machines. A VM launcher or cross-compiler would not itself qualify a physical console. '
-        'No Windows or macOS stage, launch, signing or update result is claimed.</p>',
+        'This original Linux test makes no claims about the other operating systems. See '
+        '<a href="#native">Native seats</a> for the subsequent engineering adapters on Windows and macOS.</p>',
         details('Native host tool inventory', json.dumps(inv, indent=2)),
         '<p>On each dedicated unlocked console, provision the locked Cargo caches, Pillow, matching Tk and GTK/PyGObject, '
         'Qt 6 Widgets, GLFW, CMake/C++20, JDK 21, Electron, Dear ImGui sources and both target Skia archives. '

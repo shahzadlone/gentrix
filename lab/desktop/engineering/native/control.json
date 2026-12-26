@@ -1,0 +1,296 @@
+{
+  "run": 51919705861,
+  "sha": "c7bfa2d90d3b48535b5b615f2abb5af68a2540fc",
+  "seats": {
+    "windows-2025": {
+      "pty": {
+        "job": 160523808132,
+        "result": "success",
+        "start": "2026-12-26T08:08:21Z",
+        "end": "2026-12-26T08:08:36Z",
+        "receipt": {
+          "conpty": {
+            "status": "passed",
+            "frontends": 2,
+            "same_process": true,
+            "draft_recovered": true,
+            "sizes": [
+              [
+                86,
+                24
+              ],
+              [
+                107,
+                31
+              ]
+            ],
+            "fresh_reply": true,
+            "clean_close": true
+          },
+          "wsl": {
+            "status": "unavailable",
+            "reason": "no_distribution"
+          }
+        }
+      },
+      "electron": {
+        "job": 160523808175,
+        "result": "failure",
+        "start": "2026-12-26T08:08:20Z",
+        "end": "2026-12-26T08:09:49Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "electron",
+          "stage": "pixels",
+          "size": [
+            896,
+            600
+          ],
+          "variant": "loopback",
+          "windows": [
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 21.332,
+              "input": true,
+              "access": {
+                "seen": 12,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 36.341,
+              "input": true,
+              "access": {
+                "seen": 12,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pixels",
+              "sent": 1,
+              "visible": 0,
+              "errors": [],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 21.332,
+              "input": true,
+              "access": {
+                "seen": 12,
+                "role": "ControlType.Pane",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      },
+      "imgui": {
+        "job": 160523808221,
+        "result": "success",
+        "start": "2026-12-26T08:08:20Z",
+        "end": "2026-12-26T08:10:34Z",
+        "receipt": {
+          "system": "Windows",
+          "arch": "AMD64",
+          "client": "imgui",
+          "stage": "pass",
+          "size": [
+            896,
+            600
+          ],
+          "variant": "SDL3 software",
+          "windows": [
+            {
+              "stage": "pass",
+              "sent": 10,
+              "visible": 10,
+              "errors": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 0.755,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 17.853,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            },
+            {
+              "stage": "pass",
+              "sent": 2,
+              "visible": 2,
+              "errors": [
+                0.0,
+                0.0
+              ],
+              "f8": 1,
+              "window": [
+                896,
+                600
+              ],
+              "foreground": true,
+              "display": [
+                1024,
+                768
+              ],
+              "last_miss": 1.527,
+              "input": true,
+              "access": {
+                "seen": 1,
+                "role": "ControlType.Window",
+                "focused": true,
+                "fields": 0,
+                "window": true
+              },
+              "exit": 0
+            }
+          ],
+          "commits": [
+            "install",
+            "prepared",
+            "upgrade",
+            "rollback",
+            "replay"
+          ]
+        }
+      }
+    },
+    "macos-15": {
+      "pty": {
+        "job": 160523807856,
+        "result": "success",
+        "start": "2026-12-26T08:08:20Z",
+        "end": "2026-12-26T08:08:30Z",
+        "receipt": {
+          "ok": true,
+          "helper_adhoc_verified": true,
+          "helper_zip_verified": true,
+          "frontends": 2,
+          "detached_records": 3,
+          "resizes": 1,
+          "draft_recovered": true,
+          "helper_exit": 0,
+          "hangup": true
+        }
+      },
+      "imgui": {
+        "job": 160523808155,
+        "result": "cancelled",
+        "start": "2026-12-26T08:08:18Z",
+        "end": "2026-12-26T08:23:19Z",
+        "interrupted": []
+      },
+      "electron": {
+        "job": 160523808193,
+        "result": "cancelled",
+        "start": "2026-12-26T08:08:18Z",
+        "end": "2026-12-26T08:23:19Z",
+        "interrupted": []
+      }
+    }
+  }
+}
