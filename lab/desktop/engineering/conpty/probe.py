@@ -39,7 +39,8 @@ sys.exit(0 if sys.stdin.readline().strip() == 'close' else 3)
 '''
 SH_JOB = r'''
 set -e
-[ -t 0 ] && [ -t 1 ] || exit 2
+[ -t 0 ] || exit 41
+[ -t 1 ] || exit 42
 command -v stty >/dev/null || exit 121
 stamp() {
     set -- $(stty size)
@@ -207,7 +208,7 @@ def wsl_command():
         require(os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and
                 re.fullmatch('GentrixTrial[0-9a-f]{32}', guest), 'unexpected_guest')
         return [exe, '--distribution', guest, '--cd', '/', '--exec', '/usr/bin/timeout',
-                '30', '/bin/sh', '-c', SH_JOB]
+                '30', '/bin/sh', '/usr/local/bin/gentrix-trial']
     try:
         listed = sp.run([exe, '--list', '--quiet'], stdin=sp.DEVNULL, capture_output=True,
                         creationflags=sp.CREATE_NO_WINDOW, timeout=12)

@@ -11,6 +11,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from uuid import uuid4
+from probe import SH_JOB
 
 ARCHIVE = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.2-x86_64.tar.gz"
 DIGEST = "412454ed98025ad9cd910d13f3d448b184e81502baa83180e89f98d0f13674be"
@@ -31,6 +32,11 @@ def prepare(blob, root):
         item = tarfile.TarInfo("./etc/wsl.conf")
         item.size = len(CONFIG)
         dest.addfile(item, io.BytesIO(CONFIG))
+        # Keep shell source and quotes out of the Windows command-line parser.
+        code = SH_JOB.encode()
+        command = tarfile.TarInfo("./usr/local/bin/gentrix-trial")
+        command.size = len(code)
+        dest.addfile(command, io.BytesIO(code))
 
 
 def main(version, receipt):
