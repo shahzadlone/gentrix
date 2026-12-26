@@ -1,0 +1,2772 @@
+{
+  "clients": {
+    "egui": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 736.2,
+          "paint_to_leave_ms": 1214.2,
+          "leave_ms": 115.0
+        },
+        {
+          "version": 2,
+          "launch_ms": 719.9,
+          "paint_to_leave_ms": 628.0,
+          "leave_ms": 165.4
+        },
+        {
+          "version": 1,
+          "launch_ms": 487.9,
+          "paint_to_leave_ms": 1.4,
+          "leave_ms": 164.0
+        },
+        {
+          "version": 1,
+          "launch_ms": 575.6,
+          "paint_to_leave_ms": 554.1,
+          "leave_ms": 116.2
+        }
+      ],
+      "adapter_sha256": "7c6eb39c36c2662df51c5c85bc3e701121277d1c3c78ea980cdbc4e41bf1eef1",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 193.3,
+          "files": 40,
+          "bytes": 10209594,
+          "sha256": "e55d6e71fc21874c152b6c59592735170a25a7f71a5e75a0bba7d7a1ed77dbb9"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 199.0,
+          "files": 40,
+          "bytes": 10209597,
+          "sha256": "f56c1a917755a0f1455fe8730173bebcc8ef4b526bf24a12edfa103216addca4"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 199.7,
+          "files": 40,
+          "bytes": 10209594,
+          "sha256": "e55d6e71fc21874c152b6c59592735170a25a7f71a5e75a0bba7d7a1ed77dbb9"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 62.3,
+          "files": 40,
+          "bytes": 10209594,
+          "sha256": "e55d6e71fc21874c152b6c59592735170a25a7f71a5e75a0bba7d7a1ed77dbb9"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 12,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 34,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 39,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 68,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 72,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 92,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 100,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 130,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 153,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 157,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 173,
+      "archive_bytes": 78367
+    },
+    "iced": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 681.6,
+          "paint_to_leave_ms": 1276.3,
+          "leave_ms": 114.0
+        },
+        {
+          "version": 2,
+          "launch_ms": 840.6,
+          "paint_to_leave_ms": 841.0,
+          "leave_ms": 115.3
+        },
+        {
+          "version": 1,
+          "launch_ms": 793.4,
+          "paint_to_leave_ms": 0.8,
+          "leave_ms": 164.5
+        },
+        {
+          "version": 1,
+          "launch_ms": 641.5,
+          "paint_to_leave_ms": 525.6,
+          "leave_ms": 114.1
+        }
+      ],
+      "adapter_sha256": "90b6ac5f9dcf84d57a05b87d2c49659a10d0e325a3f93702999f765b3d674cf0",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 254.1,
+          "files": 40,
+          "bytes": 8170266,
+          "sha256": "f216b2e67a7ae644eed47020469632bcc677374ec4d049b1a4e81741907d4af2"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 216.3,
+          "files": 40,
+          "bytes": 8170269,
+          "sha256": "090d240fbd8c5b3151b4c7299be6f2c8b4bd2fc4d1979851b361489a6322ec76"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 299.1,
+          "files": 40,
+          "bytes": 8170266,
+          "sha256": "f216b2e67a7ae644eed47020469632bcc677374ec4d049b1a4e81741907d4af2"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 88.8,
+          "files": 40,
+          "bytes": 8170266,
+          "sha256": "f216b2e67a7ae644eed47020469632bcc677374ec4d049b1a4e81741907d4af2"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 12,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 36,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 42,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 76,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 81,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 108,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 113,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 156,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 182,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 185,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 201,
+      "archive_bytes": 91037
+    },
+    "slint": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 622.2,
+          "paint_to_leave_ms": 1119.4,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 2,
+          "launch_ms": 558.0,
+          "paint_to_leave_ms": 543.6,
+          "leave_ms": 64.1
+        },
+        {
+          "version": 1,
+          "launch_ms": 636.2,
+          "paint_to_leave_ms": 0.5,
+          "leave_ms": 114.1
+        },
+        {
+          "version": 1,
+          "launch_ms": 667.1,
+          "paint_to_leave_ms": 502.2,
+          "leave_ms": 64.9
+        }
+      ],
+      "adapter_sha256": "6aa11d2252bce035c5bf2ae9d3358e6ade7bec38e27632845463bb1ef905f41b",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 201.4,
+          "files": 40,
+          "bytes": 21247706,
+          "sha256": "fbd7b333e61b8d21c5d152d5ceb316c3754ff98013d7dd55ff3d03c17fa9b328"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 188.5,
+          "files": 40,
+          "bytes": 21247709,
+          "sha256": "d2cc8bca1b327139a022591658e66c669cbcf552fc849a8d1324146c66273a0d"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 186.4,
+          "files": 40,
+          "bytes": 21247706,
+          "sha256": "fbd7b333e61b8d21c5d152d5ceb316c3754ff98013d7dd55ff3d03c17fa9b328"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 65.7,
+          "files": 40,
+          "bytes": 21247706,
+          "sha256": "fbd7b333e61b8d21c5d152d5ceb316c3754ff98013d7dd55ff3d03c17fa9b328"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 31,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 35,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 57,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 59,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 79,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 82,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 116,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 143,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 146,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 161,
+      "archive_bytes": 72934
+    },
+    "gpui": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 728.2,
+          "paint_to_leave_ms": 1322.1,
+          "leave_ms": 114.0
+        },
+        {
+          "version": 2,
+          "launch_ms": 663.0,
+          "paint_to_leave_ms": 745.4,
+          "leave_ms": 114.3
+        },
+        {
+          "version": 1,
+          "launch_ms": 672.2,
+          "paint_to_leave_ms": 0.6,
+          "leave_ms": 114.1
+        },
+        {
+          "version": 1,
+          "launch_ms": 619.2,
+          "paint_to_leave_ms": 496.2,
+          "leave_ms": 114.0
+        }
+      ],
+      "adapter_sha256": "d6817aad7690e9126099b0c50006f46fc2eff8d0a4a0f9ea0f8d1278f0d3cca3",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 200.2,
+          "files": 40,
+          "bytes": 32197266,
+          "sha256": "86e7e1f3675ee028c49c68f4dda5f6ac8fdb3444adef8353b1a7f971a12e7897"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 256.4,
+          "files": 40,
+          "bytes": 32197269,
+          "sha256": "44a7b9bdebb1c2e7ea26ae04223a442992190a57345e14bd4b0322605e45269c"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 247.1,
+          "files": 40,
+          "bytes": 32197266,
+          "sha256": "86e7e1f3675ee028c49c68f4dda5f6ac8fdb3444adef8353b1a7f971a12e7897"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 72.5,
+          "files": 40,
+          "bytes": 32197266,
+          "sha256": "86e7e1f3675ee028c49c68f4dda5f6ac8fdb3444adef8353b1a7f971a12e7897"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 13,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 40,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 45,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 72,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 76,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 100,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 106,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 142,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 167,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 170,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 185,
+      "archive_bytes": 83798
+    },
+    "dioxus": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 754.9,
+          "paint_to_leave_ms": 1247.9,
+          "leave_ms": 113.9
+        },
+        {
+          "version": 2,
+          "launch_ms": 886.3,
+          "paint_to_leave_ms": 846.4,
+          "leave_ms": 114.6
+        },
+        {
+          "version": 1,
+          "launch_ms": 609.2,
+          "paint_to_leave_ms": 0.5,
+          "leave_ms": 114.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 642.1,
+          "paint_to_leave_ms": 582.1,
+          "leave_ms": 164.5
+        }
+      ],
+      "adapter_sha256": "675980761fbd569ac777d20c121b1133d3f6fdb3826f363ade59878decf20d1d",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 191.8,
+          "files": 40,
+          "bytes": 26692354,
+          "sha256": "fbb31718248744b184f683221b1c2a863926f64fa262bdf1bdf5b1c3302ff71f"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 229.7,
+          "files": 40,
+          "bytes": 26692357,
+          "sha256": "2ab690326ba0d1337c963abc4d63cc7dd5c72b3ef6cc64b18470c8859ae7321a"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 273.9,
+          "files": 40,
+          "bytes": 26692354,
+          "sha256": "fbb31718248744b184f683221b1c2a863926f64fa262bdf1bdf5b1c3302ff71f"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 58.0,
+          "files": 40,
+          "bytes": 26692354,
+          "sha256": "fbb31718248744b184f683221b1c2a863926f64fa262bdf1bdf5b1c3302ff71f"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 13,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 35,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 41,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 76,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 81,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 109,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 115,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 148,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 174,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 179,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 195,
+      "archive_bytes": 88325
+    },
+    "freya": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 602.0,
+          "paint_to_leave_ms": 1321.9,
+          "leave_ms": 114.0
+        },
+        {
+          "version": 2,
+          "launch_ms": 786.4,
+          "paint_to_leave_ms": 739.6,
+          "leave_ms": 115.6
+        },
+        {
+          "version": 1,
+          "launch_ms": 760.9,
+          "paint_to_leave_ms": 0.5,
+          "leave_ms": 66.0
+        },
+        {
+          "version": 1,
+          "launch_ms": 781.6,
+          "paint_to_leave_ms": 551.8,
+          "leave_ms": 114.8
+        }
+      ],
+      "adapter_sha256": "ce884f07bf7407b4f0c7f4e35efbccbc93b4110264f3436b1d98bbb3be9135f4",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 198.9,
+          "files": 40,
+          "bytes": 18788546,
+          "sha256": "b8163a8cede9564e03629df4f69e3228fb364943e5c7232b9d91a3e1303b8126"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 308.4,
+          "files": 40,
+          "bytes": 18788549,
+          "sha256": "bc84447e75212fcc3fc362d3849f38f8057c4c46d10f95397b809e198cb343fa"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 323.2,
+          "files": 40,
+          "bytes": 18788546,
+          "sha256": "b8163a8cede9564e03629df4f69e3228fb364943e5c7232b9d91a3e1303b8126"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 88.7,
+          "files": 40,
+          "bytes": 18788546,
+          "sha256": "b8163a8cede9564e03629df4f69e3228fb364943e5c7232b9d91a3e1303b8126"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 38,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 43,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 74,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 77,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 103,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 109,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 147,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 179,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 184,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 198,
+      "archive_bytes": 89677
+    },
+    "floem": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 699.0,
+          "paint_to_leave_ms": 1189.5,
+          "leave_ms": 64.9
+        },
+        {
+          "version": 2,
+          "launch_ms": 634.8,
+          "paint_to_leave_ms": 619.1,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 587.1,
+          "paint_to_leave_ms": 0.3,
+          "leave_ms": 114.2
+        },
+        {
+          "version": 1,
+          "launch_ms": 588.3,
+          "paint_to_leave_ms": 556.1,
+          "leave_ms": 114.1
+        }
+      ],
+      "adapter_sha256": "a9d76aa49101692b6dc76a44205540b46756fd843ac011720f030dfd8b8f8b03",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 201.9,
+          "files": 40,
+          "bytes": 23334730,
+          "sha256": "4817837dd23023f398fac02943f1b11bb0c88f63fe130f979fd2df8e5221d2b3"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 222.3,
+          "files": 40,
+          "bytes": 23334733,
+          "sha256": "6c31f5a13d2dde292a5d647155f37d7d472935dbf0b6122fe4d898b57cb10ccf"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 193.7,
+          "files": 40,
+          "bytes": 23334730,
+          "sha256": "4817837dd23023f398fac02943f1b11bb0c88f63fe130f979fd2df8e5221d2b3"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 54.9,
+          "files": 40,
+          "bytes": 23334730,
+          "sha256": "4817837dd23023f398fac02943f1b11bb0c88f63fe130f979fd2df8e5221d2b3"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 12,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 33,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 37,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 62,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 66,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 86,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 90,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 122,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 146,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 150,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 166,
+      "archive_bytes": 75199
+    },
+    "vizia": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 625.7,
+          "paint_to_leave_ms": 1128.4,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 2,
+          "launch_ms": 598.2,
+          "paint_to_leave_ms": 590.0,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 565.7,
+          "paint_to_leave_ms": 1.4,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 555.4,
+          "paint_to_leave_ms": 433.9,
+          "leave_ms": 114.1
+        }
+      ],
+      "adapter_sha256": "8d1620b573cbd7b605cc410d45ea05b20bdf3950d5979122f1dd6a00ce93705a",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 194.9,
+          "files": 40,
+          "bytes": 37109618,
+          "sha256": "f82855317d5e1061d0c71ed7f17c6a76bf2aad981febf10c0a6fb52281270ceb"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 207.1,
+          "files": 40,
+          "bytes": 37109621,
+          "sha256": "e57fc8f0cff0debf7b8c184b0e3f970ad3dc11b5b1e154245dc3cb44c5fedddd"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 196.9,
+          "files": 40,
+          "bytes": 37109618,
+          "sha256": "f82855317d5e1061d0c71ed7f17c6a76bf2aad981febf10c0a6fb52281270ceb"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 60.4,
+          "files": 40,
+          "bytes": 37109618,
+          "sha256": "f82855317d5e1061d0c71ed7f17c6a76bf2aad981febf10c0a6fb52281270ceb"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 31,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 35,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 59,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 62,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 82,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 85,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 114,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 136,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 138,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 152,
+      "archive_bytes": 68855
+    },
+    "rune": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 666.0,
+          "paint_to_leave_ms": 1321.2,
+          "leave_ms": 117.6
+        },
+        {
+          "version": 2,
+          "launch_ms": 640.2,
+          "paint_to_leave_ms": 793.9,
+          "leave_ms": 114.2
+        },
+        {
+          "version": 1,
+          "launch_ms": 614.5,
+          "paint_to_leave_ms": 0.9,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 530.7,
+          "paint_to_leave_ms": 437.1,
+          "leave_ms": 114.6
+        }
+      ],
+      "adapter_sha256": "a364a41d52a7e22b71d7b91908c59629641086ab2854b3004240e8141e9d9c05",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 262.2,
+          "files": 40,
+          "bytes": 52819642,
+          "sha256": "d8ee9e4218cb2f990c7fa0bc5e8b572a6d3d17077ce7fdf8d3ed0e798de48d77"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 266.2,
+          "files": 40,
+          "bytes": 52819645,
+          "sha256": "12c7a9341f1415c325e72560cd5b8a6e327c188473d7c1cb4c23b9047c8b70dd"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 295.5,
+          "files": 40,
+          "bytes": 52819642,
+          "sha256": "d8ee9e4218cb2f990c7fa0bc5e8b572a6d3d17077ce7fdf8d3ed0e798de48d77"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 72.8,
+          "files": 40,
+          "bytes": 52819642,
+          "sha256": "d8ee9e4218cb2f990c7fa0bc5e8b572a6d3d17077ce7fdf8d3ed0e798de48d77"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 12,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 39,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 45,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 73,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 75,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 102,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 107,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 139,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 160,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 162,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 176,
+      "archive_bytes": 79725
+    },
+    "electron": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 756.8,
+          "paint_to_leave_ms": 1116.5,
+          "leave_ms": 164.1
+        },
+        {
+          "version": 2,
+          "launch_ms": 698.4,
+          "paint_to_leave_ms": 553.8,
+          "leave_ms": 113.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 594.4,
+          "paint_to_leave_ms": 1.1,
+          "leave_ms": 164.1
+        },
+        {
+          "version": 1,
+          "launch_ms": 661.3,
+          "paint_to_leave_ms": 508.1,
+          "leave_ms": 113.9
+        }
+      ],
+      "adapter_sha256": "e1c03000e10bdab2404c81b5e92b4b36b77317d828ed075dffbf6495ea4ddff8",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 212.8,
+          "files": 42,
+          "bytes": 374003,
+          "sha256": "23c72b4c68ea81867f972ce44e657d68bd5e599f8fd87abe00d27e56c72374d0"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 174.7,
+          "files": 42,
+          "bytes": 374006,
+          "sha256": "717bfd4ea7fc362b10ad82c51dde194eaeb99d2719d6c5a5b0c796a2aa767708"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 166.6,
+          "files": 42,
+          "bytes": 374003,
+          "sha256": "23c72b4c68ea81867f972ce44e657d68bd5e599f8fd87abe00d27e56c72374d0"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 61.9,
+          "files": 42,
+          "bytes": 374003,
+          "sha256": "23c72b4c68ea81867f972ce44e657d68bd5e599f8fd87abe00d27e56c72374d0"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 12,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 31,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 39,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 67,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 70,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 88,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 94,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 128,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 154,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 159,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 173,
+      "archive_bytes": 78367
+    },
+    "qt": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 553.9,
+          "paint_to_leave_ms": 990.0,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 2,
+          "launch_ms": 505.2,
+          "paint_to_leave_ms": 475.1,
+          "leave_ms": 114.0
+        },
+        {
+          "version": 1,
+          "launch_ms": 583.4,
+          "paint_to_leave_ms": 0.4,
+          "leave_ms": 64.0
+        },
+        {
+          "version": 1,
+          "launch_ms": 557.5,
+          "paint_to_leave_ms": 411.9,
+          "leave_ms": 63.9
+        }
+      ],
+      "adapter_sha256": "26736552aae609f6fca7ee89d02d2395f6a80ae6ff218a5443f2572a60349257",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 141.9,
+          "files": 40,
+          "bytes": 407826,
+          "sha256": "1b00b48be2448a1de52746d42dffeb54ca9ef88bae9b487c9b2f6504db15c1ad"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 153.9,
+          "files": 40,
+          "bytes": 407829,
+          "sha256": "678201c4345c7a618e5affbbeb86a039b30e98b609e6e3be23892d3f18cc37bb"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 158.5,
+          "files": 40,
+          "bytes": 407826,
+          "sha256": "1b00b48be2448a1de52746d42dffeb54ca9ef88bae9b487c9b2f6504db15c1ad"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 71.0,
+          "files": 40,
+          "bytes": 407826,
+          "sha256": "1b00b48be2448a1de52746d42dffeb54ca9ef88bae9b487c9b2f6504db15c1ad"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 27,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 31,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 51,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 53,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 70,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 75,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 105,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 127,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 129,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 142,
+      "archive_bytes": 64325
+    },
+    "gtk": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 696.0,
+          "paint_to_leave_ms": 1260.3,
+          "leave_ms": 114.1
+        },
+        {
+          "version": 2,
+          "launch_ms": 526.2,
+          "paint_to_leave_ms": 489.1,
+          "leave_ms": 63.7
+        },
+        {
+          "version": 1,
+          "launch_ms": 533.6,
+          "paint_to_leave_ms": 0.4,
+          "leave_ms": 113.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 503.0,
+          "paint_to_leave_ms": 492.4,
+          "leave_ms": 64.2
+        }
+      ],
+      "adapter_sha256": "8c114be7b0ff11651718fe511213844761b4248fdf67c38b614597f6a6aa2af1",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 164.2,
+          "files": 41,
+          "bytes": 372587,
+          "sha256": "4df3df77a38784fe4e880e6f46f05496f4491c2c4c4f1a4b033f5783c308a270"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 282.2,
+          "files": 41,
+          "bytes": 372590,
+          "sha256": "e9b57fb083c2b7e0f2bd8e93c43c060a5e92a74d7375466feadfb8401a3ef0ab"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 157.6,
+          "files": 41,
+          "bytes": 372587,
+          "sha256": "4df3df77a38784fe4e880e6f46f05496f4491c2c4c4f1a4b033f5783c308a270"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 58.0,
+          "files": 41,
+          "bytes": 372587,
+          "sha256": "4df3df77a38784fe4e880e6f46f05496f4491c2c4c4f1a4b033f5783c308a270"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 13,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 37,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 43,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 64,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 67,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 83,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 87,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 116,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 136,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 140,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 154,
+      "archive_bytes": 69760
+    },
+    "swing": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 560.5,
+          "paint_to_leave_ms": 953.4,
+          "leave_ms": 1215.7
+        },
+        {
+          "version": 2,
+          "launch_ms": 477.2,
+          "paint_to_leave_ms": 531.3,
+          "leave_ms": 1165.6
+        },
+        {
+          "version": 1,
+          "launch_ms": 492.3,
+          "paint_to_leave_ms": 0.6,
+          "leave_ms": 1266.1
+        },
+        {
+          "version": 1,
+          "launch_ms": 491.4,
+          "paint_to_leave_ms": 441.6,
+          "leave_ms": 1166.1
+        }
+      ],
+      "adapter_sha256": "a93f941c200a15af927c55f50eb80b6bebedbe1f43ef0b37c3b42f5b9a08bc57",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 143.6,
+          "files": 40,
+          "bytes": 374559,
+          "sha256": "570af9f5ba086c1f3367ec4c657c5564b765fbb0236da5312b4ef6552f69b7c7"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 146.4,
+          "files": 40,
+          "bytes": 374562,
+          "sha256": "526acbc7688956345d95ddb56062840c46c5218660f66e4fc509aa30722c0d95"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 161.9,
+          "files": 40,
+          "bytes": 374559,
+          "sha256": "570af9f5ba086c1f3367ec4c657c5564b765fbb0236da5312b4ef6552f69b7c7"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 62.7,
+          "files": 40,
+          "bytes": 374559,
+          "sha256": "570af9f5ba086c1f3367ec4c657c5564b765fbb0236da5312b4ef6552f69b7c7"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 10,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 26,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 75,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 94,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 97,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 115,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 162,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 235,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 255,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 257,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 271,
+      "archive_bytes": 122750
+    },
+    "imgui": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 514.3,
+          "paint_to_leave_ms": 914.9,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 2,
+          "launch_ms": 475.4,
+          "paint_to_leave_ms": 427.7,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 1,
+          "launch_ms": 481.5,
+          "paint_to_leave_ms": 0.4,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 1,
+          "launch_ms": 524.8,
+          "paint_to_leave_ms": 440.0,
+          "leave_ms": 63.8
+        }
+      ],
+      "adapter_sha256": "eb921954644144a8db1979065b77bb1181f581444236a9424f146bde72079c1a",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 159.9,
+          "files": 40,
+          "bytes": 1472978,
+          "sha256": "e483e6326222c869372bb5449714741cc470d96912822e9c2ad34131f005ce49"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 143.9,
+          "files": 40,
+          "bytes": 1472981,
+          "sha256": "b4521f4feb2ac5331a13d913182d29ee7f2193bd6b4911cba75592d0d9eacaa6"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 141.0,
+          "files": 40,
+          "bytes": 1472978,
+          "sha256": "e483e6326222c869372bb5449714741cc470d96912822e9c2ad34131f005ce49"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 54.9,
+          "files": 40,
+          "bytes": 1472978,
+          "sha256": "e483e6326222c869372bb5449714741cc470d96912822e9c2ad34131f005ce49"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 25,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 28,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 47,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 50,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 64,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 67,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 92,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 113,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 115,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 129,
+      "archive_bytes": 58441
+    },
+    "tk": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 524.0,
+          "paint_to_leave_ms": 974.2,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 2,
+          "launch_ms": 491.4,
+          "paint_to_leave_ms": 500.2,
+          "leave_ms": 63.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 561.0,
+          "paint_to_leave_ms": 0.4,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 1,
+          "launch_ms": 514.9,
+          "paint_to_leave_ms": 454.8,
+          "leave_ms": 63.9
+        }
+      ],
+      "adapter_sha256": "e2febb91868023b430bffffc014cea209d70e847930ee6343a145002e2b346a7",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 145.8,
+          "files": 41,
+          "bytes": 372196,
+          "sha256": "8b7abf9829090cd72963bbc9ce4c4d674f29d0cf6bc6d2cef14f381d3ec131d1"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 149.4,
+          "files": 41,
+          "bytes": 372199,
+          "sha256": "08852219c101b1151381a3ab4bbc2de3d796cf4640574a98fcf76b3a306baac6"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 160.1,
+          "files": 41,
+          "bytes": 372196,
+          "sha256": "8b7abf9829090cd72963bbc9ce4c4d674f29d0cf6bc6d2cef14f381d3ec131d1"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 49.6,
+          "files": 41,
+          "bytes": 372196,
+          "sha256": "8b7abf9829090cd72963bbc9ce4c4d674f29d0cf6bc6d2cef14f381d3ec131d1"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 27,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 30,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 50,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 53,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 69,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 73,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 101,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 122,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 124,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 138,
+      "archive_bytes": 62515
+    },
+    "quick": {
+      "phase": "complete",
+      "windows": [
+        {
+          "version": 1,
+          "launch_ms": 561.8,
+          "paint_to_leave_ms": 1036.0,
+          "leave_ms": 114.0
+        },
+        {
+          "version": 2,
+          "launch_ms": 514.8,
+          "paint_to_leave_ms": 462.0,
+          "leave_ms": 63.8
+        },
+        {
+          "version": 1,
+          "launch_ms": 488.3,
+          "paint_to_leave_ms": 0.4,
+          "leave_ms": 113.9
+        },
+        {
+          "version": 1,
+          "launch_ms": 471.8,
+          "paint_to_leave_ms": 468.0,
+          "leave_ms": 63.9
+        }
+      ],
+      "adapter_sha256": "61f41d05cd0f00e7577d356aa28502d906e836690f15a1daae95e174f7860be4",
+      "publications": [
+        {
+          "sequence": 1,
+          "active": 1,
+          "result": "installed",
+          "ms": 143.4,
+          "files": 40,
+          "bytes": 408322,
+          "sha256": "668892c8b66952d0182cd099b47045309ddd96e9d211ede3a30f1e50af078575"
+        },
+        {
+          "sequence": 2,
+          "active": 2,
+          "result": "installed",
+          "ms": 186.0,
+          "files": 40,
+          "bytes": 408325,
+          "sha256": "401ad0654d5675da99b9a0f1fefc64821c939d30868adc9ef2995fd8dff53d05"
+        },
+        {
+          "sequence": 3,
+          "active": 3,
+          "result": "installed",
+          "ms": 147.3,
+          "files": 40,
+          "bytes": 408322,
+          "sha256": "668892c8b66952d0182cd099b47045309ddd96e9d211ede3a30f1e50af078575"
+        },
+        {
+          "sequence": 2,
+          "active": 3,
+          "result": "sequence",
+          "ms": 50.7,
+          "files": 40,
+          "bytes": 408322,
+          "sha256": "668892c8b66952d0182cd099b47045309ddd96e9d211ede3a30f1e50af078575"
+        }
+      ],
+      "checkpoints": [
+        {
+          "phase": "A before upgrade",
+          "records": 11,
+          "input_generation_delta": [
+            0,
+            16
+          ],
+          "draft_chars": 2,
+          "detached_growth": null
+        },
+        {
+          "phase": "A after publication of B",
+          "records": 29,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "A closed",
+          "records": 34,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": 1
+        },
+        {
+          "phase": "B attached",
+          "records": 55,
+          "input_generation_delta": [
+            0,
+            18
+          ],
+          "draft_chars": 3,
+          "detached_growth": null
+        },
+        {
+          "phase": "B before rollback",
+          "records": 58,
+          "input_generation_delta": [
+            0,
+            20
+          ],
+          "draft_chars": 4,
+          "detached_growth": null
+        },
+        {
+          "phase": "B after publication of A",
+          "records": 73,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "B closed",
+          "records": 76,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "restored A closed",
+          "records": 103,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": 1
+        },
+        {
+          "phase": "A reattached",
+          "records": 122,
+          "input_generation_delta": [
+            0,
+            22
+          ],
+          "draft_chars": 5,
+          "detached_growth": null
+        },
+        {
+          "phase": "A edited",
+          "records": 125,
+          "input_generation_delta": [
+            0,
+            24
+          ],
+          "draft_chars": 6,
+          "detached_growth": null
+        }
+      ],
+      "changed_pixels": 662,
+      "verified_records": 139,
+      "archive_bytes": 62967
+    }
+  }
+}

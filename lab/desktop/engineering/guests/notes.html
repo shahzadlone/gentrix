@@ -1,0 +1,40 @@
+<!doctype html><meta charset=utf-8><title>Field notes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:25px;color:#dfecea;background:#101d23;font:16px/1.5 system-ui}header{display:flex;justify-content:space-between}span, a{color:#92dfca}h1{font-size:27px;font-weight:550;margin:24px 0 8px}textarea,article{font:20px/1.5 monospace;background:#1a2e38;color:#f5f9fb;border:1px solid #45716a;border-radius:10px;padding:16px;width:100%;height:160px;display:block;resize:none;margin:12px 0;overflow:auto}small{color:#a0c0ba}button{font:inherit;background:#cfebad;color:#102218;border:0;padding:10px 20px;border-radius:9px;cursor:pointer}footer{display:flex;align-items:center;gap:12px}body:has(article){background:#173226}output{color:#c6dc9c}
+</style>
+<header><strong>Field notes</strong><span></span></header>
+<main></main>
+<script>
+const review = location.pathname === '/preview';
+const pane = document.querySelector('main');
+const coop = !!window.privateDraft;
+async function openEditor() {
+  const key = 'fixture-0';
+  const text = coop ? (await window.privateDraft.load())[key] : localStorage.note ?? '';
+  document.querySelector('span').textContent = coop ? 'Review board · cooperative' : 'Local browser · personal notes';
+  if (review) {
+    pane.innerHTML = '<h1>Preview</h1><small>Read from this profile</small><article></article><a href="/edit">Return to editor</a>';
+    document.querySelector('article').textContent = text;
+    return;
+  }
+  pane.innerHTML = '<h1>Trail report</h1><label for="note">What changed?</label><textarea id="note" autofocus></textarea><footer></footer>';
+  const field = document.querySelector('textarea');
+  field.value = text;
+  field.oninput = () => {
+    if (coop) window.privateDraft.save(key,field.value);
+    else { localStorage.note = field.value; document.cookie = 'note='+encodeURIComponent(field.value)+'; SameSite=Strict; Path=/'; }
+  };
+  const footer = document.querySelector('footer');
+  if (coop) {
+    footer.innerHTML = '<button>Mark reviewed</button><output>Open</output>';
+    document.querySelector('button').onclick = () => {
+      localStorage.reviewed = 'yes';
+      document.querySelector('output').textContent = 'Reviewed';
+    };
+    if (localStorage.reviewed) document.querySelector('output').textContent = 'Reviewed';
+  } else footer.innerHTML = '<a href="/preview">Preview saved note</a><small>Saved on input</small>';
+  field.focus();
+  field.setSelectionRange(text.length,text.length);
+}
+openEditor();
+</script>

@@ -1,12 +1,15 @@
-//! Linux session-survival lab. Run from an empty owner-only directory.
+//! Linux PTY owner, replaceable admission node and independent local clients.
+mod cli;
 mod client;
+mod lifecycle;
 mod pane;
 use pane::Pane;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 
 unsafe extern "C" {
     fn admit(node: i32, client: i32, role: *mut u8) -> i32;
@@ -14,13 +17,43 @@ unsafe extern "C" {
 const PORTS: [&str; 2] = ["view", "control"];
 const LIMIT: usize = 128;
 
-fn listen(path: &str) -> io::Result<UnixListener> {
-    if let Err(e) = fs::remove_file(path)
-        && e.kind() != io::ErrorKind::NotFound
-    {
-        return Err(e);
+// A replacement node can rebind while its predecessor is still exiting.
+// Only unlink a pathname that still identifies our own socket.
+struct Endpoint {
+    socket: UnixListener,
+    path: &'static str,
+    inode: u64,
+}
+
+impl AsRawFd for Endpoint {
+    fn as_raw_fd(&self) -> i32 {
+        self.socket.as_raw_fd()
     }
-    UnixListener::bind(path)
+}
+
+impl Drop for Endpoint {
+    fn drop(&mut self) {
+        if fs::symlink_metadata(self.path).is_ok_and(|m| m.ino() == self.inode) {
+            let _ = fs::remove_file(self.path);
+        }
+    }
+}
+
+fn listen(path: &'static str) -> io::Result<Endpoint> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_socket() && m.uid() == unsafe { libc::geteuid() } => {
+            match UnixStream::connect(path) {
+                Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => fs::remove_file(path)?,
+                Err(e) => return Err(e),
+                Ok(_) => return Err(io::Error::other(format!("endpoint {path} already in use"))),
+            }
+        }
+        Ok(_) => return Err(io::Error::other(format!("refusing to unlink non-endpoint {path}"))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let socket = UnixListener::bind(path)?;
+    Ok(Endpoint { socket, path, inode: fs::symlink_metadata(path)?.ino() })
 }
 fn private(s: &UnixStream) -> bool {
     unsafe {
@@ -55,7 +88,8 @@ fn poll(fds: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
     }
 }
 fn node(expected: Option<&str>) -> io::Result<()> {
-    let control = UnixStream::connect("issuer")?;
+    let mut control = UnixStream::connect("issuer")
+        .map_err(|_| io::Error::other("keeper unavailable; status unknown. Check owner before starting a fresh session; never replay input."))?;
     if !private(&control) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -64,7 +98,7 @@ fn node(expected: Option<&str>) -> io::Result<()> {
     buf.read_line(&mut line)?;
     let fields: Vec<_> = line.split_whitespace().collect();
     let ["inventory-v1", epoch, n, ..] = fields.as_slice() else {
-        return Err(io::Error::other("owner unavailable"));
+        return Err(io::Error::other("keeper unavailable or node already active; check list"));
     };
     if expected.is_some_and(|known| known != *epoch)
         || n.parse::<usize>()
@@ -80,11 +114,15 @@ fn node(expected: Option<&str>) -> io::Result<()> {
     loop {
         poll(&mut fds, -1)?;
         if fds[0].revents != 0 {
-            return Err(io::Error::other("owner interrupted; status unknown"));
+            let mut message = [0];
+            if control.read_exact(&mut message).is_ok() && message == [b'Q'] {
+                return Ok(());
+            }
+            return Err(io::Error::other("owner interrupted; status unknown, do not replay input"));
         }
         for (role, port) in ports.iter().enumerate() {
             if fds[role + 1].revents != 0 {
-                let (client, _) = port.accept()?;
+                let (client, _) = port.socket.accept()?;
                 if private(&client)
                     && unsafe { admit(control.as_raw_fd(), client.as_raw_fd(), &mut (role as u8)) }
                         < 0
@@ -115,11 +153,23 @@ impl Peer {
         evicted: u64,
     ) -> String {
         let parts: Vec<_> = line.split_whitespace().collect();
+        if let ["list-v1", target] = parts.as_slice() {
+            if *target != "new" && *target != epoch {
+                return "wrong-owner\n".into();
+            }
+            use std::fmt::Write;
+            let mut msg = format!("panes {epoch} {}\n", panes.len());
+            for (i, pane) in panes.iter().enumerate() {
+                writeln!(msg, "{i} {}", pane.describe()).unwrap();
+            }
+            return msg;
+        }
         if let ["join-v1", index, target] = parts.as_slice() {
             if self.pane.is_some() || (*target != "new" && *target != epoch) {
                 return "wrong-owner\n".into();
             }
-            let Some(i) = index.parse().ok().filter(|&v: &usize| v < panes.len()) else {
+            let Some(i) = index.parse().ok().filter(|&v: &usize| v < panes.len())
+                .or_else(|| panes.iter().position(|p| p.name == *index)) else {
                 return "no-pane\n".into();
             };
             self.pane = Some(i);
@@ -128,6 +178,15 @@ impl Peer {
         let Some(i) = self.pane else {
             return "join-first\n".into();
         };
+        if let ["name", name] = parts.as_slice()
+            && self.role == 1 && self.generation == generation
+        {
+            if !cli::valid_name(name) || panes.iter().enumerate().any(|(j,p)| j != i && p.name == *name) {
+                return "invalid-or-duplicate-name\n".into();
+            }
+            panes[i].name = (*name).to_owned();
+            return "named\n".into();
+        }
         let pane = &mut panes[i];
         match parts.as_slice() {
             ["get"] => pane.screen(epoch, evicted),
@@ -137,6 +196,12 @@ impl Peer {
             }
             _ if self.role == 0 => "observer\n".into(),
             _ if self.generation != generation => "revoked\n".into(),
+            ["terminate-v1", target] if *target != epoch => "wrong-owner\n".into(),
+            ["terminate-v1", _] if pane.session().is_none() => "closed\n".into(),
+            ["terminate-v1", _] => match lifecycle::terminate(pane) {
+                Ok(()) => "terminated\n".into(),
+                Err(e) => format!("termination failed: {e}\n"),
+            },
             _ => pane.command(self.id, &parts),
         }
     }
@@ -147,7 +212,7 @@ impl Peer {
         epoch: &str,
         generation: u64,
         evicted: u64,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         if ready {
             let mut b = [0; 8192];
             let n = self.stream.read(&mut b)?;
@@ -163,6 +228,15 @@ impl Peer {
                     let mut data = std::mem::take(&mut self.line);
                     let line =
                         std::str::from_utf8(&data).map_err(|_| io::ErrorKind::InvalidData)?;
+                    if let Some(target) = line.trim_end().strip_prefix("stop-v1 ")
+                        && self.role == 1 && self.generation == generation
+                    {
+                        if target == epoch {
+                            return Ok(true);
+                        }
+                        self.stream.write_all(b"wrong-owner\n")?;
+                        continue;
+                    }
                     let msg = self.answer(line, panes, epoch, generation, evicted);
                     self.stream.write_all(msg.as_bytes())?;
                     data.clear();
@@ -170,6 +244,10 @@ impl Peer {
                 }
             }
         }
+        Ok(false)
+    }
+
+    fn notify(&mut self, panes: &[Pane], epoch: &str, evicted: u64) -> io::Result<()> {
         if let Some(last) = self.watch {
             let pane = &panes[self.pane.unwrap()];
             if last != pane.revision {
@@ -182,16 +260,23 @@ impl Peer {
     }
 }
 
-fn owner(n: usize, split: bool) -> io::Result<()> {
-    if !(1..=100).contains(&n) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+fn owner(n: usize, split: bool, cwd: Option<&Path>) -> io::Result<()> {
     let lock = File::open(".")?;
-    lock.try_lock().map_err(io::Error::other)?;
+    lock.try_lock().map_err(|e| io::Error::other(format!("runtime in use: {e}; try list or recover")))?;
+    let home = std::env::current_dir()?.join("home");
+    match fs::create_dir(&home) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let md = fs::symlink_metadata(&home)?;
+            if !md.is_dir() || md.uid() != unsafe { libc::geteuid() } {
+                return Err(io::Error::other("home must be an owned directory, not a symlink"));
+            }
+        }
+        result => result?,
+    }
     let epoch = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
     let epoch = epoch.trim();
     let mut panes = (0..n)
-        .map(|_| Pane::open())
+        .map(|i| Pane::open(i, &home, cwd.unwrap_or(&home)))
         .collect::<io::Result<Vec<_>>>()?;
     let ports = if split {
         vec![listen("issuer")?]
@@ -202,8 +287,9 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
     let mut peers: Vec<Peer> = vec![];
     let (mut counter, mut generation, mut evicted) = (0, 1, 0);
     let mut fds = Vec::new();
+    let signals = lifecycle::signals(false)?;
     println!("ready {epoch} {n}");
-    loop {
+    let mut stopper = 'serve: loop {
         fds.clear();
         fds.extend(panes.iter().map(Pane::interest));
         fds.extend(ports.iter().map(readable));
@@ -212,7 +298,11 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
         fds.extend(peers.iter().map(|p| readable(&p.stream)));
         let child_base = fds.len();
         fds.extend(panes.iter().map(Pane::child_interest));
+        fds.push(readable(&signals));
         poll(&mut fds, -1)?;
+        if fds.last().unwrap().revents != 0 {
+            break None;
+        }
         for (i, p) in panes.iter_mut().enumerate() {
             p.pump(fds[i].revents, fds[child_base + i].revents != 0)?;
         }
@@ -236,7 +326,7 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
             if fds[n + role].revents == 0 {
                 continue;
             }
-            let (mut s, _) = port.accept()?;
+            let (mut s, _) = port.socket.accept()?;
             if !private(&s) {
                 continue;
             }
@@ -258,13 +348,17 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
             }
         }
         for i in (0..peers.len()).rev() {
-            if let Err(err) = peers[i].pump(
+            let result = peers[i].pump(
                 fds[base + i].revents != 0,
                 &mut panes,
                 epoch,
                 generation,
                 evicted,
-            ) {
+            );
+            if let Ok(true) = result {
+                break 'serve Some(peers.swap_remove(i).stream);
+            }
+            if let Err(err) = result {
                 let peer = peers.swap_remove(i);
                 if err.kind() == io::ErrorKind::WouldBlock {
                     evicted += 1
@@ -274,6 +368,20 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
                 }
             }
         }
+        // A command can change another peer's grant without producing PTY
+        // traffic. Publish after all commands, regardless of connection order.
+        peers.retain_mut(|peer| {
+            if let Err(err) = peer.notify(&panes, epoch, evicted) {
+                if err.kind() == io::ErrorKind::WouldBlock {
+                    evicted += 1;
+                }
+                if let Some(i) = peer.pane {
+                    panes[i].revoke(Some(peer.id));
+                }
+                return false;
+            }
+            true
+        });
         if let Some((stream, role)) = incoming
             && peers.len() < LIMIT
         {
@@ -289,29 +397,29 @@ fn owner(n: usize, split: bool) -> io::Result<()> {
                 line: Vec::new(),
             });
         }
+    };
+    if let Some(mut node) = node {
+        let _ = node.write_all(b"Q");
     }
+    for peer in &mut peers {
+        if peer.watch.is_some() {
+            let _ = peer.stream.write_all(b"stopped\n");
+        }
+    }
+    drop(peers);
+    drop(ports);
+    lifecycle::shutdown(&panes)?;
+    drop(panes);
+    drop(lock);
+    if let Some(stream) = &mut stopper {
+        stream.write_all(b"stopped\n")?;
+    }
+    Ok(())
 }
 
-fn main() -> io::Result<()> {
-    let dir = fs::metadata(".")?;
-    if dir.mode() & 0o077 != 0 || dir.uid() != unsafe { libc::geteuid() } {
-        return Err(io::Error::other("use a private working directory (0700)"));
-    }
-    unsafe { libc::umask(0o077) };
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let arg = args.get(1).map(String::as_str);
-    match args.first().map(String::as_str) {
-        Some(mode @ ("keeper" | "single")) => {
-            owner(arg.unwrap_or("1").parse().unwrap_or(0), mode == "keeper")
-        }
-        Some("node") => node(arg),
-        Some(mode @ ("attach" | "observe" | "peek")) => client::run(
-            mode,
-            arg.unwrap_or("0"),
-            args.get(2).map_or("new", String::as_str),
-        ),
-        _ => Err(io::Error::other(
-            "single|keeper [count]; node [epoch]; attach|observe|peek [index [epoch]]",
-        )),
+fn main() {
+    if let Err(error) = cli::run() {
+        eprintln!("gentrix: {error}");
+        std::process::exit(1);
     }
 }

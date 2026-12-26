@@ -8,6 +8,26 @@ bool subscribe(GhosttyTerminal vt, void *context, GhosttyTerminalWritePtyFn repl
            !ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
 }
 
+// Return a scalar count, or the required capacity for a longer cluster.
+// A wide cell's second column must not become an extra space in a capture.
+size_t pane_text(GhosttyTerminal term, uint16_t x, uint16_t y, uint32_t *out, size_t capacity) {
+    GhosttyPoint point = { .tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {x, y} };
+    GhosttyGridRef ref = {0};
+    size_t count = 0;
+    if (ghostty_terminal_grid_ref(term, point, &ref)) return 0;
+    GhosttyResult result = ghostty_grid_ref_graphemes(&ref, out, capacity, &count);
+    if (result == GHOSTTY_OUT_OF_SPACE) return count;
+    if (result != GHOSTTY_SUCCESS) return 0;
+    if (!count) {
+        GhosttyCell cell;
+        GhosttyCellWide width;
+        if (!ghostty_grid_ref_cell(&ref, &cell) &&
+            !ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &width) &&
+            width == GHOSTTY_CELL_WIDE_SPACER_TAIL) return SIZE_MAX;
+    }
+    return count;
+}
+
 // The connected node is the only writer here. One role byte, one admitted stream.
 int admit(int node, int client, unsigned char *role) {
     union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } ancillary = {0};

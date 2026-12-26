@@ -1,0 +1,2258 @@
+{
+  "egui": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 71
+  },
+  "iced": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 0,
+        "dispatches": 0,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 70
+  },
+  "slint": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 78
+  },
+  "gpui": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 74
+  },
+  "dioxus": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 71
+  },
+  "freya": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 70
+  },
+  "floem": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 71
+  },
+  "vizia": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 71
+  },
+  "rune": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 83
+  },
+  "electron": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 101
+  },
+  "qt": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": true,
+        "dead": true,
+        "accent": false
+      },
+      "acute": false,
+      "euro": true,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 75
+  },
+  "gtk": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 74
+  },
+  "swing": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 71
+  },
+  "imgui": {
+    "native": {
+      "latin": true,
+      "pinyin": true,
+      "held": true,
+      "raw_pending": false,
+      "cjk": false,
+      "raw_hao": false,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 0,
+        "dispatches": 0,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 70
+  },
+  "tk": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": false,
+        "dead": false,
+        "accent": false
+      },
+      "acute": false,
+      "euro": false,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 70
+  },
+  "quick": {
+    "native": {
+      "latin": true,
+      "pinyin": false,
+      "held": false,
+      "raw_pending": true,
+      "cjk": false,
+      "raw_hao": true,
+      "review": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "peer_blank": true,
+      "second_latin": true,
+      "layout": {
+        "us": true,
+        "de": true,
+        "euro": true,
+        "dead": true,
+        "accent": false
+      },
+      "acute": false,
+      "euro": true,
+      "peer_stable": true
+    },
+    "companion": {
+      "empty_error": 0,
+      "Shell draft": {
+        "assist": true,
+        "edit": true,
+        "pinyin": true,
+        "preedit": true,
+        "blocked": true,
+        "cancel": true,
+        "held": true,
+        "popup": true,
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "Build draft": {
+        "layout": {
+          "us": true,
+          "de": true,
+          "euro": true,
+          "dead": true,
+          "accent": true
+        },
+        "draft": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true
+        },
+        "quiet": true,
+        "send": "written",
+        "repeated": "closed",
+        "exact": true,
+        "peer": true,
+        "restored": {
+          "named": true,
+          "included": true,
+          "other": false,
+          "speech": 1,
+          "dispatches": 1,
+          "at": true,
+          "missing": 0,
+          "focus": true,
+          "entry": true,
+          "locked": true
+        }
+      },
+      "staged_error": 0,
+      "swap_error": 0,
+      "wrong_pane": "pane",
+      "moved": true,
+      "host_line": {
+        "named": false,
+        "included": false,
+        "other": false,
+        "speech": 1,
+        "dispatches": 1,
+        "at": false,
+        "missing": 0,
+        "focus": true
+      },
+      "parked": "parked",
+      "keeper_denied": true,
+      "park_at": {
+        "exposed": 0,
+        "missing": 0,
+        "retired": {
+          "unavailable": 2
+        }
+      },
+      "park_unchanged": true,
+      "same_owner": true,
+      "reopened_parked": true,
+      "restore_error": 0,
+      "same_shells": true,
+      "recovered": true,
+      "no_change": true
+    },
+    "dispatches": 78
+  }
+}

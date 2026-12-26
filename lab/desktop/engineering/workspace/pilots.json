@@ -1,0 +1,1 @@
+{"beforeRendererOrdering":{"open_ms":[550.67,566.98],"phase":"immediate input","return_ms":73.35},"afterRendererOrdering":{"open_ms":[543.52,512.45],"phase":"complete","return_ms":69.83},"beforeBatchingGL":{"open_ms":[331.91,411.07],"phase":"immediate input","return_ms":726.13},"beforeBatchingSoftware":{"open_ms":[695.13,769.74],"phase":"immediate input","return_ms":483.45}}

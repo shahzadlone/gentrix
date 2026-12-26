@@ -20,6 +20,18 @@
 
 Keep the [approved interaction baseline](design/decisions.md). Linux first; design the platform boundaries now. Desktop, TUI and CLI use one host runtime and one operation contract. With the network off and no providers, Gents, Bay, Git or project metadata installed, the ordinary shell, local layouts and recovery must still work. Gents and Bay are first-class integrations, not dependencies of shell startup. Correct terminal behavior, responsiveness and session continuity outrank presentation effects. Open the [architecture research and decision gates](research/architecture.md) before selecting a toolkit, transport, catalog or terminal library. The existing [runtime contract](design/architecture.md) is a proposal, not a mandate to ship any specific dependency.
 
+### Engineering build · evidence before adoption
+
+The [Linux build](research/desktop-trial.md#run-a-real-workspace) is an executable experiment, not Stage 1 completion. A production decision requires more than seeing a plausible window.
+
+| Boundary | Carry forward | Do not assume |
+|---|---|---|
+| [Shell owner](research/desktop-foundations.html#runtime) | One canonical grid with the PTY. Reconnect against an explicit owner epoch. Keep input and size authority separate. Reconcile a half-park as parked. | A recovered layout does not prove that its process survived or that a previous command failed. Confirm effects before a fresh start; never replay automatically. |
+| [Terminal](research/desktop-foundations.html#terminal) | Use libghostty-vt for the next integrated Linux prototype. Preserve byte order, grapheme policy, resize boundaries and bounded history. | Matching end markers do not imply equal selection coordinates, graphics or behavior on fragmented writes. |
+| [Catalog](research/desktop-foundations.html#storage) | Use SQLite WAL as the local control. Keep DefraDB.rs in the peer comparison. Publish durable history segments before indexing their ranges; reconcile orphans on recovery. | A converged scalar is not authorization to discard another user's change. Store competing intents separately from the resolved split. |
+| [Desktop](research/desktop-engineering.html#pace) | Keep all 15 candidates. Test Qt Quick separately. Drop stale animation work before transmission; preserve ordered input and state changes. | A matching image is not a semantic control. A renderer timing is not a complete desktop frame budget. |
+| [Input and release](research/desktop-crossing.html#input) | Keep key and pointer order, verify the current writer, and pin active composition during movement. Exercise upgrades independently of PTY lifetime. | One Linux seat does not qualify physical mixed-density displays, Windows, WSL, macOS, native code signing or stores. |
+
 ## The first experience to build
 
 Start in a Linux folder with zero config. Open a shell and a long-running build side by side. Give one task to an already installed Gents or OMP, with the execution boundary visible. Leave, detach every view, reopen the exact run, see which request needs help, inspect output, give one response and get back to the build. Open a second worktree, review **one selected change** without consuming unrelated changes. Reproduce the layout from a dotfile on a second machine whose destinations are not yet approved. Repeat inside an approved Bay Draft: see which files would leave and which would not. A fresh installation must not need a model account to complete the shell path.

@@ -19,7 +19,7 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 **Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Park a tab to keep all its panes running out of view. Recover it from any Space.
 
-> **Today: an interactive design lab and a product specification.** The lab runs locally in your browser. It doesn't start shells, connect to machines or send prompts to models. The persistence and orchestration described above are design goals.
+> **Today: a browser design lab and a separate Linux engineering build.** The browser lab simulates the product. The [Linux build](research/desktop-trial.md#run-a-real-workspace) runs real shells, parks and recovers them, and lets you replace the desktop while a job continues. Cross-machine orchestration is still a design goal.
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4">
@@ -96,6 +96,14 @@ Open **[Spaces + Agents](http://localhost:8080/design/spaces.html)** by default 
 These are browser captures from the offline study. No agent starts, switches machines or receives your draft.
 
 </details>
+
+## Engineering workbooks
+
+| Explore offline | What to try in the browser |
+|---|---|
+| [Living workspace](research/desktop-engineering.html) | [Scrub a real park and return](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-living-workspace.html#tour), inspect Gents and Pi Roam panes, then compare motion and typing across all 15 candidates plus an independent Qt Quick build. |
+| [Session engineering](research/desktop-foundations.html) | [Choose a failure](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-session-engineering.html#fault). Follow two shells through controller loss, examine a virtual power cut and compare the terminal engines and both catalogs. |
+| [Desktop qualification](research/desktop-crossing.html) | [Compare the input paths](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-desktop-qualification.html#compare) for a moving window, screen reader, composed text, installation and rollback. |
 
 ## Inside Gentrix
 

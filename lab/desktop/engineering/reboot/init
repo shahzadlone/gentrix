@@ -1,0 +1,84 @@
+#!/bin/busybox sh
+# PID 1 inside the disposable kernel only. No host mounts, no network.
+set -eu
+[ "$$" = 1 ] && [ -e /gentrix-test-image ] || exit 2
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+trap 'echo GX:FAILED; sleep 60' EXIT
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+[ -e /dev/ptmx ] || ln -s pts/ptmx /dev/ptmx
+mount -t ext4 /dev/vda /state
+umask 077
+cd /state
+g() { keeper -d /state/owner "$@"; }
+query='select id,name,split,first,second from views order by id;'
+if ! test -f /state/epoch; then
+    mkdir -m 700 owner
+    g start 15 /state >start
+    read -r ready epoch n <start
+    [ "$ready" = ready ] && [ "$n" = 15 ]
+    echo "$epoch" >epoch
+    for i in $(seq 0 14); do
+        printf 'echo side-%s >> receipts; echo reached-%s; exec sleep 300\r' "$i" "$i" | g send "$i" "$epoch" >/dev/null
+        for attempt in $(seq 1 40); do
+            if g capture "$i" "$epoch" | grep -qx "reached-$i"; then break; fi
+            sleep 0.025
+        done
+        g capture "$i" "$epoch" | grep -qx "reached-$i"
+        if [ $((i % 2)) = 0 ]; then g park "$i" "$epoch"; fi
+    done
+    g list "$epoch" >before
+    [ "$(grep -c ' parked ' before)" = 8 ]
+    [ "$(grep -c ' live ' before)" = 7 ]
+    [ "$(wc -l <receipts)" = 15 ]
+    sync
+    echo GX:JOBS
+    sqlite3 -bail layout <<'SQL'
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=FULL;
+PRAGMA wal_autocheckpoint=0;
+BEGIN IMMEDIATE;
+CREATE TABLE views(id INTEGER PRIMARY KEY, name TEXT UNIQUE, split INTEGER, first INTEGER, second INTEGER);
+CREATE TABLE chunks(blob BLOB);
+.read /seed.sql
+COMMIT;
+.shell echo GX:COMMIT
+PRAGMA cache_size=4;
+BEGIN IMMEDIATE;
+UPDATE views SET split=0;
+WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<128) INSERT INTO chunks SELECT zeroblob(65536) FROM n;
+.shell /bin/sh -c 'wc -c < layout-wal; echo GX:CUT; sleep 60'
+ROLLBACK;
+SQL
+    exit 1
+fi
+read -r old <epoch
+[ "$(sqlite3 layout 'pragma integrity_check;')" = ok ]
+[ "$(sqlite3 layout 'select count(*) from chunks;')" = 0 ]
+sqlite3 layout "$query" >actual
+cmp /expected actual
+if g list "$old" >/dev/null 2>&1 || g recover "$old" >/dev/null 2>&1; then exit 1; fi
+[ "$(wc -l <receipts)" = 15 ]
+[ "$(sort -u receipts | wc -l)" = 15 ]
+echo GX:RECONCILED
+# A new owner is a separate, explicit action. No old work is submitted to it.
+g start 15 /state >next
+read -r ready new n <next
+[ "$new" != "$old" ] && [ "$n" = 15 ]
+for i in $(seq 0 14); do
+    if printf 'echo BAD >>receipts\r' | g send "$i" "$old" >/dev/null 2>&1; then exit 1; fi
+    g capture "$i" "$new" | grep -q 'lab \$'
+done
+g stop "$new" >/dev/null
+[ "$(wc -l <receipts)" = 15 ]
+sync
+cat actual | while read -r row; do echo "GX:VIEW:$row"; done
+cd /
+umount /state
+echo GX:SAFE
+sleep 60

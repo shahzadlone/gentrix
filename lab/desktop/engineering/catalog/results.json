@@ -1,0 +1,3371 @@
+{
+  "manifest": {
+    "linux": "7.3.8-1-cachyos",
+    "arch": "x86_64",
+    "libc": [
+      "glibc",
+      "2.44"
+    ],
+    "filesystem": "btrfs",
+    "python": "3.14.10",
+    "sqlite": "3.54.1",
+    "sqlite_source": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6alt1",
+    "defra": "0.20.0 lean",
+    "defra_prior": "0.19.0",
+    "sqlite_prior": "3.53.2",
+    "sha256": {
+      "libdefra_ffi.so": "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934",
+      "defra.h": "d56b613f43ccec406e4b19187eb3643f10dee0a446bd352d1f3e8b155b256381",
+      "old/libdefra_ffi.so": "cc5042176c17f02d2eed6fa3c87e7bfdea676fb79c7f61c44cffed7b10f6669d",
+      "old/defra.h": "d56b613f43ccec406e4b19187eb3643f10dee0a446bd352d1f3e8b155b256381",
+      "sqlite3": "0730506bb157309fa882e6023fe99d002430c87c2a9c3de30c4447aa43b90dfb"
+    },
+    "network": "private loopback only"
+  },
+  "per_client": 140,
+  "sqlite": {
+    "build": {
+      "baseline": {
+        "rss_kib": 27376,
+        "pss_kib": 15184,
+        "peak_rss_kib": 27376
+      },
+      "schema_ms": 28.8906,
+      "seed_ms": 583.1487,
+      "seed_cpu_ms": 144.875,
+      "after_seed": {
+        "rss_kib": 28696,
+        "pss_kib": 15810,
+        "peak_rss_kib": 28696
+      },
+      "live": {
+        "logical": 3266976,
+        "allocated": 3268608
+      },
+      "scan": {
+        "plan": "SCAN Pane",
+        "n": 18,
+        "p50_ms": 0.519,
+        "p95_ms": 4.4266,
+        "max_ms": 4.4266,
+        "hits": 15,
+        "ms": [
+          0.5308,
+          2.1053,
+          3.8002,
+          0.5072,
+          0.5399,
+          0.6574,
+          0.4347,
+          0.4261,
+          0.4367,
+          2.1264,
+          0.4635,
+          0.4266,
+          2.2978,
+          0.4343,
+          0.4331,
+          0.4322,
+          4.4266,
+          1.3849
+        ]
+      },
+      "build_ms": 16.1824,
+      "live_indexed": {
+        "logical": 3522416,
+        "allocated": 3522560
+      },
+      "indexed": {
+        "plan": "SEARCH Pane USING INDEX by_title (title=?)",
+        "n": 18,
+        "p50_ms": 0.0148,
+        "p95_ms": 0.0658,
+        "max_ms": 0.0658,
+        "hits": 15,
+        "ms": [
+          0.0658,
+          0.0185,
+          0.016,
+          0.0146,
+          0.0147,
+          0.0156,
+          0.014,
+          0.015,
+          0.0137,
+          0.0132,
+          0.014,
+          0.0129,
+          0.0259,
+          0.029,
+          0.018,
+          0.015,
+          0.0111,
+          0.0105
+        ]
+      },
+      "retained": {
+        "logical": 1150976,
+        "allocated": 1150976
+      },
+      "end": {
+        "rss_kib": 28932,
+        "pss_kib": 16074,
+        "peak_rss_kib": 28952
+      }
+    },
+    "start": [
+      {
+        "client": "slint",
+        "active_ms": 0.1813,
+        "open_ms": 78.2441,
+        "launch_to_view_ms": 478.281,
+        "at_view": {
+          "rss_kib": 28596,
+          "pss_kib": 15566,
+          "peak_rss_kib": 28596
+        },
+        "all_ms": 50.2551,
+        "at_all": {
+          "rss_kib": 31756,
+          "pss_kib": 18726,
+          "peak_rss_kib": 31760
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "freya",
+        "active_ms": 0.1643,
+        "open_ms": 0.9447,
+        "launch_to_view_ms": 192.5401,
+        "at_view": {
+          "rss_kib": 28544,
+          "pss_kib": 15529,
+          "peak_rss_kib": 28544
+        },
+        "all_ms": 13.7732,
+        "at_all": {
+          "rss_kib": 31716,
+          "pss_kib": 18700,
+          "peak_rss_kib": 31720
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "gpui",
+        "active_ms": 0.1933,
+        "open_ms": 38.7251,
+        "launch_to_view_ms": 246.195,
+        "at_view": {
+          "rss_kib": 28612,
+          "pss_kib": 15540,
+          "peak_rss_kib": 28612
+        },
+        "all_ms": 16.112,
+        "at_all": {
+          "rss_kib": 31788,
+          "pss_kib": 18716,
+          "peak_rss_kib": 31788
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "iced",
+        "active_ms": 0.1449,
+        "open_ms": 0.9002,
+        "launch_to_view_ms": 205.2342,
+        "at_view": {
+          "rss_kib": 28492,
+          "pss_kib": 15522,
+          "peak_rss_kib": 28492
+        },
+        "all_ms": 15.6284,
+        "at_all": {
+          "rss_kib": 31664,
+          "pss_kib": 18694,
+          "peak_rss_kib": 31668
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "egui",
+        "active_ms": 0.2007,
+        "open_ms": 2.5831,
+        "launch_to_view_ms": 258.299,
+        "at_view": {
+          "rss_kib": 28612,
+          "pss_kib": 15526,
+          "peak_rss_kib": 28612
+        },
+        "all_ms": 30.3667,
+        "at_all": {
+          "rss_kib": 31772,
+          "pss_kib": 18686,
+          "peak_rss_kib": 31776
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "floem",
+        "active_ms": 0.1666,
+        "open_ms": 0.8682,
+        "launch_to_view_ms": 288.4702,
+        "at_view": {
+          "rss_kib": 28564,
+          "pss_kib": 15532,
+          "peak_rss_kib": 28564
+        },
+        "all_ms": 14.556,
+        "at_all": {
+          "rss_kib": 31736,
+          "pss_kib": 18704,
+          "peak_rss_kib": 31736
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "vizia",
+        "active_ms": 0.165,
+        "open_ms": 0.8729,
+        "launch_to_view_ms": 189.3089,
+        "at_view": {
+          "rss_kib": 28580,
+          "pss_kib": 15502,
+          "peak_rss_kib": 28580
+        },
+        "all_ms": 13.6031,
+        "at_all": {
+          "rss_kib": 31752,
+          "pss_kib": 18674,
+          "peak_rss_kib": 31752
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "rune",
+        "active_ms": 0.1499,
+        "open_ms": 0.8772,
+        "launch_to_view_ms": 182.8058,
+        "at_view": {
+          "rss_kib": 28600,
+          "pss_kib": 15493,
+          "peak_rss_kib": 28600
+        },
+        "all_ms": 13.4977,
+        "at_all": {
+          "rss_kib": 31772,
+          "pss_kib": 18665,
+          "peak_rss_kib": 31776
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "dioxus",
+        "active_ms": 0.1379,
+        "open_ms": 2.2138,
+        "launch_to_view_ms": 199.7385,
+        "at_view": {
+          "rss_kib": 28488,
+          "pss_kib": 15482,
+          "peak_rss_kib": 28488
+        },
+        "all_ms": 17.7549,
+        "at_all": {
+          "rss_kib": 31660,
+          "pss_kib": 18654,
+          "peak_rss_kib": 31660
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "qt",
+        "active_ms": 0.1604,
+        "open_ms": 0.8685,
+        "launch_to_view_ms": 320.9021,
+        "at_view": {
+          "rss_kib": 28508,
+          "pss_kib": 15520,
+          "peak_rss_kib": 28508
+        },
+        "all_ms": 14.0745,
+        "at_all": {
+          "rss_kib": 31680,
+          "pss_kib": 18692,
+          "peak_rss_kib": 31680
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "gtk",
+        "active_ms": 2.7158,
+        "open_ms": 2.4869,
+        "launch_to_view_ms": 214.1997,
+        "at_view": {
+          "rss_kib": 28516,
+          "pss_kib": 15553,
+          "peak_rss_kib": 28516
+        },
+        "all_ms": 15.0859,
+        "at_all": {
+          "rss_kib": 31688,
+          "pss_kib": 18725,
+          "peak_rss_kib": 31692
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "electron",
+        "active_ms": 1.0027,
+        "open_ms": 3.2011,
+        "launch_to_view_ms": 360.4376,
+        "at_view": {
+          "rss_kib": 28588,
+          "pss_kib": 15560,
+          "peak_rss_kib": 28588
+        },
+        "all_ms": 30.9005,
+        "at_all": {
+          "rss_kib": 31760,
+          "pss_kib": 18732,
+          "peak_rss_kib": 31764
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "swing",
+        "active_ms": 1.1904,
+        "open_ms": 2.1252,
+        "launch_to_view_ms": 329.6497,
+        "at_view": {
+          "rss_kib": 28572,
+          "pss_kib": 15545,
+          "peak_rss_kib": 28572
+        },
+        "all_ms": 29.3522,
+        "at_all": {
+          "rss_kib": 31740,
+          "pss_kib": 18711,
+          "peak_rss_kib": 31748
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "imgui",
+        "active_ms": 0.1679,
+        "open_ms": 3.1698,
+        "launch_to_view_ms": 314.5923,
+        "at_view": {
+          "rss_kib": 28568,
+          "pss_kib": 15536,
+          "peak_rss_kib": 28568
+        },
+        "all_ms": 29.0908,
+        "at_all": {
+          "rss_kib": 31740,
+          "pss_kib": 18699,
+          "peak_rss_kib": 31744
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "tk",
+        "active_ms": 2.0286,
+        "open_ms": 0.8923,
+        "launch_to_view_ms": 311.3773,
+        "at_view": {
+          "rss_kib": 28504,
+          "pss_kib": 15525,
+          "peak_rss_kib": 28504
+        },
+        "all_ms": 30.3927,
+        "at_all": {
+          "rss_kib": 31676,
+          "pss_kib": 18697,
+          "peak_rss_kib": 31680
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      }
+    ],
+    "addressing": {
+      "filter": {
+        "n": 8,
+        "p50_ms": 1.993,
+        "p95_ms": 3.4352,
+        "max_ms": 3.4352
+      },
+      "identity": {
+        "n": 8,
+        "p50_ms": 2.0706,
+        "p95_ms": 8.3608,
+        "max_ms": 8.3608
+      }
+    },
+    "contend": {
+      "wall_ms": 434.895,
+      "calls": {
+        "applied": 96,
+        "stale": 84,
+        "duplicate": 90,
+        "conflict": 90
+      },
+      "service": {
+        "n": 360,
+        "p50_ms": 0.06,
+        "p95_ms": 4.4131,
+        "max_ms": 10.8086
+      },
+      "roundtrip": {
+        "n": 360,
+        "p50_ms": 3.6156,
+        "p95_ms": 43.3638,
+        "max_ms": 73.6171
+      },
+      "live": {
+        "logical": 2765856,
+        "allocated": 2768896
+      },
+      "retained": {
+        "logical": 1150976,
+        "allocated": 1150976
+      },
+      "end": {
+        "rss_kib": 39256,
+        "pss_kib": 26125,
+        "peak_rss_kib": 39256
+      },
+      "state_sha256": "0c1c903f24a8fb4ceb5dd39608da3e8986095f30e0fc1cdea4da6737cd724ab3",
+      "common_revisions": [
+        [
+          1012,
+          1,
+          0,
+          59
+        ],
+        [
+          1020,
+          1,
+          1,
+          45
+        ],
+        [
+          1040,
+          1,
+          2,
+          55
+        ],
+        [
+          1056,
+          1,
+          3,
+          57
+        ],
+        [
+          1066,
+          1,
+          4,
+          47
+        ],
+        [
+          1080,
+          1,
+          5,
+          45
+        ]
+      ]
+    },
+    "recover": [
+      {
+        "phase": "mid_batch",
+        "open_active_ms": 3.6788,
+        "open_all_ms": 43.3339,
+        "receipts": 0,
+        "replay": "applied",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      },
+      {
+        "phase": "before_commit",
+        "open_active_ms": 4.337,
+        "open_all_ms": 33.7132,
+        "receipts": 0,
+        "replay": "applied",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      },
+      {
+        "phase": "after_commit",
+        "open_active_ms": 1.6361,
+        "open_all_ms": 33.705,
+        "receipts": 15,
+        "replay": "duplicate",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      }
+    ],
+    "upgrade": {
+      "killed_positions": 2100,
+      "verified_positions": 4200,
+      "receipts_after_rollback": 96,
+      "state_sha256": "0c1c903f24a8fb4ceb5dd39608da3e8986095f30e0fc1cdea4da6737cd724ab3",
+      "old_gate_refused": true,
+      "frozen_unchanged": true,
+      "clone_ms": 2.5234,
+      "clone_through_switch_ms": 171.4349,
+      "v1": {
+        "logical": 1150976,
+        "allocated": 1150976
+      },
+      "v2": {
+        "logical": 1265664,
+        "allocated": 1265664
+      },
+      "previous_engine": {
+        "legacy_files": 1,
+        "original_unchanged": true,
+        "recovered_marker": 2,
+        "legacy_retry": "duplicate",
+        "next_layout": [
+          2,
+          75
+        ]
+      }
+    },
+    "restore": {
+      "backup_ms": 105.4743,
+      "export_bytes": 576947,
+      "restore_ms": 324.6374,
+      "state_sha256": "0c1c903f24a8fb4ceb5dd39608da3e8986095f30e0fc1cdea4da6737cd724ab3",
+      "verified_receipts": 96,
+      "native": {
+        "backup_ms": 15.7032,
+        "restore_ms": 42.8377,
+        "phases_ms": {
+          "backup": 15.7032,
+          "create_target": 7.3099,
+          "load": 30.8093,
+          "close": 4.6388,
+          "reopen": 0.4814,
+          "read_and_verify": 12.3641,
+          "read_views": 0.4744
+        },
+        "bytes": 1150976,
+        "retained": {
+          "logical": 1150976,
+          "allocated": 1150976
+        },
+        "sha256": "0c1c903f24a8fb4ceb5dd39608da3e8986095f30e0fc1cdea4da6737cd724ab3",
+        "rows": 14796,
+        "counts": {
+          "Space": 2100,
+          "Tab": 4200,
+          "Pane": 8400,
+          "Change": 96
+        },
+        "verified_links": {
+          "nested_spaces": 1890,
+          "tabs": 4200,
+          "panes": 8400,
+          "receipt_transitions": 96
+        },
+        "verified_indexes": 8,
+        "original_views_sha256": "111ef70c242721b73776fd217389d134c1a331ff72757e7f76278a9f55708cca"
+      },
+      "view_source": "native"
+    },
+    "history": {
+      "inline": {
+        "bytes": 16777216,
+        "lines": 131072,
+        "batch_bytes": 524288,
+        "append_ms": 1346.154,
+        "append_cpu_ms": 454.509,
+        "batch": {
+          "n": 32,
+          "p50_ms": 10.0846,
+          "p95_ms": 49.3202,
+          "max_ms": 924.812
+        },
+        "tail_64k": {
+          "n": 7,
+          "p50_ms": 0.0463,
+          "p95_ms": 0.1149,
+          "max_ms": 0.1149
+        },
+        "reopen_active_ms": 1.5116,
+        "baseline": {
+          "rss_kib": 28592,
+          "pss_kib": 15595,
+          "peak_rss_kib": 28592
+        },
+        "after_append": {
+          "rss_kib": 31004,
+          "pss_kib": 17829,
+          "peak_rss_kib": 31004
+        },
+        "initial": {
+          "logical": 1150976,
+          "allocated": 1150976
+        },
+        "live": {
+          "logical": 22635560,
+          "allocated": 22638592
+        },
+        "closed": {
+          "logical": 18206720,
+          "allocated": 18206720
+        },
+        "after_trim": {
+          "logical": 18206720,
+          "allocated": 18206720
+        },
+        "trim_ms": 279.0381,
+        "remaining_bytes": 4194304,
+        "sha256": "23c8d242f06aaa227eac2e0b246074d6b60c2655bb7e3c56e6864ef7ee64ae56",
+        "kept_sha256": "3548b797ef2a8b190fac69d59d74bcdc0e3f9331c0fc16964818c9a3b2dba4e0"
+      },
+      "segments": {
+        "bytes": 16777216,
+        "lines": 131072,
+        "batch_bytes": 524288,
+        "append_ms": 722.514,
+        "append_cpu_ms": 197.694,
+        "batch": {
+          "n": 32,
+          "p50_ms": 9.9866,
+          "p95_ms": 14.2948,
+          "max_ms": 424.8158
+        },
+        "tail_64k": {
+          "n": 7,
+          "p50_ms": 0.252,
+          "p95_ms": 2.0888,
+          "max_ms": 2.0888
+        },
+        "reopen_active_ms": 2.3215,
+        "baseline": {
+          "rss_kib": 28492,
+          "pss_kib": 15621,
+          "peak_rss_kib": 28492
+        },
+        "after_append": {
+          "rss_kib": 29384,
+          "pss_kib": 16263,
+          "peak_rss_kib": 29384
+        },
+        "initial": {
+          "logical": 1150976,
+          "allocated": 1150976
+        },
+        "live": {
+          "logical": 17960960,
+          "allocated": 17960960
+        },
+        "closed": {
+          "logical": 17928192,
+          "allocated": 17928192
+        },
+        "after_trim": {
+          "logical": 5345280,
+          "allocated": 5345280
+        },
+        "trim_ms": 9.1563,
+        "remaining_bytes": 4194304,
+        "sha256": "23c8d242f06aaa227eac2e0b246074d6b60c2655bb7e3c56e6864ef7ee64ae56",
+        "kept_sha256": "3548b797ef2a8b190fac69d59d74bcdc0e3f9331c0fc16964818c9a3b2dba4e0"
+      }
+    },
+    "peers": {
+      "exchange_ms": 43.3053,
+      "resolution_ms": 7.3879,
+      "before": 60,
+      "after": 75,
+      "sha256": "c9a3dd0d97006b066b42029ae7d99589835348ecea79d84e49c8c56eeab3235a"
+    }
+  },
+  "defra": {
+    "build": {
+      "baseline": {
+        "rss_kib": 27420,
+        "pss_kib": 15256,
+        "peak_rss_kib": 27420
+      },
+      "schema_ms": 601.8497,
+      "seed_ms": 4900.2286,
+      "seed_cpu_ms": 3113.789,
+      "after_seed": {
+        "rss_kib": 130844,
+        "pss_kib": 118223,
+        "peak_rss_kib": 130844
+      },
+      "live": {
+        "logical": 46543589,
+        "allocated": 46555136
+      },
+      "scan": {
+        "plan": "SCAN Pane",
+        "n": 18,
+        "p50_ms": 83.1441,
+        "p95_ms": 158.3675,
+        "max_ms": 158.3675,
+        "hits": 15,
+        "ms": [
+          158.3675,
+          78.9248,
+          143.0569,
+          79.5474,
+          82.6991,
+          76.5428,
+          74.2711,
+          80.5963,
+          95.4143,
+          90.9463,
+          83.5892,
+          83.7255,
+          92.1341,
+          78.0913,
+          97.6261,
+          72.3696,
+          81.0026,
+          110.6002
+        ]
+      },
+      "build_ms": 439.8289,
+      "live_indexed": {
+        "logical": 47046387,
+        "allocated": 47054848
+      },
+      "indexed": {
+        "plan": "by_title",
+        "n": 18,
+        "p50_ms": 0.3977,
+        "p95_ms": 6.1995,
+        "max_ms": 6.1995,
+        "hits": 15,
+        "ms": [
+          6.1995,
+          0.5101,
+          3.8094,
+          0.4243,
+          0.2893,
+          3.935,
+          0.3865,
+          0.2711,
+          0.2514,
+          0.2679,
+          3.6955,
+          0.4088,
+          0.286,
+          0.2638,
+          2.1753,
+          2.0788,
+          0.3001,
+          0.2391
+        ]
+      },
+      "retained": {
+        "logical": 20618037,
+        "allocated": 20631552
+      },
+      "end": {
+        "rss_kib": 152656,
+        "pss_kib": 139946,
+        "peak_rss_kib": 163420
+      }
+    },
+    "start": [
+      {
+        "client": "slint",
+        "active_ms": 4.8743,
+        "open_ms": 615.7598,
+        "launch_to_view_ms": 825.4985,
+        "at_view": {
+          "rss_kib": 63764,
+          "pss_kib": 50989,
+          "peak_rss_kib": 76264
+        },
+        "all_ms": 253.7138,
+        "at_all": {
+          "rss_kib": 75532,
+          "pss_kib": 62755,
+          "peak_rss_kib": 76264
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "freya",
+        "active_ms": 7.5275,
+        "open_ms": 403.0598,
+        "launch_to_view_ms": 767.0854,
+        "at_view": {
+          "rss_kib": 65804,
+          "pss_kib": 53039,
+          "peak_rss_kib": 76172
+        },
+        "all_ms": 530.7623,
+        "at_all": {
+          "rss_kib": 77612,
+          "pss_kib": 64844,
+          "peak_rss_kib": 77612
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "gpui",
+        "active_ms": 7.2237,
+        "open_ms": 819.7912,
+        "launch_to_view_ms": 1077.4892,
+        "at_view": {
+          "rss_kib": 63688,
+          "pss_kib": 50993,
+          "peak_rss_kib": 76488
+        },
+        "all_ms": 325.5575,
+        "at_all": {
+          "rss_kib": 75464,
+          "pss_kib": 62740,
+          "peak_rss_kib": 76488
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "iced",
+        "active_ms": 2.8707,
+        "open_ms": 376.9016,
+        "launch_to_view_ms": 657.9599,
+        "at_view": {
+          "rss_kib": 65848,
+          "pss_kib": 52918,
+          "peak_rss_kib": 76564
+        },
+        "all_ms": 281.3068,
+        "at_all": {
+          "rss_kib": 77600,
+          "pss_kib": 64670,
+          "peak_rss_kib": 77600
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "egui",
+        "active_ms": 7.014,
+        "open_ms": 560.5574,
+        "launch_to_view_ms": 797.1872,
+        "at_view": {
+          "rss_kib": 63784,
+          "pss_kib": 50951,
+          "peak_rss_kib": 76436
+        },
+        "all_ms": 287.07,
+        "at_all": {
+          "rss_kib": 75536,
+          "pss_kib": 62703,
+          "peak_rss_kib": 76436
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "floem",
+        "active_ms": 2.6136,
+        "open_ms": 471.3989,
+        "launch_to_view_ms": 811.3445,
+        "at_view": {
+          "rss_kib": 62856,
+          "pss_kib": 49973,
+          "peak_rss_kib": 76604
+        },
+        "all_ms": 240.0702,
+        "at_all": {
+          "rss_kib": 74632,
+          "pss_kib": 61748,
+          "peak_rss_kib": 76604
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "vizia",
+        "active_ms": 7.3639,
+        "open_ms": 479.9801,
+        "launch_to_view_ms": 882.3922,
+        "at_view": {
+          "rss_kib": 65760,
+          "pss_kib": 52964,
+          "peak_rss_kib": 76452
+        },
+        "all_ms": 284.7779,
+        "at_all": {
+          "rss_kib": 77484,
+          "pss_kib": 64677,
+          "peak_rss_kib": 77484
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "rune",
+        "active_ms": 6.9497,
+        "open_ms": 400.6189,
+        "launch_to_view_ms": 758.4605,
+        "at_view": {
+          "rss_kib": 67812,
+          "pss_kib": 54906,
+          "peak_rss_kib": 76456
+        },
+        "all_ms": 237.3098,
+        "at_all": {
+          "rss_kib": 79616,
+          "pss_kib": 66709,
+          "peak_rss_kib": 79616
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "dioxus",
+        "active_ms": 4.0096,
+        "open_ms": 370.2008,
+        "launch_to_view_ms": 572.6885,
+        "at_view": {
+          "rss_kib": 63680,
+          "pss_kib": 50817,
+          "peak_rss_kib": 76472
+        },
+        "all_ms": 308.5135,
+        "at_all": {
+          "rss_kib": 75388,
+          "pss_kib": 62520,
+          "peak_rss_kib": 76472
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "qt",
+        "active_ms": 8.4846,
+        "open_ms": 585.5308,
+        "launch_to_view_ms": 841.2917,
+        "at_view": {
+          "rss_kib": 63708,
+          "pss_kib": 50815,
+          "peak_rss_kib": 76392
+        },
+        "all_ms": 282.8535,
+        "at_all": {
+          "rss_kib": 75428,
+          "pss_kib": 62527,
+          "peak_rss_kib": 76392
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "gtk",
+        "active_ms": 4.541,
+        "open_ms": 528.1132,
+        "launch_to_view_ms": 949.4756,
+        "at_view": {
+          "rss_kib": 63708,
+          "pss_kib": 50797,
+          "peak_rss_kib": 76180
+        },
+        "all_ms": 289.1632,
+        "at_all": {
+          "rss_kib": 75536,
+          "pss_kib": 62624,
+          "peak_rss_kib": 76180
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "electron",
+        "active_ms": 7.0205,
+        "open_ms": 687.6387,
+        "launch_to_view_ms": 1037.9525,
+        "at_view": {
+          "rss_kib": 63752,
+          "pss_kib": 50823,
+          "peak_rss_kib": 76540
+        },
+        "all_ms": 299.5002,
+        "at_all": {
+          "rss_kib": 75464,
+          "pss_kib": 62535,
+          "peak_rss_kib": 76540
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "swing",
+        "active_ms": 14.9347,
+        "open_ms": 614.8149,
+        "launch_to_view_ms": 1008.8445,
+        "at_view": {
+          "rss_kib": 67652,
+          "pss_kib": 54660,
+          "peak_rss_kib": 76024
+        },
+        "all_ms": 473.1914,
+        "at_all": {
+          "rss_kib": 79024,
+          "pss_kib": 66032,
+          "peak_rss_kib": 79024
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "imgui",
+        "active_ms": 12.5928,
+        "open_ms": 458.2903,
+        "launch_to_view_ms": 885.4134,
+        "at_view": {
+          "rss_kib": 63612,
+          "pss_kib": 50862,
+          "peak_rss_kib": 76476
+        },
+        "all_ms": 244.5471,
+        "at_all": {
+          "rss_kib": 75364,
+          "pss_kib": 62601,
+          "peak_rss_kib": 76476
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      },
+      {
+        "client": "tk",
+        "active_ms": 4.3813,
+        "open_ms": 412.486,
+        "launch_to_view_ms": 768.944,
+        "at_view": {
+          "rss_kib": 62900,
+          "pss_kib": 49838,
+          "peak_rss_kib": 76568
+        },
+        "all_ms": 293.3228,
+        "at_all": {
+          "rss_kib": 74788,
+          "pss_kib": 61726,
+          "peak_rss_kib": 76568
+        },
+        "sha256": "7ce3b55c501e47df61ac80747ff7eb237c5c6772a44140069204de71ea55643b"
+      }
+    ],
+    "addressing": {
+      "filter": {
+        "n": 8,
+        "p50_ms": 139.2566,
+        "p95_ms": 196.562,
+        "max_ms": 196.562
+      },
+      "identity": {
+        "n": 8,
+        "p50_ms": 6.7242,
+        "p95_ms": 9.6399,
+        "max_ms": 9.6399
+      }
+    },
+    "contend": {
+      "wall_ms": 1766.6084,
+      "calls": {
+        "applied": 96,
+        "stale": 84,
+        "duplicate": 90,
+        "conflict": 90
+      },
+      "service": {
+        "n": 360,
+        "p50_ms": 0.8085,
+        "p95_ms": 8.6716,
+        "max_ms": 581.3564
+      },
+      "roundtrip": {
+        "n": 360,
+        "p50_ms": 12.39,
+        "p95_ms": 257.0386,
+        "max_ms": 690.6278
+      },
+      "live": {
+        "logical": 21170117,
+        "allocated": 21180416
+      },
+      "retained": {
+        "logical": 20798599,
+        "allocated": 20811776
+      },
+      "end": {
+        "rss_kib": 81804,
+        "pss_kib": 68809,
+        "peak_rss_kib": 84956
+      },
+      "state_sha256": "569cd51d5a2f5fbd2389e0678554b11e71d6173c9ef1bb018e2cf70ee79f1dab",
+      "common_revisions": [
+        [
+          1001,
+          1,
+          0,
+          37
+        ],
+        [
+          1024,
+          1,
+          1,
+          53
+        ],
+        [
+          1040,
+          1,
+          2,
+          55
+        ],
+        [
+          1051,
+          1,
+          3,
+          47
+        ],
+        [
+          1061,
+          1,
+          4,
+          37
+        ],
+        [
+          1078,
+          1,
+          5,
+          41
+        ]
+      ]
+    },
+    "recover": [
+      {
+        "phase": "mid_batch",
+        "open_active_ms": 449.945,
+        "open_all_ms": 766.6076,
+        "receipts": 0,
+        "replay": "applied",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      },
+      {
+        "phase": "before_commit",
+        "open_active_ms": 44.4723,
+        "open_all_ms": 391.6165,
+        "receipts": 0,
+        "replay": "applied",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      },
+      {
+        "phase": "after_commit",
+        "open_active_ms": 43.7625,
+        "open_all_ms": 344.9936,
+        "receipts": 15,
+        "replay": "duplicate",
+        "final_sha256": "09591f61690b345de0436e7f7a98744aec6c86db0658c040d2023ce7cb3c3055"
+      }
+    ],
+    "upgrade": {
+      "killed_positions": 2100,
+      "verified_positions": 4200,
+      "receipts_after_rollback": 96,
+      "state_sha256": "569cd51d5a2f5fbd2389e0678554b11e71d6173c9ef1bb018e2cf70ee79f1dab",
+      "old_gate_refused": true,
+      "frozen_unchanged": true,
+      "clone_ms": 3.026,
+      "clone_through_switch_ms": 1890.9414,
+      "v1": {
+        "logical": 20798633,
+        "allocated": 20811776
+      },
+      "v2": {
+        "logical": 24181966,
+        "allocated": 24195072
+      },
+      "previous_engine": {
+        "legacy_files": 4,
+        "original_unchanged": true,
+        "recovered_marker": 2,
+        "legacy_retry": "duplicate",
+        "next_layout": [
+          2,
+          75
+        ]
+      }
+    },
+    "restore": {
+      "backup_ms": 366.9057,
+      "export_bytes": 576947,
+      "restore_ms": 6235.4995,
+      "state_sha256": "569cd51d5a2f5fbd2389e0678554b11e71d6173c9ef1bb018e2cf70ee79f1dab",
+      "verified_receipts": 96,
+      "native": {
+        "backup_ms": 114.1747,
+        "restore_ms": 42389.3336,
+        "phases_ms": {
+          "backup": 114.1747,
+          "create_target": 9.4288,
+          "schema": 2.0941,
+          "load": 41424.3973,
+          "reindex": 726.1795,
+          "close": 227.0449,
+          "reopen": 9.7391,
+          "read_and_verify": 139.9687,
+          "read_views": 12.5539
+        },
+        "bytes": 2654687,
+        "retained": {
+          "logical": 21078128,
+          "allocated": 21090304
+        },
+        "sha256": "569cd51d5a2f5fbd2389e0678554b11e71d6173c9ef1bb018e2cf70ee79f1dab",
+        "rows": 14796,
+        "counts": {
+          "Space": 2100,
+          "Tab": 4200,
+          "Pane": 8400,
+          "Change": 96
+        },
+        "verified_links": {
+          "nested_spaces": 1890,
+          "tabs": 4200,
+          "panes": 8400,
+          "receipt_transitions": 96
+        },
+        "verified_indexes": 8,
+        "original_views_sha256": "111ef70c242721b73776fd217389d134c1a331ff72757e7f76278a9f55708cca"
+      },
+      "view_source": "native"
+    },
+    "history": {
+      "inline": {
+        "bytes": 16777216,
+        "lines": 131072,
+        "batch_bytes": 524288,
+        "append_ms": 1387.488,
+        "append_cpu_ms": 478.38,
+        "batch": {
+          "n": 32,
+          "p50_ms": 38.4233,
+          "p95_ms": 95.5502,
+          "max_ms": 124.2414
+        },
+        "tail_64k": {
+          "n": 7,
+          "p50_ms": 1.4856,
+          "p95_ms": 3.0519,
+          "max_ms": 3.0519
+        },
+        "reopen_active_ms": 106.5353,
+        "baseline": {
+          "rss_kib": 67996,
+          "pss_kib": 55101,
+          "peak_rss_kib": 76144
+        },
+        "after_append": {
+          "rss_kib": 111780,
+          "pss_kib": 98822,
+          "peak_rss_kib": 111780
+        },
+        "initial": {
+          "logical": 20618292,
+          "allocated": 20631552
+        },
+        "live": {
+          "logical": 55292177,
+          "allocated": 55304192
+        },
+        "closed": {
+          "logical": 43347429,
+          "allocated": 43364352
+        },
+        "after_trim": {
+          "logical": 43493406,
+          "allocated": 43511808
+        },
+        "trim_ms": 679.3098,
+        "remaining_bytes": 4194304,
+        "sha256": "23c8d242f06aaa227eac2e0b246074d6b60c2655bb7e3c56e6864ef7ee64ae56",
+        "kept_sha256": "3548b797ef2a8b190fac69d59d74bcdc0e3f9331c0fc16964818c9a3b2dba4e0"
+      },
+      "segments": {
+        "bytes": 16777216,
+        "lines": 131072,
+        "batch_bytes": 524288,
+        "append_ms": 3435.002,
+        "append_cpu_ms": 42.708,
+        "batch": {
+          "n": 32,
+          "p50_ms": 90.263,
+          "p95_ms": 235.558,
+          "max_ms": 396.9772
+        },
+        "tail_64k": {
+          "n": 7,
+          "p50_ms": 2.9314,
+          "p95_ms": 48.9303,
+          "max_ms": 48.9303
+        },
+        "reopen_active_ms": 133.1978,
+        "baseline": {
+          "rss_kib": 63656,
+          "pss_kib": 50678,
+          "peak_rss_kib": 75700
+        },
+        "after_append": {
+          "rss_kib": 64780,
+          "pss_kib": 51752,
+          "peak_rss_kib": 75700
+        },
+        "initial": {
+          "logical": 20618292,
+          "allocated": 20631552
+        },
+        "live": {
+          "logical": 37395525,
+          "allocated": 37408768
+        },
+        "closed": {
+          "logical": 37395525,
+          "allocated": 37408768
+        },
+        "after_trim": {
+          "logical": 24812630,
+          "allocated": 24825856
+        },
+        "trim_ms": 894.2102,
+        "remaining_bytes": 4194304,
+        "sha256": "23c8d242f06aaa227eac2e0b246074d6b60c2655bb7e3c56e6864ef7ee64ae56",
+        "kept_sha256": "3548b797ef2a8b190fac69d59d74bcdc0e3f9331c0fc16964818c9a3b2dba4e0"
+      }
+    },
+    "peers": {
+      "exchange_ms": 17543.118,
+      "resolution_ms": 1314.9401,
+      "before": 60,
+      "after": 75,
+      "sha256": "c9a3dd0d97006b066b42029ae7d99589835348ecea79d84e49c8c56eeab3235a"
+    }
+  },
+  "clients": {
+    "slint": {
+      "name": "Slint",
+      "active": {
+        "space": [
+          139,
+          130,
+          "slint / 139"
+        ],
+        "tabs": [
+          [
+            278,
+            139,
+            "slint / tab 278",
+            36,
+            6
+          ],
+          [
+            279,
+            139,
+            "slint / tab 279",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            556,
+            278,
+            "Terminal / slint / 556",
+            "Terminal"
+          ],
+          [
+            557,
+            278,
+            "Agent / slint / 557",
+            "Agent"
+          ],
+          [
+            558,
+            279,
+            "Changes / slint / 558",
+            "Changes"
+          ],
+          [
+            559,
+            279,
+            "Browser / slint / 559",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "daeb1cbe1ca92501464004f20a86e995222e3cf59b415d9f072cf72ef10cf28b",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          41,
+          42
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "freya": {
+      "name": "Freya",
+      "active": {
+        "space": [
+          279,
+          270,
+          "freya / 139"
+        ],
+        "tabs": [
+          [
+            558,
+            279,
+            "freya / tab 558",
+            37,
+            6
+          ],
+          [
+            559,
+            279,
+            "freya / tab 559",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            1116,
+            558,
+            "Terminal / freya / 1116",
+            "Terminal"
+          ],
+          [
+            1117,
+            558,
+            "Agent / freya / 1117",
+            "Agent"
+          ],
+          [
+            1118,
+            559,
+            "Changes / freya / 1118",
+            "Changes"
+          ],
+          [
+            1119,
+            559,
+            "Browser / freya / 1119",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "9f2bd3c1c6cdb38d2dab02f03849b82305874b979ea75da0eb902a6b6f6d3cde",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 8,
+          "duplicate": 6,
+          "conflict": 6,
+          "stale": 4
+        }
+      },
+      "sync": {
+        "disjoint": [
+          42,
+          43
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "gpui": {
+      "name": "GPUI",
+      "active": {
+        "space": [
+          419,
+          410,
+          "gpui / 139"
+        ],
+        "tabs": [
+          [
+            838,
+            419,
+            "gpui / tab 838",
+            38,
+            6
+          ],
+          [
+            839,
+            419,
+            "gpui / tab 839",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            1676,
+            838,
+            "Terminal / gpui / 1676",
+            "Terminal"
+          ],
+          [
+            1677,
+            838,
+            "Agent / gpui / 1677",
+            "Agent"
+          ],
+          [
+            1678,
+            839,
+            "Changes / gpui / 1678",
+            "Changes"
+          ],
+          [
+            1679,
+            839,
+            "Browser / gpui / 1679",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "275b47dc59914dbc139a36c92709cbe90a71510c745a0199a6b4e44e4ec89bc5",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          43,
+          44
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "iced": {
+      "name": "Iced",
+      "active": {
+        "space": [
+          559,
+          550,
+          "iced / 139"
+        ],
+        "tabs": [
+          [
+            1118,
+            559,
+            "iced / tab 1118",
+            39,
+            6
+          ],
+          [
+            1119,
+            559,
+            "iced / tab 1119",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            2236,
+            1118,
+            "Terminal / iced / 2236",
+            "Terminal"
+          ],
+          [
+            2237,
+            1118,
+            "Agent / iced / 2237",
+            "Agent"
+          ],
+          [
+            2238,
+            1119,
+            "Changes / iced / 2238",
+            "Changes"
+          ],
+          [
+            2239,
+            1119,
+            "Browser / iced / 2239",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "e67f671cae51ef8db66fe25d28d409b64bbc5d18d051501c1eb34ae3f3711733",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          44,
+          45
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "egui": {
+      "name": "egui",
+      "active": {
+        "space": [
+          699,
+          690,
+          "egui / 139"
+        ],
+        "tabs": [
+          [
+            1398,
+            699,
+            "egui / tab 1398",
+            40,
+            6
+          ],
+          [
+            1399,
+            699,
+            "egui / tab 1399",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            2796,
+            1398,
+            "Terminal / egui / 2796",
+            "Terminal"
+          ],
+          [
+            2797,
+            1398,
+            "Agent / egui / 2797",
+            "Agent"
+          ],
+          [
+            2798,
+            1399,
+            "Changes / egui / 2798",
+            "Changes"
+          ],
+          [
+            2799,
+            1399,
+            "Browser / egui / 2799",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "821a2c721c8fb219fd7d138bf848df0ebb849fc0ee77d88d71b3496b2336cf26",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          45,
+          46
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "floem": {
+      "name": "Floem",
+      "active": {
+        "space": [
+          839,
+          830,
+          "floem / 139"
+        ],
+        "tabs": [
+          [
+            1678,
+            839,
+            "floem / tab 1678",
+            41,
+            6
+          ],
+          [
+            1679,
+            839,
+            "floem / tab 1679",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            3356,
+            1678,
+            "Terminal / floem / 3356",
+            "Terminal"
+          ],
+          [
+            3357,
+            1678,
+            "Agent / floem / 3357",
+            "Agent"
+          ],
+          [
+            3358,
+            1679,
+            "Changes / floem / 3358",
+            "Changes"
+          ],
+          [
+            3359,
+            1679,
+            "Browser / floem / 3359",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "62cdcb9701662e0f1f015b0c0c281e4a66e3e1c356c62477971046310c19e877",
+      "mutations": {
+        "sqlite": {
+          "applied": 8,
+          "stale": 4,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          46,
+          47
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "vizia": {
+      "name": "Vizia",
+      "active": {
+        "space": [
+          979,
+          970,
+          "vizia / 139"
+        ],
+        "tabs": [
+          [
+            1958,
+            979,
+            "vizia / tab 1958",
+            42,
+            6
+          ],
+          [
+            1959,
+            979,
+            "vizia / tab 1959",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            3916,
+            1958,
+            "Terminal / vizia / 3916",
+            "Terminal"
+          ],
+          [
+            3917,
+            1958,
+            "Agent / vizia / 3917",
+            "Agent"
+          ],
+          [
+            3918,
+            1959,
+            "Changes / vizia / 3918",
+            "Changes"
+          ],
+          [
+            3919,
+            1959,
+            "Browser / vizia / 3919",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "9349f6b3df4181d26afa4ac6debb0b092c6232a9fa49b82d63510021b0698bbc",
+      "mutations": {
+        "sqlite": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          47,
+          48
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "rune": {
+      "name": "Rune",
+      "active": {
+        "space": [
+          1119,
+          1110,
+          "rune / 139"
+        ],
+        "tabs": [
+          [
+            2238,
+            1119,
+            "rune / tab 2238",
+            43,
+            6
+          ],
+          [
+            2239,
+            1119,
+            "rune / tab 2239",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            4476,
+            2238,
+            "Terminal / rune / 4476",
+            "Terminal"
+          ],
+          [
+            4477,
+            2238,
+            "Agent / rune / 4477",
+            "Agent"
+          ],
+          [
+            4478,
+            2239,
+            "Changes / rune / 4478",
+            "Changes"
+          ],
+          [
+            4479,
+            2239,
+            "Browser / rune / 4479",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "4c516a4b412a441393edf0b49dc26863315ab153f782eb0c52dbd3ab65e298bd",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          48,
+          49
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "dioxus": {
+      "name": "Dioxus Native",
+      "active": {
+        "space": [
+          1259,
+          1250,
+          "dioxus / 139"
+        ],
+        "tabs": [
+          [
+            2518,
+            1259,
+            "dioxus / tab 2518",
+            44,
+            6
+          ],
+          [
+            2519,
+            1259,
+            "dioxus / tab 2519",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            5036,
+            2518,
+            "Terminal / dioxus / 5036",
+            "Terminal"
+          ],
+          [
+            5037,
+            2518,
+            "Agent / dioxus / 5037",
+            "Agent"
+          ],
+          [
+            5038,
+            2519,
+            "Changes / dioxus / 5038",
+            "Changes"
+          ],
+          [
+            5039,
+            2519,
+            "Browser / dioxus / 5039",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "64bc8d93777c03c4f942af636c6720e6fbfb439c854dbc771ef4f5a1853893c7",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          49,
+          50
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "qt": {
+      "name": "Qt Widgets",
+      "active": {
+        "space": [
+          1399,
+          1390,
+          "qt / 139"
+        ],
+        "tabs": [
+          [
+            2798,
+            1399,
+            "qt / tab 2798",
+            45,
+            6
+          ],
+          [
+            2799,
+            1399,
+            "qt / tab 2799",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            5596,
+            2798,
+            "Terminal / qt / 5596",
+            "Terminal"
+          ],
+          [
+            5597,
+            2798,
+            "Agent / qt / 5597",
+            "Agent"
+          ],
+          [
+            5598,
+            2799,
+            "Changes / qt / 5598",
+            "Changes"
+          ],
+          [
+            5599,
+            2799,
+            "Browser / qt / 5599",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "01d4f4bc9eae4b5b9bd66661187ce558a9737bc6223353512c9e74665ee27b75",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          50,
+          51
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "gtk": {
+      "name": "GTK 4",
+      "active": {
+        "space": [
+          1539,
+          1530,
+          "gtk / 139"
+        ],
+        "tabs": [
+          [
+            3078,
+            1539,
+            "gtk / tab 3078",
+            46,
+            6
+          ],
+          [
+            3079,
+            1539,
+            "gtk / tab 3079",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            6156,
+            3078,
+            "Terminal / gtk / 6156",
+            "Terminal"
+          ],
+          [
+            6157,
+            3078,
+            "Agent / gtk / 6157",
+            "Agent"
+          ],
+          [
+            6158,
+            3079,
+            "Changes / gtk / 6158",
+            "Changes"
+          ],
+          [
+            6159,
+            3079,
+            "Browser / gtk / 6159",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "2c964807e4ed63678d0fc7c29232d3ded51b0b163091bb65cb0b64b66d76d0eb",
+      "mutations": {
+        "sqlite": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          51,
+          52
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "electron": {
+      "name": "Electron",
+      "active": {
+        "space": [
+          1679,
+          1670,
+          "electron / 139"
+        ],
+        "tabs": [
+          [
+            3358,
+            1679,
+            "electron / tab 3358",
+            47,
+            6
+          ],
+          [
+            3359,
+            1679,
+            "electron / tab 3359",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            6716,
+            3358,
+            "Terminal / electron / 6716",
+            "Terminal"
+          ],
+          [
+            6717,
+            3358,
+            "Agent / electron / 6717",
+            "Agent"
+          ],
+          [
+            6718,
+            3359,
+            "Changes / electron / 6718",
+            "Changes"
+          ],
+          [
+            6719,
+            3359,
+            "Browser / electron / 6719",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "b0c9cff476c95d11baa7f7b25b96e726bb8d529c1f0a4e40bb1b87ad6f32b36d",
+      "mutations": {
+        "sqlite": {
+          "applied": 7,
+          "stale": 5,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          52,
+          53
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "swing": {
+      "name": "Swing",
+      "active": {
+        "space": [
+          1819,
+          1810,
+          "swing / 139"
+        ],
+        "tabs": [
+          [
+            3638,
+            1819,
+            "swing / tab 3638",
+            48,
+            6
+          ],
+          [
+            3639,
+            1819,
+            "swing / tab 3639",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            7276,
+            3638,
+            "Terminal / swing / 7276",
+            "Terminal"
+          ],
+          [
+            7277,
+            3638,
+            "Agent / swing / 7277",
+            "Agent"
+          ],
+          [
+            7278,
+            3639,
+            "Changes / swing / 7278",
+            "Changes"
+          ],
+          [
+            7279,
+            3639,
+            "Browser / swing / 7279",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "b4151cfea4c27c8361b343292e642611f6df9239a97fa63c4019c376051d9956",
+      "mutations": {
+        "sqlite": {
+          "applied": 7,
+          "duplicate": 6,
+          "conflict": 6,
+          "stale": 5
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          53,
+          54
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "imgui": {
+      "name": "Dear ImGui",
+      "active": {
+        "space": [
+          1959,
+          1950,
+          "imgui / 139"
+        ],
+        "tabs": [
+          [
+            3918,
+            1959,
+            "imgui / tab 3918",
+            49,
+            6
+          ],
+          [
+            3919,
+            1959,
+            "imgui / tab 3919",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            7836,
+            3918,
+            "Terminal / imgui / 7836",
+            "Terminal"
+          ],
+          [
+            7837,
+            3918,
+            "Agent / imgui / 7837",
+            "Agent"
+          ],
+          [
+            7838,
+            3919,
+            "Changes / imgui / 7838",
+            "Changes"
+          ],
+          [
+            7839,
+            3919,
+            "Browser / imgui / 7839",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "19eca074856fcd6368c3dcbaf56ae479dbe1fa414d18189e6c18473d2dcd8a08",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          54,
+          55
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    },
+    "tk": {
+      "name": "Tk",
+      "active": {
+        "space": [
+          2099,
+          2090,
+          "tk / 139"
+        ],
+        "tabs": [
+          [
+            4198,
+            2099,
+            "tk / tab 4198",
+            50,
+            6
+          ],
+          [
+            4199,
+            2099,
+            "tk / tab 4199",
+            50,
+            0
+          ]
+        ],
+        "panes": [
+          [
+            8396,
+            4198,
+            "Terminal / tk / 8396",
+            "Terminal"
+          ],
+          [
+            8397,
+            4198,
+            "Agent / tk / 8397",
+            "Agent"
+          ],
+          [
+            8398,
+            4199,
+            "Changes / tk / 8398",
+            "Changes"
+          ],
+          [
+            8399,
+            4199,
+            "Browser / tk / 8399",
+            "Browser"
+          ]
+        ]
+      },
+      "sha256": "c7fb9116230f10cec3fe13392026d2d9b79a5d89121083a671309ef148434c46",
+      "mutations": {
+        "sqlite": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        },
+        "defra": {
+          "applied": 6,
+          "stale": 6,
+          "duplicate": 6,
+          "conflict": 6
+        }
+      },
+      "sync": {
+        "disjoint": [
+          55,
+          56
+        ],
+        "pending": [
+          30,
+          70
+        ],
+        "resolved": 55
+      },
+      "defra_scalar": 70
+    }
+  },
+  "restored_views": {
+    "sqlite": {
+      "slint": {
+        "space": {
+          "number": 139,
+          "parent": 130,
+          "title": "slint / 139"
+        },
+        "tab": {
+          "number": 278,
+          "space": 139,
+          "title": "slint / tab 278",
+          "split": 36,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 556,
+            "tab": 278,
+            "title": "Terminal / slint / 556",
+            "kind": "Terminal"
+          },
+          {
+            "number": 557,
+            "tab": 278,
+            "title": "Agent / slint / 557",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "freya": {
+        "space": {
+          "number": 279,
+          "parent": 270,
+          "title": "freya / 139"
+        },
+        "tab": {
+          "number": 558,
+          "space": 279,
+          "title": "freya / tab 558",
+          "split": 37,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 1116,
+            "tab": 558,
+            "title": "Terminal / freya / 1116",
+            "kind": "Terminal"
+          },
+          {
+            "number": 1117,
+            "tab": 558,
+            "title": "Agent / freya / 1117",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "gpui": {
+        "space": {
+          "number": 419,
+          "parent": 410,
+          "title": "gpui / 139"
+        },
+        "tab": {
+          "number": 838,
+          "space": 419,
+          "title": "gpui / tab 838",
+          "split": 38,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 1676,
+            "tab": 838,
+            "title": "Terminal / gpui / 1676",
+            "kind": "Terminal"
+          },
+          {
+            "number": 1677,
+            "tab": 838,
+            "title": "Agent / gpui / 1677",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "iced": {
+        "space": {
+          "number": 559,
+          "parent": 550,
+          "title": "iced / 139"
+        },
+        "tab": {
+          "number": 1118,
+          "space": 559,
+          "title": "iced / tab 1118",
+          "split": 39,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 2236,
+            "tab": 1118,
+            "title": "Terminal / iced / 2236",
+            "kind": "Terminal"
+          },
+          {
+            "number": 2237,
+            "tab": 1118,
+            "title": "Agent / iced / 2237",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "egui": {
+        "space": {
+          "number": 699,
+          "parent": 690,
+          "title": "egui / 139"
+        },
+        "tab": {
+          "number": 1398,
+          "space": 699,
+          "title": "egui / tab 1398",
+          "split": 40,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 2796,
+            "tab": 1398,
+            "title": "Terminal / egui / 2796",
+            "kind": "Terminal"
+          },
+          {
+            "number": 2797,
+            "tab": 1398,
+            "title": "Agent / egui / 2797",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "floem": {
+        "space": {
+          "number": 839,
+          "parent": 830,
+          "title": "floem / 139"
+        },
+        "tab": {
+          "number": 1678,
+          "space": 839,
+          "title": "floem / tab 1678",
+          "split": 41,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 3356,
+            "tab": 1678,
+            "title": "Terminal / floem / 3356",
+            "kind": "Terminal"
+          },
+          {
+            "number": 3357,
+            "tab": 1678,
+            "title": "Agent / floem / 3357",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "vizia": {
+        "space": {
+          "number": 979,
+          "parent": 970,
+          "title": "vizia / 139"
+        },
+        "tab": {
+          "number": 1958,
+          "space": 979,
+          "title": "vizia / tab 1958",
+          "split": 42,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 3916,
+            "tab": 1958,
+            "title": "Terminal / vizia / 3916",
+            "kind": "Terminal"
+          },
+          {
+            "number": 3917,
+            "tab": 1958,
+            "title": "Agent / vizia / 3917",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "rune": {
+        "space": {
+          "number": 1119,
+          "parent": 1110,
+          "title": "rune / 139"
+        },
+        "tab": {
+          "number": 2238,
+          "space": 1119,
+          "title": "rune / tab 2238",
+          "split": 43,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 4476,
+            "tab": 2238,
+            "title": "Terminal / rune / 4476",
+            "kind": "Terminal"
+          },
+          {
+            "number": 4477,
+            "tab": 2238,
+            "title": "Agent / rune / 4477",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "dioxus": {
+        "space": {
+          "number": 1259,
+          "parent": 1250,
+          "title": "dioxus / 139"
+        },
+        "tab": {
+          "number": 2518,
+          "space": 1259,
+          "title": "dioxus / tab 2518",
+          "split": 44,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 5036,
+            "tab": 2518,
+            "title": "Terminal / dioxus / 5036",
+            "kind": "Terminal"
+          },
+          {
+            "number": 5037,
+            "tab": 2518,
+            "title": "Agent / dioxus / 5037",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "qt": {
+        "space": {
+          "number": 1399,
+          "parent": 1390,
+          "title": "qt / 139"
+        },
+        "tab": {
+          "number": 2798,
+          "space": 1399,
+          "title": "qt / tab 2798",
+          "split": 45,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 5596,
+            "tab": 2798,
+            "title": "Terminal / qt / 5596",
+            "kind": "Terminal"
+          },
+          {
+            "number": 5597,
+            "tab": 2798,
+            "title": "Agent / qt / 5597",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "gtk": {
+        "space": {
+          "number": 1539,
+          "parent": 1530,
+          "title": "gtk / 139"
+        },
+        "tab": {
+          "number": 3078,
+          "space": 1539,
+          "title": "gtk / tab 3078",
+          "split": 46,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 6156,
+            "tab": 3078,
+            "title": "Terminal / gtk / 6156",
+            "kind": "Terminal"
+          },
+          {
+            "number": 6157,
+            "tab": 3078,
+            "title": "Agent / gtk / 6157",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "electron": {
+        "space": {
+          "number": 1679,
+          "parent": 1670,
+          "title": "electron / 139"
+        },
+        "tab": {
+          "number": 3358,
+          "space": 1679,
+          "title": "electron / tab 3358",
+          "split": 47,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 6716,
+            "tab": 3358,
+            "title": "Terminal / electron / 6716",
+            "kind": "Terminal"
+          },
+          {
+            "number": 6717,
+            "tab": 3358,
+            "title": "Agent / electron / 6717",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "swing": {
+        "space": {
+          "number": 1819,
+          "parent": 1810,
+          "title": "swing / 139"
+        },
+        "tab": {
+          "number": 3638,
+          "space": 1819,
+          "title": "swing / tab 3638",
+          "split": 48,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 7276,
+            "tab": 3638,
+            "title": "Terminal / swing / 7276",
+            "kind": "Terminal"
+          },
+          {
+            "number": 7277,
+            "tab": 3638,
+            "title": "Agent / swing / 7277",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "imgui": {
+        "space": {
+          "number": 1959,
+          "parent": 1950,
+          "title": "imgui / 139"
+        },
+        "tab": {
+          "number": 3918,
+          "space": 1959,
+          "title": "imgui / tab 3918",
+          "split": 49,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 7836,
+            "tab": 3918,
+            "title": "Terminal / imgui / 7836",
+            "kind": "Terminal"
+          },
+          {
+            "number": 7837,
+            "tab": 3918,
+            "title": "Agent / imgui / 7837",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "tk": {
+        "space": {
+          "number": 2099,
+          "parent": 2090,
+          "title": "tk / 139"
+        },
+        "tab": {
+          "number": 4198,
+          "space": 2099,
+          "title": "tk / tab 4198",
+          "split": 50,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 8396,
+            "tab": 4198,
+            "title": "Terminal / tk / 8396",
+            "kind": "Terminal"
+          },
+          {
+            "number": 8397,
+            "tab": 4198,
+            "title": "Agent / tk / 8397",
+            "kind": "Agent"
+          }
+        ]
+      }
+    },
+    "defra": {
+      "slint": {
+        "space": {
+          "number": 139,
+          "parent": 130,
+          "title": "slint / 139"
+        },
+        "tab": {
+          "number": 278,
+          "space": 139,
+          "title": "slint / tab 278",
+          "split": 36,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 556,
+            "tab": 278,
+            "title": "Terminal / slint / 556",
+            "kind": "Terminal"
+          },
+          {
+            "number": 557,
+            "tab": 278,
+            "title": "Agent / slint / 557",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "freya": {
+        "space": {
+          "number": 279,
+          "parent": 270,
+          "title": "freya / 139"
+        },
+        "tab": {
+          "number": 558,
+          "space": 279,
+          "title": "freya / tab 558",
+          "split": 37,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 1116,
+            "tab": 558,
+            "title": "Terminal / freya / 1116",
+            "kind": "Terminal"
+          },
+          {
+            "number": 1117,
+            "tab": 558,
+            "title": "Agent / freya / 1117",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "gpui": {
+        "space": {
+          "number": 419,
+          "parent": 410,
+          "title": "gpui / 139"
+        },
+        "tab": {
+          "number": 838,
+          "space": 419,
+          "title": "gpui / tab 838",
+          "split": 38,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 1676,
+            "tab": 838,
+            "title": "Terminal / gpui / 1676",
+            "kind": "Terminal"
+          },
+          {
+            "number": 1677,
+            "tab": 838,
+            "title": "Agent / gpui / 1677",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "iced": {
+        "space": {
+          "number": 559,
+          "parent": 550,
+          "title": "iced / 139"
+        },
+        "tab": {
+          "number": 1118,
+          "space": 559,
+          "title": "iced / tab 1118",
+          "split": 39,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 2236,
+            "tab": 1118,
+            "title": "Terminal / iced / 2236",
+            "kind": "Terminal"
+          },
+          {
+            "number": 2237,
+            "tab": 1118,
+            "title": "Agent / iced / 2237",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "egui": {
+        "space": {
+          "number": 699,
+          "parent": 690,
+          "title": "egui / 139"
+        },
+        "tab": {
+          "number": 1398,
+          "space": 699,
+          "title": "egui / tab 1398",
+          "split": 40,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 2796,
+            "tab": 1398,
+            "title": "Terminal / egui / 2796",
+            "kind": "Terminal"
+          },
+          {
+            "number": 2797,
+            "tab": 1398,
+            "title": "Agent / egui / 2797",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "floem": {
+        "space": {
+          "number": 839,
+          "parent": 830,
+          "title": "floem / 139"
+        },
+        "tab": {
+          "number": 1678,
+          "space": 839,
+          "title": "floem / tab 1678",
+          "split": 41,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 3356,
+            "tab": 1678,
+            "title": "Terminal / floem / 3356",
+            "kind": "Terminal"
+          },
+          {
+            "number": 3357,
+            "tab": 1678,
+            "title": "Agent / floem / 3357",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "vizia": {
+        "space": {
+          "number": 979,
+          "parent": 970,
+          "title": "vizia / 139"
+        },
+        "tab": {
+          "number": 1958,
+          "space": 979,
+          "title": "vizia / tab 1958",
+          "split": 42,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 3916,
+            "tab": 1958,
+            "title": "Terminal / vizia / 3916",
+            "kind": "Terminal"
+          },
+          {
+            "number": 3917,
+            "tab": 1958,
+            "title": "Agent / vizia / 3917",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "rune": {
+        "space": {
+          "number": 1119,
+          "parent": 1110,
+          "title": "rune / 139"
+        },
+        "tab": {
+          "number": 2238,
+          "space": 1119,
+          "title": "rune / tab 2238",
+          "split": 43,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 4476,
+            "tab": 2238,
+            "title": "Terminal / rune / 4476",
+            "kind": "Terminal"
+          },
+          {
+            "number": 4477,
+            "tab": 2238,
+            "title": "Agent / rune / 4477",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "dioxus": {
+        "space": {
+          "number": 1259,
+          "parent": 1250,
+          "title": "dioxus / 139"
+        },
+        "tab": {
+          "number": 2518,
+          "space": 1259,
+          "title": "dioxus / tab 2518",
+          "split": 44,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 5036,
+            "tab": 2518,
+            "title": "Terminal / dioxus / 5036",
+            "kind": "Terminal"
+          },
+          {
+            "number": 5037,
+            "tab": 2518,
+            "title": "Agent / dioxus / 5037",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "qt": {
+        "space": {
+          "number": 1399,
+          "parent": 1390,
+          "title": "qt / 139"
+        },
+        "tab": {
+          "number": 2798,
+          "space": 1399,
+          "title": "qt / tab 2798",
+          "split": 45,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 5596,
+            "tab": 2798,
+            "title": "Terminal / qt / 5596",
+            "kind": "Terminal"
+          },
+          {
+            "number": 5597,
+            "tab": 2798,
+            "title": "Agent / qt / 5597",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "gtk": {
+        "space": {
+          "number": 1539,
+          "parent": 1530,
+          "title": "gtk / 139"
+        },
+        "tab": {
+          "number": 3078,
+          "space": 1539,
+          "title": "gtk / tab 3078",
+          "split": 46,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 6156,
+            "tab": 3078,
+            "title": "Terminal / gtk / 6156",
+            "kind": "Terminal"
+          },
+          {
+            "number": 6157,
+            "tab": 3078,
+            "title": "Agent / gtk / 6157",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "electron": {
+        "space": {
+          "number": 1679,
+          "parent": 1670,
+          "title": "electron / 139"
+        },
+        "tab": {
+          "number": 3358,
+          "space": 1679,
+          "title": "electron / tab 3358",
+          "split": 47,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 6716,
+            "tab": 3358,
+            "title": "Terminal / electron / 6716",
+            "kind": "Terminal"
+          },
+          {
+            "number": 6717,
+            "tab": 3358,
+            "title": "Agent / electron / 6717",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "swing": {
+        "space": {
+          "number": 1819,
+          "parent": 1810,
+          "title": "swing / 139"
+        },
+        "tab": {
+          "number": 3638,
+          "space": 1819,
+          "title": "swing / tab 3638",
+          "split": 48,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 7276,
+            "tab": 3638,
+            "title": "Terminal / swing / 7276",
+            "kind": "Terminal"
+          },
+          {
+            "number": 7277,
+            "tab": 3638,
+            "title": "Agent / swing / 7277",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "imgui": {
+        "space": {
+          "number": 1959,
+          "parent": 1950,
+          "title": "imgui / 139"
+        },
+        "tab": {
+          "number": 3918,
+          "space": 1959,
+          "title": "imgui / tab 3918",
+          "split": 49,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 7836,
+            "tab": 3918,
+            "title": "Terminal / imgui / 7836",
+            "kind": "Terminal"
+          },
+          {
+            "number": 7837,
+            "tab": 3918,
+            "title": "Agent / imgui / 7837",
+            "kind": "Agent"
+          }
+        ]
+      },
+      "tk": {
+        "space": {
+          "number": 2099,
+          "parent": 2090,
+          "title": "tk / 139"
+        },
+        "tab": {
+          "number": 4198,
+          "space": 2099,
+          "title": "tk / tab 4198",
+          "split": 50,
+          "revision": 6
+        },
+        "panes": [
+          {
+            "number": 8396,
+            "tab": 4198,
+            "title": "Terminal / tk / 8396",
+            "kind": "Terminal"
+          },
+          {
+            "number": 8397,
+            "tab": 4198,
+            "title": "Agent / tk / 8397",
+            "kind": "Agent"
+          }
+        ]
+      }
+    }
+  }
+}

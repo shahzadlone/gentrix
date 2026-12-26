@@ -20,6 +20,13 @@ case "${1:-}" in
     --reverse) driver=$src/../../assurance/motion/probe.py; shift ;;
     --zoom) driver=$src/../../adaptation/zoom/probe.py; shift ;;
     --stream) driver=$src/../../adaptation/stream/probe.py; shift ;;
+    --resident) driver=$src/../../engineering/endurance/probe.py; shift ;;
+    --stage) driver=$src/../../engineering/workspace/probe.py; shift ;;
+    --marathon) driver=$src/../../engineering/workspace/marathon.py; shift ;;
+    --exchange) driver=$src/../../engineering/workspace/exchange.py; shift ;;
+    --pace) driver=$src/../../engineering/workspace/pace.py; shift ;;
+    --accept) driver=$src/../../engineering/workspace/acceptance.py; shift ;;
+    --relay) driver=$src/../../engineering/workspace/relay.py; shift ;;
 esac
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \
@@ -48,7 +55,8 @@ case "${LIVE_PATH:-gpu}" in
         screen=${GENTRIX_LIVE_DISPLAY:-754}
         [[ $screen =~ ^75[45]$ ]] ;;
     xvfb)
-        screen=842
+        screen=${GENTRIX_LIVE_DISPLAY:-842}
+        [[ $screen =~ ^84[235]$ || ( $driver == */marathon.py && $screen =~ ^8(5[0-9]|6[0-5])$ ) ]] || exit 2
         export LIBGL_ALWAYS_SOFTWARE=1 RUNE_CPU_FIRST=only LP_NUM_THREADS=2
         export VK_DRIVER_FILES=${HISTORY_LAVAPIPE:?software Vulkan ICD} GENTRIX_BACKEND=xvfb ;;
     *) exit 1 ;;

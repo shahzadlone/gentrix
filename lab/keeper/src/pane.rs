@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
 use std::ptr;
 
@@ -13,7 +14,7 @@ const REPLY_LIMIT: usize = 16384;
 unsafe extern "C" {
     fn vt_open(cols: u16, rows: u16, history: usize) -> Vt;
     fn vt_state(term: Vt, x: *mut u16, y: *mut u16, history: *mut usize) -> bool;
-    fn vt_text(term: Vt, x: u16, y: u32, out: *mut u32, capacity: usize) -> usize;
+    fn pane_text(term: Vt, x: u16, y: u16, out: *mut u32, capacity: usize) -> usize;
     fn subscribe(
         term: Vt,
         context: *mut c_void,
@@ -75,10 +76,12 @@ pub struct Pane {
     journal: VecDeque<u8>,
     offset: u64,
     pub revision: u64,
+    pub name: String,
+    parked: bool,
 }
 
 impl Pane {
-    pub fn open() -> io::Result<Self> {
+    pub fn open(index: usize, home: &Path, cwd: &Path) -> io::Result<Self> {
         let (cols, rows) = (120, 40);
         let (mut master, mut slave) = (-1, -1);
         let size = libc::winsize {
@@ -102,16 +105,14 @@ impl Pane {
                 return Err(io::Error::last_os_error());
             }
         }
-        let home = std::env::current_dir()?.join("home");
-        std::fs::create_dir_all(&home)?;
         let mut cmd = Command::new("/bin/bash");
         cmd.args(["--noprofile", "--norc", "-i"])
-            .current_dir(&home)
+            .current_dir(cwd)
             .env_clear()
-            .env("HOME", &home)
-            .env("TMPDIR", &home)
-            .env("TMUX_TMPDIR", &home)
-            .env("PATH", "./bin:/usr/bin:/bin")
+            .env("HOME", home)
+            .env("TMPDIR", home)
+            .env("TMUX_TMPDIR", home)
+            .env("PATH", format!("{}/bin:/usr/local/bin:/usr/bin:/bin", home.display()))
             .env("HISTFILE", "/dev/null")
             .env("LANG", "C.UTF-8")
             .env("TERM", "xterm-256color")
@@ -155,6 +156,8 @@ impl Pane {
             journal: VecDeque::new(),
             offset: 0,
             revision: 1,
+            name: format!("pane-{index}"),
+            parked: false,
         })
     }
 
@@ -177,17 +180,35 @@ impl Pane {
 
     pub fn child_interest(&self) -> libc::pollfd {
         libc::pollfd {
-            fd: self.pidfd.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+            fd: self.pidfd.as_ref().filter(|_| self.exit.is_none()).map_or(-1, AsRawFd::as_raw_fd),
             events: libc::POLLIN,
             revents: 0,
         }
     }
 
     pub fn pump(&mut self, events: i16, exited: bool) -> io::Result<()> {
-        // A descendant can hold the slave long after the session leader exits.
+        // Observe exit independently of PTY EOF. Retain the waitable leader
+        // until EOF pins down the session ID: termination while a descendant
+        // holds the slave must never target a newly reused numeric PID.
         if exited {
-            self.exit = Some(self.child.wait()?);
-            self.pidfd = None;
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            let rc = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    self.child.id(),
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            if rc < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let status = unsafe { info.si_status() };
+            self.exit = Some(ExitStatus::from_raw(match info.si_code {
+                libc::CLD_EXITED => status << 8,
+                libc::CLD_DUMPED => status | 0x80,
+                _ => status,
+            }));
             self.revision += 1;
         }
         if events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
@@ -207,6 +228,10 @@ impl Pane {
                 Err(e) => return Err(e),
             }
             self.revision += 1;
+        }
+        if self.drained && self.exit.is_some() && self.pidfd.is_some() {
+            self.child.wait()?;
+            self.pidfd = None;
         }
         if !self.drained && !self.replies.queue.is_empty() {
             match self.master.write(self.replies.queue.as_slices().0) {
@@ -253,26 +278,50 @@ impl Pane {
         )
     }
 
+    pub fn describe(&self) -> String {
+        let state = if self.exit.is_some() || self.drained {
+            "closed"
+        } else if self.parked {
+            "parked"
+        } else {
+            "live"
+        };
+        let owner = |grant: &Grant| if grant.holder.is_some() { "held" } else { "free" };
+        format!("{} {state} {}x{} {} {} {}", self.name, self.cols, self.rows,
+            owner(&self.writer), owner(&self.size), self.inventory())
+    }
+
+    pub fn session(&self) -> Option<i32> {
+        self.pidfd.as_ref().map(|_| self.child.id() as i32)
+    }
+
     pub fn screen(&self, epoch: &str, evicted: u64) -> String {
         let (mut x, mut y, mut history) = (0, 0, 0);
         let alt = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
         let mut text = String::with_capacity(self.rows as usize * self.cols as usize);
-        let mut chars = [0; 64];
+        let mut chars = [0; 8];
+        let mut extended = Vec::new();
         for row in 0..self.rows {
             for col in 0..self.cols {
-                let n = unsafe {
-                    vt_text(
-                        self.term,
-                        col,
-                        history as u32 + row as u32,
-                        chars.as_mut_ptr(),
-                        chars.len(),
-                    )
+                let read = |buf: &mut [u32]| unsafe {
+                    pane_text(self.term, col, row, buf.as_mut_ptr(), buf.len())
                 };
+                let n = read(&mut chars);
+                if n == usize::MAX {
+                    continue;
+                }
                 if n == 0 {
                     text.push(' ');
+                    continue;
                 }
-                for &v in &chars[..n] {
+                let cluster = if n > chars.len() {
+                    extended.resize(n, 0);
+                    read(&mut extended);
+                    &extended[..]
+                } else {
+                    &chars[..n]
+                };
+                for &v in cluster {
                     text.push(
                         char::from_u32(v)
                             .filter(|c| !c.is_control())
@@ -314,6 +363,16 @@ impl Pane {
             return "closed\n".into();
         }
         let result = match parts {
+            ["park"] => {
+                self.parked = true;
+                self.revoke(None);
+                return "parked\n".into();
+            }
+            ["resume"] => {
+                self.parked = false;
+                "live\n".into()
+            }
+            _ if self.parked => return "parked\n".into(),
             [kind @ ("writer" | "size"), expected] => {
                 let grant = if *kind == "writer" {
                     &mut self.writer
@@ -390,6 +449,8 @@ impl Drop for Pane {
     fn drop(&mut self) {
         if self.exit.is_none() {
             let _ = self.child.kill();
+        }
+        if self.pidfd.is_some() {
             let _ = self.child.wait();
         }
         unsafe { ghostty_terminal_free(self.term) }

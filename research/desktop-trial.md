@@ -686,6 +686,36 @@ Use the stock Linux matrix packages for the comparison. Keep diagnostic builds i
 
 **[Long run](desktop-adaptation.html#resident).** 2,494 completed samples at the shared 5.60-hour cutoff. The 14 surviving presenters reached epoch 168. Swing’s unanswered Down is still recorded. This includes all samples from the previous snapshot, not an independent run.
 
+## Run a real workspace
+
+This Linux experiment runs **real, unsandboxed commands** under your account. Use a disposable project. It does not require a model, a browser or a Bay. The [workspace workbook](desktop-engineering.html#tour) includes full comparison commands and actual window captures. [Session engineering](desktop-foundations.html#runtime) has the CLI walkthrough and protocol.
+
+Use an X11 session with room for 1344 × 900. The short path needs Qt 6 Quick, a C++20 compiler, Rust, Bash, `pkg-config`, Ghostty VT headers and library, Python 3.11+ with Pillow (WOFF2), Xlib, `rsvg-convert`, Fontconfig, Noto CJK and Git. Use an executable local directory with short paths for Unix sockets. If using a private Ghostty prefix, export `GHOSTTY_PREFIX`, prepend its `lib/pkgconfig` to `PKG_CONFIG_PATH` and make its shared library available to the loader. The [matrix environment](#replay-the-matrix) and pinned [terminal packages](../lab/desktop/engineering/terminals/arch.lock) describe the tested builds.
+
+```bash
+umask 077
+e=lab/desktop/engineering
+r=$(mktemp -d)
+mkdir "$r/project"
+cargo build --locked --release --target-dir "$r/target" --manifest-path lab/keeper/Cargo.toml
+bash "$e/hosts/build.sh" "$r/build" quick
+gx() {
+  python3 -B "$e/workspace/launch.py" --build "$r/build" \
+    --keeper "$r/target/release/gentrix-keeper-lab" --session "$r/session" "$@"
+}
+gx --client quick --project "$r/project"
+```
+
+1. Run `echo ridge` and press Return. Type a second line without submitting it. Select the other shell. Drag the divider, then drag a header into the opposite pane. Use Files or Changes for read-only views. The Agents roster is labelled lab data; this launch does not connect to agent accounts.
+2. Press F8 on Terminal to park both panes. Select **Leave desktop**. Run `gx --client quick --reduced-motion` in the same outer shell, press F9 and check the prompt before typing again. Or build another candidate into the same build directory and pass its client key. Do not move or delete the private session directory while the owner runs.
+3. After leaving the desktop, run `gx --end-sessions`. Anything other than `end` cancels. Confirming terminates the experiment’s shells and jobs; the retired epoch is not reused. Start a fresh pair in a new private directory. The desktop only routes a subset of keys. Use `gentrix-keeper-lab attach` for a raw interactive TTY with job control.
+
+### Experiment boundaries
+
+- [Presentation and motion](desktop-engineering.html#time): dedicated GPU-capable and software-requested X11 seats, reverse order, all clients, same live scene and real Git index. Measure end-to-end frames separately from the [60/120 Hz prepared bursts](desktop-engineering.html#pace). The [guest study](desktop-engineering.html#apps) covers local upstream components and renderer loss, not authenticated agent work.
+- [Session and catalog](desktop-foundations.html#storage): restore both catalogs, compare each projected view with the interrupted VM’s committed record, then present the three terminal engines’ output in all clients. No lease, clipboard or command is inferred from restored pixels.
+- [Qualification](desktop-crossing.html#compare): recheck focus, composition and accessibility independently of pixel delivery. Stage updates privately. Check the Linux paths separately from native Windows and Apple requirements. Use only isolated test displays for event injection, never a personal desktop.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all eighteen offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

@@ -1,0 +1,1564 @@
+{
+  "inventory": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "tools": {
+      "cl": false,
+      "link.exe": false,
+      "fxc.exe": false,
+      "xcrun": false,
+      "sw_vers": false,
+      "wine": false,
+      "wine64": false,
+      "qemu-system-x86_64": false,
+      "virsh": false,
+      "VBoxManage": false,
+      "vmrun": false
+    }
+  },
+  "connected": 1,
+  "drm_outputs": 4,
+  "openssl": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)",
+  "phases": [
+    "structured",
+    "images",
+    "resized",
+    "restored"
+  ],
+  "clients": {
+    "egui": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 96.5,
+          "outcome": "installed",
+          "rail_sha256": "50327ecf964f06e3e19c5454dbb191a5fe7ff0ee7362a782975214a6666c7d59",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 85.4,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 69.7,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 84.6,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 68.3,
+          "outcome": "partial",
+          "rail_sha256": "50327ecf964f06e3e19c5454dbb191a5fe7ff0ee7362a782975214a6666c7d59",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 89.3,
+          "outcome": "prepared",
+          "rail_sha256": "50327ecf964f06e3e19c5454dbb191a5fe7ff0ee7362a782975214a6666c7d59",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 100.7,
+          "outcome": "installed",
+          "rail_sha256": "7c00821e5beda5763d309dc8badd53ae65d66a78b13c112dd0db21eddf30f2bf",
+          "changed_pixels": 485
+        },
+        {
+          "active": 2,
+          "ms": 61.0,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 79.5,
+          "outcome": "published",
+          "rail_sha256": "50327ecf964f06e3e19c5454dbb191a5fe7ff0ee7362a782975214a6666c7d59",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 70.4,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "866eb8a2eb8a6fd8994975e17759a25952b4c30dfb9ceae16adbb1349fac32fb"
+      },
+      "update": {
+        "desk": "d8949fe4a401c690f90635fc230d515a03410802dc6b1da67db4595d12ea3cb4"
+      },
+      "bytes": 9960328,
+      "direct": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 119,
+        "missing": [
+          "accesskit v0.25.2",
+          "ecolor v0.38.1",
+          "eframe v0.38.1",
+          "egui v0.38.1",
+          "egui-winit v0.38.1",
+          "egui_glow v0.38.1",
+          "emath v0.38.1",
+          "epaint v0.38.1",
+          "epaint_default_fonts v0.38.1",
+          "gl_generator v0.14.0",
+          "khronos_api v3.1.0",
+          "profiling v1.0.18"
+        ],
+        "mpl_only": [],
+        "files": 214,
+        "bytes": 1119948,
+        "sha256": "26f43da9e76c63023c8fa2acb3711fd95d8e10c33b854dfd1854d9f820c37784"
+      }
+    },
+    "iced": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 93.3,
+          "outcome": "installed",
+          "rail_sha256": "15a4b307d6e7273e77c1bc47468654475285dfa2869db69e10be92a7a7cae502",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 60.8,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 61.9,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 65.7,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 65.1,
+          "outcome": "partial",
+          "rail_sha256": "15a4b307d6e7273e77c1bc47468654475285dfa2869db69e10be92a7a7cae502",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 84.8,
+          "outcome": "prepared",
+          "rail_sha256": "15a4b307d6e7273e77c1bc47468654475285dfa2869db69e10be92a7a7cae502",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 80.3,
+          "outcome": "installed",
+          "rail_sha256": "30336708ef872778fd21d78f741391e9b16b76dea8354fa54afe8a16aa62a497",
+          "changed_pixels": 668
+        },
+        {
+          "active": 2,
+          "ms": 53.9,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 74.0,
+          "outcome": "published",
+          "rail_sha256": "15a4b307d6e7273e77c1bc47468654475285dfa2869db69e10be92a7a7cae502",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 55.3,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "9940b5255aca9980a4c70d4897e8e3eb933eadd4cb5224b3117f2148c2c072be"
+      },
+      "update": {
+        "desk": "bd58298e5fcda4d9819ecb8ca52ec83f65b652cfdfa8e879b864a735bd2adcea"
+      },
+      "bytes": 7743616,
+      "direct": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 131,
+        "missing": [
+          "iced_core v0.14.0",
+          "iced_debug v0.14.0",
+          "iced_futures v0.14.0",
+          "iced_graphics v0.14.0",
+          "iced_program v0.14.0",
+          "iced_renderer v0.14.0",
+          "iced_runtime v0.14.0",
+          "iced_tiny_skia v0.14.1",
+          "iced_widget v0.14.2",
+          "iced_winit v0.14.1"
+        ],
+        "mpl_only": [],
+        "files": 226,
+        "bytes": 1147645,
+        "sha256": "5df14c15bbee538e9796662fe3bea1881ee08719781a175fd048a2978c6bf0e1"
+      }
+    },
+    "slint": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 137.5,
+          "outcome": "installed",
+          "rail_sha256": "4f472895f7bc0c05c1f2af40393370bfa5dfe7d303450829192bbd5fc0248f9a",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 72.0,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 71.5,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 83.7,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 61.7,
+          "outcome": "partial",
+          "rail_sha256": "4f472895f7bc0c05c1f2af40393370bfa5dfe7d303450829192bbd5fc0248f9a",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 106.7,
+          "outcome": "prepared",
+          "rail_sha256": "4f472895f7bc0c05c1f2af40393370bfa5dfe7d303450829192bbd5fc0248f9a",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 107.7,
+          "outcome": "installed",
+          "rail_sha256": "6c6f7596bcf8f8309bdf2d8b5ce19cdd3dd2803cdd918363300a82a418d99743",
+          "changed_pixels": 581
+        },
+        {
+          "active": 2,
+          "ms": 75.0,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 99.4,
+          "outcome": "published",
+          "rail_sha256": "4f472895f7bc0c05c1f2af40393370bfa5dfe7d303450829192bbd5fc0248f9a",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 73.1,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "938690d64d4bb0fac9e47940da24672e1f8c1a591e8a76b17dda0471c18945eb"
+      },
+      "update": {
+        "desk": "607bd263d721e83e7349b813a99ca152a949b65774cdd5bea4d9c1708556e629"
+      },
+      "bytes": 20646992,
+      "direct": [
+        "libfontconfig.so.1",
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 298,
+        "missing": [
+          "accesskit v0.25.2",
+          "accesskit_atspi_common v0.21.2",
+          "accesskit_consumer v0.39.3",
+          "accesskit_unix v0.24.2",
+          "accesskit_winit v0.34.3",
+          "const-field-offset v0.2.1",
+          "const-field-offset-macro v0.2.1",
+          "i-slint-backend-selector v1.19.1",
+          "i-slint-backend-winit v1.19.1",
+          "i-slint-common v1.19.1",
+          "i-slint-compiler v1.19.1",
+          "i-slint-core v1.19.1",
+          "i-slint-core-macros v1.19.1",
+          "i-slint-renderer-software v1.19.1",
+          "lyon_algorithms v1.0.22",
+          "lyon_extra v1.1.0",
+          "lyon_geom v1.0.20",
+          "lyon_path v1.0.19",
+          "slint v1.19.1",
+          "slint-macros v1.19.1",
+          "taffy v0.15.1",
+          "vtable v0.5.1",
+          "vtable-macro v0.5.1"
+        ],
+        "mpl_only": [],
+        "files": 502,
+        "bytes": 2483889,
+        "sha256": "5369caa9e96a93db74f45ce048630b2e1ef8d66088504f85656ae416c9016b8d"
+      }
+    },
+    "gpui": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 124.3,
+          "outcome": "installed",
+          "rail_sha256": "430b4061c9862be2c27fce730c27f412807da7603990a33d967dced5b8e9bd3c",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 71.5,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 67.7,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 77.5,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 60.3,
+          "outcome": "partial",
+          "rail_sha256": "430b4061c9862be2c27fce730c27f412807da7603990a33d967dced5b8e9bd3c",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 123.0,
+          "outcome": "prepared",
+          "rail_sha256": "430b4061c9862be2c27fce730c27f412807da7603990a33d967dced5b8e9bd3c",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 122.0,
+          "outcome": "installed",
+          "rail_sha256": "5aa94c81eaf4ef01f562fbfc7bd587b7206bd0d2ccee0c5a6dd7262251a3fbf2",
+          "changed_pixels": 706
+        },
+        {
+          "active": 2,
+          "ms": 69.3,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 112.7,
+          "outcome": "published",
+          "rail_sha256": "430b4061c9862be2c27fce730c27f412807da7603990a33d967dced5b8e9bd3c",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 63.7,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "c3f35b1b0798fb9759c1eea448172458e32b348ee60bffa85037d7cc9de8acf1"
+      },
+      "update": {
+        "desk": "35c72072cd0f440939985da024e3a93c42e77cc00b317ca702026e1579382448"
+      },
+      "bytes": 32083768,
+      "direct": [
+        "libxcb.so.1",
+        "libxkbcommon.so.0",
+        "libxkbcommon-x11.so.0",
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 441,
+        "missing": [
+          "accesskit v0.24.1",
+          "accesskit_atspi_common v0.19.1",
+          "accesskit_consumer v0.38.0",
+          "accesskit_unix v0.22.1",
+          "harfrust v0.5.2",
+          "lyon_geom v1.0.20",
+          "lyon_path v1.0.19",
+          "pathfinder_geometry v0.5.1",
+          "pathfinder_simd v0.5.7",
+          "profiling v1.0.18",
+          "profiling-procmacros v1.0.18",
+          "seahash v4.1.0",
+          "spirv v0.4.0+sdk-1.4.341.0",
+          "svg_fmt v0.4.5",
+          "taffy v0.16.1",
+          "zed-xim-ctext v0.3.0",
+          "zed-xim-parser v0.3.0"
+        ],
+        "mpl_only": [
+          "option-ext v0.2.0"
+        ],
+        "files": 755,
+        "bytes": 3745898,
+        "sha256": "4e618ff5b91705974d71ae022f409abca34aa5c53e8f0455fd16dd07f41d125c"
+      }
+    },
+    "dioxus": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 118.5,
+          "outcome": "installed",
+          "rail_sha256": "a9080b67c40307171e82d845277a8555a97b122b8706d900e42fc1be69ceed8e",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 70.7,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 60.2,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 112.3,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 62.0,
+          "outcome": "partial",
+          "rail_sha256": "a9080b67c40307171e82d845277a8555a97b122b8706d900e42fc1be69ceed8e",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 110.2,
+          "outcome": "prepared",
+          "rail_sha256": "a9080b67c40307171e82d845277a8555a97b122b8706d900e42fc1be69ceed8e",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 109.6,
+          "outcome": "installed",
+          "rail_sha256": "872209e2cf1f293606d27599e0af132a0cbd396aa5fafe70a992da4a5d5f6011",
+          "changed_pixels": 664
+        },
+        {
+          "active": 2,
+          "ms": 54.3,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 96.2,
+          "outcome": "published",
+          "rail_sha256": "a9080b67c40307171e82d845277a8555a97b122b8706d900e42fc1be69ceed8e",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 58.1,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "94b76d7acd56bd5eb96d98e3f675c5739fa756461a5dc8ce2bc261ccc71377b7"
+      },
+      "update": {
+        "desk": "89f3c1c640578d2c8915f13ae16d970f4a78ca4dd8a6feaae26c7f78117770fb"
+      },
+      "bytes": 25314792,
+      "direct": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 352,
+        "missing": [
+          "accesskit v0.17.1",
+          "accesskit_atspi_common v0.10.1",
+          "accesskit_consumer v0.26.0",
+          "accesskit_unix v0.13.1",
+          "accesskit_winit v0.23.1",
+          "anyrender v0.6.2",
+          "anyrender_vello_cpu v0.8.1",
+          "app_units v0.7.8",
+          "atspi-proxies v0.6.0",
+          "blitz-dom v0.2.4",
+          "blitz-paint v0.2.1",
+          "blitz-shell v0.2.3",
+          "blitz-traits v0.2.0",
+          "debug_timer v0.1.3",
+          "dioxus v0.7.10",
+          "dioxus-config-macros v0.7.10",
+          "dioxus-core v0.7.10",
+          "dioxus-core-macro v0.7.10",
+          "dioxus-core-types v0.7.10",
+          "dioxus-hooks v0.7.10",
+          "dioxus-html v0.7.10",
+          "dioxus-html-internal-macro v0.7.10",
+          "dioxus-native-dom v0.7.10",
+          "dioxus-rsx v0.7.10",
+          "dioxus-signals v0.7.10",
+          "dioxus-stores v0.7.10",
+          "dioxus-stores-macro v0.7.10",
+          "drm-fourcc v2.2.0",
+          "generational-box v0.7.10",
+          "lazy-js-bundle v0.7.10",
+          "mac v0.1.1",
+          "selectors v0.32.0",
+          "softbuffer_window_renderer v0.1.0",
+          "stylo v0.8.0",
+          "stylo_atoms v0.8.0",
+          "stylo_config v0.8.0",
+          "stylo_derive v0.8.0",
+          "stylo_dom v0.8.0",
+          "stylo_static_prefs v0.8.0",
+          "stylo_taffy v0.2.0",
+          "stylo_traits v0.8.0",
+          "subsecond v0.7.10",
+          "subsecond-types v0.7.10",
+          "taffy v0.9.2",
+          "to_shmem v0.2.0",
+          "to_shmem_derive v0.1.0",
+          "void v1.0.2",
+          "warnings v0.2.1",
+          "warnings-macro v0.2.0",
+          "zbus_xml v4.0.0"
+        ],
+        "mpl_only": [
+          "app_units v0.7.8",
+          "cssparser v0.35.0",
+          "cssparser-macros v0.6.1",
+          "dtoa-short v0.3.5",
+          "selectors v0.32.0",
+          "stylo v0.8.0",
+          "stylo_atoms v0.8.0",
+          "stylo_config v0.8.0",
+          "stylo_derive v0.8.0",
+          "stylo_dom v0.8.0",
+          "stylo_static_prefs v0.8.0",
+          "stylo_traits v0.8.0",
+          "to_shmem v0.2.0",
+          "to_shmem_derive v0.1.0",
+          "uluru v3.1.0"
+        ],
+        "files": 527,
+        "bytes": 2528682,
+        "sha256": "9240e81c66a8d9681d929d9d63e0cd877839f826db6992fe647ca3ec230400ce"
+      }
+    },
+    "freya": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 176.7,
+          "outcome": "installed",
+          "rail_sha256": "413acb743606b9894a08b890b242857b5c331141da5c68c9a42094c31c1f8507",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 65.4,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 69.6,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 90.3,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 70.8,
+          "outcome": "partial",
+          "rail_sha256": "413acb743606b9894a08b890b242857b5c331141da5c68c9a42094c31c1f8507",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 118.9,
+          "outcome": "prepared",
+          "rail_sha256": "413acb743606b9894a08b890b242857b5c331141da5c68c9a42094c31c1f8507",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 135.7,
+          "outcome": "installed",
+          "rail_sha256": "754f48cc81a18fc87d1a7230b5d1cd46092da3f99fff197552a7cd91bc1e1caa",
+          "changed_pixels": 588
+        },
+        {
+          "active": 2,
+          "ms": 77.2,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 107.1,
+          "outcome": "published",
+          "rail_sha256": "413acb743606b9894a08b890b242857b5c331141da5c68c9a42094c31c1f8507",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 71.1,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "6b29626c6462b7589cf00aafa573cff4904b50de75faf1fc67fb8973dd81fc21"
+      },
+      "update": {
+        "desk": "015f1d8c7f64217c648d981dd1fad4460ed48b3aed0c45c230df75d024413a39"
+      },
+      "bytes": 31159312,
+      "direct": [
+        "libstdc++.so.6",
+        "libfreetype.so.6",
+        "libfontconfig.so.1",
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 304,
+        "missing": [
+          "accesskit v0.25.2",
+          "accesskit_atspi_common v0.21.2",
+          "accesskit_consumer v0.39.3",
+          "accesskit_unix v0.24.2",
+          "accesskit_winit v0.34.3",
+          "drm-fourcc v2.2.0",
+          "freya v0.5.4",
+          "freya-animation v0.5.4",
+          "freya-clipboard v0.5.4",
+          "freya-components v0.5.4",
+          "freya-core v0.5.4",
+          "freya-edit v0.5.4",
+          "freya-engine v0.5.4",
+          "freya-metrics-plugin v0.5.4",
+          "freya-sdk v0.5.4",
+          "freya-skia-bindings v0.104.0",
+          "freya-skia-safe v0.104.0",
+          "freya-skia-svg-macros v0.104.0",
+          "freya-winit v0.5.4",
+          "generational-box v0.7.10",
+          "hotpath v0.30.3",
+          "hotpath-macros v0.30.3",
+          "pathgraph v0.5.4",
+          "profiling v1.0.18",
+          "profiling-procmacros v1.0.18",
+          "ragnarok v0.5.4",
+          "tiny-cache v0.5.4",
+          "tiny-diff v0.5.4",
+          "tiny-notify v0.5.4",
+          "torin v0.5.4"
+        ],
+        "mpl_only": [],
+        "files": 484,
+        "bytes": 2318625,
+        "sha256": "d39f3cf8e1d43a0fac4b67d96f4e507ae01cee894f3aa72e0f567be2c84e711a"
+      }
+    },
+    "floem": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 106.1,
+          "outcome": "installed",
+          "rail_sha256": "c605b57ed2c9c95330e7de4498cc28bfa246541cb8825ff13ec638330770d7e2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 65.0,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 62.0,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 81.2,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 59.2,
+          "outcome": "partial",
+          "rail_sha256": "c605b57ed2c9c95330e7de4498cc28bfa246541cb8825ff13ec638330770d7e2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 99.6,
+          "outcome": "prepared",
+          "rail_sha256": "c605b57ed2c9c95330e7de4498cc28bfa246541cb8825ff13ec638330770d7e2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 115.8,
+          "outcome": "installed",
+          "rail_sha256": "9ddb33ea342b91255f9f729469c6b79addd77a21efc9f71211b3b06f161f3010",
+          "changed_pixels": 659
+        },
+        {
+          "active": 2,
+          "ms": 79.3,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 96.9,
+          "outcome": "published",
+          "rail_sha256": "c605b57ed2c9c95330e7de4498cc28bfa246541cb8825ff13ec638330770d7e2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 69.8,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "66949d0bf0208ce55933b9cc98eb7382fd6ebfd0546af50719416af4b2407870"
+      },
+      "update": {
+        "desk": "d02fe8139ec19ad01b1b405fca451a27a82ce00dda4d28a5af0a99a4ce85c8c0"
+      },
+      "bytes": 22612416,
+      "direct": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 254,
+        "missing": [
+          "codespan-reporting v0.11.1",
+          "drm-fourcc v2.2.0",
+          "floem_reactive v0.2.0",
+          "floem_renderer v0.2.0",
+          "floem_tiny_skia_renderer v0.2.0",
+          "floem_vger_renderer v0.2.0",
+          "gpu-alloc v0.6.2",
+          "gpu-alloc-types v0.3.1",
+          "gpu-descriptor v0.3.2",
+          "gpu-descriptor-types v0.2.0",
+          "hexf-parse v0.2.1",
+          "naga v22.1.0",
+          "profiling v1.0.18",
+          "spirv v0.3.0+sdk-1.3.268.0",
+          "taffy v0.4.4",
+          "wayland-protocols-plasma v0.2.0",
+          "wayland-protocols-wlr v0.2.0",
+          "zune-core v0.4.12",
+          "zune-jpeg v0.4.21"
+        ],
+        "mpl_only": [
+          "resvg v0.43.0",
+          "usvg v0.43.0"
+        ],
+        "files": 436,
+        "bytes": 2232324,
+        "sha256": "6ff2b25d4501b1a539d2def47ee5516cc9277ff3450cf1261f38dbca401a5878"
+      }
+    },
+    "vizia": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 138.8,
+          "outcome": "installed",
+          "rail_sha256": "120aac64428a81ac030eb6b01b20c451a26d0f183a930e3145c83e5cd6629ba2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 61.4,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 83.0,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 105.4,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 53.7,
+          "outcome": "partial",
+          "rail_sha256": "120aac64428a81ac030eb6b01b20c451a26d0f183a930e3145c83e5cd6629ba2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 161.8,
+          "outcome": "prepared",
+          "rail_sha256": "120aac64428a81ac030eb6b01b20c451a26d0f183a930e3145c83e5cd6629ba2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 137.6,
+          "outcome": "installed",
+          "rail_sha256": "078977a446365b848a66ac39274d9dbc8cbd656602ff03e29235d7a0c3e22d75",
+          "changed_pixels": 531
+        },
+        {
+          "active": 2,
+          "ms": 80.1,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 148.2,
+          "outcome": "published",
+          "rail_sha256": "120aac64428a81ac030eb6b01b20c451a26d0f183a930e3145c83e5cd6629ba2",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 94.9,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "bf2af653fe0c899cbe2f3e95430bbf99b6a091c7b3ca3989a94db616698858b1"
+      },
+      "update": {
+        "desk": "771133e18b7ab83d4a4c942af42b8568ec4f3b9b158b89f1f1aa83aff84de7fd"
+      },
+      "bytes": 36306240,
+      "direct": [
+        "libstdc++.so.6",
+        "libfreetype.so.6",
+        "libfontconfig.so.1",
+        "libEGL.so.1",
+        "libGL.so.1",
+        "libwayland-client.so.0",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 237,
+        "missing": [
+          "accesskit v0.25.2",
+          "accesskit_atspi_common v0.21.2",
+          "accesskit_consumer v0.39.3",
+          "accesskit_unix v0.24.2",
+          "accesskit_winit v0.34.3",
+          "fluent-langneg v0.13.1",
+          "fluent-langneg v0.14.2",
+          "fxhash v0.2.1",
+          "gl v0.14.0",
+          "gl_generator v0.14.0",
+          "intl_pluralrules v7.0.2",
+          "khronos_api v3.1.0",
+          "selectors v0.43.0",
+          "skia-bindings v0.157.0",
+          "skia-safe v0.157.0",
+          "skia-svg-macros v0.2.1",
+          "vizia_core v0.5.0",
+          "vizia_id v0.5.0",
+          "vizia_input v0.5.0",
+          "vizia_reactive v0.5.0",
+          "vizia_storage v0.5.0",
+          "vizia_style v0.5.0",
+          "vizia_window v0.5.0",
+          "vizia_winit v0.5.0"
+        ],
+        "mpl_only": [
+          "cssparser v0.38.0",
+          "cssparser-color v0.6.0",
+          "cssparser-macros v0.7.1",
+          "dtoa-short v0.3.5",
+          "selectors v0.43.0"
+        ],
+        "files": 382,
+        "bytes": 1949335,
+        "sha256": "72750565d0f1cb6637db9a6bd390d84ceccd66ec9e32201e1732544705f98bb7"
+      }
+    },
+    "rune": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 156.8,
+          "outcome": "installed",
+          "rail_sha256": "6447ef73b1d6e35d3476f922eb61d12c28ef0565393da33804df4a1cb61759eb",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 90.2,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 78.6,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 125.0,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 77.4,
+          "outcome": "partial",
+          "rail_sha256": "6447ef73b1d6e35d3476f922eb61d12c28ef0565393da33804df4a1cb61759eb",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 292.2,
+          "outcome": "prepared",
+          "rail_sha256": "6447ef73b1d6e35d3476f922eb61d12c28ef0565393da33804df4a1cb61759eb",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 168.4,
+          "outcome": "installed",
+          "rail_sha256": "c6d7bb06b47e31ccb28424daf4f0269a3dfbd23c9b772192cced4a06801975a6",
+          "changed_pixels": 636
+        },
+        {
+          "active": 2,
+          "ms": 112.8,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 186.7,
+          "outcome": "published",
+          "rail_sha256": "6447ef73b1d6e35d3476f922eb61d12c28ef0565393da33804df4a1cb61759eb",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 72.6,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "7ee78c5b21dd63b2b82b8d4f72a68ec70bbd9cb32a57d8afe7427bed9410e39d"
+      },
+      "update": {
+        "desk": "d4a9d2abc6ba49907f39eb607e7a770821ecdffd70f3e7e3e6d62eaaec60fcaf"
+      },
+      "bytes": 45061760,
+      "direct": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "notices": {
+        "packages": 44,
+        "missing": [
+          "procwatch v0.1.0",
+          "rune v0.0.1",
+          "rune-alloc v0.1.0",
+          "rune-core v0.0.1",
+          "rune-cpu-boot v0.0.1",
+          "rune-dbus v0.0.1",
+          "rune-deflate v0.1.0",
+          "rune-devtools v0.0.1",
+          "rune-edit v0.0.1",
+          "rune-el v0.0.1",
+          "rune-font v0.1.0",
+          "rune-gpu v0.0.1",
+          "rune-host v0.0.1",
+          "rune-image v0.0.1",
+          "rune-justify v0.1.0",
+          "rune-layout v0.0.1",
+          "rune-motion v0.1.0",
+          "rune-paint v0.0.1",
+          "rune-present v0.0.1",
+          "rune-render-core v0.0.1",
+          "rune-runtime v0.0.1",
+          "rune-runtime-a11y v0.0.1",
+          "rune-runtime-paint v0.0.1",
+          "rune-shape v0.0.1",
+          "rune-shell v0.0.1",
+          "rune-staging v0.0.1",
+          "rune-text v0.0.1",
+          "rune-text-fonts v0.0.1",
+          "rune-text-raster v0.0.1",
+          "rune-text-types v0.0.1",
+          "rune-transfer v0.0.1",
+          "rune-unicode v0.1.0",
+          "rune-unix v0.1.0",
+          "rune-vector v0.0.1",
+          "rune-vk-ffi v0.0.1",
+          "rune-wayland v0.0.1",
+          "rune-window v0.0.1",
+          "rune-x11 v0.0.1",
+          "rune-xkb v0.1.0"
+        ],
+        "mpl_only": [],
+        "files": 12,
+        "bytes": 46484,
+        "sha256": "fc7e77b1ee8f507abf46bedf2905f1617ba34d63d93652c2fef3c310d81f33f8"
+      }
+    },
+    "electron": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 105.7,
+          "outcome": "installed",
+          "rail_sha256": "ba21cc2adbb9cb1c5dc8319f74f76c06d810571e99930b469f0704a1d75a6593",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 62.2,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 70.2,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 66.6,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 94.3,
+          "outcome": "partial",
+          "rail_sha256": "ba21cc2adbb9cb1c5dc8319f74f76c06d810571e99930b469f0704a1d75a6593",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 90.5,
+          "outcome": "prepared",
+          "rail_sha256": "ba21cc2adbb9cb1c5dc8319f74f76c06d810571e99930b469f0704a1d75a6593",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 89.5,
+          "outcome": "installed",
+          "rail_sha256": "0031a42cff342a8256c27912238b7b50fbf586fd5b6170f973cf27292ab4746a",
+          "changed_pixels": 744
+        },
+        {
+          "active": 2,
+          "ms": 72.0,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 70.8,
+          "outcome": "published",
+          "rail_sha256": "ba21cc2adbb9cb1c5dc8319f74f76c06d810571e99930b469f0704a1d75a6593",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 74.8,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "electron/index.html": "13fa5374ea749b382474126725b688afac6984190c4c0214f4b3421c646977d8",
+        "electron/main.cjs": "0de8023934b6a61a414ce9b49d39b2c0765cf6dba0af3dfc79d8fc24a9805a03",
+        "electron/preload.cjs": "0f490108999433642daa299b7f95ebecdf3ee888d4f40d09ac462ee2296a4517",
+        "electron/workspace.css": "96e2e61d3448fb69c53856821d2448f68859b65b697b5875f154385fcf9a706e"
+      },
+      "update": {
+        "electron/index.html": "6a46bd02f77ef0e0131b3ab91fd56acba34c52e8f4257f78ad006eee32d5e46e",
+        "electron/main.cjs": "0de8023934b6a61a414ce9b49d39b2c0765cf6dba0af3dfc79d8fc24a9805a03",
+        "electron/preload.cjs": "0f490108999433642daa299b7f95ebecdf3ee888d4f40d09ac462ee2296a4517",
+        "electron/workspace.css": "96e2e61d3448fb69c53856821d2448f68859b65b697b5875f154385fcf9a706e"
+      },
+      "bytes": 10148,
+      "direct": [],
+      "notices": {
+        "missing": [],
+        "files": 2,
+        "bytes": 20122070,
+        "sha256": "2ac54b66e45a715dca19910e22f242f80852261564c0b5d0a04ad93168e4f39e"
+      }
+    },
+    "qt": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 61.2,
+          "outcome": "installed",
+          "rail_sha256": "58f58c7116d01578cecc69b23ae82ac3450afd31ac48570c0f83a7dd88e4fa4d",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 55.2,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 51.9,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 56.3,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 49.4,
+          "outcome": "partial",
+          "rail_sha256": "58f58c7116d01578cecc69b23ae82ac3450afd31ac48570c0f83a7dd88e4fa4d",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 59.1,
+          "outcome": "prepared",
+          "rail_sha256": "58f58c7116d01578cecc69b23ae82ac3450afd31ac48570c0f83a7dd88e4fa4d",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 98.3,
+          "outcome": "installed",
+          "rail_sha256": "fd8a5a82ac3b5ce5aa332c5763e24d1795255592e6751fc81a31da9b79e3c2cc",
+          "changed_pixels": 758
+        },
+        {
+          "active": 2,
+          "ms": 57.5,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 51.6,
+          "outcome": "published",
+          "rail_sha256": "58f58c7116d01578cecc69b23ae82ac3450afd31ac48570c0f83a7dd88e4fa4d",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 61.7,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "5969851c1aa378e9cc829be804560aa288d25b5d62c3af9d99e284fe697f70ec"
+      },
+      "update": {
+        "desk": "f70366a455b61b91fe16df735b9d5b62d9e165d36957460fc5169848565373e2"
+      },
+      "bytes": 67320,
+      "direct": [
+        "libQt6Widgets.so.6",
+        "libQt6Gui.so.6",
+        "libQt6Core.so.6",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "notices": {
+        "missing": [],
+        "files": 38,
+        "bytes": 256039,
+        "sha256": "c37ec087a1161c8be0851dcfd6c5c6f5ca5f176fe0f3a9f88a8bc46ea712bfec"
+      }
+    },
+    "gtk": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 70.9,
+          "outcome": "installed",
+          "rail_sha256": "5408e09cc41a053075ad2c3e68d21f435f5ba3662ddbfcb554a6f1ec46c2c913",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 62.8,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 61.1,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 63.5,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 64.6,
+          "outcome": "partial",
+          "rail_sha256": "5408e09cc41a053075ad2c3e68d21f435f5ba3662ddbfcb554a6f1ec46c2c913",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 69.1,
+          "outcome": "prepared",
+          "rail_sha256": "5408e09cc41a053075ad2c3e68d21f435f5ba3662ddbfcb554a6f1ec46c2c913",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 76.9,
+          "outcome": "installed",
+          "rail_sha256": "20abfcddb7811b4a67cad494e29a1ebefeb6d58993a4fb692b4cd8ad9a3ca202",
+          "changed_pixels": 640
+        },
+        {
+          "active": 2,
+          "ms": 79.8,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 92.1,
+          "outcome": "published",
+          "rail_sha256": "5408e09cc41a053075ad2c3e68d21f435f5ba3662ddbfcb554a6f1ec46c2c913",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 68.3,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk.py": "84ec69b4f28a2cbcaa92f74a3c177215280b56fb60cce8e707183072ed100100",
+        "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+      },
+      "update": {
+        "desk.py": "225c6bff1186821b5f7b3499254a2d6f4b0fbedd52c094740ca4552398d14475",
+        "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+      },
+      "bytes": 10088,
+      "direct": [],
+      "notices": {
+        "missing": [
+          "licenses/COPYING",
+          "gtk4/COPYING"
+        ],
+        "files": 1,
+        "bytes": 26001,
+        "sha256": "5e9e51a6598bd7d8c8d739befd74a733f2db7612b539aca7a2087c9fca53a5f4"
+      }
+    },
+    "swing": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 71.2,
+          "outcome": "installed",
+          "rail_sha256": "6cc8700ea563fa2131064338a5729abb35c884d9be0857294924e5c47c6ae5f0",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 74.6,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 63.9,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 125.3,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 61.1,
+          "outcome": "partial",
+          "rail_sha256": "6cc8700ea563fa2131064338a5729abb35c884d9be0857294924e5c47c6ae5f0",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 68.6,
+          "outcome": "prepared",
+          "rail_sha256": "6cc8700ea563fa2131064338a5729abb35c884d9be0857294924e5c47c6ae5f0",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 87.3,
+          "outcome": "installed",
+          "rail_sha256": "5edfc1f62744d245733d97a58c02f213e73bdf14ed7ce91d00b0a415d18dc3f2",
+          "changed_pixels": 543
+        },
+        {
+          "active": 2,
+          "ms": 70.5,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 68.3,
+          "outcome": "published",
+          "rail_sha256": "6cc8700ea563fa2131064338a5729abb35c884d9be0857294924e5c47c6ae5f0",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 74.3,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk.jar": "03fde76514fceb01a0e72f49b87262bb6692491dd03d1bb176dc71fcd20061c0"
+      },
+      "update": {
+        "desk.jar": "9f77e1cc311d7601d7867daa94b4f7fb3d4da60acc3e34e8eef095a3ba6cee4c"
+      },
+      "bytes": 6777,
+      "direct": [],
+      "notices": {
+        "missing": [],
+        "files": 13,
+        "bytes": 81095,
+        "sha256": "a0f68d4374083df770bd0eea3b04e134a210b1f28764a13e4b14605083799d38"
+      }
+    },
+    "imgui": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 75.8,
+          "outcome": "installed",
+          "rail_sha256": "f307f82b52c17781d0ac50eca6dc4646e8e278873c748b575ddf9519669a2653",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 71.0,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 58.0,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 53.8,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 50.6,
+          "outcome": "partial",
+          "rail_sha256": "f307f82b52c17781d0ac50eca6dc4646e8e278873c748b575ddf9519669a2653",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 62.7,
+          "outcome": "prepared",
+          "rail_sha256": "f307f82b52c17781d0ac50eca6dc4646e8e278873c748b575ddf9519669a2653",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 91.6,
+          "outcome": "installed",
+          "rail_sha256": "019da406e6f7926f929eebde2a6042bb460115ded0ac896075bdb417db55609a",
+          "changed_pixels": 601
+        },
+        {
+          "active": 2,
+          "ms": 65.7,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 65.6,
+          "outcome": "published",
+          "rail_sha256": "f307f82b52c17781d0ac50eca6dc4646e8e278873c748b575ddf9519669a2653",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 63.8,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk": "1ff37c15aeb16089558958b4bc98a5ee089992e1919fb28a3318e204186344c3"
+      },
+      "update": {
+        "desk": "69ac13d710e3c32ac6d30174315a0a424d17de55f52733a222e5d8da645dfd1c"
+      },
+      "bytes": 1106904,
+      "direct": [
+        "libglfw.so.3",
+        "libGL.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "notices": {
+        "missing": [],
+        "files": 2,
+        "bytes": 1987,
+        "sha256": "4b2095d0381a218f77d128cdd58782c544a27fd18090b08df9c142f8e69a660a"
+      }
+    },
+    "tk": {
+      "steps": [
+        {
+          "active": 1,
+          "ms": 81.1,
+          "outcome": "installed",
+          "rail_sha256": "f659f7fb2c2c2d46993fd75b0b7865a450ceb8998d7baaeaaae3034b1d7bfa16",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 59.3,
+          "outcome": "signature"
+        },
+        {
+          "active": 1,
+          "ms": 67.5,
+          "outcome": "target"
+        },
+        {
+          "active": 1,
+          "ms": 65.7,
+          "outcome": "payload"
+        },
+        {
+          "active": 1,
+          "ms": 56.6,
+          "outcome": "partial",
+          "rail_sha256": "f659f7fb2c2c2d46993fd75b0b7865a450ceb8998d7baaeaaae3034b1d7bfa16",
+          "changed_pixels": 0
+        },
+        {
+          "active": 1,
+          "ms": 76.5,
+          "outcome": "prepared",
+          "rail_sha256": "f659f7fb2c2c2d46993fd75b0b7865a450ceb8998d7baaeaaae3034b1d7bfa16",
+          "changed_pixels": 0
+        },
+        {
+          "active": 2,
+          "ms": 76.7,
+          "outcome": "installed",
+          "rail_sha256": "f47c5fd9d852f247d7b3280d807c936d3983fe86699c5544ff52d8552fd716cb",
+          "changed_pixels": 612
+        },
+        {
+          "active": 2,
+          "ms": 62.2,
+          "outcome": "sequence"
+        },
+        {
+          "active": 3,
+          "ms": 63.8,
+          "outcome": "published",
+          "rail_sha256": "f659f7fb2c2c2d46993fd75b0b7865a450ceb8998d7baaeaaae3034b1d7bfa16",
+          "changed_pixels": 0
+        },
+        {
+          "active": 3,
+          "ms": 64.6,
+          "outcome": "sequence"
+        }
+      ],
+      "original": {
+        "desk.py": "0ffe3e724d459cb42aaa348ec543a576600031176546e2ced6d2ff1bd840497c",
+        "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+      },
+      "update": {
+        "desk.py": "df0adac946459276756f54a59058ab0d1778ff4e1e6b80126f14e21c29a8c7a7",
+        "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+      },
+      "bytes": 9582,
+      "direct": [],
+      "notices": {
+        "missing": [],
+        "files": 3,
+        "bytes": 5979,
+        "sha256": "7d70c95ed8b9145a45ceab3f33fe3b9718f4d99910126da33d2ba27e1a692dec"
+      }
+    }
+  }
+}

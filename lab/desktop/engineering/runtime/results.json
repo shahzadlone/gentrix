@@ -1,0 +1,401 @@
+{
+  "build": {
+    "linux": "7.3.8-1-cachyos",
+    "arch": "x86_64",
+    "python": "3.14.10",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bash": "GNU bash, version 5.3.20(1)-release (x86_64-pc-linux-gnu)",
+    "vim": "VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 02 2026 23:38:09)",
+    "less": "less 710 (PCRE2 regular expressions)",
+    "tmux": "tmux 3.8",
+    "ghostty": "1.0.2"
+  },
+  "launch": {
+    "detached_start": true,
+    "private_sockets": 3,
+    "stale_epoch_denials": 5,
+    "project_with_spaces": true,
+    "collision_preserved": true,
+    "duplicate_owner_refused": true
+  },
+  "keeper": {
+    "controls": {
+      "kernel_size": [
+        80,
+        24
+      ],
+      "capture_rows": 24,
+      "combining_marks": {
+        "raw": 70,
+        "direct_grid": 64,
+        "capture": 64
+      },
+      "observer_denials": 5,
+      "draft_offset_delta": 0,
+      "ledger": "done",
+      "restored_same_shell": true,
+      "parked_result": 7261,
+      "node_to_list_ms": 62.343
+    },
+    "keyboard": {
+      "winsize": "91×30",
+      "resize_without_stealing_input": "74×22",
+      "foreground_interrupt": "Ctrl-C",
+      "termios_restored": [
+        "park",
+        "Ctrl-]",
+        "SIGTERM"
+      ],
+      "combined_submit_detach": "OK",
+      "owner_term_observer_exit": 0
+    },
+    "termination": {
+      "targeted_exits": 3,
+      "unrelated_exits": 0,
+      "stop_exits": 3,
+      "shutdown_ms": 298.047,
+      "final_screen": "retained"
+    },
+    "orphan": {
+      "status": "exit:31",
+      "closed_slave": true,
+      "leader_reaped": true
+    },
+    "fanout": {
+      "panes": 30,
+      "workers": 4,
+      "launch_ms": 99.667,
+      "stop_ms": 19.201,
+      "transport": {
+        "ms": [
+          11.077,
+          13.782,
+          13.41,
+          6.375,
+          10.801,
+          12.078,
+          10.966,
+          12.554,
+          9.39,
+          8.386,
+          10.032,
+          10.079,
+          11.779,
+          11.345,
+          12.869,
+          10.245,
+          8.034,
+          9.71,
+          6.909,
+          10.001,
+          8.235,
+          9.035,
+          13.575,
+          12.914,
+          10.173,
+          12.743,
+          13.95,
+          16.549,
+          9.247,
+          11.511
+        ],
+        "p50": 10.801,
+        "p95": 13.95,
+        "p99": 16.549,
+        "p100": 16.549
+      },
+      "idle_services": {
+        "pss_kib": 2046,
+        "private_dirty_kib": 1152,
+        "fds": 74
+      },
+      "idle_shells": {
+        "pss_kib": 19833,
+        "private_dirty_kib": 18616,
+        "fds": 120
+      }
+    },
+    "lifecycle": {
+      "initial_prompt_ms": 10.527,
+      "draft": {
+        "cursor": [
+          24,
+          0
+        ],
+        "extra_output_bytes": 0,
+        "submitted": false,
+        "independent_observer": true
+      },
+      "permissions": {
+        "observer_denials": 4,
+        "stale_denials": 4,
+        "duplicate": "out-of-order",
+        "kernel_size": [
+          99,
+          31
+        ],
+        "receipt": "OK"
+      },
+      "writer_pressure": {
+        "response": "busy",
+        "accepted_bytes": 20480,
+        "read_by_child": 20480
+      },
+      "child_transcript": [
+        "background",
+        "foreground started",
+        "read 20480",
+        "foreground started",
+        "pending",
+        "response 1b5b313b313152",
+        "tail",
+        "complete"
+      ],
+      "output": {
+        "bytes": 1048589,
+        "evictions": 1,
+        "reply": "ESC [ 1 ; 11 R",
+        "responses": 1,
+        "retained": 65536,
+        "gap": 983430,
+        "status": "exit:23",
+        "drained": true,
+        "same_foreground": true,
+        "background": true,
+        "history_rows": 9859
+      }
+    },
+    "loss": {
+      "node_replacement_preserves_job": true,
+      "owner_loss": "unknown",
+      "witness": "SIGHUP",
+      "old_epoch": "wrong-owner",
+      "starts": 1
+    },
+    "terminal": {
+      "tty_raw": true,
+      "arithmetic": 429,
+      "detached": true,
+      "termios_restored": true
+    },
+    "exit_order": {
+      "exit-first": [
+        [
+          "exit:31",
+          0
+        ],
+        [
+          "exit:31",
+          1
+        ]
+      ],
+      "drain-first": [
+        [
+          "pending",
+          1
+        ],
+        [
+          "exit:32",
+          1
+        ]
+      ]
+    },
+    "workloads": {
+      "vim": "VIM-MARK-SAVED",
+      "less": "line 400",
+      "python": 437,
+      "tmux": "inner",
+      "shell": "signal:9"
+    }
+  },
+  "single": {
+    "controls": {
+      "kernel_size": [
+        80,
+        24
+      ],
+      "capture_rows": 24,
+      "combining_marks": {
+        "raw": 70,
+        "direct_grid": 64,
+        "capture": 64
+      },
+      "observer_denials": 5,
+      "draft_offset_delta": 0,
+      "ledger": "done",
+      "restored_same_shell": true,
+      "parked_result": 7261,
+      "node_to_list_ms": null
+    },
+    "keyboard": {
+      "winsize": "91×30",
+      "resize_without_stealing_input": "74×22",
+      "foreground_interrupt": "Ctrl-C",
+      "termios_restored": [
+        "park",
+        "Ctrl-]",
+        "SIGTERM"
+      ],
+      "combined_submit_detach": "OK",
+      "owner_term_observer_exit": 0
+    },
+    "termination": {
+      "targeted_exits": 3,
+      "unrelated_exits": 0,
+      "stop_exits": 3,
+      "shutdown_ms": 262.431,
+      "final_screen": "retained"
+    },
+    "orphan": {
+      "status": "exit:31",
+      "closed_slave": true,
+      "leader_reaped": true
+    },
+    "fanout": {
+      "panes": 30,
+      "workers": 4,
+      "launch_ms": 52.193,
+      "stop_ms": 23.677,
+      "transport": {
+        "ms": [
+          12.68,
+          15.332,
+          11.79,
+          10.915,
+          19.915,
+          15.303,
+          20.203,
+          13.704,
+          13.475,
+          12.595,
+          14.664,
+          15.144,
+          14.126,
+          15.525,
+          15.81,
+          14.393,
+          13.821,
+          17.048,
+          17.618,
+          19.375,
+          15.596,
+          8.523,
+          15.008,
+          13.168,
+          14.707,
+          14.967,
+          14.468,
+          11.824,
+          12.959,
+          16.414
+        ],
+        "p50": 14.664,
+        "p95": 19.915,
+        "p99": 20.203,
+        "p100": 20.203
+      },
+      "idle_services": {
+        "pss_kib": 1647,
+        "private_dirty_kib": 1232,
+        "fds": 68
+      },
+      "idle_shells": {
+        "pss_kib": 19839,
+        "private_dirty_kib": 18620,
+        "fds": 120
+      }
+    },
+    "lifecycle": {
+      "initial_prompt_ms": 8.166,
+      "draft": {
+        "cursor": [
+          24,
+          0
+        ],
+        "extra_output_bytes": 0,
+        "submitted": false,
+        "independent_observer": true
+      },
+      "permissions": {
+        "observer_denials": 4,
+        "stale_denials": 4,
+        "duplicate": "out-of-order",
+        "kernel_size": [
+          99,
+          31
+        ],
+        "receipt": "OK"
+      },
+      "writer_pressure": {
+        "response": "busy",
+        "accepted_bytes": 20480,
+        "read_by_child": 20480
+      },
+      "child_transcript": [
+        "background",
+        "foreground started",
+        "read 20480",
+        "foreground started",
+        "pending",
+        "response 1b5b313b313152",
+        "tail",
+        "complete"
+      ],
+      "output": {
+        "bytes": 1048589,
+        "evictions": 1,
+        "reply": "ESC [ 1 ; 11 R",
+        "responses": 1,
+        "retained": 65536,
+        "gap": 983430,
+        "status": "exit:23",
+        "drained": true,
+        "same_foreground": true,
+        "background": true,
+        "history_rows": 9859
+      }
+    },
+    "loss": {
+      "node_replacement_preserves_job": false,
+      "owner_loss": "unknown",
+      "witness": "SIGHUP",
+      "old_epoch": "wrong-owner",
+      "starts": 1
+    },
+    "terminal": {
+      "tty_raw": true,
+      "arithmetic": 429,
+      "detached": true,
+      "termios_restored": true
+    },
+    "exit_order": {
+      "exit-first": [
+        [
+          "exit:31",
+          0
+        ],
+        [
+          "exit:31",
+          1
+        ]
+      ],
+      "drain-first": [
+        [
+          "pending",
+          1
+        ],
+        [
+          "exit:32",
+          1
+        ]
+      ]
+    },
+    "workloads": {
+      "vim": "VIM-MARK-SAVED",
+      "less": "line 400",
+      "python": 437,
+      "tmux": "inner",
+      "shell": "signal:9"
+    }
+  }
+}

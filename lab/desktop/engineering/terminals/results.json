@@ -1,0 +1,2605 @@
+{
+  "features": {
+    "alacrittyAfterImage": [
+      [
+        0,
+        "o"
+      ],
+      [
+        1,
+        "k"
+      ]
+    ],
+    "alacrittyFlags": true,
+    "ghostAfterDelete": 0,
+    "ghostClick": true,
+    "ghostPixels": 16,
+    "snapshotClick": true,
+    "snapshotCsi": true,
+    "snapshotPixels": 16,
+    "wezAfterDelete": 0,
+    "wezClick": true,
+    "wezImageCells": 8,
+    "wezSixelCells": 8
+  },
+  "sessions": {
+    "Neovim": {
+      "labels": [
+        "open",
+        "mouse",
+        "edit",
+        "narrow",
+        "redraw",
+        "exit"
+      ],
+      "bytes": [
+        5435,
+        109,
+        883,
+        540,
+        3621,
+        200
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "edit",
+            "narrow",
+            "redraw"
+          ],
+          "ink": [
+            392,
+            401,
+            410,
+            194,
+            482,
+            0
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "edit",
+            "narrow",
+            "redraw"
+          ],
+          "ink": [
+            392,
+            401,
+            410,
+            194,
+            482,
+            0
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [
+            "open",
+            "mouse",
+            "edit",
+            "narrow",
+            "redraw"
+          ],
+          "gridDiff": [
+            "narrow"
+          ],
+          "history": [
+            0,
+            0,
+            0,
+            13,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "edit",
+            "narrow",
+            "redraw"
+          ],
+          "ink": [
+            392,
+            401,
+            410,
+            194,
+            482,
+            0
+          ]
+        }
+      },
+      "checked": [
+        "open",
+        "mouse",
+        "edit",
+        "narrow",
+        "redraw"
+      ]
+    },
+    "OMP": {
+      "labels": [
+        "open",
+        "narrow",
+        "restore"
+      ],
+      "bytes": [
+        1585,
+        2497,
+        2795
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            142,
+            142,
+            142
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            142,
+            142,
+            142
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            142,
+            142,
+            142
+          ]
+        }
+      },
+      "checked": [
+        "open",
+        "narrow",
+        "restore"
+      ],
+      "alive": true,
+      "markers": [
+        "v19.8.14",
+        "v19.8.14",
+        "v19.8.14"
+      ]
+    },
+    "Claude Code": {
+      "labels": [
+        "open"
+      ],
+      "bytes": [
+        812
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            260
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            260
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            260
+          ]
+        }
+      },
+      "checked": [
+        "open"
+      ],
+      "alive": false,
+      "markers": [
+        "Unable to connect to Anthropic services"
+      ]
+    },
+    "Codex": {
+      "labels": [
+        "open",
+        "input",
+        "narrow",
+        "restore"
+      ],
+      "bytes": [
+        1246,
+        252,
+        950,
+        806
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "input",
+            "narrow",
+            "restore"
+          ],
+          "ink": [
+            274,
+            274,
+            274,
+            274
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "input",
+            "narrow",
+            "restore"
+          ],
+          "ink": [
+            274,
+            274,
+            274,
+            274
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "input",
+            "narrow",
+            "restore"
+          ],
+          "ink": [
+            274,
+            274,
+            274,
+            274
+          ]
+        }
+      },
+      "checked": [
+        "open",
+        "input",
+        "narrow",
+        "restore"
+      ],
+      "alive": true,
+      "markers": [
+        "Welcome to Codex",
+        "> 2. Sign in",
+        "Sign in with ChatGPT",
+        "Sign in with ChatGPT"
+      ]
+    },
+    "Gents": {
+      "labels": [
+        "open",
+        "input",
+        "narrow",
+        "restore"
+      ],
+      "bytes": [
+        651,
+        12,
+        0,
+        0
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            139,
+            151,
+            151,
+            151
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [
+            "open",
+            "input",
+            "narrow",
+            "restore"
+          ],
+          "history": [
+            1,
+            1,
+            1,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            139,
+            151,
+            151,
+            151
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [],
+          "ink": [
+            139,
+            151,
+            151,
+            151
+          ]
+        }
+      },
+      "checked": [
+        "open",
+        "input",
+        "narrow",
+        "restore"
+      ],
+      "alive": true,
+      "markers": [
+        "Gents home",
+        "scratch-home",
+        "Gents home",
+        "Gents home"
+      ]
+    },
+    "tmux": {
+      "labels": [
+        "open",
+        "mouse",
+        "resize",
+        "detach"
+      ],
+      "bytes": [
+        7877,
+        70,
+        454,
+        151
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            213,
+            222,
+            158,
+            26
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            213,
+            222,
+            158,
+            26
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "gridDiff": [
+            "resize"
+          ],
+          "history": [
+            0,
+            0,
+            8,
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            213,
+            222,
+            158,
+            26
+          ]
+        }
+      },
+      "checked": [
+        "open",
+        "resize"
+      ]
+    },
+    "tmux join": {
+      "labels": [
+        "reattach"
+      ],
+      "bytes": [
+        1547
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            116
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            116
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [
+            "reattach"
+          ],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            116
+          ]
+        }
+      },
+      "checked": [
+        "reattach"
+      ]
+    },
+    "zellij": {
+      "labels": [
+        "shell",
+        "open",
+        "mouse",
+        "resize",
+        "detach"
+      ],
+      "bytes": [
+        12074,
+        3253,
+        278,
+        5984,
+        146
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          "miss": [],
+          "alt": [
+            "shell",
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            100,
+            288,
+            297,
+            207,
+            14
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          "miss": [],
+          "alt": [
+            "shell",
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            100,
+            288,
+            297,
+            207,
+            14
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "gridDiff": [
+            "resize"
+          ],
+          "history": [
+            0,
+            0,
+            0,
+            8,
+            1
+          ],
+          "miss": [],
+          "alt": [
+            "shell",
+            "open",
+            "mouse",
+            "resize"
+          ],
+          "ink": [
+            100,
+            288,
+            297,
+            207,
+            14
+          ]
+        }
+      },
+      "checked": [
+        "shell",
+        "open",
+        "resize"
+      ]
+    },
+    "zellij join": {
+      "labels": [
+        "reattach"
+      ],
+      "bytes": [
+        7275
+      ],
+      "engines": {
+        "Ghostty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            195
+          ]
+        },
+        "Alacritty": {
+          "fragmentDiff": [],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            195
+          ]
+        },
+        "WezTerm": {
+          "fragmentDiff": [
+            "reattach"
+          ],
+          "gridDiff": [],
+          "history": [
+            0
+          ],
+          "miss": [],
+          "alt": [
+            "reattach"
+          ],
+          "ink": [
+            195
+          ]
+        }
+      },
+      "checked": [
+        "reattach"
+      ]
+    }
+  },
+  "mux": {
+    "tmux": {
+      "encoded": true,
+      "mouse": "9x6",
+      "retained": 3000,
+      "loss": true,
+      "reconnectBytes": 1533,
+      "narrow": "68x18",
+      "joined": "84x22",
+      "away": true
+    },
+    "zellij": {
+      "encoded": true,
+      "mouse": "9x5",
+      "retained": 3000,
+      "loss": true,
+      "reconnectBytes": 7893,
+      "narrow": "68x16",
+      "joined": "84x20",
+      "away": true
+    }
+  },
+  "reflow": {
+    "Alacritty": {
+      "history": [
+        0,
+        4,
+        0,
+        0
+      ],
+      "retained": [
+        true,
+        false,
+        true,
+        true
+      ],
+      "cursors": [
+        [
+          52,
+          1
+        ],
+        [
+          17,
+          1
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          53,
+          1
+        ]
+      ]
+    },
+    "Ghostty": {
+      "history": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "retained": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "cursors": [
+        [
+          52,
+          1
+        ],
+        [
+          17,
+          5
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          53,
+          1
+        ]
+      ]
+    },
+    "WezTerm": {
+      "history": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "retained": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "cursors": [
+        [
+          52,
+          1
+        ],
+        [
+          17,
+          5
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          53,
+          1
+        ]
+      ]
+    }
+  },
+  "width": {
+    "default": {
+      "accent": {
+        "Ghostty": [
+          1,
+          1,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "CJK": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          true
+        ]
+      },
+      "VS16": {
+        "Ghostty": [
+          1,
+          1,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "ZWJ": {
+        "Ghostty": [
+          4,
+          4,
+          true
+        ],
+        "Alacritty": [
+          4,
+          4,
+          true
+        ],
+        "WezTerm": [
+          2,
+          4,
+          false
+        ]
+      },
+      "flag": {
+        "Ghostty": [
+          4,
+          4,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          1,
+          false
+        ]
+      },
+      "keycap": {
+        "Ghostty": [
+          1,
+          1,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "Indic": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          false
+        ]
+      },
+      "skin": {
+        "Ghostty": [
+          4,
+          4,
+          true
+        ],
+        "Alacritty": [
+          4,
+          4,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          false
+        ]
+      }
+    },
+    "2027": {
+      "accent": {
+        "Ghostty": [
+          1,
+          1,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "CJK": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          true
+        ]
+      },
+      "VS16": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "ZWJ": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          4,
+          4,
+          true
+        ],
+        "WezTerm": [
+          2,
+          4,
+          false
+        ]
+      },
+      "flag": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          1,
+          false
+        ]
+      },
+      "keycap": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          1,
+          1,
+          true
+        ],
+        "WezTerm": [
+          1,
+          1,
+          false
+        ]
+      },
+      "Indic": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          2,
+          2,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          false
+        ]
+      },
+      "skin": {
+        "Ghostty": [
+          2,
+          2,
+          true
+        ],
+        "Alacritty": [
+          4,
+          4,
+          true
+        ],
+        "WezTerm": [
+          2,
+          2,
+          false
+        ]
+      }
+    }
+  },
+  "desktop": {
+    "labels": [
+      "desktop"
+    ],
+    "bytes": [
+      16418
+    ],
+    "engines": {
+      "Ghostty": {
+        "fragmentDiff": [],
+        "gridDiff": [],
+        "history": [
+          490
+        ],
+        "miss": [],
+        "alt": [],
+        "ink": [
+          49
+        ]
+      },
+      "Alacritty": {
+        "fragmentDiff": [],
+        "gridDiff": [
+          "desktop"
+        ],
+        "history": [
+          513
+        ],
+        "miss": [],
+        "alt": [],
+        "ink": [
+          49
+        ]
+      },
+      "WezTerm": {
+        "fragmentDiff": [
+          "desktop"
+        ],
+        "gridDiff": [],
+        "history": [
+          490
+        ],
+        "miss": [],
+        "alt": [],
+        "ink": [
+          49
+        ]
+      }
+    },
+    "checked": [
+      "desktop"
+    ],
+    "sha256": "843f17d16f76053a486286c01e0c8f5ea841ad3f0dcfaaaa130db2ac597b9c23"
+  },
+  "bench": {
+    "diagnostics": {
+      "bytes": 4347048,
+      "engines": {
+        "Ghostty": {
+          "ns": [
+            84347199,
+            87114774,
+            87814981,
+            93152505,
+            91636797
+          ],
+          "mib": 47.21,
+          "history": 9932
+        },
+        "Alacritty": {
+          "ns": [
+            213166416,
+            173000613,
+            144419652,
+            255940811,
+            342762625
+          ],
+          "mib": 19.45,
+          "history": 10000
+        },
+        "WezTerm": {
+          "ns": [
+            1512246380,
+            1390327758,
+            1776019104,
+            2108408586,
+            1309138440
+          ],
+          "mib": 2.74,
+          "history": 10000
+        }
+      }
+    },
+    "scroll": {
+      "bytes": 3014654,
+      "engines": {
+        "Ghostty": {
+          "ns": [
+            35253336,
+            28025089,
+            26386607,
+            28723527,
+            37248492
+          ],
+          "mib": 100.09,
+          "history": 9931,
+          "oldest": 55581
+        },
+        "Alacritty": {
+          "ns": [
+            146379128,
+            140620169,
+            216175154,
+            141093448,
+            140007645
+          ],
+          "mib": 20.38,
+          "history": 10000,
+          "oldest": 55512
+        },
+        "WezTerm": {
+          "ns": [
+            211453279,
+            220814617,
+            237628711,
+            235628684,
+            314796214
+          ],
+          "mib": 12.2,
+          "history": 10000,
+          "oldest": 55512
+        }
+      }
+    },
+    "resume": {
+      "backfillNs": [
+        5193549,
+        10013373,
+        9063657,
+        5542852,
+        4752722
+      ],
+      "bytes": [
+        469550,
+        469550,
+        469550,
+        469550,
+        469550
+      ],
+      "encodeNs": [
+        1855431,
+        1160704,
+        6004990,
+        1503658,
+        1288389
+      ],
+      "history": [
+        9931,
+        9931,
+        9931,
+        9931,
+        9931
+      ],
+      "pages": [
+        17,
+        17,
+        17,
+        17,
+        17
+      ],
+      "readyBytes": [
+        11119,
+        11119,
+        11119,
+        11119,
+        11119
+      ],
+      "readyHistory": [
+        190,
+        190,
+        190,
+        190,
+        190
+      ],
+      "readyNs": [
+        208728,
+        177767,
+        1184785,
+        278741,
+        177067
+      ],
+      "sameProjection": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  },
+  "rio": {
+    "vulkan": {
+      "before": [
+        99,
+        29
+      ],
+      "after": [
+        77,
+        22
+      ],
+      "click": [
+        17,
+        8
+      ],
+      "release": true,
+      "start": {
+        "width": 800,
+        "height": 510,
+        "magenta": 3072,
+        "cyan": 0,
+        "red": 0,
+        "green": 0,
+        "white": 282
+      },
+      "solo": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 0,
+        "green": 720,
+        "white": 72
+      },
+      "restore": {
+        "width": 624,
+        "height": 398,
+        "magenta": 3072,
+        "cyan": 0,
+        "red": 0,
+        "green": 0,
+        "white": 282
+      },
+      "alt": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 2304,
+        "green": 0,
+        "white": 72
+      },
+      "reverse": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 2304,
+        "green": 0,
+        "white": 72
+      }
+    },
+    "cpu": {
+      "before": [
+        99,
+        29
+      ],
+      "after": [
+        77,
+        22
+      ],
+      "click": [
+        17,
+        8
+      ],
+      "release": true,
+      "start": {
+        "width": 800,
+        "height": 510,
+        "magenta": 3072,
+        "cyan": 0,
+        "red": 0,
+        "green": 0,
+        "white": 282
+      },
+      "solo": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 0,
+        "green": 720,
+        "white": 72
+      },
+      "restore": {
+        "width": 624,
+        "height": 398,
+        "magenta": 3072,
+        "cyan": 0,
+        "red": 0,
+        "green": 0,
+        "white": 282
+      },
+      "alt": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 2304,
+        "green": 720,
+        "white": 72
+      },
+      "reverse": {
+        "width": 624,
+        "height": 398,
+        "magenta": 0,
+        "cyan": 3072,
+        "red": 2304,
+        "green": 720,
+        "white": 72
+      }
+    }
+  },
+  "bridge": {
+    "equal": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "histories": [
+      490,
+      506,
+      506,
+      490,
+      506,
+      506
+    ],
+    "sameCuts": true
+  },
+  "glyphs": {
+    "12": {
+      "accent": {
+        "cell": 7,
+        "advance": 7,
+        "noFallbackMissing": 0,
+        "missing": 0,
+        "font": "Noto Sans Mono",
+        "ink": 41,
+        "columns": {
+          "1": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 41,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 41,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 41,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "CJK": {
+        "cell": 7,
+        "advance": 12,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Sans Mono CJK KR",
+        "ink": 86,
+        "columns": {
+          "1": {
+            "clip": 37,
+            "overlap": 9,
+            "fitInk": 28,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4167
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 86,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 86,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "VS16": {
+        "cell": 7,
+        "advance": 15,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 133,
+        "columns": {
+          "1": {
+            "clip": 72,
+            "overlap": 19,
+            "fitInk": 23,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.3333
+          },
+          "2": {
+            "clip": 2,
+            "overlap": 0,
+            "fitInk": 96,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.8
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 133,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "ZWJ": {
+        "cell": 7,
+        "advance": 15,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 152,
+        "columns": {
+          "1": {
+            "clip": 83,
+            "overlap": 25,
+            "fitInk": 33,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.3846
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 152,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 152,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "flag": {
+        "cell": 7,
+        "advance": 15,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 155,
+        "columns": {
+          "1": {
+            "clip": 81,
+            "overlap": 20,
+            "fitInk": 21,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.3333
+          },
+          "2": {
+            "clip": 11,
+            "overlap": 0,
+            "fitInk": 108,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.8
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 155,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "keycap": {
+        "cell": 7,
+        "advance": 15,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 206,
+        "columns": {
+          "1": {
+            "clip": 110,
+            "overlap": 26,
+            "fitInk": 25,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.3333
+          },
+          "2": {
+            "clip": 12,
+            "overlap": 0,
+            "fitInk": 142,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.8
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 206,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "Indic": {
+        "cell": 7,
+        "advance": 9,
+        "noFallbackMissing": 3,
+        "missing": 0,
+        "font": "Noto Sans Devanagari",
+        "ink": 56,
+        "columns": {
+          "1": {
+            "clip": 10,
+            "overlap": 0,
+            "fitInk": 26,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5556
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 56,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 56,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "skin": {
+        "cell": 7,
+        "advance": 15,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 121,
+        "columns": {
+          "1": {
+            "clip": 68,
+            "overlap": 23,
+            "fitInk": 26,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4167
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 121,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 121,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      }
+    },
+    "18": {
+      "accent": {
+        "cell": 11,
+        "advance": 11,
+        "noFallbackMissing": 0,
+        "missing": 0,
+        "font": "Noto Sans Mono",
+        "ink": 75,
+        "columns": {
+          "1": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 75,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 75,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 75,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "CJK": {
+        "cell": 11,
+        "advance": 18,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Sans Mono CJK KR",
+        "ink": 172,
+        "columns": {
+          "1": {
+            "clip": 67,
+            "overlap": 12,
+            "fitInk": 58,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 172,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 172,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "VS16": {
+        "cell": 11,
+        "advance": 22,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 284,
+        "columns": {
+          "1": {
+            "clip": 145,
+            "overlap": 39,
+            "fitInk": 59,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4286
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 284,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 284,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "ZWJ": {
+        "cell": 11,
+        "advance": 22,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 309,
+        "columns": {
+          "1": {
+            "clip": 159,
+            "overlap": 53,
+            "fitInk": 79,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4737
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 309,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 309,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "flag": {
+        "cell": 11,
+        "advance": 22,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 334,
+        "columns": {
+          "1": {
+            "clip": 168,
+            "overlap": 45,
+            "fitInk": 63,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4091
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 334,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 334,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "keycap": {
+        "cell": 11,
+        "advance": 22,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 436,
+        "columns": {
+          "1": {
+            "clip": 228,
+            "overlap": 54,
+            "fitInk": 81,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4286
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 436,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 436,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "Indic": {
+        "cell": 11,
+        "advance": 13,
+        "noFallbackMissing": 3,
+        "missing": 0,
+        "font": "Noto Sans Devanagari",
+        "ink": 109,
+        "columns": {
+          "1": {
+            "clip": 15,
+            "overlap": 0,
+            "fitInk": 65,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.6429
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 109,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 109,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "skin": {
+        "cell": 11,
+        "advance": 22,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 249,
+        "columns": {
+          "1": {
+            "clip": 138,
+            "overlap": 48,
+            "fitInk": 72,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 249,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 249,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      }
+    },
+    "24": {
+      "accent": {
+        "cell": 14,
+        "advance": 14,
+        "noFallbackMissing": 0,
+        "missing": 0,
+        "font": "Noto Sans Mono",
+        "ink": 111,
+        "columns": {
+          "1": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 111,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 111,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 111,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "CJK": {
+        "cell": 14,
+        "advance": 24,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Sans Mono CJK KR",
+        "ink": 251,
+        "columns": {
+          "1": {
+            "clip": 100,
+            "overlap": 17,
+            "fitInk": 104,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5455
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 251,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 251,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "VS16": {
+        "cell": 14,
+        "advance": 30,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 497,
+        "columns": {
+          "1": {
+            "clip": 270,
+            "overlap": 51,
+            "fitInk": 100,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4286
+          },
+          "2": {
+            "clip": 5,
+            "overlap": 0,
+            "fitInk": 446,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.9286
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 497,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "ZWJ": {
+        "cell": 14,
+        "advance": 30,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 557,
+        "columns": {
+          "1": {
+            "clip": 304,
+            "overlap": 72,
+            "fitInk": 142,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.48
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 557,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 557,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "flag": {
+        "cell": 14,
+        "advance": 30,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 559,
+        "columns": {
+          "1": {
+            "clip": 297,
+            "overlap": 57,
+            "fitInk": 110,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4286
+          },
+          "2": {
+            "clip": 20,
+            "overlap": 0,
+            "fitInk": 492,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.9286
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 559,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "keycap": {
+        "cell": 14,
+        "advance": 30,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 776,
+        "columns": {
+          "1": {
+            "clip": 417,
+            "overlap": 72,
+            "fitInk": 156,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4286
+          },
+          "2": {
+            "clip": 26,
+            "overlap": 0,
+            "fitInk": 694,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.9286
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 776,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "Indic": {
+        "cell": 14,
+        "advance": 17,
+        "noFallbackMissing": 3,
+        "missing": 0,
+        "font": "Noto Sans Devanagari",
+        "ink": 172,
+        "columns": {
+          "1": {
+            "clip": 34,
+            "overlap": 0,
+            "fitInk": 116,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.7059
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 172,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 172,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "skin": {
+        "cell": 14,
+        "advance": 30,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 419,
+        "columns": {
+          "1": {
+            "clip": 252,
+            "overlap": 58,
+            "fitInk": 121,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 419,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 419,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      }
+    },
+    "36": {
+      "accent": {
+        "cell": 22,
+        "advance": 22,
+        "noFallbackMissing": 0,
+        "missing": 0,
+        "font": "Noto Sans Mono",
+        "ink": 241,
+        "columns": {
+          "1": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 241,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 241,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 241,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "CJK": {
+        "cell": 22,
+        "advance": 36,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Sans Mono CJK KR",
+        "ink": 522,
+        "columns": {
+          "1": {
+            "clip": 206,
+            "overlap": 12,
+            "fitInk": 244,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5882
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 522,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 522,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "VS16": {
+        "cell": 22,
+        "advance": 45,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 1070,
+        "columns": {
+          "1": {
+            "clip": 550,
+            "overlap": 102,
+            "fitInk": 280,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4878
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1070,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1070,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "ZWJ": {
+        "cell": 22,
+        "advance": 45,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 1200,
+        "columns": {
+          "1": {
+            "clip": 613,
+            "overlap": 141,
+            "fitInk": 383,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5405
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1200,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1200,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "flag": {
+        "cell": 22,
+        "advance": 45,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 1268,
+        "columns": {
+          "1": {
+            "clip": 648,
+            "overlap": 119,
+            "fitInk": 290,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4651
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1268,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1268,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "keycap": {
+        "cell": 22,
+        "advance": 45,
+        "noFallbackMissing": 1,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 1671,
+        "columns": {
+          "1": {
+            "clip": 857,
+            "overlap": 144,
+            "fitInk": 400,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.4878
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1671,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 1671,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "Indic": {
+        "cell": 22,
+        "advance": 26,
+        "noFallbackMissing": 3,
+        "missing": 0,
+        "font": "Noto Sans Devanagari",
+        "ink": 343,
+        "columns": {
+          "1": {
+            "clip": 35,
+            "overlap": 0,
+            "fitInk": 242,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.7692
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 343,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 343,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      },
+      "skin": {
+        "cell": 22,
+        "advance": 45,
+        "noFallbackMissing": 2,
+        "missing": 0,
+        "font": "Noto Color Emoji",
+        "ink": 880,
+        "columns": {
+          "1": {
+            "clip": 496,
+            "overlap": 115,
+            "fitInk": 305,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 0.5405
+          },
+          "2": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 880,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          },
+          "4": {
+            "clip": 0,
+            "overlap": 0,
+            "fitInk": 880,
+            "fitClip": 0,
+            "fitOverlap": 0,
+            "scale": 1.0
+          }
+        }
+      }
+    }
+  }
+}
