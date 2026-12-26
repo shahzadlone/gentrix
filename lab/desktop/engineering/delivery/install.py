@@ -20,10 +20,16 @@ def reject(reason):
 
 def checkpoint(point, stop):
     if point == stop:
+        if os.name == 'nt':
+            # The disposable installer dies without executing Python cleanup.
+            os._exit(91)
         os.kill(os.getpid(), signal.SIGKILL)
 
 
 def sync_dir(path):
+    if os.name == 'nt':
+        # Stage files are flushed on Windows. No directory durability claim.
+        return
     fd = os.open(path, os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -31,9 +37,16 @@ def sync_dir(path):
         os.close(fd)
 
 
+def current(root):
+    pointer = root / 'current'
+    if os.name == 'nt' and pointer.is_file():
+        return root / pointer.read_text(encoding='ascii')
+    return pointer
+
+
 def install(root, name, feed, stop=None):
-    # Only the one atomic link carries both the active files and the replay floor.
-    active = root / 'current'
+    # One pointer carries both the active files and the replay floor.
+    active = current(root)
     pending = root / 'pending'
     pending.unlink(missing_ok=True)
     for stale in root.glob('stage-*'):
@@ -59,7 +72,7 @@ def install(root, name, feed, stop=None):
         reject('sequence')
     for filename, digest in meta['files'].items():
         rel = Path(filename)
-        if rel.is_absolute() or '..' in rel.parts:
+        if rel.anchor or '..' in rel.parts:
             reject('path')
         out = stage / name / rel
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -74,14 +87,22 @@ def install(root, name, feed, stop=None):
                 dst.write(block)
             if sha.hexdigest() != digest:
                 reject('payload')
-            os.fchmod(dst.fileno(), 0o500 if filename == 'desk' else 0o400)
+            if os.name != 'nt':
+                os.fchmod(dst.fileno(), 0o500 if filename == 'desk' else 0o400)
             os.fsync(dst.fileno())
     for directory, _, _ in os.walk(stage, topdown=False):
         sync_dir(directory)
-    pending.symlink_to(stage.name)
+    if os.name == 'nt':
+        # No administrator rights or developer-mode symlinks on Windows.
+        with pending.open('x', encoding='ascii') as stream:
+            stream.write(stage.name)
+            stream.flush()
+            os.fsync(stream.fileno())
+    else:
+        pending.symlink_to(stage.name)
     sync_dir(root)
     checkpoint('prepared', stop)
-    pending.replace(active)
+    pending.replace(root / 'current')
     checkpoint('published', stop)
     sync_dir(root)
 

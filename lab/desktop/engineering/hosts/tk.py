@@ -5,7 +5,9 @@ from PIL import Image, ImageTk
 
 root = tk.Tk()
 root.title("Gentrix · Tk")
-root.overrideredirect(True)
+# Cocoa's override-redirect windows cannot become key windows.
+if root.tk.call("tk", "windowingsystem") != "aqua":
+    root.overrideredirect(True)
 root.geometry("%dx%d+0+0" % SIZE)
 root.bind("<Key>", lambda e: key(e.keysym, e.char))
 root.bind("<ButtonPress-1>", lambda e: down(e.x, e.y))

@@ -21,6 +21,9 @@ int main() {
   if (_setmode(_fileno(stdin), _O_BINARY) == -1)
     return 1;
 #endif
+  glfwSetErrorCallback([](int code, const char *message) {
+    std::fprintf(stderr, "GLFW error %d: %s\n", code, message);
+  });
   if (!glfwInit())
     return 1;
 #ifdef __APPLE__

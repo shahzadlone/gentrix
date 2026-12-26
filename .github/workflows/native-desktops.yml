@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        os: [macos-15, windows-2025]
         client: [pty, swing, qt, tk, imgui, gtk, electron, quick, slint, iced, egui, gpui, dioxus, floem, rune, freya, vizia]
+        os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -47,8 +47,11 @@ jobs:
         shell: bash
         run: |
           python -m pip install Pillow==13.0.0
-          if [[ $RUNNER_OS == macOS ]]; then python -m pip install pyobjc-framework-Quartz==13.1; fi
-      - name: Build locked adapter and verify presentation
+          if [[ $RUNNER_OS == macOS ]]; then
+            python -m pip install pyobjc-framework-Quartz==13.1 pyobjc-framework-ApplicationServices==13.1
+            echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Build, install, upgrade and roll back the presenter
         if: matrix.client != 'pty'
         env:
           CLIENT: ${{ matrix.client }}

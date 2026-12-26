@@ -18,7 +18,21 @@ EXE = "desk.exe" if WIN else "desk"
 
 
 def run(*args, **options):
-    sp.run(args, check=True, **options)
+    if args[0] != "cargo":
+        return sp.run(args, check=True, **options)
+    # Retain the failing crate, not compiler paths or dependency logs.
+    import re
+
+    result = sp.run(args, stderr=sp.PIPE, **options)
+    sys.stderr.buffer.write(result.stderr)
+    if result.returncode:
+        failed = re.findall(
+            rb"(?:could not compile|failed to run custom build command for|failed to get) `([0-9a-zA-Z_-]+)",
+            result.stderr,
+        )
+        if failed:
+            print("::notice title=Gentrix crate::" + failed[0].decode("ascii"))
+        result.check_returncode()
 
 
 def qt(out):
@@ -46,6 +60,9 @@ def qt(out):
     os.environ["CMAKE_PREFIX_PATH"] = str(root)
     os.environ["PATH"] = str(root / "bin") + os.pathsep + os.environ["PATH"]
     os.environ["QT_PLUGIN_PATH"] = str(root / "plugins")
+    if MAC:
+        os.environ["DYLD_FRAMEWORK_PATH"] = str(root / "lib")
+        os.environ["DYLD_LIBRARY_PATH"] = str(root / "lib")
 
 
 def gtk_python():
@@ -60,9 +77,11 @@ def gtk_python():
         os.environ["PATH"] = str(bins) + os.pathsep + os.environ["PATH"]
         return bins / "python.exe"
     if MAC:
-        run("brew", "install", "gtk4", "pygobject3")
-        prefix = Path(sp.check_output(["brew", "--prefix"], text=True).strip())
-        return prefix / "opt/python/libexec/bin/python3"
+        run("brew", "install", "gtk4", "pygobject3", "python@3.15")
+        prefix = Path(
+            sp.check_output(["brew", "--prefix", "python@3.15"], text=True).strip()
+        )
+        return prefix / "bin/python3.15"
     return sys.executable
 
 
@@ -85,6 +104,7 @@ def rust(client, out):
     run(
         "cargo",
         "build",
+        "--message-format=short",
         "--locked",
         "--jobs",
         "3",

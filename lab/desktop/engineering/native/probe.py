@@ -13,6 +13,8 @@ from threading import Thread, Timer
 from time import monotonic, sleep
 
 from build import CLIENTS, HERE, WIN, MAC, build
+from focus import observe
+from update import installs
 from PIL import Image, ImageChops, ImageStat
 
 FRAMES = (
@@ -67,6 +69,15 @@ def mac(pid, out, result):
     def key():
         if not result["input"]:
             return
+        from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps
+
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if app:
+            app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+            until = monotonic() + 1
+            while not app.isActive() and monotonic() < until:
+                sleep(0.025)
+            result["foreground"] = bool(app.isActive())
         for down in [True, False]:
             q.CGEventPostToPid(
                 pid, q.CGEventCreateKeyboardEvent(None, 0x64, down)
@@ -120,6 +131,24 @@ def windows(pid, out, result):
     def key():
         hwnd = u.GetForegroundWindow()
         if hwnd and own(hwnd):
+            # Focus can be a child control, notably AWT's keyboard proxy.
+            class ThreadInfo(c.Structure):
+                _fields_ = [
+                    ("cbSize", w.DWORD),
+                    ("flags", w.DWORD),
+                    *(
+                        (n, w.HWND)
+                        for n in ("active", "focus", "capture", "menu", "move", "caret")
+                    ),
+                    ("rect", w.RECT),
+                ]
+
+            info = ThreadInfo(cbSize=c.sizeof(ThreadInfo))
+            if u.GetGUIThreadInfo(0, c.byref(info)) and info.focus:
+                focused_pid = w.DWORD()
+                u.GetWindowThreadProcessId(info.focus, c.byref(focused_pid))
+                if focused_pid.value == pid:
+                    hwnd = info.focus
             result["input"] = bool(
                 u.PostMessageW(hwnd, 0x100, 0x77, 0x420001)
                 and u.PostMessageW(hwnd, 0x101, 0x77, 0xC0420001)
@@ -128,7 +157,7 @@ def windows(pid, out, result):
     return capture, key
 
 
-def sample(proc, out, r):
+def sample(proc, out, r, start, views):
     replies = Queue()
 
     def read():
@@ -136,11 +165,14 @@ def sample(proc, out, r):
             if line.strip() == b"f8":
                 replies.put("f8")
 
-    Thread(target=read, daemon=True).start()
+    reader = Thread(target=read, daemon=True)
+    reader.start()
     capture, key = (mac if MAC else windows)(proc.pid, out, r)
     r.update(sent=0, visible=0, errors=[], f8=0)
-    for i, name in enumerate(FRAMES):
-        with Image.open(HERE.parent / "workspace/images" / (name + ".webp")) as f:
+    for i, name in enumerate(views):
+        with Image.open(
+            start if not i else HERE.parent / "workspace/images" / (name + ".webp")
+        ) as f:
             expected = f.convert("RGB").resize(SIZE)
         # A plausible but stale adjacent frame must not satisfy the image threshold.
         pulse = (235, 43, 170) if i % 2 else (32, 206, 124)
@@ -183,8 +215,12 @@ def sample(proc, out, r):
             ):
                 break
             sleep(0.08)
-        if not i:
+        if not i and r.get("window"):
             key()
+            try:
+                r["access"] = observe(proc.pid)
+            except (ImportError, OSError, ValueError, sp.TimeoutExpired) as exc:
+                r["access"] = {"error": type(exc).__name__}
             if r.get("input"):
                 try:
                     replies.get(timeout=2)
@@ -195,7 +231,63 @@ def sample(proc, out, r):
             break
     proc.stdin.close()
     r["exit"] = proc.wait(timeout=8)
+    reader.join(timeout=1)
+    if reader.is_alive():
+        raise TimeoutError("input reader")
     r["f8"] += replies.qsize()
+
+
+def launch(command, out, data, start, views):
+    data["stage"] = "launch"
+    with sp.Popen(
+        command, cwd=out, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE
+    ) as proc:
+        diagnostics = []
+
+        def drain():
+            for line in proc.stderr:
+                text = line.decode(errors="replace").lower()
+                for phrase in (
+                    "library not loaded",
+                    "failed to create",
+                    "glfw error",
+                    "panic",
+                    "no available adapter",
+                    "module not found",
+                    "no module named",
+                    "unsupported",
+                    "cannot open display",
+                    "qt platform plugin",
+                    "not found",
+                ):
+                    if phrase in text and phrase not in diagnostics:
+                        diagnostics.append(phrase)
+
+        worker = Thread(target=drain, daemon=True)
+        worker.start()
+        guard = Timer(75, proc.kill)
+        guard.start()
+        try:
+            sample(proc, out, data, start, views)
+            data["stage"] = (
+                "pixels"
+                if data["visible"] != len(views)
+                else "input"
+                if data["f8"] != 1
+                else "exit"
+                if data["exit"]
+                else "pass"
+            )
+        finally:
+            guard.cancel()
+            try:
+                data["exit"] = proc.wait(timeout=2)
+            except sp.TimeoutExpired:
+                proc.kill()
+                data["exit"] = proc.wait(timeout=5)
+            worker.join(timeout=1)
+            if diagnostics:
+                data["diagnosis"] = diagnostics
 
 
 def main():
@@ -218,25 +310,31 @@ def main():
         with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             out = Path(folder).resolve()
             command = build(args.client, out)
-            r["stage"] = "launch"
-            with sp.Popen(command, cwd=out, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
-                guard = Timer(75, proc.kill)
-                guard.start()
+            r["stage"] = "install"
+            r["windows"] = []
+            for index, (installed, start) in enumerate(
+                installs(args.client, command, out, r)
+            ):
+                window = {}
+                r["windows"].append(window)
                 try:
-                    sample(proc, out, r)
-                    r["stage"] = (
-                        "pixels"
-                        if r["visible"] != len(FRAMES)
-                        else "input"
-                        if r["f8"] != 1
-                        else "exit"
-                        if r["exit"]
-                        else "pass"
+                    launch(
+                        installed,
+                        out,
+                        window,
+                        start,
+                        FRAMES if not index else FRAMES[:2],
                     )
-                finally:
-                    guard.cancel()
-                    if proc.poll() is None:
-                        proc.kill()
+                except (
+                    ChildProcessError,
+                    BrokenPipeError,
+                    sp.TimeoutExpired,
+                    OSError,
+                ) as exc:
+                    window["error"] = type(exc).__name__
+            r["stage"] = next(
+                (w["stage"] for w in r["windows"] if w["stage"] != "pass"), "pass"
+            )
     except (
         OSError,
         sp.SubprocessError,
