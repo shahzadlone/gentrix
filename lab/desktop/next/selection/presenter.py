@@ -49,7 +49,7 @@ class Viewer:
         self.window = None
         poll.register(proc.stdout, selectors.EVENT_READ)
 
-    def focus(self):
+    def request_focus(self):
         self.window.configure(x=self.x, y=0, border_width=0, stack_mode=X.Above)
         conn = self.screen.conn
         hints = self.window.get_wm_hints()
@@ -68,6 +68,9 @@ class Viewer:
         else:
             self.window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
         conn.sync()
+
+    def focus(self):
+        self.request_focus()
         # A server round-trip alone doesn't mean a focus proxy has taken input.
         # Never send a key while the preceding document is still the recipient.
         until(self.owns_focus, "presenter focus")

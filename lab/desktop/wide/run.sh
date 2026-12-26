@@ -23,6 +23,10 @@ for client; do
     esac
 done
 runner=$here/../integrated/measure.sh
+if [[ -n ${FOCUS_PROBE:-} ]]; then
+    export GENTRIX_PRESENTERS="$*"
+    exec bash "$runner" "$out" --wide --focus-probe "$FOCUS_PROBE"
+fi
 if [[ -n ${REMAP_PROBE:-} ]]; then
     export GENTRIX_PRESENTERS="$*"
     exec bash "$runner" "$out" --wide --remap "$REMAP_PROBE"

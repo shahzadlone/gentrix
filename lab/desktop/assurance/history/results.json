@@ -1,0 +1,3496 @@
+{
+  "primary": [
+    {
+      "mode": "complete",
+      "sqlite": "3.54.1",
+      "runs": [
+        {
+          "name": "egui",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "8900e20398ec21cc",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.84,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 65.19,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 153.71,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 147.33,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 276.44,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.02,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.54,
+          "dirty": {
+            "ms": 37.68,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "9c97740a2787d587b8eadfcaa644c66e5c1544e3751ac1bf677698aaf2628c87",
+            "ms": 188.76,
+            "source_sha256": "9c97740a2787d587b8eadfcaa644c66e5c1544e3751ac1bf677698aaf2628c87"
+          },
+          "review": {
+            "latest": "fd9fc77be9f3b633",
+            "early": "d375c7e953f4cd9d",
+            "returned": "fd9fc77be9f3b633",
+            "marker": false
+          },
+          "review_ms": 674.21,
+          "live": {
+            "prompt": "19e512b174c75e01",
+            "output": "24fc565ee056e47e",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "9ea1e29b8fd991ccddcac71d805a6293eca6dea2e885b8ddec57660a7593f419",
+              "source_sha256": "9ea1e29b8fd991ccddcac71d805a6293eca6dea2e885b8ddec57660a7593f419"
+            }
+          },
+          "live_ms": 940.08,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "iced",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "a4aa4d2da6faef2b",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.79,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 80.18,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 151.07,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 143.41,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 306.49,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.05,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 3.49,
+          "dirty": {
+            "ms": 39.73,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "5b4e31bf4c3dfc24950fb3712302d8fe1d1b2bbb9263a9fa157cbb3c2f63b287",
+            "ms": 174.58,
+            "source_sha256": "5b4e31bf4c3dfc24950fb3712302d8fe1d1b2bbb9263a9fa157cbb3c2f63b287"
+          },
+          "review": {
+            "latest": "37ce8267a123dbc8",
+            "early": "eb15c7f63f34b9a2",
+            "returned": "37ce8267a123dbc8",
+            "marker": false
+          },
+          "review_ms": 590.99,
+          "live": {
+            "prompt": "ae098d20901aaa80",
+            "output": "fdbe45768f30104e",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "415bab7fd3dfd9baea3f443ecdd8122b5a9c84308f57e396b0bef5fe024c775e",
+              "source_sha256": "415bab7fd3dfd9baea3f443ecdd8122b5a9c84308f57e396b0bef5fe024c775e"
+            }
+          },
+          "live_ms": 855.14,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.23
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "slint",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "c3d59c90fbbe6db3",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.37,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 71.68,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 192.0,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 240.08,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 290.18,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.53,
+          "dirty": {
+            "ms": 48.67,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "08d3447e36847a2e40aca7953cbe37bd0f4e3527a303382fa94d3e0f3bdf1cdc",
+            "ms": 241.39,
+            "source_sha256": "08d3447e36847a2e40aca7953cbe37bd0f4e3527a303382fa94d3e0f3bdf1cdc"
+          },
+          "review": {
+            "latest": "c7d3085a7d291fc2",
+            "early": "3c3eb949317df158",
+            "returned": "c7d3085a7d291fc2",
+            "marker": false
+          },
+          "review_ms": 827.47,
+          "live": {
+            "prompt": "1aa51c8ff3ea1256",
+            "output": "afaf7cc6b32311ec",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "116b6ad97cda68335c7a835fb9c69a15b268a28124132229fb50085ecc5d9965",
+              "source_sha256": "116b6ad97cda68335c7a835fb9c69a15b268a28124132229fb50085ecc5d9965"
+            }
+          },
+          "live_ms": 1093.78,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "gpui",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "468be65cea174370",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 15.28,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 102.18,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 186.73,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 300.29,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 391.71,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.1,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 20.45,
+          "dirty": {
+            "ms": 130.65,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "dad339ae38eb0d4423cff6efcf0aab49e041c1b27d2ce81b96de0ed0c308402e",
+            "ms": 307.2,
+            "source_sha256": "dad339ae38eb0d4423cff6efcf0aab49e041c1b27d2ce81b96de0ed0c308402e"
+          },
+          "review": {
+            "latest": "2af6c690554f1961",
+            "early": "9809640075d996b9",
+            "returned": "2af6c690554f1961",
+            "marker": false
+          },
+          "review_ms": 1217.23,
+          "live": {
+            "prompt": "6650c8241c72cb3d",
+            "output": "f82351a8d36990d6",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "1f59f609dee42d24baa68fb01a8a45d0059bbd3cc406d5d1a420c5cbcfe0852e",
+              "source_sha256": "1f59f609dee42d24baa68fb01a8a45d0059bbd3cc406d5d1a420c5cbcfe0852e"
+            }
+          },
+          "live_ms": 1574.78,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.41
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "dioxus",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "74f342bde1f3be6e",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 11.29,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 92.7,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 213.64,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 290.3,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 444.74,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.04,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 4.75,
+          "dirty": {
+            "ms": 101.86,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "063617aece582b06a4ed6549d3191b94c5ece4656fc3fc80a9198ccbacfe28c2",
+            "ms": 251.97,
+            "source_sha256": "063617aece582b06a4ed6549d3191b94c5ece4656fc3fc80a9198ccbacfe28c2"
+          },
+          "review": {
+            "latest": "ed499e58d8e43bc9",
+            "early": "68de6ddd4fc90001",
+            "returned": "ed499e58d8e43bc9",
+            "marker": false
+          },
+          "review_ms": 1019.05,
+          "live": {
+            "prompt": "b9e0e4815bca5e37",
+            "output": "acfeb81de348490f",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "c73bdb84ba5c5e3e8d15fd9e8121b0f0d45e8406ecd2f97b35ebe699a7e9e069",
+              "source_sha256": "c73bdb84ba5c5e3e8d15fd9e8121b0f0d45e8406ecd2f97b35ebe699a7e9e069"
+            }
+          },
+          "live_ms": 1337.19,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 1,
+            "forced": 0,
+            "cleanup_ms": 0.34
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "freya",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "c277ec4044b1eba5",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 10.17,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 146.35,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 239.85,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 221.78,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 462.32,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.04,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 21.41,
+          "dirty": {
+            "ms": 62.04,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "c101085758536494868eafae3b3896ea70e15b65a914bc62b68b6638849b62ef",
+            "ms": 244.4,
+            "source_sha256": "c101085758536494868eafae3b3896ea70e15b65a914bc62b68b6638849b62ef"
+          },
+          "review": {
+            "latest": "ab3071da244fc500",
+            "early": "852f57570371deb8",
+            "returned": "ab3071da244fc500",
+            "marker": false
+          },
+          "review_ms": 991.79,
+          "live": {
+            "prompt": "3b17b5af4e33a2b6",
+            "output": "56db646ed92b5012",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "ce4351e74e81711caf604c7ad9634ace9002da508fb8de02106010b4c42d2500",
+              "source_sha256": "ce4351e74e81711caf604c7ad9634ace9002da508fb8de02106010b4c42d2500"
+            }
+          },
+          "live_ms": 1358.9,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.31
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "floem",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "63dd88e626cfc3e4",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 13.3,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 200.35,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 214.81,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 203.48,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 548.92,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.83,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 17.7,
+          "dirty": {
+            "ms": 48.98,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "043bae4a5ed1ebb56f372faeb858908b6bca43031cd41a63ab0c73ca7b400542",
+            "ms": 301.92,
+            "source_sha256": "043bae4a5ed1ebb56f372faeb858908b6bca43031cd41a63ab0c73ca7b400542"
+          },
+          "review": {
+            "latest": "74ec3831d9040c1a",
+            "early": "9d662aedb4f5c628",
+            "returned": "74ec3831d9040c1a",
+            "marker": false
+          },
+          "review_ms": 910.02,
+          "live": {
+            "prompt": "361e737977cfb408",
+            "output": "4b62885533552f84",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "e264847ede01f63641db02a359c9d0ac4a38fa1c4ba4cb9a0a44da876a211638",
+              "source_sha256": "e264847ede01f63641db02a359c9d0ac4a38fa1c4ba4cb9a0a44da876a211638"
+            }
+          },
+          "live_ms": 1188.69,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.47
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "vizia",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "c4929fdbbaadd2dc",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 12.86,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 111.66,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 193.63,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 196.96,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 382.57,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.78,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 18.52,
+          "dirty": {
+            "ms": 50.16,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "9ed7867db5b544cbb5b492560e7d4335595a6962e7a85052137c5f92588f078b",
+            "ms": 203.88,
+            "source_sha256": "9ed7867db5b544cbb5b492560e7d4335595a6962e7a85052137c5f92588f078b"
+          },
+          "review": {
+            "latest": "a77db7a840135d82",
+            "early": "aff32bfe9e5ad9ce",
+            "returned": "a77db7a840135d82",
+            "marker": false
+          },
+          "review_ms": 774.47,
+          "live": {
+            "prompt": "394bb44688b4c1d2",
+            "output": "f37978535fd7048b",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "74859e0695a4cf1016a6657507cfed43e3cd7ce02cfde7516c5b0a06494b535a",
+              "source_sha256": "74859e0695a4cf1016a6657507cfed43e3cd7ce02cfde7516c5b0a06494b535a"
+            }
+          },
+          "live_ms": 1042.53,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.39
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "rune",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "033751d7cc2bd21a",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 6.76,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 69.02,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 171.69,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 176.65,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 273.43,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.14,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.61,
+          "dirty": {
+            "ms": 42.88,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "5a5c67998580f9b0e4125cc7099dd36f66f8864bb612398d8d6d44bc79ce053e",
+            "ms": 196.91,
+            "source_sha256": "5a5c67998580f9b0e4125cc7099dd36f66f8864bb612398d8d6d44bc79ce053e"
+          },
+          "review": {
+            "latest": "6457400349569a9b",
+            "early": "89a4777ae59b2f84",
+            "returned": "6457400349569a9b",
+            "marker": false
+          },
+          "review_ms": 628.13,
+          "live": {
+            "prompt": "efc014f6e486350f",
+            "output": "2f1821e9ec9ac75d",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "58fd9e304e96f593d3418da60af99acbdc24c8fc4a57b1012e7418b23cc2e93d",
+              "source_sha256": "58fd9e304e96f593d3418da60af99acbdc24c8fc4a57b1012e7418b23cc2e93d"
+            }
+          },
+          "live_ms": 890.39,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.28
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "electron",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "383b8b65be7693d7",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.99,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 71.65,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 161.24,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 151.36,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 286.76,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.86,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 10.9,
+          "dirty": {
+            "ms": 45.2,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "7b85796fbf4985a170fdac5dbfdb6f2e97f6c1c28b055b836dea5c2fc0da2a89",
+            "ms": 173.19,
+            "source_sha256": "7b85796fbf4985a170fdac5dbfdb6f2e97f6c1c28b055b836dea5c2fc0da2a89"
+          },
+          "review": {
+            "latest": "0b394a64518ffc0f",
+            "early": "f0a3c90747118cf7",
+            "returned": "0b394a64518ffc0f",
+            "marker": false
+          },
+          "review_ms": 792.03,
+          "live": {
+            "prompt": "3f315eaba051d5e9",
+            "output": "750afa4534a79173",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "8dc98e358cbcaf970810ed1616d92daffd889cf0ed728af7efc0a042fc19725e",
+              "source_sha256": "8dc98e358cbcaf970810ed1616d92daffd889cf0ed728af7efc0a042fc19725e"
+            }
+          },
+          "live_ms": 1047.81,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 8,
+            "forced": 0,
+            "cleanup_ms": 1.06
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "qt",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "c2aaae7e94b9424c",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.86,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 67.75,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 144.08,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 131.63,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 272.34,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.43,
+          "dirty": {
+            "ms": 36.59,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "bb14f1a70048179e7518f9e916408950660e8930b2d892fc0acdb6f066e692ce",
+            "ms": 186.89,
+            "source_sha256": "bb14f1a70048179e7518f9e916408950660e8930b2d892fc0acdb6f066e692ce"
+          },
+          "review": {
+            "latest": "eb2fd061642cd87a",
+            "early": "eee790e8c70e219f",
+            "returned": "eb2fd061642cd87a",
+            "marker": false
+          },
+          "review_ms": 561.3,
+          "live": {
+            "prompt": "c4057ed3ed6ca0fe",
+            "output": "cf85d47501da7768",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "599b60e6498314d522ee323515019fcaf091071747b86d0d52d30ae73b5baab9",
+              "source_sha256": "599b60e6498314d522ee323515019fcaf091071747b86d0d52d30ae73b5baab9"
+            }
+          },
+          "live_ms": 814.83,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.34
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "gtk",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "06a098524330f328",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.12,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 106.58,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 315.04,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 230.94,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 293.4,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.04,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 12.16,
+          "dirty": {
+            "ms": 38.53,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "69034305d3ae397679b35e0e9745916abed07f50cfb473ddc95085a3f5b073a2",
+            "ms": 157.44,
+            "source_sha256": "69034305d3ae397679b35e0e9745916abed07f50cfb473ddc95085a3f5b073a2"
+          },
+          "review": {
+            "latest": "c800ef0eb94d417b",
+            "early": "cbaa743963376d90",
+            "returned": "c800ef0eb94d417b",
+            "marker": false
+          },
+          "review_ms": 763.77,
+          "live": {
+            "prompt": "509d666d665a7c5e",
+            "output": "ff94acafd13f6043",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "eb4dc0a23b7efc4b931889a8e038c8c67fcf0dc8951c705d89ddb635f9de6287",
+              "source_sha256": "eb4dc0a23b7efc4b931889a8e038c8c67fcf0dc8951c705d89ddb635f9de6287"
+            }
+          },
+          "live_ms": 1035.97,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.23
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "swing",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "8269ccc6b961bfa9",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.72,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 64.03,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 152.74,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 163.78,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 261.5,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.58,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 8.09,
+          "dirty": {
+            "ms": 42.59,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "6ec36a9b1c917fb2cbf4fc8bdb9a9c7ba5a65c17caa8e2fa18e660e612b2ba44",
+            "ms": 211.55,
+            "source_sha256": "6ec36a9b1c917fb2cbf4fc8bdb9a9c7ba5a65c17caa8e2fa18e660e612b2ba44"
+          },
+          "review": {
+            "latest": "13f33243fd05d44c",
+            "early": "79f9f0fcd27933f7",
+            "returned": "13f33243fd05d44c",
+            "marker": false
+          },
+          "review_ms": 891.72,
+          "live": {
+            "prompt": "c7af3d776047f9ea",
+            "output": "db8232234ff40892",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "5669fbe0f23367ddfd6fadd0eb711dbedf531b3a82979bbf34465ceb242959b0",
+              "source_sha256": "5669fbe0f23367ddfd6fadd0eb711dbedf531b3a82979bbf34465ceb242959b0"
+            }
+          },
+          "live_ms": 1156.32,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.32
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "imgui",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "5f8c9fa3fc5b8a35",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.01,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 70.15,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 182.37,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 185.71,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 277.81,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.42,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 8.91,
+          "dirty": {
+            "ms": 43.33,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "690ab5c876f420a681bdae81160380bc52ee5b9ee77cdfee12c29f0ca2524273",
+            "ms": 196.74,
+            "source_sha256": "690ab5c876f420a681bdae81160380bc52ee5b9ee77cdfee12c29f0ca2524273"
+          },
+          "review": {
+            "latest": "7c138aaa1eafb4e1",
+            "early": "dec9782dacd22071",
+            "returned": "7c138aaa1eafb4e1",
+            "marker": false
+          },
+          "review_ms": 773.27,
+          "live": {
+            "prompt": "87f935c9e5321bbd",
+            "output": "67a3ccdf7048e864",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "0e8d0a9d3e7f1c2513515760f53ba9833068cefff78ddc3354fe9ce165a8a777",
+              "source_sha256": "0e8d0a9d3e7f1c2513515760f53ba9833068cefff78ddc3354fe9ce165a8a777"
+            }
+          },
+          "live_ms": 1041.35,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.37
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "tk",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "2d6bb9cfe87aedc4",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 10.09,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 72.48,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 144.12,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 148.44,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 295.4,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.46,
+          "dirty": {
+            "ms": 38.39,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "6830c4d37778eeaf5376481c23af1fb17c56778c73a29bd69ee512a0edd1a51e",
+            "ms": 159.06,
+            "source_sha256": "6830c4d37778eeaf5376481c23af1fb17c56778c73a29bd69ee512a0edd1a51e"
+          },
+          "review": {
+            "latest": "6d5a040516497d6f",
+            "early": "dbeef2ffb98da0f0",
+            "returned": "6d5a040516497d6f",
+            "marker": false
+          },
+          "review_ms": 670.18,
+          "live": {
+            "prompt": "33f6b5fb95346242",
+            "output": "2b2869c312b9c4a3",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "939919d4969d6b7fab918eb25545ee94f5f6f68d4bf3c3ec4242822f3ee2b134",
+              "source_sha256": "939919d4969d6b7fab918eb25545ee94f5f6f68d4bf3c3ec4242822f3ee2b134"
+            }
+          },
+          "live_ms": 932.08,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.36
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        }
+      ],
+      "renderer": "llvmpipe (LLVM 23.1.5, 256 bits)"
+    },
+    {
+      "mode": "wrap",
+      "sqlite": "3.54.1",
+      "runs": [
+        {
+          "name": "tk",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "cb9610de59f5afab",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 6.98,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 71.79,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 154.62,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 239.31,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 285.54,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.04,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 8.62,
+          "dirty": {
+            "ms": 70.23,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "d75062a8c936883cb3bd7f0b3f0a5e964380fcb5bf4f12f366bff84481e064bc",
+            "ms": 182.5,
+            "source_sha256": "d75062a8c936883cb3bd7f0b3f0a5e964380fcb5bf4f12f366bff84481e064bc"
+          },
+          "review": {
+            "latest": "a1c35d8b4123b906",
+            "early": "f2846ffe0061cb63",
+            "returned": "a1c35d8b4123b906",
+            "marker": true
+          },
+          "review_ms": 743.0,
+          "live": {
+            "prompt": "33f6b5fb95346242",
+            "output": "2db803357669d2cb",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "bff79e49f060c37d260697f931504cebd89aed618afbe194b46cc2e60f2ecc83",
+              "source_sha256": "bff79e49f060c37d260697f931504cebd89aed618afbe194b46cc2e60f2ecc83"
+            }
+          },
+          "live_ms": 1002.13,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "imgui",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "021fbd4f5e87e892",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.43,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 60.42,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 149.38,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 252.29,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 263.55,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 5.83,
+          "dirty": {
+            "ms": 75.04,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "41e31878727a2c1d716e420bcbe2af1c0374e1d126ab4763a2942e29097bd132",
+            "ms": 184.43,
+            "source_sha256": "41e31878727a2c1d716e420bcbe2af1c0374e1d126ab4763a2942e29097bd132"
+          },
+          "review": {
+            "latest": "400eece24e214bb1",
+            "early": "ddf5e10cbc75bbec",
+            "returned": "400eece24e214bb1",
+            "marker": true
+          },
+          "review_ms": 674.34,
+          "live": {
+            "prompt": "d765f8d780612789",
+            "output": "83be791ba327ec01",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "68b6dda3c763009b4b9b8e59779696e7a53f6843ffe4a94a7d7f4d3f008c1425",
+              "source_sha256": "68b6dda3c763009b4b9b8e59779696e7a53f6843ffe4a94a7d7f4d3f008c1425"
+            }
+          },
+          "live_ms": 946.04,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.31
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "swing",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "34af5dd0ce76e101",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.16,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 117.3,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 209.12,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 284.06,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 368.98,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.97,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 9.46,
+          "dirty": {
+            "ms": 79.73,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "c97fb053388316a866b88f362b21a0c0cbebcb536a4da868c6cd70ada0214942",
+            "ms": 232.89,
+            "source_sha256": "c97fb053388316a866b88f362b21a0c0cbebcb536a4da868c6cd70ada0214942"
+          },
+          "review": {
+            "latest": "f56b58f55c9e507b",
+            "early": "e383baf8c8f7b264",
+            "returned": "f56b58f55c9e507b",
+            "marker": true
+          },
+          "review_ms": 1089.26,
+          "live": {
+            "prompt": "c7af3d776047f9ea",
+            "output": "ceb458ab5fd5718a",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "7108ab92e17066f6c57b53596a6bc5e3bf4592ffaeb49c33654d29b478c4d4d6",
+              "source_sha256": "7108ab92e17066f6c57b53596a6bc5e3bf4592ffaeb49c33654d29b478c4d4d6"
+            }
+          },
+          "live_ms": 1468.95,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.32
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "gtk",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "58ff3e679ccb2cb6",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 10.01,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 101.25,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 238.69,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 485.28,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 453.54,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.9,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 24.53,
+          "dirty": {
+            "ms": 106.63,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "1713c4ca40d2c7c335465ca51dec3c2ce35efa5c5ff52922bb151ae57e6bcbf5",
+            "ms": 289.79,
+            "source_sha256": "1713c4ca40d2c7c335465ca51dec3c2ce35efa5c5ff52922bb151ae57e6bcbf5"
+          },
+          "review": {
+            "latest": "04138a1196400e81",
+            "early": "dcd09a201cd45f27",
+            "returned": "04138a1196400e81",
+            "marker": true
+          },
+          "review_ms": 1362.18,
+          "live": {
+            "prompt": "509d666d665a7c5e",
+            "output": "c5cddd08c27a7798",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "54a506482622e053786ee88612267925d5f9a0d7dab6a9a6aa5c47095feeeb67",
+              "source_sha256": "54a506482622e053786ee88612267925d5f9a0d7dab6a9a6aa5c47095feeeb67"
+            }
+          },
+          "live_ms": 1735.05,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 1.22
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "qt",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "5d0d3d5fecca1f11",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 10.34,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 100.46,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 261.68,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 400.11,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 474.26,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 1.77,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 17.64,
+          "dirty": {
+            "ms": 133.53,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "5347a6e5ef495ebd75191fe3b0305febe3079dd7f93332304c97a5e03127c300",
+            "ms": 256.12,
+            "source_sha256": "5347a6e5ef495ebd75191fe3b0305febe3079dd7f93332304c97a5e03127c300"
+          },
+          "review": {
+            "latest": "6c8efdec11d7c152",
+            "early": "6b0d90e9c47cb3ca",
+            "returned": "6c8efdec11d7c152",
+            "marker": true
+          },
+          "review_ms": 831.48,
+          "live": {
+            "prompt": "c4057ed3ed6ca0fe",
+            "output": "d87d22fbddef425b",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "cf0071be420c32a43f3186b83252ba3e2d5e7e8aa47ab0e1dc794573df7069f1",
+              "source_sha256": "cf0071be420c32a43f3186b83252ba3e2d5e7e8aa47ab0e1dc794573df7069f1"
+            }
+          },
+          "live_ms": 1149.75,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.38
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "electron",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "27a3294c6055b492",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 10.47,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 93.33,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 246.44,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 454.75,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 597.88,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.49,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 34.91,
+          "dirty": {
+            "ms": 110.52,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "5985253c9108389833280863a3caaae5dd7a6aced80347b15ddcef70f2d9a6e9",
+            "ms": 213.23,
+            "source_sha256": "5985253c9108389833280863a3caaae5dd7a6aced80347b15ddcef70f2d9a6e9"
+          },
+          "review": {
+            "latest": "21aa5e3ff767ed99",
+            "early": "1015cf438a1adf52",
+            "returned": "21aa5e3ff767ed99",
+            "marker": true
+          },
+          "review_ms": 1144.01,
+          "live": {
+            "prompt": "3f315eaba051d5e9",
+            "output": "4b65b07426a46a6d",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "07565726d84ace8c557577d2d75860e83dc7d3b7919baa90182fb434d50f4101",
+              "source_sha256": "07565726d84ace8c557577d2d75860e83dc7d3b7919baa90182fb434d50f4101"
+            }
+          },
+          "live_ms": 1413.76,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 8,
+            "forced": 0,
+            "cleanup_ms": 3.73
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "rune",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "6f793e8bf0daa5f5",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.3,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 79.29,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 198.28,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 337.1,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 356.77,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.04,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 8.78,
+          "dirty": {
+            "ms": 93.69,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "00bd669d96f7ac0b7f27ea6032805715e401f3686824ba12e82d5274e28708a6",
+            "ms": 192.83,
+            "source_sha256": "00bd669d96f7ac0b7f27ea6032805715e401f3686824ba12e82d5274e28708a6"
+          },
+          "review": {
+            "latest": "22164b1c3d86754b",
+            "early": "bcf0e0a04ccf2032",
+            "returned": "22164b1c3d86754b",
+            "marker": true
+          },
+          "review_ms": 677.19,
+          "live": {
+            "prompt": "efc014f6e486350f",
+            "output": "f378095201ca8430",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "5689b62485b70f2b77f4ebeb315eafd569335d8df34d82d67810cbcf502e4087",
+              "source_sha256": "5689b62485b70f2b77f4ebeb315eafd569335d8df34d82d67810cbcf502e4087"
+            }
+          },
+          "live_ms": 956.01,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.36
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "vizia",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "daac83f062f70e29",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.55,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 69.22,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 161.23,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 292.32,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 287.86,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.03,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 9.71,
+          "dirty": {
+            "ms": 79.03,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "97675c8a9200487d461a81f689c3f6b6890f4d264056fcd456ee4392c1202b69",
+            "ms": 183.71,
+            "source_sha256": "97675c8a9200487d461a81f689c3f6b6890f4d264056fcd456ee4392c1202b69"
+          },
+          "review": {
+            "latest": "b214d444594de341",
+            "early": "421e9cc2419f6371",
+            "returned": "b214d444594de341",
+            "marker": true
+          },
+          "review_ms": 711.45,
+          "live": {
+            "prompt": "394bb44688b4c1d2",
+            "output": "040dad0c6eef18a6",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "52b7657741d7d99f3511d361ac253ddea94dfbc3b7f23409af01e7e17b92f7c2",
+              "source_sha256": "52b7657741d7d99f3511d361ac253ddea94dfbc3b7f23409af01e7e17b92f7c2"
+            }
+          },
+          "live_ms": 967.71,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.27
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "floem",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "bbb0aa9693ea0d10",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.78,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 62.81,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 145.03,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 250.43,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 281.73,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.13,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.67,
+          "dirty": {
+            "ms": 79.62,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "3e197a59c7ad61c106bd9c2524ddadaa19a52ae1d0ce6bbfe1683f89e18b5b5c",
+            "ms": 156.97,
+            "source_sha256": "3e197a59c7ad61c106bd9c2524ddadaa19a52ae1d0ce6bbfe1683f89e18b5b5c"
+          },
+          "review": {
+            "latest": "1d7c8f6e7102f903",
+            "early": "d1ed0b6468b4d91e",
+            "returned": "1d7c8f6e7102f903",
+            "marker": true
+          },
+          "review_ms": 627.73,
+          "live": {
+            "prompt": "361e737977cfb408",
+            "output": "53a6ccfe364fd85f",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "63f6be71e7d4be928a6896b2211ec20bfe3c42338281ca8840fc1fc21aa998f0",
+              "source_sha256": "63f6be71e7d4be928a6896b2211ec20bfe3c42338281ca8840fc1fc21aa998f0"
+            }
+          },
+          "live_ms": 888.84,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.33
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "freya",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "7c7b1bc37d5eb25e",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.22,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 69.17,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 150.11,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 223.65,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 273.8,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.02,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.47,
+          "dirty": {
+            "ms": 72.08,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "ee11577b6039370804f41a2e0681759f3c8eed90c601bfe62f3f41847f2399da",
+            "ms": 143.91,
+            "source_sha256": "ee11577b6039370804f41a2e0681759f3c8eed90c601bfe62f3f41847f2399da"
+          },
+          "review": {
+            "latest": "d9ced27d6733a688",
+            "early": "f5bdb46c0f6cd019",
+            "returned": "d9ced27d6733a688",
+            "marker": true
+          },
+          "review_ms": 538.18,
+          "live": {
+            "prompt": "3b17b5af4e33a2b6",
+            "output": "51ac488927176640",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "de12c86b966105057d3e664bda33aeedd22c61ae74f09a481c99db7217cc8e11",
+              "source_sha256": "de12c86b966105057d3e664bda33aeedd22c61ae74f09a481c99db7217cc8e11"
+            }
+          },
+          "live_ms": 783.77,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.23
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "dioxus",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "d079581ee8a4faba",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 6.64,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 63.55,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 146.6,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 257.96,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 260.86,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.46,
+          "dirty": {
+            "ms": 134.04,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "7bdf913a5564bd6194d78b67233600f7f5c4af32c4fc401ef17d48492bf8397f",
+            "ms": 159.92,
+            "source_sha256": "7bdf913a5564bd6194d78b67233600f7f5c4af32c4fc401ef17d48492bf8397f"
+          },
+          "review": {
+            "latest": "54a6825df674745d",
+            "early": "1575171e17d4eee8",
+            "returned": "54a6825df674745d",
+            "marker": true
+          },
+          "review_ms": 631.98,
+          "live": {
+            "prompt": "b9e0e4815bca5e37",
+            "output": "675d37d75af8250e",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "ee88eeb2bfceea1cc391b69401807481ed03b23e0e4cfc94f13ad31eafbc3b32",
+              "source_sha256": "ee88eeb2bfceea1cc391b69401807481ed03b23e0e4cfc94f13ad31eafbc3b32"
+            }
+          },
+          "live_ms": 896.04,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.24
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "gpui",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "7c2ffd675a8fb7e1",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.6,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 72.89,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 149.81,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 235.45,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 297.47,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.25,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 17.67,
+          "dirty": {
+            "ms": 80.06,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "125c9b13b773b434779d523359c8a0ba509d7f91f7fb6d04e894a8e7dcb7d39e",
+            "ms": 203.13,
+            "source_sha256": "125c9b13b773b434779d523359c8a0ba509d7f91f7fb6d04e894a8e7dcb7d39e"
+          },
+          "review": {
+            "latest": "9d27554c16509010",
+            "early": "9c72b1ea7c9f7ea1",
+            "returned": "9d27554c16509010",
+            "marker": true
+          },
+          "review_ms": 863.18,
+          "live": {
+            "prompt": "6650c8241c72cb3d",
+            "output": "7529c66c81f010c4",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "89df729f9599461b7e124c18bb99c2b16b2e4c19bd287cfe2ea59e20e0aa7768",
+              "source_sha256": "89df729f9599461b7e124c18bb99c2b16b2e4c19bd287cfe2ea59e20e0aa7768"
+            }
+          },
+          "live_ms": 1145.37,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.35
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "slint",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "5f93c79d0ce9fae0",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 9.96,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 73.5,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 168.81,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 275.17,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 288.39,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.02,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.53,
+          "dirty": {
+            "ms": 84.59,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "f0d336a9c080d3b0e5ba682126b3a02f69690eccb5e480d5c1be0a670ad98f29",
+            "ms": 204.12,
+            "source_sha256": "f0d336a9c080d3b0e5ba682126b3a02f69690eccb5e480d5c1be0a670ad98f29"
+          },
+          "review": {
+            "latest": "fac34688a27a88c7",
+            "early": "1219e5e8e245045b",
+            "returned": "fac34688a27a88c7",
+            "marker": true
+          },
+          "review_ms": 714.42,
+          "live": {
+            "prompt": "1aa51c8ff3ea1256",
+            "output": "9361b2fd0cdd7d22",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "4cc2ac41a96760354c15e5358d0a583d3f1767bd4eda785589b44a1d8254e506",
+              "source_sha256": "4cc2ac41a96760354c15e5358d0a583d3f1767bd4eda785589b44a1d8254e506"
+            }
+          },
+          "live_ms": 979.64,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.34
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "iced",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "440f1462f1cb055c",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.73,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 74.02,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 178.31,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 260.43,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 327.77,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.12,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.77,
+          "dirty": {
+            "ms": 69.2,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "cfa6537d28f9e9647e2896e92305a6adf01fdf7b198b87e74666329cba86be08",
+            "ms": 166.58,
+            "source_sha256": "cfa6537d28f9e9647e2896e92305a6adf01fdf7b198b87e74666329cba86be08"
+          },
+          "review": {
+            "latest": "8eecf34aae8af379",
+            "early": "91a7237611cfa6cf",
+            "returned": "8eecf34aae8af379",
+            "marker": true
+          },
+          "review_ms": 576.65,
+          "live": {
+            "prompt": "ae098d20901aaa80",
+            "output": "5bb99a291721b70b",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "13210ebb094e447bc3d532623773ccb7aff64b687315d4396118a96a768d449a",
+              "source_sha256": "13210ebb094e447bc3d532623773ccb7aff64b687315d4396118a96a768d449a"
+            }
+          },
+          "live_ms": 857.99,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.24
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        },
+        {
+          "name": "egui",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "6ce18e58580ef7c1",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 8.0,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 61.78,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 129.14,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 215.23,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 254.83,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.01,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.51,
+          "dirty": {
+            "ms": 71.28,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "939ed5e11670897bb7910fe5a5e8329a6d380283629e766bf2bc6cfaa4a763fc",
+            "ms": 189.79,
+            "source_sha256": "939ed5e11670897bb7910fe5a5e8329a6d380283629e766bf2bc6cfaa4a763fc"
+          },
+          "review": {
+            "latest": "c4373c3e23a60010",
+            "early": "249b9f6d9e61c97b",
+            "returned": "c4373c3e23a60010",
+            "marker": true
+          },
+          "review_ms": 638.05,
+          "live": {
+            "prompt": "19e512b174c75e01",
+            "output": "9d2e313325925557",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "570e80a08fc2e33c673599a51183b66c28fe235491d77dd94d98a57ec563f641",
+              "source_sha256": "570e80a08fc2e33c673599a51183b66c28fe235491d77dd94d98a57ec563f641"
+            }
+          },
+          "live_ms": 906.08,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.3
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        }
+      ],
+      "renderer": "llvmpipe (LLVM 23.1.5, 256 bits)"
+    }
+  ],
+  "controls": {
+    "mode": "complete",
+    "sqlite": "3.54.1",
+    "runs": [
+      {
+        "name": "slint",
+        "mode": "complete",
+        "control": "hole",
+        "phase": "complete",
+        "pipe_bytes": 65536,
+        "warm": "6583937e5b730200",
+        "checkpoints": [
+          {
+            "end": 24,
+            "ms": 7.77,
+            "bytes": 12288
+          },
+          {
+            "end": 2072,
+            "ms": 67.15,
+            "bytes": 339968
+          },
+          {
+            "end": 7672,
+            "ms": 149.72,
+            "bytes": 1220608
+          },
+          {
+            "end": 13272,
+            "ms": 200.0,
+            "bytes": 2105344
+          }
+        ],
+        "blocked_ms": 332.68,
+        "commits_at_cut": 0,
+        "kill_pair_ms": 0.89,
+        "exits": [
+          -9,
+          -9
+        ],
+        "gone_ms": 8.5,
+        "dirty": {
+          "ms": 40.08,
+          "sidecar": 27136
+        },
+        "recorder_exit": -9,
+        "replay": {
+          "capacity": 16384,
+          "integrity": true,
+          "rejected": [],
+          "committed": 13272,
+          "stored": 13271,
+          "journal_first": 1,
+          "owner_first": 4028,
+          "owner_rows": 9997,
+          "backfill": 4026,
+          "overlap": 9245,
+          "rows": 14023,
+          "missing": [
+            [
+              1024,
+              1024
+            ]
+          ],
+          "sha256": "69dc076e83d3bc826af75505a85b1f1bebf09e10fd45ecc07b63229cdaeaaa0a",
+          "ms": 224.88,
+          "source_sha256": "69dc076e83d3bc826af75505a85b1f1bebf09e10fd45ecc07b63229cdaeaaa0a"
+        },
+        "review": {
+          "latest": "4d9ed0986d3d7a5b",
+          "early": "6f1439b5c0bf7946",
+          "returned": "4d9ed0986d3d7a5b",
+          "marker": true
+        },
+        "review_ms": 658.88,
+        "live": {
+          "prompt": "1aa51c8ff3ea1256",
+          "output": "51b3bdfab0f4b108",
+          "persisted": {
+            "rows": 14055,
+            "missing": [
+              [
+                1024,
+                1024
+              ]
+            ],
+            "sha256": "8e66a21d5e967cd44b9e7453e4b74c50ea23f84c1fa4f86c0227316ce04c5f4d",
+            "source_sha256": "8e66a21d5e967cd44b9e7453e4b74c50ea23f84c1fa4f86c0227316ce04c5f4d"
+          }
+        },
+        "live_ms": 923.63,
+        "same_jobs": true,
+        "owner_exit": 0,
+        "cleanup": {
+          "tracked": 2,
+          "forced": 0,
+          "cleanup_ms": 0.24
+        },
+        "source_match": true,
+        "attempts": [
+          "ridgeb"
+        ],
+        "commits": [
+          "ridgeb"
+        ]
+      },
+      {
+        "name": "slint",
+        "mode": "complete",
+        "control": "overlap",
+        "phase": "complete",
+        "pipe_bytes": 65536,
+        "warm": "ce7adf4152e3d4ee",
+        "checkpoints": [
+          {
+            "end": 24,
+            "ms": 6.78,
+            "bytes": 12288
+          },
+          {
+            "end": 2072,
+            "ms": 73.48,
+            "bytes": 339968
+          },
+          {
+            "end": 7672,
+            "ms": 207.12,
+            "bytes": 1220608
+          },
+          {
+            "end": 13272,
+            "ms": 161.32,
+            "bytes": 2105344
+          }
+        ],
+        "blocked_ms": 283.16,
+        "commits_at_cut": 0,
+        "kill_pair_ms": 1.02,
+        "exits": [
+          -9,
+          -9
+        ],
+        "gone_ms": 8.68,
+        "dirty": {
+          "ms": 40.27,
+          "sidecar": 27136
+        },
+        "recorder_exit": -9,
+        "replay": {
+          "capacity": 16384,
+          "integrity": true,
+          "rejected": [],
+          "committed": 13272,
+          "stored": 13271,
+          "journal_first": 1,
+          "owner_first": 4028,
+          "owner_rows": 9997,
+          "backfill": 4027,
+          "overlap": 9244,
+          "rows": 14024,
+          "missing": [],
+          "sha256": "73f9c19c4072f55f272e62fee366fda61edc909d76787596de08c8301132a901",
+          "ms": 188.33,
+          "source_sha256": "73f9c19c4072f55f272e62fee366fda61edc909d76787596de08c8301132a901"
+        },
+        "review": {
+          "latest": "20adee00a2cdc08e",
+          "early": "74c83cb530d6c3c6",
+          "returned": "20adee00a2cdc08e",
+          "marker": false
+        },
+        "review_ms": 668.51,
+        "live": {
+          "prompt": "1aa51c8ff3ea1256",
+          "output": "17ef4b51cd7d2ffc",
+          "persisted": {
+            "rows": 14056,
+            "missing": [],
+            "sha256": "4b01c33e5097cbe8c08a1c340e71c9c95ab95537679514cfd663a96af06c0bf0",
+            "source_sha256": "4b01c33e5097cbe8c08a1c340e71c9c95ab95537679514cfd663a96af06c0bf0"
+          }
+        },
+        "live_ms": 929.35,
+        "same_jobs": true,
+        "owner_exit": 0,
+        "cleanup": {
+          "tracked": 2,
+          "forced": 0,
+          "cleanup_ms": 0.33
+        },
+        "source_match": true,
+        "attempts": [
+          "ridgeb"
+        ],
+        "commits": [
+          "ridgeb"
+        ]
+      },
+      {
+        "name": "slint",
+        "mode": "complete",
+        "control": "damage",
+        "phase": "complete",
+        "pipe_bytes": 65536,
+        "warm": "cbd5071ac6e3e516",
+        "checkpoints": [
+          {
+            "end": 24,
+            "ms": 7.93,
+            "bytes": 12288
+          },
+          {
+            "end": 2072,
+            "ms": 63.98,
+            "bytes": 339968
+          },
+          {
+            "end": 7672,
+            "ms": 138.15,
+            "bytes": 1220608
+          },
+          {
+            "end": 13272,
+            "ms": 134.36,
+            "bytes": 2105344
+          }
+        ],
+        "blocked_ms": 274.6,
+        "commits_at_cut": 0,
+        "kill_pair_ms": 0.02,
+        "exits": [
+          -9,
+          -9
+        ],
+        "gone_ms": 7.51,
+        "dirty": {
+          "ms": 36.21,
+          "sidecar": 27136
+        },
+        "recorder_exit": -9,
+        "replay": {
+          "capacity": 16384,
+          "integrity": true,
+          "rejected": [
+            1024
+          ],
+          "committed": 13272,
+          "stored": 13271,
+          "journal_first": 1,
+          "owner_first": 4028,
+          "owner_rows": 9997,
+          "backfill": 4026,
+          "overlap": 9245,
+          "rows": 14023,
+          "missing": [
+            [
+              1024,
+              1024
+            ]
+          ],
+          "sha256": "b170b207309232e0bfe2aba9ed6bf2c55f4401ba2c9daa9c4f1337954e0378b7",
+          "ms": 210.18,
+          "source_sha256": "b170b207309232e0bfe2aba9ed6bf2c55f4401ba2c9daa9c4f1337954e0378b7"
+        },
+        "review": {
+          "latest": "037c065cfa404706",
+          "early": "64f60f6abe5a0aa0",
+          "returned": "037c065cfa404706",
+          "marker": true
+        },
+        "review_ms": 629.72,
+        "live": {
+          "prompt": "1aa51c8ff3ea1256",
+          "output": "496da0e7159cba93",
+          "persisted": {
+            "rows": 14055,
+            "missing": [
+              [
+                1024,
+                1024
+              ]
+            ],
+            "sha256": "ba62112de4cd249155fd2cb18155be311dd99d1692957cac704892716a842ba5",
+            "source_sha256": "ba62112de4cd249155fd2cb18155be311dd99d1692957cac704892716a842ba5"
+          }
+        },
+        "live_ms": 873.71,
+        "same_jobs": true,
+        "owner_exit": 0,
+        "cleanup": {
+          "tracked": 2,
+          "forced": 0,
+          "cleanup_ms": 0.22
+        },
+        "source_match": true,
+        "attempts": [
+          "ridgeb"
+        ],
+        "commits": [
+          "ridgeb"
+        ]
+      }
+    ],
+    "renderer": "llvmpipe (LLVM 23.1.5, 256 bits)"
+  },
+  "pilots": [
+    {
+      "mode": "complete",
+      "sqlite": "3.54.1",
+      "runs": [
+        {
+          "name": "slint",
+          "mode": "complete",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "07b49a08b57dc596",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 7.95,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 62.9,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 135.97,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 130.36,
+              "bytes": 2105344
+            }
+          ],
+          "blocked_ms": 258.25,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.02,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 8.24,
+          "dirty": {
+            "ms": 40.57,
+            "sidecar": 27136
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 16384,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 13272,
+            "journal_first": 1,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 4027,
+            "overlap": 9245,
+            "rows": 14024,
+            "missing": [],
+            "sha256": "7244dc49333fc004618e783f7d5507d19b648b353b2ab1521318844e9b73359a",
+            "ms": 149.64,
+            "source_sha256": "7244dc49333fc004618e783f7d5507d19b648b353b2ab1521318844e9b73359a"
+          },
+          "review": {
+            "latest": "4efd5e2678c471a8",
+            "early": "5fb50c76abcce563",
+            "returned": "4efd5e2678c471a8",
+            "marker": false
+          },
+          "review_ms": 570.21,
+          "live": {
+            "prompt": "1aa51c8ff3ea1256",
+            "output": "c24902073a90e318",
+            "persisted": {
+              "rows": 14056,
+              "missing": [],
+              "sha256": "8ce76bb467dc982b504240c40d28fd13db9ef61a3ecdb11a5fa9f605c8826791",
+              "source_sha256": "8ce76bb467dc982b504240c40d28fd13db9ef61a3ecdb11a5fa9f605c8826791"
+            }
+          },
+          "live_ms": 819.64,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.23
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        }
+      ],
+      "renderer": "llvmpipe (LLVM 23.1.5, 256 bits)"
+    },
+    {
+      "mode": "wrap",
+      "sqlite": "3.54.1",
+      "runs": [
+        {
+          "name": "slint",
+          "mode": "wrap",
+          "control": "primary",
+          "phase": "complete",
+          "pipe_bytes": 65536,
+          "warm": "e9e2475b3b701cdb",
+          "checkpoints": [
+            {
+              "end": 24,
+              "ms": 6.95,
+              "bytes": 12288
+            },
+            {
+              "end": 2072,
+              "ms": 64.12,
+              "bytes": 339968
+            },
+            {
+              "end": 7672,
+              "ms": 136.7,
+              "bytes": 1220608
+            },
+            {
+              "end": 13272,
+              "ms": 229.34,
+              "bytes": 1798144
+            }
+          ],
+          "blocked_ms": 264.92,
+          "commits_at_cut": 0,
+          "kill_pair_ms": 0.02,
+          "exits": [
+            -9,
+            -9
+          ],
+          "gone_ms": 7.54,
+          "dirty": {
+            "ms": 72.34,
+            "sidecar": 167432
+          },
+          "recorder_exit": -9,
+          "replay": {
+            "capacity": 11264,
+            "integrity": true,
+            "rejected": [],
+            "committed": 13272,
+            "stored": 11264,
+            "journal_first": 2009,
+            "owner_first": 4028,
+            "owner_rows": 9997,
+            "backfill": 2019,
+            "overlap": 9245,
+            "rows": 12016,
+            "missing": [
+              [
+                1,
+                2008
+              ]
+            ],
+            "sha256": "3ba5ae84bba845cc7aa1c2801c47cf35fcdfb8eead285ca77182fee4161cab6d",
+            "ms": 167.41,
+            "source_sha256": "3ba5ae84bba845cc7aa1c2801c47cf35fcdfb8eead285ca77182fee4161cab6d"
+          },
+          "review": {
+            "latest": "de92d6c5ed6c13d3",
+            "early": "75ef49a52a3745d7",
+            "returned": "de92d6c5ed6c13d3",
+            "marker": true
+          },
+          "review_ms": 580.63,
+          "live": {
+            "prompt": "1aa51c8ff3ea1256",
+            "output": "1f6f324614277f30",
+            "persisted": {
+              "rows": 11264,
+              "missing": [
+                [
+                  1,
+                  2792
+                ]
+              ],
+              "sha256": "58e8711e7468498a0aed13e8db91ddf1f798f9b7ce74cc54792d5a96d959937c",
+              "source_sha256": "58e8711e7468498a0aed13e8db91ddf1f798f9b7ce74cc54792d5a96d959937c"
+            }
+          },
+          "live_ms": 823.63,
+          "same_jobs": true,
+          "owner_exit": 0,
+          "cleanup": {
+            "tracked": 2,
+            "forced": 0,
+            "cleanup_ms": 0.32
+          },
+          "source_match": true,
+          "attempts": [
+            "ridgeb"
+          ],
+          "commits": [
+            "ridgeb"
+          ]
+        }
+      ],
+      "renderer": "llvmpipe (LLVM 23.1.5, 256 bits)"
+    }
+  ],
+  "sha256": {
+    "owner": "f6b309429515fa6d32ccae3b175a4d8b667c1894bcf9500c3d3bddbfac0a9c6f",
+    "egui": {
+      "desk": "866eb8a2eb8a6fd8994975e17759a25952b4c30dfb9ceae16adbb1349fac32fb"
+    },
+    "iced": {
+      "desk": "9940b5255aca9980a4c70d4897e8e3eb933eadd4cb5224b3117f2148c2c072be"
+    },
+    "slint": {
+      "desk": "938690d64d4bb0fac9e47940da24672e1f8c1a591e8a76b17dda0471c18945eb"
+    },
+    "gpui": {
+      "desk": "c3f35b1b0798fb9759c1eea448172458e32b348ee60bffa85037d7cc9de8acf1"
+    },
+    "dioxus": {
+      "desk": "94b76d7acd56bd5eb96d98e3f675c5739fa756461a5dc8ce2bc261ccc71377b7"
+    },
+    "freya": {
+      "desk": "6b29626c6462b7589cf00aafa573cff4904b50de75faf1fc67fb8973dd81fc21"
+    },
+    "floem": {
+      "desk": "66949d0bf0208ce55933b9cc98eb7382fd6ebfd0546af50719416af4b2407870"
+    },
+    "vizia": {
+      "desk": "bf2af653fe0c899cbe2f3e95430bbf99b6a091c7b3ca3989a94db616698858b1"
+    },
+    "rune": {
+      "desk": "7ee78c5b21dd63b2b82b8d4f72a68ec70bbd9cb32a57d8afe7427bed9410e39d"
+    },
+    "electron": {
+      "electron/index.html": "13fa5374ea749b382474126725b688afac6984190c4c0214f4b3421c646977d8",
+      "electron/main.cjs": "0de8023934b6a61a414ce9b49d39b2c0765cf6dba0af3dfc79d8fc24a9805a03",
+      "electron/preload.cjs": "0f490108999433642daa299b7f95ebecdf3ee888d4f40d09ac462ee2296a4517",
+      "electron/workspace.css": "96e2e61d3448fb69c53856821d2448f68859b65b697b5875f154385fcf9a706e"
+    },
+    "qt": {
+      "desk": "5969851c1aa378e9cc829be804560aa288d25b5d62c3af9d99e284fe697f70ec"
+    },
+    "gtk": {
+      "desk.py": "84ec69b4f28a2cbcaa92f74a3c177215280b56fb60cce8e707183072ed100100",
+      "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+    },
+    "swing": {
+      "desk.jar": "03fde76514fceb01a0e72f49b87262bb6692491dd03d1bb176dc71fcd20061c0"
+    },
+    "imgui": {
+      "desk": "1ff37c15aeb16089558958b4bc98a5ee089992e1919fb28a3318e204186344c3"
+    },
+    "tk": {
+      "desk.py": "0ffe3e724d459cb42aaa348ec543a576600031176546e2ced6d2ff1bd840497c",
+      "wire.py": "d70ef917e52e3a54109f9101f8c3beb95ca98689f259fcd73706d516e1f59f15"
+    }
+  }
+}

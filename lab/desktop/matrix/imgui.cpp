@@ -168,6 +168,13 @@ int main(int argc, char **argv) {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
     glfwSetKeyCallback(window, key);
+    glfwSetMouseButtonCallback(window, [](GLFWwindow *source, int button, int action, int) {
+        if (button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS) return;
+        double x, y;
+        glfwGetCursorPos(source, &x, &y);
+        std::printf("click %d %d\n", int(x), int(y));
+        std::fflush(stdout);
+    });
     ImGui::CreateContext();
     auto &io = ImGui::GetIO();
     io.IniFilename = nullptr;

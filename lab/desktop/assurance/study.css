@@ -1,0 +1,177 @@
+#compare .toggle,
+#undo .pick {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  background: var(--paper);
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  margin: 0 0 8px;
+}
+#compare .toggle button,
+#undo .pick button {
+  padding: 7px 2px;
+  min-height: 36px;
+  line-height: 1.23;
+  font:
+    500 12px Inter,
+    sans-serif;
+  white-space: normal;
+}
+#undo .pick.seat {
+  grid-template-columns: 1fr 1fr;
+}
+#undo .pick.policy {
+  grid-template-columns: repeat(3, 1fr);
+}
+#undo button[aria-pressed="true"] {
+  background: #16442f;
+  color: #9ff5c7;
+  box-shadow: inset 0 0 0 1px #358458;
+}
+#undo .policy [aria-pressed="true"],
+#undo .play {
+  background: var(--mint);
+  color: var(--paper);
+  font-weight: 600;
+}
+#undo,
+.reading a {
+  background: linear-gradient(140deg, #13221d, var(--card));
+  padding: clamp(10px, 2vw, 21px);
+  border-radius: 15px;
+  border: 1px solid var(--rule);
+}
+#undo {
+  margin-bottom: 20px;
+}
+#undo .film {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-top: 17px;
+  aspect-ratio: 2.5;
+}
+#undo .film img {
+  width: 100%;
+  height: auto;
+}
+#undo .film img[hidden] {
+  display: none;
+}
+#frames {
+  display: flex;
+  gap: 4px;
+  padding: 12px 0 15px;
+}
+#frames button {
+  flex: 1;
+  border-radius: 7px;
+  padding: 6px 0;
+  border: 1px solid var(--rule);
+  font: 12px/1.45 var(--mono);
+  min-width: 0;
+}
+#frames .pivot {
+  border-bottom-color: var(--mint);
+}
+#frames .overrun:not([aria-pressed="true"]) {
+  background: #382822;
+  color: var(--gold);
+}
+#undo .line {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#undo .play {
+  padding: 8px 15px;
+  font-size: 13px;
+  min-width: 110px;
+}
+#point {
+  font: 12px/1.6 var(--mono);
+  color: var(--soft);
+}
+#undo #verdict {
+  color: var(--ink);
+  font-size: 14px;
+  margin: 13px 0 0;
+}
+.reading {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 12px 0 20px;
+}
+.reading a {
+  text-decoration: none;
+  color: var(--soft);
+  font:
+    13px/1.6 Inter,
+    sans-serif;
+  padding: 16px;
+  min-width: 0;
+}
+.reading a:last-child {
+  grid-column: 1/-1;
+}
+.reading a:hover {
+  border-color: var(--mint);
+}
+.reading strong {
+  display: block;
+  color: var(--ink);
+  font: 500 13px/1.3 var(--mono);
+}
+.reading strong:after {
+  content: " ↗";
+  color: var(--mint);
+}
+.reading b {
+  color: var(--mint);
+  display: block;
+  font: 500 25px/1.4 var(--display);
+  padding: 5px 0;
+}
+.reading .flag b {
+  color: var(--gold);
+}
+@media (max-width: 660px) {
+  #compare .toggle,
+  #undo .pick.client {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #frames {
+    gap: 2px;
+  }
+  #frames button {
+    border-radius: 4px;
+  }
+  #undo .pick button {
+    font-size: 11px;
+  }
+  .reading a {
+    padding: 11px;
+    font-size: 12px;
+  }
+  .reading b {
+    font-size: 20px;
+  }
+  .reading strong {
+    font-size: 12px;
+  }
+}
+@media print {
+  .reading a,
+  #undo {
+    break-inside: avoid;
+  }
+  .reading strong,
+  .reading b,
+  #undo #verdict,
+  .reading a {
+    color: black;
+  }
+}

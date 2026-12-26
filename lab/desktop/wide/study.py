@@ -280,9 +280,22 @@ def main():
     p.add_argument("--rates", type=int, choices=range(1, 11))
     p.add_argument("--inside", action="store_true")
     p.add_argument("--remap", choices=("direct", "marker"))
+    p.add_argument("--focus-probe", choices=("request", "verified", "pair"))
     args = p.parse_args()
-    screen = Surface()
+    screen = Surface(width=2304 if args.focus_probe == "pair" else 1344)
     try:
+        if args.focus_probe == "pair":
+            sys.path.insert(0, str(HERE.parent))
+            from assurance.focus.pair import compare
+
+            compare(screen, args.output, CLIENTS)
+            return
+        if args.focus_probe:
+            sys.path.insert(0, str(HERE.parent))
+            from assurance.focus.probe import compare
+
+            compare(screen, args.output, CLIENTS, args.focus_probe)
+            return
         if args.remap:
             sys.path.insert(0, str(HERE.parent))
             from resilience.remap import compare

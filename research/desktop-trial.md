@@ -639,6 +639,32 @@ Each track uses every client, not every toolkit’s native implementation of eve
 
 The pointer download records `[condition, oldWidth, requestedWidth, x, y, beforeWidth, afterWidth, echo, pressMs, secondReadMs, finishMs]` in X root coordinates, with the left edge at x=224. A missing match is null, not a zero delay. `hit.original` is the historical batch. `hit.gpu` and `hit.xvfb` are the updated runs. The monitor sample window ends at the last common epoch of surviving clients and retains prior failures. The driver prints command timeout detail separately. The short controls do not recreate the long idle gaps.
 
+## Desktop interruptions
+
+[All 15 clients](desktop-assurance.html#compare) · [Interactive timeline](desktop-assurance.html#motion) · [Reproduction](desktop-assurance.html#methods) · [Harnesses](../lab/desktop/assurance/)
+
+This round follows the earlier [desktop resilience](#desktop-resilience) failures through actual effects. Seven tracks used the same 15 candidates, with different prototype surfaces. Private displays ran concurrently; jobs within each seat were serialized. Timing includes contention, coordination and validation. This is not a matched platform ranking or a production implementation.
+
+| Study | Observation | What the result does **not** mean |
+| --- | --- | --- |
+| [Undo parking](desktop-assurance.html#motion) | Across 29 matched host/display runs, median F8 receipt to verified return was 144.56 ms finishing first, 44.60 ms reversing immediately and 12.31 ms cutting back. The paths sent nine, three and one frames respectively. | Not FPS. Same precomputed pixels and serial readback. Floem GL stopped on step 2 before receiving undo. The instrumented control repeated the failure; a separate two-slot build completed. |
+| [Held gesture](desktop-assurance.html#gesture) | Among 300 title trials per policy, binding the target preserved 60 valid saves and canceled 240 invalid gestures. Newest-target handling saved in all 300, including 90 wrong-pane writes. | The controlled notebook is local. The original content trial finished 578/600. Electron selected text. Rune GL missed a press; all 12 later pacing runs passed. No universal delay inferred. |
+| [Two windows](desktop-assurance.html#focus) | Three ordinary Swing presses reached the neutral window, including one after paint. Last-instant diversions beat every preflight check. Checking recipient and writer again prevented all 90 invalid movements and kept 30 valid ones in a separate 240-event paired trial. | Not a proof of why the earlier long run timed out. Controller validation cannot undo input already interpreted by a third party. |
+| [First guest image](desktop-assurance.html#freshness) | Immediate display exposed 17 wrong pairs in 135 returns and edits. Holding for both current content and generation exposed none in 135. Both arms verified subsequent edits. | Controlled Gents fixtures and known reference images. A visible marker alone did not bind the rest of a frame. |
+| [GPU consumer loss](desktop-assurance.html#leases) | 30 readers killed, 60 quota refusals, 90 saturated offers skipped, 90 stale releases rejected. The retained fallback survived all eight checkpoints on each strict host. | Refusal came from the local budget, not driver-wide exhaustion. A fallback image need not be current. |
+| [History repair](desktop-assurance.html#history) | After losing the desktop, broker and recorder, combining committed rows with the live PTY restored 14,024 records on each large-journal run. The smaller ring returned 12,016 and explicitly marked the missing 2,008. | Controlled ASCII rows, not arbitrary stream capture, shell-effect recovery, reboot survival or a storage decision. |
+| [Agent outbox](desktop-assurance.html#outbox) | 75 paired losses left the intended inbox rows across 15 clients. A worktree switch never redirected a pending message; 15 withheld receipts remained unknown. | Local TLS and real disposable Git worktrees, not WAN operation or model execution. |
+
+**Reproduce the motion, gesture and focus tracks.** Use the staged [matrix](#native-workspace-matrix), wide presenter builds and [live composition](#live-composition) environment. `M` is the unpacked matrix root, `W` the separate wide root containing `bin`, `R` a new short absolute scratch path on an executable filesystem and `S` the existing wide monitor JSONL. Keep the workspace paths free of private profiles. Use the offline Cargo dependencies, JVM, Dear ImGui, GTK, Tk, Electron and staged graphics libraries from the original recipes.
+
+```sh
+bash lab/desktop/assurance/replay.sh "$M" "$W" "$R" "$S"
+```
+
+The launcher prepares four click-capable builds, a private Electron grip variation and matched Floem diagnostics. `R/export` contains reviewed-field exports, not a replacement for the report. Inspect incomplete trials and crops before publishing; a failure screenshot may not recur. The four remaining chapters contain their own launchers and export commands. No shared personal display, live agents, accounts or device connection is needed.
+
+**Long run.** The [5.07-hour checkpoint](desktop-assurance.html#resident) includes 2,270 successful samples from the same 8-hour request. Fourteen clients continued; the Swing failure remains recorded. Count the earlier 2,018 samples only once. Wall time and monitor time differ when the machine sleeps.
+
 ## Publish the reports
 
-From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all sixteen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
+From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds all seventeen offline reports. Add `--notes ../notes` to also write identical standalone files into the notes checkout's `artifacts/gentrix/`. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

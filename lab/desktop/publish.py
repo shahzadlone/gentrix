@@ -552,6 +552,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
+    from assurance.report import assurance
     from boundaries.report import continuity
     from composition.report import composition
     from effects.report import effects
@@ -603,6 +604,7 @@ if __name__ == "__main__":
         ("desktop-continuity", continuity(document, table, figure, bullets, caution)),
         ("desktop-proof", proof(document, table, figure, bullets, caution)),
         ("desktop-resilience", resilience(document, table, figure, bullets, caution)),
+        ("desktop-assurance", assurance(document, table, figure, bullets, caution)),
     ):
         artifact = source.encode()
         for directory in destinations:

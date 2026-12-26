@@ -36,6 +36,7 @@ case "${1:-}" in
     --relocation) driver=../next/relocation/study; screen=205; shift ;;
     --inputlab) driver=../next/inputlab/study; screen=207; shift ;;
 esac
+if [[ $driver == ../wide/study && ${1:-} == --focus-probe && ${2:-} == pair ]]; then geometry=2304x900; fi
 if [[ $GENTRIX_BACKEND == gpu ]]; then screen=$((screen+1)); fi
 if [[ -n ${GENTRIX_LAB_DISPLAY:-} ]]; then
     [[ $GENTRIX_LAB_DISPLAY =~ ^[2-9][0-9][0-9]$ ]] || exit 1
