@@ -1,6 +1,13 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+#ifdef __APPLE__
+#define GLFW_INCLUDE_GLCOREARB
+#endif
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <GLFW/glfw3.h>
 #include <cstdio>
 #include <mutex>
@@ -9,9 +16,19 @@
 
 int main() {
   constexpr int w = 1344, h = 900;
-  std::setvbuf(stdout, nullptr, _IOLBF, 0);
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef _WIN32
+  if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+    return 1;
+#endif
   if (!glfwInit())
     return 1;
+#ifdef __APPLE__
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#endif
   glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
   glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
   auto *window =

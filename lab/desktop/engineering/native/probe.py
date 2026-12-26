@@ -1,0 +1,261 @@
+"""Replay Gentrix frames on an isolated CI desktop. Publish counts, never screen content."""
+
+import argparse
+import json
+import os
+import platform
+from queue import Empty, Queue
+import subprocess as sp
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread, Timer
+from time import monotonic, sleep
+
+from build import CLIENTS, HERE, WIN, MAC, build
+from PIL import Image, ImageChops, ImageStat
+
+FRAMES = (
+    "source",
+    "inbox",
+    "resize",
+    "park",
+    "recover",
+    "lotus-theme",
+    "files",
+    "changes",
+    "map",
+    "verified",
+)
+SIZE = (1344, 900)
+
+
+def mac(pid, out, result):
+    import Quartz as q
+
+    result["capture"] = bool(q.CGPreflightScreenCaptureAccess())
+    result["input"] = bool(q.CGPreflightPostEventAccess())
+
+    def capture():
+        for w in q.CGWindowListCopyWindowInfo(
+            q.kCGWindowListOptionOnScreenOnly, q.kCGNullWindowID
+        ):
+            if w[q.kCGWindowOwnerPID] != pid or w[q.kCGWindowLayer] != 0:
+                continue
+            b = w[q.kCGWindowBounds]
+            if b["Width"] < 600 or b["Height"] < 400:
+                continue
+            result["window"] = [int(b["Width"]), int(b["Height"])]
+            if not result["capture"]:
+                return None
+            path = out / "surface.png"
+            sp.run(
+                [
+                    "/usr/sbin/screencapture",
+                    "-x",
+                    "-o",
+                    "-l",
+                    str(w[q.kCGWindowNumber]),
+                    path,
+                ],
+                check=True,
+                timeout=4,
+            )
+            with Image.open(path) as f:
+                return f.convert("RGB")
+
+    def key():
+        if not result["input"]:
+            return
+        for down in [True, False]:
+            q.CGEventPostToPid(
+                pid, q.CGEventCreateKeyboardEvent(None, 0x64, down)
+            )  # F8
+
+    return capture, key
+
+
+def windows(pid, out, result):
+    import ctypes as c
+    from ctypes import wintypes as w
+    from PIL import ImageGrab
+
+    u = c.WinDLL("user32", use_last_error=True)
+    u.SetProcessDPIAware()
+    u.GetForegroundWindow.restype = w.HWND
+    u.GetWindowThreadProcessId.argtypes = (w.HWND, c.POINTER(w.DWORD))
+    u.GetClientRect.argtypes = (w.HWND, c.POINTER(w.RECT))
+    u.IsWindowVisible.argtypes = (w.HWND,)
+    u.PostMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    enum = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    u.EnumWindows.argtypes = (enum, w.LPARAM)
+
+    def own(hwnd):
+        person, area = w.DWORD(), w.RECT()
+        u.GetWindowThreadProcessId(hwnd, c.byref(person))
+        if (
+            person.value != pid
+            or not u.IsWindowVisible(hwnd)
+            or not u.GetClientRect(hwnd, c.byref(area))
+        ):
+            return False
+        if area.right < 600 or area.bottom < 400:
+            return False
+        result["window"] = [area.right, area.bottom]
+        return True
+
+    def capture():
+        handles = []
+
+        def visit(hwnd, _):
+            if own(hwnd):
+                handles.append(hwnd)
+            return True
+
+        u.EnumWindows(enum(visit), 0)
+        if handles:
+            result["foreground"] = u.GetForegroundWindow() in handles
+            return ImageGrab.grab(window=handles[-1]).convert("RGB")
+
+    def key():
+        hwnd = u.GetForegroundWindow()
+        if hwnd and own(hwnd):
+            result["input"] = bool(
+                u.PostMessageW(hwnd, 0x100, 0x77, 0x420001)
+                and u.PostMessageW(hwnd, 0x101, 0x77, 0xC0420001)
+            )
+
+    return capture, key
+
+
+def sample(proc, out, r):
+    replies = Queue()
+
+    def read():
+        for line in proc.stdout:
+            if line.strip() == b"f8":
+                replies.put("f8")
+
+    Thread(target=read, daemon=True).start()
+    capture, key = (mac if MAC else windows)(proc.pid, out, r)
+    r.update(sent=0, visible=0, errors=[], f8=0)
+    for i, name in enumerate(FRAMES):
+        with Image.open(HERE.parent / "workspace/images" / (name + ".webp")) as f:
+            expected = f.convert("RGB").resize(SIZE)
+        # A plausible but stale adjacent frame must not satisfy the image threshold.
+        pulse = (235, 43, 170) if i % 2 else (32, 206, 124)
+        expected.paste(pulse, (76, 58, 100, 82))
+        proc.stdin.write(expected.convert("RGBA").tobytes())
+        proc.stdin.flush()
+        r["sent"] += 1
+        deadline = monotonic() + (15 if not i else 3)
+        while True:
+            if proc.poll() is not None:
+                raise ChildProcessError(proc.returncode)
+            frame = capture()
+            if frame is not None:
+                # Ignore the frame, menu bar or shadow, never the workspace itself.
+                w, h = r["window"]
+                scale = max(1, round(frame.width / w))
+                if (
+                    abs(w - SIZE[0]) <= 48
+                    and abs(h - SIZE[1]) <= 96
+                    and frame.width >= scale * SIZE[0]
+                    and frame.height >= scale * SIZE[1]
+                ):
+                    left = (frame.width - scale * SIZE[0]) // 2
+                    bottom = frame.height - left
+                    frame = frame.crop(
+                        (left, bottom - scale * SIZE[1], left + scale * SIZE[0], bottom)
+                    )
+                frame = frame.resize(SIZE, Image.Resampling.BOX)
+                err = max(ImageStat.Stat(ImageChops.difference(frame, expected)).mean)
+                if (
+                    err < 2.0
+                    and max(abs(a - b) for a, b in zip(frame.getpixel((88, 70)), pulse))
+                    < 12
+                ):
+                    r["errors"].append(round(err, 3))
+                    r["visible"] += 1
+                    break
+            if monotonic() > deadline or (
+                r.get("window") and r.get("capture") is False
+            ):
+                break
+            sleep(0.08)
+        if not i:
+            key()
+            if r.get("input"):
+                try:
+                    replies.get(timeout=2)
+                    r["f8"] = 1
+                except Empty:
+                    pass
+        if r["visible"] != r["sent"]:
+            break
+    proc.stdin.close()
+    r["exit"] = proc.wait(timeout=8)
+    r["f8"] += replies.qsize()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", choices=CLIENTS)
+    args = p.parse_args()
+    if (
+        os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
+        or os.getenv("GITHUB_ACTIONS") != "true"
+        or not (WIN or MAC)
+    ):
+        p.error("dedicated hosted Windows or macOS session required")
+    r = dict(
+        system=platform.system(),
+        arch=platform.machine(),
+        client=args.client,
+        stage="build",
+    )
+    try:
+        with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            out = Path(folder).resolve()
+            command = build(args.client, out)
+            r["stage"] = "launch"
+            with sp.Popen(command, cwd=out, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
+                guard = Timer(75, proc.kill)
+                guard.start()
+                try:
+                    sample(proc, out, r)
+                    r["stage"] = (
+                        "pixels"
+                        if r["visible"] != len(FRAMES)
+                        else "input"
+                        if r["f8"] != 1
+                        else "exit"
+                        if r["exit"]
+                        else "pass"
+                    )
+                finally:
+                    guard.cancel()
+                    if proc.poll() is None:
+                        proc.kill()
+    except (
+        OSError,
+        sp.SubprocessError,
+        TimeoutError,
+        ImportError,
+        StopIteration,
+        ValueError,
+    ) as exc:
+        r["error"] = type(exc).__name__
+        if isinstance(exc, sp.CalledProcessError):
+            r["code"] = exc.returncode
+        print(exc, file=sys.stderr)
+    finally:
+        print(
+            "::notice title=Gentrix native::" + json.dumps(r, separators=(",", ":")),
+            flush=True,
+        )
+    return int(r["stage"] != "pass")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -12,22 +12,47 @@ using Base = QWidget;
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QSocketNotifier>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <QTimer>
+#include <qt_windows.h>
+#else
+#include <QSocketNotifier>
 #include <unistd.h>
+#endif
 
 class Stage final : public Base {
+#ifdef Q_OS_WIN
+  QTimer source;
+#else
   QSocketNotifier source{STDIN_FILENO, QSocketNotifier::Read};
+#endif
   QImage front, back{1344, 900, QImage::Format_RGBA8888};
   qsizetype offset = 0;
 
   void readFrame() {
+#ifdef Q_OS_WIN
+    // An inherited pipe isn't a Winsock socket. Read only available binary bytes.
+    auto input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD count, available;
+    if (!PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr))
+      return QCoreApplication::exit(
+          GetLastError() == ERROR_BROKEN_PIPE && !offset ? 0 : 1);
+    if (!available)
+      return source.start(8);
+    if (!ReadFile(input, back.bits() + offset,
+                  qMin(available, DWORD(back.sizeInBytes() - offset)), &count,
+                  nullptr) || !count)
+      return QCoreApplication::exit(1);
+    source.start(0);
+#else
     auto count =
         ::read(STDIN_FILENO, back.bits() + offset, back.sizeInBytes() - offset);
     if (count < 0 && errno == EINTR)
       return;
     if (count <= 0)
       return QCoreApplication::exit(count < 0 || offset ? 1 : 0);
+#endif
     offset += count;
     if (offset == back.sizeInBytes()) {
       if (front.isNull())
@@ -106,11 +131,17 @@ public:
     setFixedSize(back.size());
     move(0, 0);
 #endif
+#ifdef Q_OS_WIN
+    source.setSingleShot(true);
+    connect(&source, &QTimer::timeout, this, &Stage::readFrame);
+    source.start(0);
+#else
     connect(&source, &QSocketNotifier::activated, this, &Stage::readFrame);
+#endif
   }
 };
 int main(int argc, char **argv) {
-  std::setvbuf(stdout, nullptr, _IOLBF, 0);
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
 #ifdef QUICK
   QGuiApplication app(argc, argv);
   QQuickWindow window;

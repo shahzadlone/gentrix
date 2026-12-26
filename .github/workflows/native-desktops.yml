@@ -1,0 +1,58 @@
+name: Native desktop trials
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-desktops.yml']
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  desktop:
+    if: github.repository == 'shahzadlone/gentrix' && github.event.repository.private == false
+    name: ${{ matrix.os }} / ${{ matrix.client }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        os: [macos-15, windows-2025]
+        client: [pty, swing, qt, tk, imgui, gtk, electron, quick, slint, iced, egui, gpui, dioxus, floem, rune, freya, vizia]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: lab/desktop
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Native PTY and package control
+        if: matrix.client == 'pty'
+        shell: bash
+        run: |
+          set -o pipefail
+          adapter=posixseat
+          if [[ $RUNNER_OS == Windows ]]; then adapter=conpty; fi
+          python -B lab/desktop/engineering/"$adapter"/probe.py | sed 's/^/::notice title=Gentrix terminal::/'
+      - name: Prepare image comparison
+        if: matrix.client != 'pty'
+        shell: bash
+        run: |
+          python -m pip install Pillow==13.0.0
+          if [[ $RUNNER_OS == macOS ]]; then python -m pip install pyobjc-framework-Quartz==13.1; fi
+      - name: Build locked adapter and verify presentation
+        if: matrix.client != 'pty'
+        env:
+          CLIENT: ${{ matrix.client }}
+        shell: bash
+        run: |
+          ulimit -c 0 || :
+          python -B lab/desktop/engineering/native/probe.py "$CLIENT"
