@@ -570,6 +570,7 @@ NOTES_REPORTS = {
     "desktop-engineering": ("interaction", "living-workspace", "Living workspace"),
     "desktop-foundations": ("recovery", "session-engineering", "Session engineering"),
     "desktop-crossing": ("evaluation", "desktop-qualification", "Desktop qualification"),
+    "desktop-endurance": ("recovery", "workspace-endurance", "Workspace endurance"),
 }
 
 
@@ -598,6 +599,7 @@ if __name__ == "__main__":
     from engineering.report import workspace
     from engineering.foundations import foundations
     from engineering.platforms import platforms
+    from engineering.endurance.report import endurance
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
     from matrix.report import matrix
@@ -648,6 +650,7 @@ if __name__ == "__main__":
         ("desktop-engineering", workspace(document, table, figure, bullets, caution)),
         ("desktop-foundations", foundations(document, table, figure, bullets, caution)),
         ("desktop-crossing", platforms(document, table, figure, bullets, caution)),
+        ("desktop-endurance", endurance(document, table, figure, bullets, caution)),
     ):
         editions = [(RESEARCH / f"{name}.html", source)]
         if args.notes:

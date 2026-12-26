@@ -104,6 +104,7 @@ These are browser captures from the offline study. No agent starts, switches mac
 | [Living workspace](research/desktop-engineering.html) | [Scrub a real park and return](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-living-workspace.html#tour), inspect Gents and Pi Roam panes, then compare motion and typing across all 15 candidates plus an independent Qt Quick build. |
 | [Session engineering](research/desktop-foundations.html) | [Choose a failure](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-session-engineering.html#fault). Follow two shells through controller loss, examine a virtual power cut and compare the terminal engines and both catalogs. |
 | [Desktop qualification](research/desktop-crossing.html) | [Compare the input paths](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-desktop-qualification.html#compare) for a moving window, screen reader, composed text, installation and rollback. |
+| [Workspace endurance](research/desktop-endurance.html) | [Scrub the recorded traces](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-workspace-endurance.html#timelines). Compare memory and response times, inspect failed interactions and see how one keypress can arrive twice. |
 
 ## Inside Gentrix
 

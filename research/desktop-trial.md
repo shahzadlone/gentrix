@@ -716,6 +716,14 @@ gx --client quick --project "$r/project"
 - [Session and catalog](desktop-foundations.html#storage): restore both catalogs, compare each projected view with the interrupted VM’s committed record, then present the three terminal engines’ output in all clients. No lease, clipboard or command is inferred from restored pixels.
 - [Qualification](desktop-crossing.html#compare): recheck focus, composition and accessibility independently of pixel delivery. Stage updates privately. Check the Linux paths separately from native Windows and Apple requirements. Use only isolated test displays for event injection, never a personal desktop.
 
+## Workspace endurance
+
+[Scrub the native sessions](desktop-endurance.html#timelines) · [Inspect a single F8](desktop-endurance.html#press) · [Replay](desktop-endurance.html#method)
+
+Keep each generation and keyboard contract separate. The list workload tests the wide presenters. The two shared-display runs use the earlier matrix clients, one interactive PTY per client and two different places to request keyboard focus. The integrated run uses two PTYs and one private Xvfb per client. A successful isolated round cannot repair an earlier failure or demonstrate safe focus transfer between windows.
+
+For a short shared-display control, use `LIVE_PATH=xvfb bash lab/desktop/composition/live/run.sh "$B" "$R/new" --rotation "$K" workspace fenced`. Replace `fenced` with `immediate` and use a fresh output directory to probe the first key immediately after focus. Both modes record every response; neither filters repeated characters. Keep the complete sample data, not just the survivor count.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

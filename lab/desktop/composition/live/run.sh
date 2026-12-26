@@ -27,6 +27,7 @@ case "${1:-}" in
     --pace) driver=$src/../../engineering/workspace/pace.py; shift ;;
     --accept) driver=$src/../../engineering/workspace/acceptance.py; shift ;;
     --relay) driver=$src/../../engineering/workspace/relay.py; shift ;;
+    --rotation) driver=$src/../../engineering/workspace/rotation.py; shift ;;
 esac
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \
