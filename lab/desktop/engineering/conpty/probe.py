@@ -202,6 +202,12 @@ def wsl_command():
     exe = os.path.join(os.environ['SystemRoot'], 'System32', 'wsl.exe')
     if not os.path.isfile(exe):
         return 'executable_missing'
+    guest = os.getenv('GENTRIX_TRIAL_WSL')
+    if guest:
+        require(os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and
+                re.fullmatch('GentrixTrial[0-9a-f]{32}', guest), 'unexpected_guest')
+        return [exe, '--distribution', guest, '--cd', '/', '--exec', '/usr/bin/timeout',
+                '30', '/bin/sh', '-c', SH_JOB]
     try:
         listed = sp.run([exe, '--list', '--quiet'], stdin=sp.DEVNULL, capture_output=True,
                         creationflags=sp.CREATE_NO_WINDOW, timeout=12)

@@ -1,0 +1,28 @@
+name: Windows terminal guests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/terminal-guests.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    if: github.repository == 'shahzadlone/gentrix' && github.event.repository.private == false
+    name: WSL ${{ matrix.version }}
+    runs-on: windows-2025
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: lab/desktop/engineering/conpty
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Recover a terminal draft on a replacement frontend
+        run: python -B lab/desktop/engineering/conpty/guest.py ${{ matrix.version }}
