@@ -547,6 +547,40 @@ def document(title, label, intro, parts, chapters, evidence, stats, hero, *, bri
 <script type="application/json" id="evidence">{payload}</script><script>{(HERE / "paper.js").read_text()}{script}</script></body></html>\n'''
 
 
+# Local report names stay stable. Notes uses descriptive titles and download names.
+NOTES_REPORTS = {
+    "desktop-brief": ("evaluation", "toolkit-decision-brief", "Toolkit decision brief"),
+    "desktop-lab": ("evaluation", "browser-terminal-lab", "Browser and terminal lab"),
+    "desktop-prototypes": ("evaluation", "qt-electron-rune-prototypes", "Qt, Electron and Rune prototypes"),
+    "desktop-qualification": ("evaluation", "wayland-input-trials", "Wayland and input field trials"),
+    "desktop-matrix": ("evaluation", "fifteen-host-comparison", "Fifteen-host workspace comparison"),
+    "desktop-boundaries": ("interaction", "browser-pane-boundaries", "Browser pane boundaries"),
+    "desktop-panes": ("interaction", "semantic-pane-selection", "Semantic pane selection"),
+    "desktop-wide": ("interaction", "gents-composer-integration", "Gents composer integration"),
+    "desktop-effects": ("interaction", "motion-and-input", "Motion and input effects"),
+    "desktop-composition": ("interaction", "live-composition-deadlines", "Live composition and frame deadlines"),
+    "desktop-next": ("recovery", "runtime-and-storage", "Runtime replacement and storage recovery"),
+    "desktop-workflows": ("recovery", "workspace-transfers", "Workspace transfers and interrupted connections"),
+    "desktop-fieldwork": ("recovery", "failure-trials-under-load", "Failure trials under load"),
+    "desktop-continuity": ("recovery", "workspace-continuity", "Workspace continuity and crash replay"),
+    "desktop-proof": ("recovery", "workspace-handoffs", "Workspace handoffs and late input"),
+    "desktop-resilience": ("recovery", "input-and-draft-resilience", "Input and draft resilience"),
+    "desktop-assurance": ("recovery", "interruptions-and-undo", "Interruptions and undo"),
+}
+
+
+def _notes_edition(root, name, source):
+    topic, subject, title = NOTES_REPORTS[name]
+    stem = f"gentrix-desktop-{topic}-{subject}"
+    path = root / "artifacts/gentrix/desktop" / topic / f"{stem}.html"
+    label = f"Desktop {topic} · {h(title)}"
+    page = re.sub(r"<title>.*?</title>", f"<title>Gentrix · {label}</title>", source, count=1)
+    page = page.replace('class="eyebrow">Linux · desktop experiments<',
+                        f'class="eyebrow">{label} · Linux<', 1)
+    page = page.replace("link.download = 'gentrix-'", f"link.download = '{stem}-'", 1)
+    return path, page
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -569,11 +603,8 @@ if __name__ == "__main__":
     from wide.report import wide
 
     validate()
-    destinations = [RESEARCH]
-    if args.notes:
-        if not (args.notes / "artifacts").is_dir():
-            parser.error("Pass the notes repository root, containing artifacts/")
-        destinations.append(args.notes / "artifacts/gentrix")
+    if args.notes and not (args.notes / "artifacts").is_dir():
+        parser.error("Pass the notes repository root, containing artifacts/")
     integrated, followup = WORKSPACE.split("\n## Browser boundaries\n")
     commands = re.findall(r"```sh\n(.*?)```", integrated, re.DOTALL)
     trials = re.findall(r"```sh\n(.*?)```", followup.partition("\n## ")[0], re.DOTALL)
@@ -606,13 +637,15 @@ if __name__ == "__main__":
         ("desktop-resilience", resilience(document, table, figure, bullets, caution)),
         ("desktop-assurance", assurance(document, table, figure, bullets, caution)),
     ):
-        artifact = source.encode()
-        for directory in destinations:
-            path = directory / (name + ".html")
+        editions = [(RESEARCH / f"{name}.html", source)]
+        if args.notes:
+            editions.append(_notes_edition(args.notes, name, source))
+        for path, page in editions:
+            artifact = page.encode()
             if args.check:
                 if path.read_bytes() != artifact:
                     raise SystemExit(f"Outdated report: {path}")
             else:
-                directory.mkdir(exist_ok=True)
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(artifact)
             print(f"{path}: {len(artifact):,} bytes")
