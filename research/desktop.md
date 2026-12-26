@@ -10,10 +10,21 @@
 
 | Decision | Current answer | What would change it |
 |---|---|---|
-| Shell and motion | egui with AccessKit. Qt Widgets is the CPU and input control. Freya is the Rust software-rendering alternative. | Wrong-target input, inaccessible text or an unacceptable fallback cost in the **integrated** build. A cursor trace alone cannot settle this. |
+| Shell and motion | One Rust terminal surface. Guarded egui + AccessKit as baseline, GPUI with an application gesture adapter as challenger. Qt Widgets for comparison, Freya for software rendering. | Wrong-target input, inaccessible text or an unacceptable fallback cost in the **integrated** build. A cursor trace alone cannot settle this. |
 | Browser | Try an on-demand isolated Chromium guest. Use Qt Quick + WebEngine for integrated composition and Electron for live page reflow comparisons. | If the same page cannot keep its profile, selection, accessibility and input ownership through a split, change the embedding path before changing the whole shell. |
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, SQLite WAL local baseline. Test DefraDB.rs for peer use. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+
+### Which parts should Gentrix own?
+
+[Interactive workbook](desktop-specialization.html) · [Reproduce](desktop-trial.md#workspace-specialization) · [Measured data and sources](../lab/desktop/engineering/specialization/)
+
+- **Own the terminal, not every widget.** All 16 windows survived a pane painter change and rollback with the same draft. All 192 same-tick RGB comparisons matched. A cache in front of the presenter saved a median 4.28 ms of controller paint in a warm, fixed-order comparison. Retain an independent full render for correctness and invalidation.
+- **Send changes to the layer that can use them.** Re-expanding a strip into a full image improved median readback on only 7/16. In four direct adapters, small updates beat full images in the same modified executable. Qt Widgets led. Of the Rust pair egui had the lower median (1.21 vs 6.12 ms); GPUI had the lower p95 (7.88 vs 9.86 ms). These are prepared opaque pixels on one Linux machine, not end-to-end typing or animated-window rankings.
+- **Do not couple every job to every key.** With 34 PTYs, reading all hidden grids added a median 6.2 ms over scoped reads. Keep parsing in order, coalesce visual updates per pane and budget history across sessions. Median Rust owner PSS after scoped load was 337 MiB, separate from window memory.
+- **A valid destination is not a valid old request.** Current-state validation admitted an old edit after leave → park → recover → return in all 16 runs. Revoking on focus loss blocked it in all 16. In production invalidate on logical pane transitions too, serialize with delivery and never silently send a composition that committed on blur. None of the bitmap hosts proved direct Pinyin input. The successful GTK companion is a diagnostic, not integrated accessibility.
+- **Remote is an ownership problem first.** A delayed phone Return lost its grant on every desktop. A different write landed without a reply; rejoining as a reader revealed the result without replay. The 390 × 520 surrogate did not test actual mobile keyboards, radios, OS sleep or device trust.
+- **Next gate:** use the same Rust PTY, editable and reviewable text, two browser profiles, cooperative GUI, gestures, platform IME and screen reader in a single build per adapter. Require zero wrong-target actions, no lost drafts and a usable software path before selecting by latency, CPU or integration cost. Do not assume separate successes compose.
 
 ### What the GPUI experiments changed
 

@@ -1,0 +1,72 @@
+--- a/main.rs
++++ b/main.rs
+@@ -9,7 +9,7 @@
+ 
+ struct Stage {
+     focus: FocusHandle,
+-    scene: Option<Arc<RenderImage>>,
++    scene: [Option<Arc<RenderImage>>; 3],
+ }
+ impl Stage {
+     fn open(window: &mut Window, cx: &mut Context<Self>) -> Self {
+@@ -17,12 +17,14 @@
+         focus.focus(window, cx);
+         let (tx, rx) = async_channel::bounded(1);
+         std::thread::spawn(move || {
+-            pipe::read(|mut bytes| {
+-                for px in bytes.chunks_exact_mut(4) {
++            pipe::read(|mut packet| {
++                for px in packet.bytes.chunks_exact_mut(4) {
+                     px.swap(0, 2);
+                 }
+-                let frame = Frame::new(RgbaImage::from_raw(W, H, bytes).unwrap());
+-                tx.send_blocking(Arc::new(RenderImage::new(vec![frame])))
++                let [w, h] = packet.dims;
++                let frame = Frame::new(RgbaImage::from_raw(w, h, packet.bytes).unwrap());
++                let frame = Arc::new(RenderImage::new(vec![frame]));
++                tx.send_blocking((packet.slot, frame))
+                     .is_ok()
+             })
+         });
+@@ -30,7 +32,15 @@
+             while let Ok(next) = rx.recv().await {
+                 if this
+                     .update(cx, |stage, cx| {
+-                        if let Some(old) = stage.scene.replace(next) {
++                        let (slot, image) = next;
++                        if slot == 0 {
++                            for overlay in &mut stage.scene[1..] {
++                                if let Some(old) = overlay.take() {
++                                    cx.drop_image(old, None);
++                                }
++                            }
++                        }
++                        if let Some(old) = stage.scene[slot].replace(image) {
+                             cx.drop_image(old, None);
+                         }
+                         cx.notify();
+@@ -43,7 +52,7 @@
+             cx.update(|cx| cx.quit());
+         })
+         .detach();
+-        Self { focus, scene: None }
++        Self { focus, scene: Default::default() }
+     }
+ }
+ impl Render for Stage {
+@@ -62,7 +71,14 @@
+             .children(
+                 self.scene
+                     .iter()
+-                    .map(|image| img(image.clone()).size_full().object_fit(ObjectFit::Fill)),
++                    .enumerate()
++                    .filter_map(|(i, image)| {
++                        let [x, y] = pipe::ORIGINS[i];
++                        let [w, h] = if i == 0 { [W, H] } else { pipe::STRIP };
++                        Some(img(image.clone()?).absolute()
++                             .left(px(x as f32)).top(px(y as f32))
++                             .w(px(w as f32)).h(px(h as f32)).object_fit(ObjectFit::Fill))
++                    }),
+             )
+     }
+ }

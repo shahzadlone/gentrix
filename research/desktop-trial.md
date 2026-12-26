@@ -754,6 +754,36 @@ Score the visible label and cursor, not callback counts. A first whole-surface p
 
 `roaming.py` requires unprivileged user/network namespaces, `ip`, `tc` and netem. It creates a loopback-only namespace, not a listener on the user's network. Four one-way delays (1, 45, 110 and 180 ms), one PTY each. Time six serial keys to observed output, transfer the writer while Return is in flight, clear the retained prefix deliberately, cut a response after a one-byte file append, then reconnect as observer. The independent file, not a guessed terminal prompt, counts effects. `unknown_ms` ends at EOF, not confirmation. This fixed-delay experiment omits loss distributions, route changes, real mobile rendering, authentication and transport setup beyond TCP. [Physical qualification](../design/decisions-sessions.md#s08a--working-from-another-country) remains required.
 
+## Workspace specialization
+
+[Interactive workbook](desktop-specialization.html) · [Drivers and public evidence](../lab/desktop/engineering/specialization/) · [Decision](desktop.md#which-parts-should-gentrix-own)
+
+Use the preceding GPUI study’s Linux environment and prepared guest runtime (`GUEST_RUNTIME`, `U`, `K`, `B`, `work`). `NATIVE_CACHE` is the complete workspace build containing `release/`, `egui/` and `gpui/` from `engineering/hosts/build.sh`. `KEYS` is the `keyboard` directory produced by `engineering/controls/followup.sh`; `ATK_LIB` contains the JDK 21 ATK wrapper. Install Qt 6 Widgets and Quick development packages, Rust 2024, `patch`, DejaVu Sans Mono, Pillow with WebP and the original workspace dependencies. Use the same user, graphics environment and private disposable volumes as the earlier runs. Keep live GPU comparisons on :754 serial; load, input and phone can run separately on other seats. Do not run with Python assertions disabled.
+
+```bash
+set -euo pipefail
+umask 077
+q=lab/desktop/engineering/specialization
+seat=lab/desktop/composition/live/run.sh
+r=$(mktemp -d "$HOME/.gentrix-specialize.XXXXXXXX")
+mkdir "$r/build"
+ln -s "$NATIVE_CACHE/release" "$U/chat" "$U/sdk" "$r/build/"
+export GENTRIX_LIVE_DISPLAY=754 LIVE_PATH=gpu CARGO_INCREMENTAL=0
+bash "$q/native.sh" "$B" "$KEYS" "$work" "$ATK_LIB" "$r/native"
+bash "$seat" "$r/build" "$r/journey" --specialize "$K"
+bash "$q/build.sh" "$NATIVE_CACHE" "$r/readers"
+args=(--regions "$r/readers" "$r/journey/gpui/images")
+bash "$seat" "$r/build" "$r/forward" "${args[@]}"
+bash "$seat" "$r/build" "$r/reverse" "${args[@]}" quick tk imgui swing gtk qt electron rune vizia floem freya dioxus gpui slint iced egui
+python3 -B "$q/collect.py" "$r/native" "$r/journey" "$r/forward" "$r/reverse"
+```
+
+For the independent lanes use the expandable replay blocks under [34 terminals](desktop-specialization.html#load), [IME, focus and speech](desktop-specialization.html#input) and [phone](desktop-specialization.html#phone). They specify the separate seat numbers, namespaces, dictionaries and speech environment. To replace the public observations, copy only the respective `results.json` and the surrogate’s `phone.webp` into `pressure/`, `access/` and `roam/` under `specialization/`. The collector requires matching rosters, not perfect scores. It publishes the controls, journey, both region orders and only twelve GPUI readbacks of the disposable fixture. Keep run directories, logs, shell transcripts and live sockets private.
+
+- Native cases use the existing [title and cursor test](../lab/desktop/engineering/gpui/order.py) with the guard, hit-test adapter and listed keyboard builds, **not** the image clients. A missing accessible action is not scored as a successful cancellation.
+- The live scene uses XTest, a Rust keeper, two PTYs, separate Chromium profiles and Gents/Pi Roam fixtures. Refresh both grids after a committed resize before comparing them to the recovered ones. The hover card is driver-controlled and never takes input. The cached and reference scenes must agree at the same animation tick.
+- Both orders use full and bridged delivery on all 16 presenters, then direct vs full inside modified egui, GPUI, Qt Widgets and Qt Quick. The fixed-size local protocol starts with a full image. Tags 1 and 2 select left and right 488 × 32 overlays; 0 invalidates both. Do not use it as a remote protocol. The 160 blocks check 3,840 isolated updates, 1,920 paired outcomes and 160 resets, plus a base per block. The clock excludes raster and subsequent full-frame comparisons. The exploratory coarse-poll pass is excluded.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

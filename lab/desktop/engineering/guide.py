@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "specialization": "Which parts should Gentrix own? Compare 34 PTYs, interrupted input, phone handoff and changing just one terminal row.",
     "gpui": "Can we fix a missed click without a fork? Try the phone handoff and compare native controls with full scenes.",
     "controls": "Which controls actually respond during motion? Compare the five captured states.",
     "engineering": "What did the live Rust-owned workspace draw under input and guest load?",
@@ -200,6 +201,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("specialization", "Workspace specialization")
+        + " compares 15 candidates plus Qt Quick. Four modified readers updated a single strip without replacing the whole frame. egui led the Rust median, GPUI the Rust tail. Neither bitmap path proved native terminal input. Build one semantic text surface and test it in both before choosing.</p><p>"
         + report("gpui", "GPUI revisited")
         + " separates a missed mouse release from slow presentation. The application-level fix passed 26/26 release sequences without a fork. An egui guard also prevented an assistive action being undone by mouse-up. The filters below retain the original builds; neither fix alone qualifies a desktop.</p><p>"
         + report("gpui", "Try a phone-to-home handoff", "#phone")

@@ -32,6 +32,10 @@ case "${1:-}" in
     --marker) driver=$src/../../engineering/endurance/marker.py; shift ;;
     --controls) driver=$src/../../engineering/controls/probe.py; shift ;;
     --release-order) driver=$src/../../engineering/gpui/order.py; shift ;;
+    --roam) driver=$src/../../engineering/specialization/roam/drive.py; shift ;;
+    --pressure) driver=$src/../../engineering/specialization/pressure/drive.py; shift ;;
+    --specialize) driver=$src/../../engineering/specialization/drive.py; shift ;;
+    --regions) driver=$src/../../engineering/specialization/regions.py; shift ;;
     --crowd) driver=$src/../../engineering/controls/crowd.py; shift ;;
     --traversal) driver=$src/../../engineering/controls/traversal.py; shift ;;
 esac

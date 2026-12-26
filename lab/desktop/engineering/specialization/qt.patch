@@ -1,0 +1,126 @@
+--- a/qt.cpp
++++ b/qt.cpp
+@@ -28,57 +28,72 @@
+   QSocketNotifier source{STDIN_FILENO, QSocketNotifier::Read};
+ #endif
+   QImage front, back{1344, 900, QImage::Format_RGBA8888};
++  QImage strip{488, 32, QImage::Format_RGBA8888}, overlay[2];
++  const QPoint position[3] = {{0, 0}, {280, 360}, {820, 360}};
++  bool dirty[3] = {};
++  int slot = -1;
++  qsizetype offset = 0;
++
++  void readFrame() {
++    if (slot < 0) {
++      unsigned char tag;
++      auto n = ::read(STDIN_FILENO, &tag, 1);
++      if (n < 0 && errno == EINTR) return;
++      if (n <= 0) return QCoreApplication::exit(n < 0);
++      if (tag > 2 || (tag && front.isNull())) return QCoreApplication::exit(1);
++      slot = tag;
++      return;
++    }
++    auto &target = slot ? strip : back;
++    auto n = ::read(STDIN_FILENO, target.bits() + offset, target.sizeInBytes() - offset);
++    if (n < 0 && errno == EINTR) return;
++    if (n <= 0) return QCoreApplication::exit(1);
++    offset += n;
++    if (offset != target.sizeInBytes()) return;
++    if (slot) {
++      overlay[slot - 1] = strip;
++    } else {
++      if (front.isNull()) front = QImage(back.size(), back.format());
++      front.swap(back);
++      overlay[0] = overlay[1] = {};
++      dirty[1] = dirty[2] = true;
++    }
++    dirty[slot] = true;
++#ifdef QUICK
++    update();
++#else
++    update(QRect(position[slot], target.size()));
++#endif
++    offset = 0;
++    slot = -1;
++  }
++#ifdef QUICK
++  QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
++    if (front.isNull()) return old;
++    auto *root = old ? old : new QSGNode;
++    if (!old) for (int i = 0; i < 3; ++i) root->appendChildNode(new QSGNode);
++    for (int i = 0; i < 3; ++i) {
++      if (!dirty[i]) continue;
++      dirty[i] = false;
++      auto *layer = root->childAtIndex(i);
++      delete layer->firstChild();
++      const auto &src = i ? overlay[i - 1] : front;
++      if (src.isNull()) continue;
++      auto *node = new QSGSimpleTextureNode;
++      node->setTexture(window()->createTextureFromImage(src, QQuickWindow::TextureIsOpaque));
++      node->setOwnsTexture(true);
++      node->setRect(QRectF(position[i], src.size()));
++      layer->appendChildNode(node);
++    }
++    return root;
++  }
++#else
++  void paintEvent(QPaintEvent *) override {
++    QPainter painter(this);
++    painter.drawImage(0, 0, front);
++    for (int i = 0; i < 2; ++i) painter.drawImage(position[i+1], overlay[i]);
++  }
++#endif
+-  qsizetype offset = 0;
+-
+-  void readFrame() {
+-#ifdef Q_OS_WIN
+-    // An inherited pipe isn't a Winsock socket. Read only available binary bytes.
+-    auto input = GetStdHandle(STD_INPUT_HANDLE);
+-    DWORD count, available;
+-    if (!PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr))
+-      return QCoreApplication::exit(
+-          GetLastError() == ERROR_BROKEN_PIPE && !offset ? 0 : 1);
+-    if (!available)
+-      return source.start(8);
+-    if (!ReadFile(input, back.bits() + offset,
+-                  qMin(available, DWORD(back.sizeInBytes() - offset)), &count,
+-                  nullptr) || !count)
+-      return QCoreApplication::exit(1);
+-    source.start(0);
+-#else
+-    auto count =
+-        ::read(STDIN_FILENO, back.bits() + offset, back.sizeInBytes() - offset);
+-    if (count < 0 && errno == EINTR)
+-      return;
+-    if (count <= 0)
+-      return QCoreApplication::exit(count < 0 || offset ? 1 : 0);
+-#endif
+-    offset += count;
+-    if (offset == back.sizeInBytes()) {
+-      if (front.isNull())
+-        front = QImage(back.size(), back.format());
+-      front.swap(back);
+-      offset = 0;
+-      update();
+-    }
+-  }
+-#ifdef QUICK
+-  QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
+-    if (front.isNull())
+-      return old;
+-    auto *node = old ? static_cast<QSGSimpleTextureNode *>(old)
+-                     : new QSGSimpleTextureNode;
+-    node->setTexture(
+-        window()->createTextureFromImage(front, QQuickWindow::TextureIsOpaque));
+-    node->setOwnsTexture(true);
+-    node->setRect(boundingRect());
+-    return node;
+-  }
+-#else
+-  void paintEvent(QPaintEvent *) override {
+-    QPainter(this).drawImage(0, 0, front);
+-  }
+-#endif
+   void mousePressEvent(QMouseEvent *e) override {
+     if (e->button() == Qt::LeftButton)
+       std::printf("click %d %d\n", e->pos().x(), e->pos().y());

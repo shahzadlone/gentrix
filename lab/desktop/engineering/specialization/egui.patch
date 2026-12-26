@@ -1,0 +1,28 @@
+--- a/main.rs
++++ b/main.rs
+@@ -7,7 +7,7 @@
+     time::{Duration, Instant},
+ };
+ struct Stage {
+-    inbox: mpsc::Receiver<Vec<u8>>,
++    inbox: mpsc::Receiver<pipe::Frame>,
+     scene: Option<TextureHandle>,
+     painted: Option<Instant>,
+ }
+@@ -42,7 +42,14 @@
+     }
+     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+-        if let Some(bytes) = self.inbox.try_iter().last() {
+-            let image = egui::ColorImage::from_rgba_premultiplied([W as usize, H as usize], &bytes);
++        // Never skip an independent pane's delta when another one arrives.
++        for packet in self.inbox.try_iter() {
++            let image = egui::ColorImage::from_rgba_premultiplied(
++                packet.dims.map(|n| n as usize), &packet.bytes);
+             match &mut self.scene {
++                Some(texture) if packet.slot != 0 => texture.set_partial(
++                    pipe::ORIGINS[packet.slot].map(|n| n as usize),
++                    image,
++                    TextureOptions::NEAREST,
++                ),
+                 Some(texture) => texture.set(image, TextureOptions::NEAREST),
+                 None => {

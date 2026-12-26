@@ -573,6 +573,7 @@ NOTES_REPORTS = {
     "desktop-endurance": ("recovery", "workspace-endurance", "Workspace endurance"),
     "desktop-controls": ("evaluation", "native-controls", "Native controls"),
     "desktop-gpui": ("evaluation", "gpui-revisited", "GPUI revisited"),
+    "desktop-specialization": ("evaluation", "workspace-specialization", "Workspace specialization"),
     "desktop-guide": ("evaluation", "gui-field-guide", "GUI field guide"),
 }
 
@@ -605,6 +606,7 @@ if __name__ == "__main__":
     from engineering.endurance.report import endurance
     from engineering.controls.report import controls
     from engineering.gpui.report import gpui
+    from engineering.specialization.report import specialization
     from engineering.guide import guide
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
@@ -659,6 +661,7 @@ if __name__ == "__main__":
         ("desktop-endurance", endurance(document, table, figure, bullets, caution)),
         ("desktop-controls", controls(document, table, figure, bullets)),
         ("desktop-gpui", gpui(document, table, figure, bullets)),
+        ("desktop-specialization", specialization(document, table, figure, bullets)),
         ("desktop-guide", guide(document, table, figure, bullets, NOTES_REPORTS)),
     ):
         editions = [(RESEARCH / f"{name}.html", source)]
