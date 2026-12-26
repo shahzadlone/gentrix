@@ -1,6 +1,6 @@
 # Gentrix · additional desktop candidates
 
-[Overall trial order](desktop.md#the-trial) · [Host and client baseline](platforms.md) · [Acceptance plan](../PLAN.md#acceptance-matrix)
+[Current direction](desktop.md#direction) · [Original browser trials](desktop.md#the-trial) · [Host and client baseline](platforms.md) · [Acceptance plan](../PLAN.md#acceptance-matrix)
 
 **If we add one experiment, use egui as a small Rust host for two off-screen Chromium views.** It would answer whether a custom-rendered terminal and real, independently controlled pages can share a scene on Linux. The useful result is the browser integration, not a commitment to egui. If testing system WebKit instead, try its native host before adding Dioxus or Flutter. None of the five frameworks supplies a daily-driver browser.
 

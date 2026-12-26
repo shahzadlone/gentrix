@@ -1,6 +1,6 @@
 # Gentrix · four native desktops under a live browser
 
-[Overall trial order](desktop.md#the-trial) · [Platform comparison](platforms.md) · [Acceptance plan](../PLAN.md)
+[Current direction](desktop.md#direction) · [Original browser trials](desktop.md#the-trial) · [Platform comparison](platforms.md) · [Acceptance plan](../PLAN.md)
 
 **Prototype Qt Quick + Qt WebEngine against GTK 4 + WebKitGTK 6 first among these four.** Qt offers the most direct route here to a Chromium page in a custom scene across three desktops. GTK answers a different question: how much can a Linux package do in one native widget tree using distribution libraries? If an agent must take over the **same signed-in page**, test that before polishing either terminal. GPUI is worth advancing if we want to own a browser compositor. Iced needs a compelling measured advantage to justify that work plus a separate accessibility investigation.
 

@@ -1,6 +1,6 @@
 # Linux desktop experiment: who should own the browser?
 
-**Latest: [Workspace matrix](desktop-matrix.html)** · [Reproduce](#native-workspace-matrix). Earlier evidence: [Beyond the shell](desktop-wide.html) · [Under load](desktop-fieldwork.html) · [Five-client workflows](desktop-workflows.html) · [Five desktop presenters](desktop-panes.html) · [Runtime, storage, Qt and GPUI](desktop-next.html) · [Field trials](desktop-qualification.html) · [Browser boundaries](desktop-boundaries.html). [Decision policy](../PLAN.md#desktop-experiment-policy).
+**Start here:** [GUI field guide](desktop-guide.html) · [decision record](desktop.md#direction) · [native controls and replay](desktop-controls.html#method) · [live shell build](#run-a-real-workspace) · [decision policy](../PLAN.md#desktop-experiment-policy). This file preserves earlier measurements and their reproduction steps. The first shortlist is historical.
 
 **[Read the decision brief](desktop-brief.html) · [Open the full offline lab](desktop-lab.html)** — download either file and open it directly in a browser. The second round adds live resizing, terminal engines, browser recovery, the actual workspace study, accessible input and fractional scaling. The original measurements below are from `158309f`. See [how to reproduce the follow-up](#second-round).
 

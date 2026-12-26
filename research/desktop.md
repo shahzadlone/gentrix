@@ -2,6 +2,36 @@
 
 [Decision record](../PLAN.md#technical-planning-baseline) · [Rune and OpenCode](rune.md) · [Native clients](native-desktop.md) · [Browser hosts](browser-hosts.md) · [Additional candidates](desktop-alternatives.md)
 
+**[Open the GUI field guide](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-gui-field-guide.html)** · [Offline edition](desktop-guide.html) · [All 23 original reports by question](desktop-guide.html#library) · [Reproduction](desktop-trial.md)
+
+## Direction
+
+**Build one shared Rust desktop first.** The runtime is a decision; the GUI is a hypothesis. Gentrix should be usable as a shell with no project, account, agent or browser process. When users add a browser or a Gents GUI, give it a real place in the same layout, with its own input, accessibility, recovery and permissions. Do not implement a second multiplexer inside that pane.
+
+| Decision | Current answer | What would change it |
+|---|---|---|
+| Shell and motion | egui with AccessKit. Qt Widgets is the CPU and input control. Freya is the Rust software-rendering alternative. | Wrong-target input, inaccessible text or an unacceptable fallback cost in the **integrated** build. A cursor trace alone cannot settle this. |
+| Browser | Try an on-demand isolated Chromium guest. Use Qt Quick + WebEngine for integrated composition and Electron for live page reflow comparisons. | If the same page cannot keep its profile, selection, accessibility and input ownership through a split, change the embedding path before changing the whole shell. |
+| Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
+| Session and data | Rust keeper, libghostty-vt trial, SQLite WAL local baseline. Test DefraDB.rs for peer use. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+
+### What the other products chose
+
+| Product | Desktop and terminal route | Design lesson |
+|---|---|---|
+| Herdr | [Rust + patched GPUI](https://github.com/herdrdev/herdr-app/blob/4e6c8b3b3a146925aeae9069d4c06d328c2c44a1/Cargo.toml), Ghostty bindings and a separate [core and PTY holder](workbenches.md#herdr--keep-the-child-but-where-does-the-parser-live). The [Ratatui TUI](https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/Cargo.toml) has a different server. | Borrow the simple terminal workspace and independent process lifetime. Their patched `gpui-pre` 0.3.14 is **not** [our GPUI 0.3.0](../lab/desktop/gpui/Cargo.toml). |
+| Rex | [Native clients, libghostty, persistent server](https://www.superlogical.com/rex/docs/what-is-rex). [Rex for Windows](https://x.com/mitchellh/status/2122731286175580550) uses Odin, a custom GUI with native widgets and a custom DirectX renderer. | Borrow the stable session addresses and platform-specific polish. The Windows implementation does not identify the Mac UI toolkit. |
+| T3 Code | Electron and React, [server-owned provider work](https://github.com/pingdotgg/t3code/blob/14b4a6af3395806e3aafe980e60cb37e4667074c/docs/internals/01_architecture.md). Its [web terminal](https://github.com/pingdotgg/t3code/blob/14b4a6af3395806e3aafe980e60cb37e4667074c/apps/web/src/terminal/ghostty/README.md) uses libghostty-vt in WebAssembly with Canvas 2D outside React state. | Borrow one-prompt delegation, provider adapters and separately acknowledged outcomes. A web UI need not repaint the whole application on terminal output. |
+| Orca | [Electron, React, Monaco and xterm.js](https://github.com/stablyai/orca/blob/4635d0380ebfe59b89be9e277c8051aacf12f4a5/package.json). A detached Rust terminal host is [one conditional path](https://github.com/stablyai/orca/blob/dc14efad47b2146dd09467226857b7cab6a926e7/src/main/daemon/terminal-host/terminal-host-handover.ts). | Borrow worktree-aware Files, Changes and review without making a worktree a prerequisite for a Space. |
+
+These describe the inspected revisions and Rex’s public statements, not benchmarks of those products. See [workbench ownership](workbenches.md) and the [GUI pane contract](../design/gui-panes.md).
+
+### What to build before deciding
+
+Use one real workspace. Start with a draft in a shell, open two independently signed-in browser profiles and a Gents pane, then resize while an agent streams output and the user composes text. Revoke page control, park mid-animation, recover, kill a renderer and replace the desktop. Inspect **the actual recipient, document, draft, spoken selection and running job**, not just the final screenshot. Repeat with reduced motion, without hardware acceleration and across physical mixed-density displays. The last hardware test remains open. Keep the full [acceptance criteria](#the-trial).
+
+## Evidence by workload
+
 **A1 · Integrated browser now, daily browser possible later.** A developer should be able to sign in to two accounts on the same site in adjacent panes, inspect either, download a build, ask an agent to check **this** page, take back control, and keep working in the terminal. A page preview, an external link or a second invisible automation browser doesn't meet that requirement.
 
 **B1 · Prefer a native Rust client when the evidence supports it.** Rust owns the multiplexer regardless of the client. The toolkit is not locked. See the [four-client Linux experiment](desktop-trial.md) for measurements; the broader shortlist below is source and license research.
@@ -11,6 +41,8 @@
 **[Interrupt a control](desktop-controls.html#operate) · [Protect input](desktop-controls.html#ownership).** GPUI finished the playhead but not the overlapping pointer park. Swing parked but stopped one input short; synchronizing repaints helped quiet latency, not this overlap. Vizia and Dioxus Native needed toolkit patches for accessible controls. In the independent presenter tests both also reported keys originating in another window. Admit only source-stamped input for the current writer, wait for release on inherited presses and never debounce intentional repeats.
 
 **[Speech and composition](desktop-controls.html#speech) · [Application recovery](desktop-controls.html#guests) · [Catalogs](desktop-controls.html#storage).** A spoken preedit did not reliably identify the selected Chinese candidate. A first frame did not reliably restore a composer. Preserve the original session while a replacement proves readiness. Use SQLite WAL locally and keep DefraDB.rs for peer comparisons. Pack verified snapshots, not every frequently edited row. The 14,796-record application rebuild verified logical data, not a native history or its permissions.
+
+### Live sessions, platform fit and endurance
 
 **[Living workspace](desktop-engineering.html#tour) · [Run it locally](desktop-trial.md#run-a-real-workspace).** The first interactive shell build separates the desktop from the Rust PTY owner. Compare the same composited scene across all 15 presenters and a separate Qt Quick client. The GL seat does not imply every adapter used a GPU, and shared pixels do not measure how easy it would be to implement the same controls natively.
 
@@ -42,6 +74,8 @@ Among full-length clients the p95 return ranged from 99 ms (Freya) to 399 ms (Sw
 
 **[Paint order](desktop-endurance.html#markers) · [Live output](desktop-endurance.html#prompt).** Separate tests across the 15 matrix clients found 120 matching pane returns. Another 2,700 shell commands on 15 concurrent PTYs did not reproduce the text changes. Holding back the prompt deliberately in 16 workspace builds made the screen change on every parked release while preserving all numbered results and neighboring drafts. This demonstrates the flaw in assuming frozen output; it does not identify what changed in the long runs. A separate verified post-focus frame passed all 186 short rotation rounds. Keep surface readiness, input permission and output progress distinct.
 
+### Motion, accessibility and input ownership
+
 **[Desktop adaptation](desktop-adaptation.html#compare) · [Native controls](desktop-adaptation.html#variants).** Seven of 15 packaged clients passed the fractional-scale checks. Four of these also exposed the current editing label and both drafts in every accessibility query: Freya, GTK 4, Qt Widgets and Electron. None delivered the complete focus transition. Rebuilding with native Wayland support changed the findings for Slint and Iced; changing the redraw rule changed Dear ImGui’s idle results. Do not rank a framework on a missing backend flag. [Measurements and replay](desktop-trial.md#desktop-adaptation).
 
 **[Desktop interruptions](desktop-assurance.html#compare) · [Undo timeline](desktop-assurance.html#motion).** Reversing from the last verified frame used three additional images rather than nine. Checking the responding window and writer generation prevented 90 invalid selection changes, including a return to an apparently unchanged window. Holding unverified guest images reduced incorrect first displays from 17/135 to 0/135 in this fixture. Neither success depends on declaring a winning desktop toolkit. [Methods](desktop-trial.md#desktop-interruptions) · [Focus race](desktop-assurance.html#focus).
@@ -59,6 +93,8 @@ Among full-length clients the p95 return ranged from 99 ms (Freya) to 399 ms (Sw
 **[Workspace matrix](desktop-matrix.html) · 15 integrated Linux clients.** The same eight split moves took a median of 15.8 ms with structured text versus 49.6 ms with full offscreen images (median of 30 per-run medians). This measures the chosen pipeline, not inherent toolkit speed. Two isolated Gents pages added about 362 MiB of process-tree PSS. Prefer structured review; open richer applications on demand. Slint, Freya, Vizia, Qt Widgets, GTK 4 and Electron exposed the rail, transcript and Vim tokens on both display paths. No guest snapshot exposed the prompt token. Fix accessible editing before treating a texture as a complete pane. [Methods](desktop-trial.md#native-workspace-matrix) · [Pane contract](../design/gui-panes.md).
 
 **[Earlier comparison](desktop-wide.html) · 15 presenters, five integrated hosts.** The five used distinct engine integrations rather than a shared pixel transport. Upstream toolkit portability is not a Gentrix qualification. The client decision [remains open](../PLAN.md#desktop-experiment-policy).
+
+### Earlier browser integrations
 
 **Earlier five-client cohort.** The [selection trial](desktop-panes.html) covers clean presenter replacement. The [three workflow studies](desktop-workflows.html) extend Electron, GPUI, GTK 4, Qt Quick and Rune to typed inspection, mixed desks with Focus, and delayed access to a Bay snapshot. [Method and next gates](desktop-trial.md#five-client-workflows).
 
@@ -131,6 +167,8 @@ Two alternative **engines**, not shells: [WPE WebKit](https://wpewebkit.org/abou
 **Commercial implications.** MIT, BSD and Apache-2.0 generally permit commercial and closed-source applications without a per-seat framework charge. Keep required notices, disclaimers and applicable Apache NOTICE/change markings. LGPL does not automatically require publishing Gentrix: allow replacement or relinking, respect debugging rights and provide the applicable covered source and notices when distributing libraries. GPL combinations need a compatible distribution plan. Paid Qt does not remove Chromium obligations. [CEF's BSD-3-Clause license, cef-rs, WebView2 redistribution and WebKit terms](browser-hosts.md#distribution-ledger) are separate from the UI toolkit. Require an inventory of the shipped code, codecs, plugins, fonts and icons, not just the repository's top-level license.
 
 ## The trial
+
+The steps below are the **original browser trial order**, not a current instruction to start again with Rune. See [Direction](#direction) for the next combined trial. The acceptance table still applies.
 
 The [first experiment](desktop-trial.md) covers part of steps 1–2. These are **small proofs**, not four parallel product implementations or approval of the full acceptance matrix. Full D06 delivery stays in stage 3. Keep the same Rust source of terminal state and the same fixture for every survivor.
 

@@ -99,6 +99,10 @@ These are browser captures from the offline study. No agent starts, switches mac
 
 ## Engineering workbooks
 
+**[Start with the GUI field guide](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-gui-field-guide.html)** · [Offline copy](research/desktop-guide.html) · [Decision record](research/desktop.md) · [Compare Herdr, Rex, T3 Code and Orca](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-gui-field-guide.html#peers)
+
+The next prototype uses **egui + AccessKit** as the Rust candidate. Qt Widgets is the input and CPU comparison; Qt Quick + WebEngine is a separate browser reference. No production toolkit has been selected.
+
 | Explore offline | What to try in the browser |
 |---|---|
 | [Native controls](research/desktop-controls.html) | [Explore 16 independent builds](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-native-controls.html#studio) from Source to Inbox, resize, park and return. [Change the requirements](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-native-controls.html#decision) to see which candidates remain. |
@@ -112,8 +116,14 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Interaction decisions](design/decisions.md)** — selected defaults, small behaviors to preserve, open questions and regression walkthroughs. [Studio](design/decisions-studio.md) · [Sessions and machines](design/decisions-sessions.md).
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 89 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
+- **[Technical decisions](PLAN.md#technical-planning-baseline)** — a Gentrix-owned Rust runtime, engineering prototypes first. [Architecture research](research/architecture.md) · [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
+- **[Implementation plan](PLAN.md)** — eight stages, acceptance scenarios and proposed performance gates.
+- **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
+
+<details>
+<summary>Earlier GUI studies · demonstrations, offline copies and reproduction instructions</summary>
+
 - **[Does a quiet pane stay sharp?](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-display-scaling-and-accessibility.html#compare)** Compare 15 desktop clients, [interrupt a zoom](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-display-scaling-and-accessibility.html#zoom) and [inspect look-alike agent titles](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-display-scaling-and-accessibility.html#stream). Includes native Wayland scale changes, accessibility events and stalled GPU readers. [Offline report](research/desktop-adaptation.html) · [Methods](research/desktop-trial.md#desktop-adaptation).
-- **[Technical decisions](PLAN.md#technical-planning-baseline)** — a Rust runtime owned by Gentrix, engineering prototypes first. Desktop and storage remain open. [Architecture research](research/architecture.md) · [Runtime contract](design/architecture.md) · [Platforms and clients](research/platforms.md).
 - **[Undo a park halfway through](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-interruptions-and-undo.html#motion)**. Scrub the measured frames, switch clients and compare three ways back. [Seven studies across 15 clients](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-interruptions-and-undo.html#compare) cover interrupted gestures, keyboard focus, guest previews, graphics memory, terminal history and agent recovery. [Offline report](research/desktop-assurance.html) · [Reproduce](research/desktop-trial.md#desktop-interruptions).
 - **[Which agent got your click?](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-input-and-draft-resilience.html#hit)** Replay a split in motion. [Compare all 15 clients](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-input-and-draft-resilience.html#compare) through Pinyin input, GPU buffer reuse, parking, lost terminal windows and interrupted agent delivery. [Offline report](research/desktop-resilience.html) · [Reproduce](research/desktop-trial.md#desktop-resilience).
 - **[Can a late key reach the wrong agent?](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-workspace-handoffs.html#handoff)** Replay a switch, a round trip or a park. [Compare 15 hosts](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-workspace-handoffs.html#compare) through a frozen window, interrupted save, file review and terminal recovery. [Offline report](research/desktop-proof.html) · [Reproduce](research/desktop-trial.md#workspace-handoffs).
@@ -131,8 +141,8 @@ These are browser captures from the offline study. No agent starts, switches mac
 - **[Desktop field trials](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-wayland-input-trials.html)** — move a workspace between Wayland outputs, follow a misplaced character across terminals, inspect browser downloads and compare six load traces. Includes offline upgrades, rollback and licensing. [Download the standalone report](https://github.com/shahzadlone/gentrix/raw/refs/heads/main/research/desktop-qualification.html) · [Reproduce](research/desktop-trial.md#desktop-qualification).
 - **[Browser boundaries](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/interaction/gentrix-desktop-interaction-browser-pane-boundaries.html)** — scrub through 252 measured drags, compare live layout with a resize preview and see what happens when a browser renderer stops. [Download for offline use](https://github.com/shahzadlone/gentrix/raw/refs/heads/main/research/desktop-boundaries.html) · [Reproduce the experiments](research/desktop-trial.md#browser-boundaries).
 - **[Three working desktop prototypes](research/desktop-trial.md#integrated-workspace)** — [open the interactive comparison](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-qt-electron-rune-prototypes.html) or [download one offline file](https://github.com/shahzadlone/gentrix/raw/refs/heads/main/research/desktop-prototypes.html). Follow the same Vim buffer, unsent Codex prompt and two browser drafts through Qt Quick, Electron and Rune. See what survives parking versus replacing the desktop.
-- **[Implementation plan](PLAN.md)** — eight stages, 78 acceptance scenarios and proposed performance gates.
-- **[Source stack review](research/source.md)** — where Gents, Bay and Defra fit, and why terminal byte transport stays separate from durable catalog data.
+
+</details>
 
 ## Weave
 
