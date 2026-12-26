@@ -1,0 +1,6942 @@
+{
+  "sway": "sway version 1.12",
+  "routes": {
+    "live": [
+      100,
+      125,
+      150,
+      100
+    ],
+    "cold": [
+      125
+    ],
+    "hold": [
+      100,
+      100,
+      100,
+      100
+    ]
+  },
+  "phases": [
+    "structured",
+    "images",
+    "resized",
+    "restored"
+  ],
+  "clients": {
+    "floem": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  311363,
+                  467603
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    118,
+                    183,
+                    255
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    118,
+                    183,
+                    255
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 20
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  311363,
+                  467603
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  467603,
+                  311363
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 5
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    118,
+                    183,
+                    255
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    118,
+                    183,
+                    255
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": false,
+                "pulse_left_right": [
+                  [
+                    65,
+                    229,
+                    140
+                  ],
+                  [
+                    16,
+                    25,
+                    22
+                  ],
+                  [
+                    12,
+                    21,
+                    18
+                  ]
+                ],
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 17
+      }
+    },
+    "imgui": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 1,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 1,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 4,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": null
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  470399
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  313599
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451583,
+                  677375
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677375,
+                  451583
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 3,
+        "commits": 16
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  470399
+                ],
+                "surface": 1,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  313599
+                ],
+                "surface": 1,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 4,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": null
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 3,
+        "commits": 4
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 1,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 1,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 4,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": null
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  301055
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200703
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 3,
+        "commits": 16
+      }
+    },
+    "electron": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1376,
+                  942
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364.0,
+                  920.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  312477,
+                  468440
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  468997,
+                  311920
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2048,
+                  1536
+                ],
+                "scale": 1,
+                "source_px": [
+                  1705.0,
+                  1150.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451580,
+                  676032
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  450240
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2048,
+                  1536
+                ],
+                "scale": 1,
+                "source_px": [
+                  2046.0,
+                  1380.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 21,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2048,
+                  1536
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364.0,
+                  920.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 21
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  312477,
+                  468440
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  468997,
+                  311920
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2048,
+                  1536
+                ],
+                "scale": 1,
+                "source_px": [
+                  1705.0,
+                  1150.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 7
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1376,
+                  942
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364.0,
+                  920.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 1,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 1,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 11,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1376,
+                  942
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364.0,
+                  920.0
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1364,
+                  920
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364,
+                  920
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1364,
+                  920
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364,
+                  920
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1364,
+                  920
+                ],
+                "scale": 1,
+                "source_px": [
+                  1364,
+                  920
+                ],
+                "destination": [
+                  1364.0,
+                  920.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 19
+      }
+    },
+    "gtk": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 1,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 1,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 4,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": null
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313596,
+                  469280
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  312480
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451580,
+                  676032
+                ],
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  450240
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 19
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313596,
+                  469280
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  312480
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 5
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 1,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 1,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 1,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 4,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": null
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 16
+      }
+    },
+    "qt": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  469840
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  313040
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451580,
+                  676032
+                ],
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  450240
+                ],
+                "surface": 0,
+                "commits": 21,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 22,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 25,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 26,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 27,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 28,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 28
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  469840
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  313040
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 8
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 20
+      }
+    },
+    "gpui": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  312477,
+                  469838
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  311920
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  450237,
+                  676702
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  449568
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 21,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 21
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  312477,
+                  469838
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  311920
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 6
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 18
+      }
+    },
+    "rune": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 6,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313596,
+                  469838
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  313038
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451580,
+                  676702
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  450910
+                ],
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 21,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 22,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 22
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 1,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313596,
+                  469838
+                ],
+                "surface": 1,
+                "commits": 6,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470396,
+                  313038
+                ],
+                "surface": 1,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 8,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 8
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 1,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 1,
+                "commits": 7,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              },
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "dma-buf",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 19
+      }
+    },
+    "freya": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  469280
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  312480
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  451580,
+                  676032
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  677372,
+                  450240
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 20
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  313599,
+                  469280
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  470399,
+                  312480
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 5
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 2,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 17
+      }
+    },
+    "dioxus": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          },
+          {
+            "percent": 150,
+            "mode": [
+              2016,
+              1350
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 180
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 180
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 180
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 180
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  2016,
+                  1350
+                ],
+                "scale": 1,
+                "source_px": [
+                  2016,
+                  1350
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.5,
+                  1.5
+                ],
+                "preferred_120": 180
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 20,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 21,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 22,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 22
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "settled",
+                "matched": true,
+                "surface": 0,
+                "commits": 3,
+                "announced_120": 150
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 150
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  0,
+                  0
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 150
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 150
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1680,
+                  1125
+                ],
+                "scale": 1,
+                "source_px": [
+                  1680,
+                  1125
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.25,
+                  1.25
+                ],
+                "preferred_120": 150
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 6
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 4,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 5,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 6,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 7,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 8,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 9,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 10,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 11,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 12,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 13,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 14,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 15,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          },
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [
+              {
+                "phase": "structured",
+                "matched": true,
+                "surface": 0,
+                "commits": 16,
+                "announced_120": 120
+              },
+              {
+                "phase": "images",
+                "matched": true,
+                "exact_pane_pixels": [
+                  200703,
+                  300608
+                ],
+                "surface": 0,
+                "commits": 17,
+                "announced_120": 120
+              },
+              {
+                "phase": "resized",
+                "matched": true,
+                "exact_pane_pixels": [
+                  301055,
+                  200256
+                ],
+                "surface": 0,
+                "commits": 18,
+                "announced_120": 120
+              },
+              {
+                "phase": "restored",
+                "matched": true,
+                "surface": 0,
+                "commits": 19,
+                "announced_120": 120
+              }
+            ],
+            "surfaces": [
+              {
+                "transport": "shm",
+                "buffer": [
+                  1344,
+                  900
+                ],
+                "scale": 1,
+                "source_px": [
+                  1344,
+                  900
+                ],
+                "destination": [
+                  1344.0,
+                  900.0
+                ],
+                "density": [
+                  1.0,
+                  1.0
+                ],
+                "preferred_120": 120
+              }
+            ]
+          }
+        ],
+        "exit": 0,
+        "toplevel": true,
+        "acks": 2,
+        "commits": 19
+      }
+    },
+    "egui": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      }
+    },
+    "slint": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      }
+    },
+    "iced": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "enable the `winit/wayland` feature"
+      }
+    },
+    "vizia": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": true,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "provided native window is not supported"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": true,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "provided native window is not supported"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 101,
+        "toplevel": true,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "provided native window is not supported"
+      }
+    },
+    "tk": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "no display name and no $DISPLAY"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "no display name and no $DISPLAY"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "no display name and no $DISPLAY"
+      }
+    },
+    "swing": {
+      "live": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "java.awt.HeadlessException"
+      },
+      "cold": {
+        "states": [
+          {
+            "percent": 125,
+            "mode": [
+              1680,
+              1125
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "java.awt.HeadlessException"
+      },
+      "hold": {
+        "states": [
+          {
+            "percent": 100,
+            "mode": [
+              1344,
+              900
+            ],
+            "logical": [
+              1344,
+              900
+            ],
+            "frames": [],
+            "surfaces": []
+          }
+        ],
+        "early": true,
+        "exit": 1,
+        "toplevel": false,
+        "acks": 0,
+        "commits": 0,
+        "diagnostic": "java.awt.HeadlessException"
+      }
+    }
+  }
+}

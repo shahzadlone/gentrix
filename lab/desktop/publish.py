@@ -566,6 +566,7 @@ NOTES_REPORTS = {
     "desktop-proof": ("recovery", "workspace-handoffs", "Workspace handoffs and late input"),
     "desktop-resilience": ("recovery", "input-and-draft-resilience", "Input and draft resilience"),
     "desktop-assurance": ("recovery", "interruptions-and-undo", "Interruptions and undo"),
+    "desktop-adaptation": ("interaction", "display-scaling-and-accessibility", "Display scaling and accessibility"),
 }
 
 
@@ -586,6 +587,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--notes", type=Path, help="Also publish or check each report in a notes checkout")
     args = parser.parse_args()
+    from adaptation.report import adaptation
     from assurance.report import assurance
     from boundaries.report import continuity
     from composition.report import composition
@@ -636,6 +638,7 @@ if __name__ == "__main__":
         ("desktop-proof", proof(document, table, figure, bullets, caution)),
         ("desktop-resilience", resilience(document, table, figure, bullets, caution)),
         ("desktop-assurance", assurance(document, table, figure, bullets, caution)),
+        ("desktop-adaptation", adaptation(document, table, figure, bullets, caution)),
     ):
         editions = [(RESEARCH / f"{name}.html", source)]
         if args.notes:

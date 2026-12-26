@@ -18,6 +18,8 @@ case "${1:-}" in
     --hit) driver=$src/../../resilience/hit/probe.py; shift ;;
     --gesture) driver=$src/../../assurance/gesture/probe.py; shift ;;
     --reverse) driver=$src/../../assurance/motion/probe.py; shift ;;
+    --zoom) driver=$src/../../adaptation/zoom/probe.py; shift ;;
+    --stream) driver=$src/../../adaptation/stream/probe.py; shift ;;
 esac
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \
