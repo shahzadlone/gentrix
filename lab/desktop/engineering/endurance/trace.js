@@ -23,7 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const limit = 3600 * ({original: 8, paint: 8.5, map: 9, isolated: 9})[mode];
     const x = sample => 640 * Math.min(sample.seconds / limit, 1);
     status.textContent = `${data.labels[name]} · ${seq.length} samples · ` + (stop ?
-      `Stopped at ${time(stop.seconds)} during ${stop.phase}: ${stop.reason || stop.error}` : `Finished ${time(limit)}`);
+      `Stopped at ${time(stop.seconds)} during ${stop.phase}: ${stop.error || stop.reason}` :
+      `Finished ${time(isolated ? row.end.seconds : data[mode].seconds)}`);
     status.style.color = stop ? 'var(--gold)' : 'var(--mint)';
     graphs.replaceChildren();
     dial.hidden = !seq.length;
