@@ -1,9 +1,15 @@
 name: Native desktop trials
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Native hosted desktops
+        type: choice
+        options: [both, Windows, macOS]
+        default: both
   push:
     branches: [main]
-    paths: ['.github/workflows/native-desktops.yml']
+    paths: [lab/desktop/engineering/native/winimage.py]
 permissions:
   contents: read
 
@@ -23,7 +29,7 @@ jobs:
       max-parallel: 6
       matrix:
         client: [pty, swing, qt, tk, imgui, gtk, electron, quick, slint, iced, egui, gpui, dioxus, floem, rune, freya, vizia]
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2025"]' || inputs.platform == 'Windows' && '["windows-2025"]' || inputs.platform == 'macOS' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:

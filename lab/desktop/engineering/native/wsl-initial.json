@@ -1,0 +1,32 @@
+{
+  "run": 51915473515,
+  "sha": "dd967ad537a90237d1e75e43a36f301d1e05fe28",
+  "guests": {
+    "WSL 2": {
+      "job": 160510251280,
+      "result": "failure",
+      "guest": {
+        "version": "2",
+        "stage": "pty",
+        "exchange": {
+          "status": "failed",
+          "reason": "terminal_start_exit_2"
+        },
+        "removed": true
+      }
+    },
+    "WSL 1": {
+      "job": 160510251541,
+      "result": "failure",
+      "guest": {
+        "version": "1",
+        "stage": "pty",
+        "exchange": {
+          "status": "failed",
+          "reason": "terminal_start_exit_2"
+        },
+        "removed": true
+      }
+    }
+  }
+}

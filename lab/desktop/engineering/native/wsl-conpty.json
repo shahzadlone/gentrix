@@ -1,0 +1,108 @@
+{
+  "run": 51915802222,
+  "sha": "6408b7617a3cb7d82b1e7f3645f75c8128710bcf",
+  "guests": {
+    "WSL 2": {
+      "job": 160511312053,
+      "result": "success",
+      "guest": {
+        "version": "2",
+        "stage": "pass",
+        "exchange": {
+          "status": "passed",
+          "frontends": 2,
+          "same_process": true,
+          "draft_recovered": true,
+          "sizes": [
+            [
+              86,
+              24
+            ],
+            [
+              107,
+              31
+            ]
+          ],
+          "fresh_reply": true,
+          "clean_close": true
+        },
+        "removed": true
+      },
+      "console": {
+        "conpty": {
+          "status": "passed",
+          "frontends": 2,
+          "same_process": true,
+          "draft_recovered": true,
+          "sizes": [
+            [
+              86,
+              24
+            ],
+            [
+              107,
+              31
+            ]
+          ],
+          "fresh_reply": true,
+          "clean_close": true
+        },
+        "wsl": {
+          "status": "unavailable",
+          "reason": "no_distribution"
+        }
+      }
+    },
+    "WSL 1": {
+      "job": 160511312248,
+      "result": "success",
+      "guest": {
+        "version": "1",
+        "stage": "pass",
+        "exchange": {
+          "status": "passed",
+          "frontends": 2,
+          "same_process": true,
+          "draft_recovered": true,
+          "sizes": [
+            [
+              86,
+              24
+            ],
+            [
+              107,
+              31
+            ]
+          ],
+          "fresh_reply": true,
+          "clean_close": true
+        },
+        "removed": true
+      },
+      "console": {
+        "conpty": {
+          "status": "passed",
+          "frontends": 2,
+          "same_process": true,
+          "draft_recovered": true,
+          "sizes": [
+            [
+              86,
+              24
+            ],
+            [
+              107,
+              31
+            ]
+          ],
+          "fresh_reply": true,
+          "clean_close": true
+        },
+        "wsl": {
+          "status": "unavailable",
+          "reason": "no_distribution"
+        }
+      }
+    }
+  }
+}

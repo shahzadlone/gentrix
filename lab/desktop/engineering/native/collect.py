@@ -21,7 +21,9 @@ def get(cache, url):
 
 def collect(run, root):
     root.mkdir(exist_ok=True, parents=True)
-    inventory = get(root / "jobs.json", f"{REPO}/actions/runs/{run}/jobs?per_page=100")
+    inventory = get(
+        root / f"run-{run}.json", f"{REPO}/actions/runs/{run}/jobs?per_page=100"
+    )
     jobs = inventory["jobs"]
     if (
         not jobs
@@ -38,6 +40,35 @@ def collect(run, root):
         key = job["id"]
         if job["head_sha"] != result["sha"] or job["run_id"] != run:
             raise ValueError("Mixed workflow revisions")
+        if job["name"] in ("WSL 1", "WSL 2"):
+            notices = get(
+                root / f"{key}.json",
+                f"{REPO}/check-runs/{key}/annotations?per_page=100",
+            )
+            rows = result.setdefault("guests", {})
+            row = rows[job["name"]] = dict(job=key, result=job["conclusion"])
+            for item in notices:
+                if item["title"] in ("Gentrix guest", "Gentrix console"):
+                    row[item["title"].split()[1]] = json.loads(item["message"])
+            receipt = row["guest"]
+            assert receipt["version"] == job["name"][-1] and receipt["removed"]
+            if job["conclusion"] == "success":
+                assert receipt["stage"] == "pass"
+                for evidence in (row["console"]["conpty"], receipt["exchange"]):
+                    assert evidence["frontends"] == 2 and evidence["status"] == "passed"
+                    assert evidence["sizes"] == [[86, 24], [107, 31]]
+                    assert all(
+                        evidence[k]
+                        for k in (
+                            "same_process",
+                            "draft_recovered",
+                            "fresh_reply",
+                            "clean_close",
+                        )
+                    )
+            else:
+                assert receipt["stage"] != "pass"
+            continue
         os, client = job["name"].split(" / ")
         rows = result["seats"][os]
         if client in rows or client not in (*CLIENTS, "pty"):
@@ -55,6 +86,9 @@ def collect(run, root):
             start=job["started_at"],
             end=job["completed_at"],
         )
+        for notice in notices:
+            if notice["title"] == "Gentrix crate":
+                record["crate"] = notice["message"]
         if len(observations) != 1:
             if observations or job["conclusion"] == "success":
                 raise ValueError(f"{key} has {len(observations)} observations")
@@ -109,6 +143,9 @@ def collect(run, root):
                 "replay",
             ]
         assert (receipt["stage"] == "pass") == (job["conclusion"] == "success")
+    if "guests" in result:
+        assert len(jobs) == len(result["guests"]) == 2
+        del result["seats"]
     return result
 
 
@@ -117,9 +154,17 @@ if __name__ == "__main__":
     p.add_argument("run", type=int)
     p.add_argument("cache", type=Path)
     p.add_argument("result", type=Path)
+    p.add_argument(
+        "--system", choices=SYSTEMS, help="Require a complete single-system workflow"
+    )
     args = p.parse_args()
     result = collect(args.run, args.cache)
-    for system, rows in result["seats"].items():
+    if args.system:
+        assert all(
+            not rows for name, rows in result["seats"].items() if name != args.system
+        )
+        result["seats"] = {args.system: result["seats"][args.system]}
+    for system, rows in result.get("seats", {}).items():
         if set(rows) != set(CLIENTS) | {"pty"}:
             raise ValueError("Partial cohort")
         for client, row in rows.items():

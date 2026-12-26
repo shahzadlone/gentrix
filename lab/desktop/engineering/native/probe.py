@@ -89,7 +89,7 @@ def mac(pid, out, result):
 def windows(pid, out, result):
     import ctypes as c
     from ctypes import wintypes as w
-    from PIL import ImageGrab
+    import winimage
 
     u = c.WinDLL("user32", use_last_error=True)
     u.SetProcessDPIAware()
@@ -126,7 +126,7 @@ def windows(pid, out, result):
         u.EnumWindows(enum(visit), 0)
         if handles:
             result["foreground"] = u.GetForegroundWindow() in handles
-            return ImageGrab.grab(window=handles[-1]).convert("RGB")
+            return winimage.capture(handles[-1], result)
 
     def key():
         hwnd = u.GetForegroundWindow()
@@ -207,9 +207,12 @@ def sample(proc, out, r, start, views):
                     and max(abs(a - b) for a, b in zip(frame.getpixel((88, 70)), pulse))
                     < 12
                 ):
+                    if WIN:
+                        r.setdefault("matched_overlap", []).append(r.get("overlap_mae"))
                     r["errors"].append(round(err, 3))
                     r["visible"] += 1
                     break
+                r["last_miss"] = round(err, 3)
             if monotonic() > deadline or (
                 r.get("window") and r.get("capture") is False
             ):
@@ -251,6 +254,17 @@ def launch(command, out, data, start, views):
                     "library not loaded",
                     "failed to create",
                     "glfw error",
+                    "pixel format",
+                    "error creating",
+                    "opengl",
+                    "gpu process",
+                    "stdin",
+                    "stdio",
+                    "console",
+                    "pipe",
+                    "not supported",
+                    "fatal",
+                    "access denied",
                     "panic",
                     "no available adapter",
                     "module not found",
