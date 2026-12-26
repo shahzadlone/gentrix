@@ -1,0 +1,17 @@
+#native-explorer,#criteria {border:1px solid var(--rule);padding:clamp(10px,2vw,22px);border-radius:18px;background:linear-gradient(140deg,#13231c,var(--card) 42%)}
+#native-explorer figure {margin:14px 0 18px}
+#native-explorer img {aspect-ratio:1000/640;width:100%;display:block}
+#native-explorer figcaption {min-height:4em;line-height:1.45}
+#native-explorer .switch + .switch {margin-top:14px;border-top:1px solid var(--rule);padding-top:14px}
+#sample-frames {display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:3px;margin:14px 0 6px;text-align:center;font:12px var(--mono)}
+#sample-frames span {color:var(--mint);background:#183a28;padding:8px 0;border-radius:5px}
+#sample-frames .skipped {background:#352d22;color:var(--gold)}
+#sample-label,#survivors {display:block;color:var(--mint);font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+#criteria legend {color:var(--soft);font-size:14px;padding:0 6px}
+#criteria {min-width:0;margin:0 0 18px}
+#criteria .checks {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:6px;margin:0 0 10px}
+#criteria label {display:flex;align-items:center;padding:8px;gap:8px;background:var(--paper);font-size:14px;border-radius:8px;cursor:pointer}
+#criteria label:has(input:checked) {color:var(--mint);background:#183325}
+#criteria input {accent-color:var(--mint);width:16px;height:16px;flex:none}
+#survivors {margin-top:14px}
+@media print {#comparison tr[hidden]{display:table-row!important} #criteria {display:none}}

@@ -1,0 +1,17 @@
+--- Gentrix.java
++++ Gentrix.java
+@@ -232,6 +232,14 @@
+ 
+     public static void main(String[] args) {
+         SwingUtilities.invokeLater(() -> {
++            // Flush each Swing paint batch, including its final buffered blit,
++            // without waiting for another native event or adding a frame timer.
++            RepaintManager.setCurrentManager(new RepaintManager() {
++                @Override public void paintDirtyRegions() {
++                    super.paintDirtyRegions();
++                    Toolkit.getDefaultToolkit().sync();
++                }
++            });
+             JFrame window = new JFrame("Gentrix Lab");
+             window.setUndecorated(true);
+             window.setResizable(false);

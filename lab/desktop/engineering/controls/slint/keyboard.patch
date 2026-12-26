@@ -1,0 +1,71 @@
+--- main.rs
++++ main.rs
+@@ -24,10 +24,16 @@
+         in property <color> ink: Palette.ink;
++        in property <bool> checked;
+         callback activate();
+         border-radius: 7px;
+-        border-width: 1px;
+-        border-color: touch.has-hover ? root.ink : Palette.rule;
++        border-width: target.has-focus ? 2px : 1px;
++        border-color: target.has-focus ? Palette.ink : (touch.has-hover ? root.ink : Palette.rule);
++        forward-focus: target;
+         accessible-role: button;
++        accessible-enabled: true;
++        accessible-checkable: true;
++        accessible-checked: root.checked;
+         accessible-label: root.caption;
+         accessible-action-default => { root.activate(); }
+         Label {
++            accessible-role: none;
+             x: 0px; y: 0px; width: parent.width; height: parent.height;
+@@ -37,5 +43,15 @@
+         touch := TouchArea {
+             mouse-cursor: pointer;
+-            clicked => { root.activate(); }
++            clicked => { target.focus(); root.activate(); }
++        }
++        target := FocusScope {
++            focus-on-click: false;
++            key-pressed(e) => {
++                if (e.text == Key.Space || e.text == Key.Return) {
++                    root.activate();
++                    return accept;
++                }
++                return reject;
++            }
+         }
+     }
+@@ -63,2 +79,4 @@
+         keys := FocusScope {
++            focus-on-tab-navigation: false;
++            focus-on-click: false;
+             key-pressed(e) => {
+@@ -76,5 +94,4 @@
+                 return reject;
+             }
+-        }
+ 
+         Rectangle {
+@@ -99,2 +116,3 @@
+                 x: 124px; y: 302px; width: 82px; height: 36px;
++                checked: root.inbox;
+                 caption: root.inbox ? "Nested" : "Inbox"; ink: root.accent;
+@@ -145,2 +163,3 @@
+             x: 830px; y: 16px; width: 142px; height: 40px;
++            checked: root.iris;
+             caption: root.iris ? "Iris" : "Source"; ink: root.accent; background: root.tint;
+@@ -187,2 +206,3 @@
+             x: 240px; y: 570px; width: 140px; height: 46px;
++            checked: root.wide;
+             caption: "Resize"; background: Palette.panel;
+@@ -192,2 +212,3 @@
+             x: 450px; y: 570px; width: 140px; height: 46px;
++            checked: root.parked;
+             caption: root.parked ? "Recover" : "Park tab"; ink: root.accent; background: root.tint;
+@@ -202,4 +223,5 @@
+             background: root.second ? rgb(82, 97, 91) : root.accent;
+         }
++        }
+     }
+ }

@@ -1,0 +1,885 @@
+{
+  "runs": [
+    {
+      "client": "electron",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        665,
+        37,
+        666,
+        96,
+        78,
+        65,
+        50
+      ],
+      "fences": [
+        {
+          "ms": 30.0,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 31.76,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 31.05,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.93,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 9.22,
+      "other_edit_ms": 79.72,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 394.97,
+      "gap_ms": 561.16,
+      "fault_rows": 3584,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 758.32,
+      "second_gap_ms": 413.78,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 20608
+    },
+    {
+      "client": "imgui",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        653,
+        35,
+        666,
+        96,
+        78,
+        65,
+        50
+      ],
+      "fences": [
+        {
+          "ms": 31.2,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.25,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 31.8,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 60.59,
+          "captures": 3,
+          "changed": true
+        }
+      ],
+      "dead_ms": 9.66,
+      "other_edit_ms": 65.96,
+      "other_delta_px": 0,
+      "offline_rows": 832,
+      "reopen_ms": 446.58,
+      "gap_ms": 596.83,
+      "fault_rows": 3712,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        35,
+        666
+      ],
+      "writable_ms": 791.37,
+      "second_gap_ms": 444.16,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 18304
+    },
+    {
+      "client": "tk",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        647,
+        37,
+        666,
+        96,
+        78,
+        65,
+        51
+      ],
+      "fences": [
+        {
+          "ms": 34.59,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 65.85,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 28.76,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 30.39,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 11.62,
+      "other_edit_ms": 73.28,
+      "other_delta_px": 0,
+      "offline_rows": 896,
+      "reopen_ms": 464.25,
+      "gap_ms": 624.27,
+      "fault_rows": 3904,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 825.23,
+      "second_gap_ms": 428.46,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 18560
+    },
+    {
+      "client": "swing",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        658,
+        33,
+        666,
+        96,
+        78,
+        65,
+        42
+      ],
+      "fences": [
+        {
+          "ms": 30.49,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.21,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 31.25,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 27.94,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 12.21,
+      "other_edit_ms": 111.7,
+      "other_delta_px": 0,
+      "offline_rows": 1408,
+      "reopen_ms": 453.44,
+      "gap_ms": 689.86,
+      "fault_rows": 4352,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        33,
+        666
+      ],
+      "writable_ms": 896.42,
+      "second_gap_ms": 450.65,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 21696
+    },
+    {
+      "client": "gtk",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        650,
+        38,
+        666,
+        96,
+        78,
+        65,
+        45
+      ],
+      "fences": [
+        {
+          "ms": 31.62,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 34.3,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 64.93,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 29.89,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 12.94,
+      "other_edit_ms": 98.54,
+      "other_delta_px": 0,
+      "offline_rows": 1088,
+      "reopen_ms": 479.68,
+      "gap_ms": 665.51,
+      "fault_rows": 4160,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        38,
+        666
+      ],
+      "writable_ms": 861.35,
+      "second_gap_ms": 507.68,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 22016
+    },
+    {
+      "client": "quick",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        655,
+        37,
+        666,
+        96,
+        78,
+        65,
+        43
+      ],
+      "fences": [
+        {
+          "ms": 30.86,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.56,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 31.33,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 25.09,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 9.22,
+      "other_edit_ms": 80.88,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 408.38,
+      "gap_ms": 576.64,
+      "fault_rows": 3648,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 782.55,
+      "second_gap_ms": 455.99,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 19648
+    },
+    {
+      "client": "qt",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        655,
+        36,
+        666,
+        96,
+        78,
+        65,
+        44
+      ],
+      "fences": [
+        {
+          "ms": 32.13,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 25.51,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 28.74,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 64.88,
+          "captures": 3,
+          "changed": true
+        }
+      ],
+      "dead_ms": 13.82,
+      "other_edit_ms": 88.18,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 435.46,
+      "gap_ms": 607.66,
+      "fault_rows": 3776,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        36,
+        666
+      ],
+      "writable_ms": 803.33,
+      "second_gap_ms": 487.7,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 19072
+    },
+    {
+      "client": "rune",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        647,
+        36,
+        666,
+        96,
+        78,
+        65,
+        44
+      ],
+      "fences": [
+        {
+          "ms": 28.91,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.0,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 61.3,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 29.39,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 11.52,
+      "other_edit_ms": 79.52,
+      "other_delta_px": 0,
+      "offline_rows": 1024,
+      "reopen_ms": 458.72,
+      "gap_ms": 631.15,
+      "fault_rows": 3968,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        36,
+        666
+      ],
+      "writable_ms": 812.9,
+      "second_gap_ms": 567.3,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 20160
+    },
+    {
+      "client": "vizia",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        648,
+        37,
+        666,
+        96,
+        78,
+        65,
+        51
+      ],
+      "fences": [
+        {
+          "ms": 65.19,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 32.89,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 62.94,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 32.58,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 10.88,
+      "other_edit_ms": 85.83,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 464.31,
+      "gap_ms": 635.17,
+      "fault_rows": 4032,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 826.05,
+      "second_gap_ms": 464.7,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 20352
+    },
+    {
+      "client": "floem",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        677,
+        37,
+        666,
+        96,
+        78,
+        65,
+        50
+      ],
+      "fences": [
+        {
+          "ms": 31.18,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.87,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.94,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.29,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 12.26,
+      "other_edit_ms": 101.39,
+      "other_delta_px": 0,
+      "offline_rows": 1216,
+      "reopen_ms": 425.65,
+      "gap_ms": 633.1,
+      "fault_rows": 4032,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 833.35,
+      "second_gap_ms": 434.68,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 20352
+    },
+    {
+      "client": "freya",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        644,
+        38,
+        666,
+        96,
+        78,
+        65,
+        51
+      ],
+      "fences": [
+        {
+          "ms": 66.23,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 32.99,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 30.56,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.01,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 15.24,
+      "other_edit_ms": 79.96,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 415.73,
+      "gap_ms": 583.99,
+      "fault_rows": 3712,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        38,
+        666
+      ],
+      "writable_ms": 781.45,
+      "second_gap_ms": 438.08,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 18176
+    },
+    {
+      "client": "dioxus",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        656,
+        37,
+        666,
+        96,
+        78,
+        65,
+        51
+      ],
+      "fences": [
+        {
+          "ms": 31.39,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 65.88,
+          "captures": 3,
+          "changed": true
+        },
+        {
+          "ms": 30.16,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.13,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 15.66,
+      "other_edit_ms": 97.8,
+      "other_delta_px": 0,
+      "offline_rows": 1216,
+      "reopen_ms": 434.13,
+      "gap_ms": 644.17,
+      "fault_rows": 4032,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 905.5,
+      "second_gap_ms": 449.37,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 21312
+    },
+    {
+      "client": "gpui",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        670,
+        37,
+        666,
+        96,
+        78,
+        65,
+        50
+      ],
+      "fences": [
+        {
+          "ms": 31.34,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 32.93,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 29.69,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 30.74,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 13.44,
+      "other_edit_ms": 97.36,
+      "other_delta_px": 0,
+      "offline_rows": 1152,
+      "reopen_ms": 447.58,
+      "gap_ms": 648.81,
+      "fault_rows": 4096,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 861.48,
+      "second_gap_ms": 525.81,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 22528
+    },
+    {
+      "client": "slint",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        656,
+        37,
+        666,
+        96,
+        78,
+        65,
+        45
+      ],
+      "fences": [
+        {
+          "ms": 30.5,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.42,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.32,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 30.53,
+          "captures": 2,
+          "changed": false
+        }
+      ],
+      "dead_ms": 11.8,
+      "other_edit_ms": 86.91,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 577.63,
+      "gap_ms": 747.86,
+      "fault_rows": 4736,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 942.95,
+      "second_gap_ms": 434.45,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 19200
+    },
+    {
+      "client": "iced",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        659,
+        37,
+        666,
+        96,
+        78,
+        65,
+        50
+      ],
+      "fences": [
+        {
+          "ms": 27.99,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 33.52,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 28.81,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 66.77,
+          "captures": 3,
+          "changed": true
+        }
+      ],
+      "dead_ms": 18.22,
+      "other_edit_ms": 85.12,
+      "other_delta_px": 0,
+      "offline_rows": 960,
+      "reopen_ms": 449.91,
+      "gap_ms": 627.76,
+      "fault_rows": 3904,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 849.0,
+      "second_gap_ms": 491.46,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 21056
+    },
+    {
+      "client": "egui",
+      "phase": "complete",
+      "frames": 21,
+      "max_error": 0,
+      "edit_px": [
+        659,
+        37,
+        666,
+        96,
+        78,
+        65,
+        43
+      ],
+      "fences": [
+        {
+          "ms": 31.18,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 34.89,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 28.68,
+          "captures": 2,
+          "changed": false
+        },
+        {
+          "ms": 65.96,
+          "captures": 3,
+          "changed": true
+        }
+      ],
+      "dead_ms": 19.18,
+      "other_edit_ms": 94.94,
+      "other_delta_px": 0,
+      "offline_rows": 1088,
+      "reopen_ms": 466.46,
+      "gap_ms": 670.47,
+      "fault_rows": 4160,
+      "saved_delta_px": 0,
+      "empty_delta_px": 0,
+      "lost_px": [
+        37,
+        666
+      ],
+      "writable_ms": 881.32,
+      "second_gap_ms": 505.01,
+      "revision_two_delta_px": 0,
+      "prompt_delta_px": 0,
+      "rows": 20992
+    }
+  ],
+  "failures": []
+}

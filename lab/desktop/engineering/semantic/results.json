@@ -1,0 +1,7473 @@
+{
+  "hosts": {
+    "egui": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.6,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.3
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.3,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": true
+    },
+    "iced": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.1,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "slint": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.1,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "gpui": {
+      "direct": {
+        "admitted": false,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "admitted": false,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": true
+    },
+    "dioxus": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              308,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              304,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.1,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 1,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": false
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.1,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "freya": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.3
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "floem": {
+      "direct": {
+        "admitted": false,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              308,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              304,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "admitted": false,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.4,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": true
+    },
+    "vizia": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              308,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              304,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "rune": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.6
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": true
+    },
+    "qt": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 1.0,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "quick": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "gtk": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.7
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 1.6,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.3
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "swing": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              308,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              304,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.3
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "tk": {
+      "direct": {
+        "admitted": true,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "admitted": true,
+        "slow_peer": false,
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": true
+    },
+    "imgui": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              308,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": true,
+          "held": true,
+          "raw": false,
+          "popup": [
+            [
+              0,
+              795,
+              304,
+              64
+            ]
+          ],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.4,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    },
+    "electron": {
+      "direct": {
+        "before": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "replacement": false,
+          "speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "engine": false,
+          "held": false,
+          "raw": true,
+          "popup": [],
+          "chosen": false,
+          "exact": false,
+          "peer": true,
+          "empty": true,
+          "inserted": true
+        }
+      },
+      "assisted": {
+        "before": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              456,
+              627,
+              308,
+              34
+            ]
+          ],
+          "field_x": 270,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.2
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        },
+        "swap": true,
+        "after": {
+          "selection": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "range": true,
+          "replaced": true,
+          "reread": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "word": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 2,
+            "dispatched": true
+          },
+          "engine": true,
+          "cancel": true,
+          "no_popup": true,
+          "held": true,
+          "popup": [
+            [
+              996,
+              627,
+              304,
+              34
+            ]
+          ],
+          "field_x": 810,
+          "candidate_speech": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "still_pending": true,
+          "chosen": true,
+          "gone": true,
+          "quiet": true,
+          "auto": true,
+          "focus_ms": 0.1,
+          "first": true,
+          "output": true,
+          "host_output": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "missing": 0,
+          "host_at": false,
+          "review": {
+            "orca": false,
+            "sink": false,
+            "peer": false,
+            "utterances": 0,
+            "dispatched": false
+          },
+          "selected_output": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 3,
+            "dispatched": true
+          },
+          "review_at": true,
+          "locked": true,
+          "return": {
+            "auto": true,
+            "focus_ms": 0.1
+          },
+          "stable": true,
+          "lead_full": false,
+          "lead_partial": true,
+          "commit_mentioned": true
+        }
+      },
+      "failed_key_grab": false
+    }
+  },
+  "preview": {
+    "egui": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "iced": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "slint": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "gpui": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.3
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 1.0
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "dioxus": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "freya": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "floem": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "vizia": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {},
+      "reported_first": true
+    },
+    "rune": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "qt": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "quick": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "gtk": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.4,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "swing": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "tk": {
+      "admitted": true,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "imgui": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "electron": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.2,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {},
+      "reported_first": true
+    }
+  },
+  "trace_repeats": {
+    "vizia": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.1,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.2
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    },
+    "electron": {
+      "admitted": false,
+      "swapped": true,
+      "initial": {
+        "phonetic": true,
+        "han": false
+      },
+      "changed_mode": true,
+      "pending": true,
+      "popup": [
+        [
+          954,
+          627,
+          308,
+          64
+        ]
+      ],
+      "read_candidate": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "commit": true,
+      "alternative": true,
+      "read_other": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "cancel": true,
+      "next": false,
+      "next_speech": {
+        "orca": true,
+        "sink": true,
+        "peer": false,
+        "utterances": 1,
+        "dispatched": true
+      },
+      "requests": 3,
+      "next_match": false,
+      "different": true,
+      "second_han": true,
+      "auto": true,
+      "focus_ms": 0.7,
+      "ascii": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "mixed": {
+        "focus": {
+          "orca": false,
+          "sink": false,
+          "peer": false
+        },
+        "truncated": true,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.5
+      },
+      "view": {
+        "focus": {
+          "orca": true,
+          "sink": true,
+          "peer": false
+        },
+        "truncated": false,
+        "whole": true,
+        "start": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "end": {
+          "full": true,
+          "short": false,
+          "span": [
+            0,
+            9
+          ]
+        },
+        "read": {
+          "orca": true,
+          "sink": true,
+          "peer": false,
+          "utterances": 1,
+          "dispatched": true
+        },
+        "requested": true,
+        "auto": true,
+        "focus_ms": 0.1
+      },
+      "stable": true,
+      "trace": {
+        "mixed_full": true,
+        "queries": [
+          0,
+          7,
+          8
+        ],
+        "runs": [
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "shorter": true,
+        "ascii_full": true,
+        "view_full": true
+      },
+      "reported_first": true
+    }
+  },
+  "failures": [
+    {
+      "batch": 1,
+      "host": "floem",
+      "exit": 1,
+      "reason": "peer marker",
+      "partial": {
+        "direct": {}
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 1,
+      "host": "gpui",
+      "exit": 1,
+      "reason": "managed geometry",
+      "partial": {
+        "direct": {}
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 2,
+      "host": "tk",
+      "exit": 1,
+      "reason": "managed geometry",
+      "partial": {
+        "direct": {}
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 4,
+      "host": "floem",
+      "exit": 1,
+      "reason": "peer marker",
+      "partial": {
+        "direct": {}
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 6,
+      "host": "floem",
+      "exit": 1,
+      "reason": "entry focus",
+      "partial": {
+        "direct": {
+          "admitted": false,
+          "slow_peer": false,
+          "before": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": true,
+            "held": true,
+            "raw": false,
+            "popup": [
+              [
+                0,
+                795,
+                308,
+                64
+              ]
+            ],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          },
+          "swap": true,
+          "after": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": true,
+            "held": true,
+            "raw": false,
+            "popup": [
+              [
+                0,
+                795,
+                304,
+                64
+              ]
+            ],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          }
+        },
+        "assisted": {
+          "admitted": false,
+          "slow_peer": false,
+          "before": {}
+        }
+      },
+      "arm": "original"
+    }
+  ],
+  "pilot_failures": [
+    {
+      "batch": 18,
+      "host": "qt",
+      "exit": 1,
+      "reason": "entry focus",
+      "partial": {
+        "direct": {
+          "before": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": false,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": false
+          },
+          "swap": true,
+          "after": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": false,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": false
+          }
+        },
+        "assisted": {
+          "before": {}
+        }
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 19,
+      "host": "qt",
+      "exit": 1,
+      "reason": "entry focus",
+      "partial": {
+        "direct": {
+          "before": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": true,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          },
+          "swap": true,
+          "after": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": true,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          }
+        },
+        "assisted": {
+          "before": {}
+        }
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 20,
+      "host": "quick",
+      "exit": 1,
+      "reason": "entry focus",
+      "partial": {
+        "direct": {
+          "before": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": true,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          },
+          "swap": true,
+          "after": {
+            "selection": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "replacement": false,
+            "speech": {
+              "orca": false,
+              "sink": false,
+              "peer": false,
+              "utterances": 0,
+              "dispatched": false
+            },
+            "engine": false,
+            "held": false,
+            "raw": true,
+            "popup": [],
+            "chosen": false,
+            "exact": false,
+            "peer": true,
+            "empty": true
+          }
+        },
+        "assisted": {
+          "before": {}
+        }
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 21,
+      "host": "electron",
+      "exit": 1,
+      "reason": "managed geometry",
+      "partial": {
+        "direct": {}
+      },
+      "arm": "original"
+    },
+    {
+      "batch": 22,
+      "host": "qt",
+      "exit": 1,
+      "reason": "receipt parser",
+      "partial": {
+        "preview": {
+          "admitted": false,
+          "swapped": true,
+          "initial": {
+            "phonetic": true,
+            "han": false
+          },
+          "changed_mode": true,
+          "pending": true,
+          "popup": [
+            [
+              954,
+              627,
+              308,
+              64
+            ]
+          ],
+          "read_candidate": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 1,
+            "dispatched": true
+          },
+          "next": false,
+          "next_speech": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 1,
+            "dispatched": true
+          },
+          "back": true,
+          "requests": 2,
+          "commit": true,
+          "auto": true,
+          "focus_ms": 0.1
+        }
+      },
+      "arm": "preview"
+    },
+    {
+      "batch": 23,
+      "host": "qt",
+      "exit": 1,
+      "reason": "AT-SPI argument type",
+      "partial": {
+        "preview": {
+          "admitted": false,
+          "swapped": true,
+          "initial": {
+            "phonetic": true,
+            "han": false
+          },
+          "changed_mode": true,
+          "pending": true,
+          "popup": [
+            [
+              954,
+              627,
+              308,
+              64
+            ]
+          ],
+          "read_candidate": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 1,
+            "dispatched": true
+          },
+          "commit": true,
+          "alternative": true,
+          "read_other": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 1,
+            "dispatched": true
+          },
+          "cancel": true,
+          "next": false,
+          "next_speech": {
+            "orca": true,
+            "sink": true,
+            "peer": false,
+            "utterances": 1,
+            "dispatched": true
+          },
+          "requests": 3,
+          "next_match": false,
+          "different": true,
+          "auto": true,
+          "focus_ms": 0.2,
+          "ascii": {
+            "focus": {
+              "orca": true,
+              "sink": true,
+              "peer": false
+            },
+            "truncated": false,
+            "whole": true
+          }
+        }
+      },
+      "arm": "preview"
+    }
+  ]
+}

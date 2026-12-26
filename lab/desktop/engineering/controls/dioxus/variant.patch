@@ -1,0 +1,156 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -10,3 +10,5 @@
+ [dependencies]
++accesskit = "=0.17.1"
++accesskit_winit = { version = "=0.23.1", default-features = false }
+ anyrender_vello_cpu = { version = "0.8", features = ["softbuffer_window_renderer"] }
+ blitz-dom = { version = "0.2", default-features = false }
+diff --git a/blitz-shell/src/accessibility.rs b/blitz-shell/src/accessibility.rs
+--- a/blitz-shell/src/accessibility.rs
++++ b/blitz-shell/src/accessibility.rs
+@@ -9,3 +9,3 @@
+     /// Adapter to connect to the [`EventLoop`](`winit::event_loop::EventLoop`).
+-    adapter: accesskit_winit::Adapter,
++    pub(crate) adapter: accesskit_winit::Adapter,
+ }
+@@ -18,5 +18,22 @@
+     pub fn update_tree(&mut self, doc: &BaseDocument) {
+-        self.adapter
+-            .update_if_active(|| doc.build_accessibility_tree());
++        self.adapter.update_if_active(|| {
++            let mut tree = doc.build_accessibility_tree();
++            for (id, node) in &mut tree.nodes {
++                if node.role() != accesskit::Role::Button {
++                    continue;
++                }
++                let Some(button) = doc.get_node(id.0 as usize) else { continue };
++                let label = button.attrs().unwrap().iter()
++                    .find(|attr| *attr.name.local == *"aria-label")
++                    .map(|attr| attr.value.to_string())
++                    .unwrap_or_else(|| button.text_content());
++                node.set_label(label);
++                if button.is_focussable() {
++                    node.add_action(accesskit::Action::Focus);
++                    node.add_action(accesskit::Action::Click);
++                }
++            }
++            tree
++        });
+     }
+ }
+diff --git a/blitz-shell/src/window.rs b/blitz-shell/src/window.rs
+--- a/blitz-shell/src/window.rs
++++ b/blitz-shell/src/window.rs
+@@ -253,3 +253,5 @@
+     pub fn handle_winit_event(&mut self, event: WindowEvent) {
++        #[cfg(feature = "accessibility")]
++        self.accessibility.adapter.process_event(&self.window, &event);
+         match event {
+             // Window lifecycle events
+diff --git a/dioxus-native-dom/src/dioxus_document.rs b/dioxus-native-dom/src/dioxus_document.rs
+--- a/dioxus-native-dom/src/dioxus_document.rs
++++ b/dioxus-native-dom/src/dioxus_document.rs
+@@ -76,3 +76,22 @@
+ impl DioxusDocument {
++    /// Dispatch a non-pointer activation through the same DOM click listeners.
++    pub fn activate_button(&mut self, id: usize) {
++        let Some(node) = self.get_node(id) else { return };
++        if !node.is_focussable() || !node.element_data().is_some_and(|e| *e.name.local == *"button") {
++            return;
++        }
++        let click = node.synthetic_click_event_data(Default::default());
++        let focused = self.get_focussed_node_id() == Some(id);
++        let handler = DioxusEventHandler {
++            vdom: &mut self.vdom,
++            vdom_state: &mut self.vdom_state,
++        };
++        EventDriver::new(self.inner.mutate(), handler)
++            .handle_dom_event(DomEvent::new(id, DomEventData::Click(click)));
++        // Blitz's default mouse action blurs ordinary buttons after dispatch.
++        if focused {
++            self.set_focus_to(id);
++        }
++    }
++
+     /// Create a new [`DioxusDocument`] from a [`VirtualDom`].
+     pub fn new(vdom: VirtualDom, mut config: DocumentConfig) -> Self {
+diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -41,3 +41,4 @@
+     button:hover { border-color: #9db1a8; }
++    button:focus { outline: 2px solid #eff6f3; }
+     .inbox { left: 126px; top: 301px; width: 78px; }
+     .header { left: 220px; top: 0; width: 780px; height: 72px; border-bottom: 1px solid #2c3833; }
+@@ -170,2 +171,27 @@
++fn dispatch(window: &mut blitz_shell::View<VelloCpuWindowRenderer>, id: usize, action: accesskit::Action) {
++    let doc = window.downcast_doc_mut::<DioxusDocument>();
++    if !doc.get_node(id).is_some_and(|node| node.is_focussable()) {
++        return;
++    }
++    match action {
++        accesskit::Action::Focus => { doc.set_focus_to(id); }
++        accesskit::Action::Click => doc.activate_button(id),
++        _ => return,
++    }
++    window.poll();
++    window.build_accessibility_tree();
++    window.request_redraw();
++}
++
++fn tab(window: &mut blitz_shell::View<VelloCpuWindowRenderer>, reverse: bool) {
++    let focus = window.doc.get_focussed_node_id();
++    let (mut first, mut last, mut before, mut after) = (None, None, None, None);
++    window.doc.visit(|id, node| {
++        if !node.is_focussable() { return; }
++        first.get_or_insert(id);
++        if Some(id) == focus { before = last; }
++        if last == focus { after = Some(id); }
++        last = Some(id);
++    });
++    let target = if reverse { before.or(last) } else { after.or(first) };
++    if let Some(next) = target {
++        dispatch(window, next, accesskit::Action::Focus);
++    }
++}
++
+ impl ApplicationHandler<BlitzShellEvent> for Desk {
+     fn resumed(&mut self, events: &ActiveEventLoop) {
+@@ -181,3 +210,11 @@
+     fn user_event(&mut self, events: &ActiveEventLoop, event: BlitzShellEvent) {
++        if let BlitzShellEvent::Accessibility { window_id, data } = &event
++            && let accesskit_winit::WindowEvent::ActionRequested(req) = &**data
++            && let Some(window) = self.shell.windows.get_mut(window_id)
++        {
++            dispatch(window, req.target.0 as usize, req.action);
++            return;
++        }
+         self.shell.user_event(events, event);
+     }
+@@ -187,3 +224,25 @@
+             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
++            WindowEvent::KeyboardInput { event, .. }
++                if event.logical_key == Key::Named(winit::keyboard::NamedKey::Tab)
++                    && (self.modifiers - ModifiersState::SHIFT).is_empty() =>
++            {
++                if event.state == ElementState::Pressed {
++                    tab(self.shell.windows.get_mut(&id).unwrap(), self.modifiers.shift_key());
++                }
++                return;
++            }
++            WindowEvent::KeyboardInput { event, .. }
++                if self.modifiers.is_empty()
++                    && matches!(event.logical_key, Key::Named(winit::keyboard::NamedKey::Space | winit::keyboard::NamedKey::Enter)) =>
++            {
++                let window = self.shell.windows.get_mut(&id).unwrap();
++                if event.state == ElementState::Pressed && !event.repeat
++                    && let Some(id) = window.doc.get_focussed_node_id()
++                {
++                    dispatch(window, id, accesskit::Action::Click);
++                }
++                return;
++            }
+             WindowEvent::KeyboardInput { event, .. }
+                 if event.state == ElementState::Pressed

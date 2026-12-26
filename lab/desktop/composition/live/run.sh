@@ -30,6 +30,9 @@ case "${1:-}" in
     --rotation) driver=$src/../../engineering/workspace/rotation.py; shift ;;
     --prompt) driver=$src/../../engineering/workspace/prompt.py; shift ;;
     --marker) driver=$src/../../engineering/endurance/marker.py; shift ;;
+    --controls) driver=$src/../../engineering/controls/probe.py; shift ;;
+    --crowd) driver=$src/../../engineering/controls/crowd.py; shift ;;
+    --traversal) driver=$src/../../engineering/controls/traversal.py; shift ;;
 esac
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS SESSION_MANAGER \
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XMODIFIERS QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS \

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Gentrix Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="desk.js"></script>
+</head>
+<body>
+  <aside>
+    <h1><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Gentrix</h1>
+    <h3>SPACES</h3>
+    <div class="space">Laptop</div>
+    <div class="project current">Gentrix</div>
+    <div class="space">Studio</div>
+    <div class="project">DefraDB</div>
+    <div class="heading"><h3>AGENTS</h3><button id="inbox" aria-pressed="false">Inbox</button></div>
+    <section id="agents">
+      <strong>Gents</strong>
+      <div class="agent codex">Codex<small>Gents · Gentrix</small></div>
+      <div class="agent omp">OMP<small>Gents · Gentrix</small></div>
+    </section>
+  </aside>
+  <header>
+    <div class="map" aria-hidden="true"><i></i><i></i></div>
+    <strong>Design</strong><span>Review</span>
+    <button id="theme" class="primary">Source</button>
+  </header>
+  <main>
+    <section id="terminal">
+      <h2>Terminal</h2>
+      <div class="console">
+        <div><b>$</b> cargo test</div>
+        <div class="muted">running 32 tests</div>
+        <b>32 passed</b>
+        <div><b>$</b> <span id="cursor">_</span></div>
+      </div>
+    </section>
+    <div class="divider"></div>
+    <section id="gents">
+      <h2>Gents</h2>
+      <h3>CODEX</h3>
+      <strong>Review the change</strong>
+      <p class="muted">All checks passed.</p>
+    </section>
+    <section id="shelf">
+      <h2>Parked tabs</h2>
+      <h3>DESIGN</h3>
+      <strong>Terminal  /  Gents</strong>
+      <p class="muted">Recover to restore both panes.</p>
+    </section>
+  </main>
+  <footer>
+    <button id="resize">Resize</button><span id="ratio">50:50</span>
+    <button id="park">Park tab</button>
+    <div id="playhead"></div><div class="marker"></div>
+  </footer>
+</body>
+</html>

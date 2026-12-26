@@ -1,0 +1,69 @@
+--- main.rs
++++ main.rs
+@@ -42,9 +42,13 @@
+         if self.iris { 0x30273e } else { 0x17392c }
+     }
+ 
+-    fn button(&self, cx: &mut Context<Self>, name: &'static str, x: f32, y: f32, w: f32,
++    fn button(&self, cx: &mut Context<Self>, order: usize, name: &'static str, x: f32, y: f32, w: f32,
+               toggle: fn(&mut Self) -> &mut bool) -> impl IntoElement {
+-        rect(x, y, w, 40., self.tint()).rounded(px(8.)).id(name)
++        // Keep focus on the same control when its visible and accessible names change.
++        // GPUI synthesizes the existing click on a paired Space or Enter release.
++        rect(x, y, w, 40., self.tint()).rounded(px(8.)).id(("control", order))
++            .tab_index(order as isize)
++            .focus(|s| s.border_2().border_color(rgb(INK)))
+             .role(Role::Button).aria_label(name).cursor_pointer()
+             .flex().items_center().justify_center().text_size(px(14.))
+             .font_weight(FontWeight::SEMIBOLD).text_color(rgb(self.accent()))
+@@ -72,7 +76,7 @@
+             .child(label(48., 235., "DefraDB", 14., MUTED))
+             .child(rect(20., 278., 180., 1., RULE))
+             .child(title(20., 308., "AGENTS", 12., MUTED))
+-            .child(self.button(cx, if self.inbox { "Tree" } else { "Inbox" }, 124., 300., 82., |d| &mut d.inbox))
++            .child(self.button(cx, 1, if self.inbox { "Tree" } else { "Inbox" }, 124., 300., 82., |d| &mut d.inbox))
+             .child(rect(20., 588., 8., 8., accent).rounded(px(4.)))
+             .child(label(39., 580., "Connected", 13., MUTED));
+         if self.inbox {
+@@ -100,7 +104,7 @@
+             .child(rect(41. + first, 25., 38. - first, 22., MUTED).rounded(px(3.)))
+             .child(title(94., 24., "Design", 15., self.accent()))
+             .child(label(204., 24., "Review", 15., MUTED))
+-            .child(self.button(cx, if self.iris { "Iris" } else { "Source" }, 611., 16., 140., |d| &mut d.iris))
++            .child(self.button(cx, 2, if self.iris { "Iris" } else { "Source" }, 611., 16., 140., |d| &mut d.iris))
+     }
+ 
+     fn panes(&self) -> Div {
+@@ -145,17 +149,20 @@
+     fn footer(&self, cx: &mut Context<Self>) -> Div {
+         rect(220., 545., 780., 95., PANEL)
+             .child(rect(0., 0., 780., 1., RULE))
+-            .child(self.button(cx, "Resize", 24., 28., 132., |d| &mut d.wide))
++            .child(self.button(cx, 3, "Resize", 24., 28., 132., |d| &mut d.wide))
+             .child(label(171., 36., if self.wide { "68:32" } else { "50:50" }, 14., MUTED))
+-            .child(self.button(cx, if self.parked { "Recover" } else { "Park tab" }, 232., 28., 136., |d| &mut d.parked))
++            .child(self.button(cx, 4, if self.parked { "Recover" } else { "Park tab" }, 232., 28., 136., |d| &mut d.parked))
+             .child(rect(395., 46., 220., 2., RULE))
+             .child(rect(395. + 14. * self.motion as f32, 37., 10., 20., self.accent()))
+             .child(rect(651., 27., 88., 40., if self.next { GRAY } else { self.accent() }))
+     }
+ 
+-    fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+-        if e.keystroke.modifiers.modified() { return; }
++    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
++        let mods = e.keystroke.modifiers;
+         match e.keystroke.key.as_str() {
++            "tab" if mods == gpui::Modifiers::shift() => window.focus_prev(cx),
++            _ if mods.modified() => return,
++            "tab" => window.focus_next(cx),
+             "j" => self.next = !self.next,
+             "k" => self.motion = (self.motion + 1) % 16,
+             _ => return,
+@@ -169,6 +176,7 @@
+     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+         div().id("gentrix").role(Role::Application).aria_label("Gentrix")
+             .size_full().bg(rgb(BG)).font_family("DejaVu Sans")
++            .tab_group().tab_index(0).tab_stop(false)
+             .track_focus(&self.focus).on_key_down(cx.listener(Self::key))
+             .child(self.sidebar(cx)).child(self.header(cx)).child(self.panes()).child(self.footer(cx))
+     }

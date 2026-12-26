@@ -1,0 +1,56 @@
+diff --git a/vizia_core/src/views/button.rs b/vizia_core/src/views/button.rs
+--- a/vizia_core/src/views/button.rs
++++ b/vizia_core/src/views/button.rs
+@@ -88,4 +88,10 @@
+ impl View for Button {
++    fn accessibility(&self, _: &mut AccessContext, node: &mut AccessNode) {
++        if self.action.is_some() && !node.node_builder.is_disabled() {
++            node.node_builder.add_action(Action::Click);
++        }
++    }
++
+     fn element(&self) -> Option<&'static str> {
+         Some("button")
+     }
+diff --git a/vizia_winit/src/application.rs b/vizia_winit/src/application.rs
+--- a/vizia_winit/src/application.rs
++++ b/vizia_winit/src/application.rs
+@@ -626,3 +626,5 @@
+                     }
+-                    accesskit_winit::WindowEvent::AccessibilityDeactivated => todo!(),
++                    accesskit_winit::WindowEvent::AccessibilityDeactivated => {
++                        self.adapter_initialized = false;
++                    }
+                 }
+@@ -710,5 +712,10 @@
+             None => return,
+         };
+ 
++        #[cfg(feature = "accesskit")]
++        if let Some(adapter) = &mut self.accesskit_adapter {
++            adapter.process_event(window.window(), &event);
++        }
++
+         match event {
+             winit::event::WindowEvent::Resized(size) => {
+diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -87,3 +87,4 @@
+             Button::new(cx, |cx| Label::new(cx, inbox.map(|v| if *v { "Tree" } else { "Inbox" })))
+                 .class("inbox")
++                .name(inbox.map(|v| if *v { "Tree" } else { "Inbox" }))
+                 .on_press(move |_| inbox.set(!inbox.get()));
+@@ -123,3 +124,4 @@
+                 Label::new(cx, iris.map(|v| if *v { "Iris" } else { "Source" })).class("accent")
+             })
++            .name(iris.map(|v| if *v { "Iris" } else { "Source" }))
+             .class("theme").on_press(move |_| iris.set(!iris.get()));
+@@ -175,5 +177,7 @@
+             Button::new(cx, |cx| Label::new(cx, "Resize"))
++                .name("Resize")
+                 .left(Pixels(26.)).on_press(move |_| wide.set(!wide.get()));
+             Label::new(cx, wide.map(|w| if *w { "68:32" } else { "50:50" })).class("small");
+             Button::new(cx, |cx| Label::new(cx, parked.map(|p| if *p { "Recover" } else { "Park tab" })))
++                .name(parked.map(|p| if *p { "Recover" } else { "Park tab" }))
+                 .left(Pixels(236.)).on_press(move |_| parked.set(!parked.get()));
