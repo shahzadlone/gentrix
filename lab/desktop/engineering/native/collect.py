@@ -87,6 +87,15 @@ def collect(run, root):
             end=job["completed_at"],
         )
         for notice in notices:
+            if notice["title"] == "Gentrix direct":
+                repeat = record["direct_repeat"] = json.loads(notice["message"])
+                assert repeat["system"] == SYSTEMS[os] and repeat["client"] == client
+                if repeat["stage"] == "pass":
+                    assert (
+                        repeat["visible"] == 10
+                        and repeat["f8"] == 1
+                        and repeat["exit"] == 0
+                    )
             if notice["title"] == "Gentrix crate":
                 record["crate"] = notice["message"]
         if len(observations) != 1:
@@ -157,6 +166,11 @@ if __name__ == "__main__":
     p.add_argument(
         "--system", choices=SYSTEMS, help="Require a complete single-system workflow"
     )
+    p.add_argument(
+        "--control",
+        action="store_true",
+        help="Expect just the two transport and display controls plus a terminal",
+    )
     args = p.parse_args()
     result = collect(args.run, args.cache)
     if args.system:
@@ -165,7 +179,8 @@ if __name__ == "__main__":
         )
         result["seats"] = {args.system: result["seats"][args.system]}
     for system, rows in result.get("seats", {}).items():
-        if set(rows) != set(CLIENTS) | {"pty"}:
+        expected = {"imgui", "electron"} if args.control else set(CLIENTS)
+        if set(rows) != expected | {"pty"}:
             raise ValueError("Partial cohort")
         for client, row in rows.items():
             print(

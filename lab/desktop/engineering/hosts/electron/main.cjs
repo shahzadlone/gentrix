@@ -35,6 +35,11 @@ async function open() {
     },
   });
   const page = win.webContents;
+  // Windows GUI builds can start with closed stdio. Only the private
+  // transport trial supplies a loopback port; normal clients use stdio.
+  const port = process.env.GENTRIX_TRIAL_PORT;
+  const stream = port && require("node:net").createConnection(Number(port), "127.0.0.1");
+  const output = stream || process.stdout;
   page.setWindowOpenHandler(() => ({ action: "deny" }));
   page.on("will-frame-navigate", (e) => e.preventDefault());
   page.session.setPermissionRequestHandler((_, __, reply) => reply(false));
@@ -44,7 +49,7 @@ async function open() {
     if (e.senderFrame !== page.mainFrame || typeof input !== "string") return;
     const key =
       keys.get(input) ?? (/^[!-~]$/.test(input) ? "text " + input : null);
-    if (key) process.stdout.write(key + "\n");
+    if (key) output.write(key + "\n");
   });
   page.ipc.on("down", (e, x, y) => {
     if (
@@ -56,7 +61,7 @@ async function open() {
       y >= 0 &&
       y < 900
     )
-      process.stdout.write(`click ${x} ${y}\n`);
+      output.write(`click ${x} ${y}\n`);
   });
   await win.loadFile(join(__dirname, "index.html"));
   win.show();
@@ -64,7 +69,7 @@ async function open() {
   win.focus();
   const frame = new Uint8Array(1344 * 900 * 4);
   let at = 0;
-  for await (const chunk of process.stdin) {
+  for await (const chunk of stream || process.stdin) {
     for (let i = 0; i < chunk.length;) {
       const length = Math.min(chunk.length - i, frame.length - at);
       chunk.copy(frame, at, i, i + length);

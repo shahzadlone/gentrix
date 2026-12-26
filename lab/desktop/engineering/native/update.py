@@ -5,7 +5,7 @@ import signal
 import subprocess as sp
 import sys
 import os
-from build import HERE, HOSTS, EXE, WIN, MAC, FITTED, run
+from build import HERE, HOSTS, EXE, WIN, MAC, FITTED, CONTROL, run
 
 sys.path.insert(0, str(HERE.parent / "delivery"))
 from study import sign, digests
@@ -25,7 +25,7 @@ def package(client, argv, work, dest):
             shutil.copy2(source, dest)
         return lambda folder: ["java", "-cp", folder, "Stage"]
     shutil.copy2(argv[0], dest / EXE)
-    if WIN and FITTED and client in ("imgui", "vizia", "egui"):
+    if WIN and FITTED and not CONTROL and client in ("imgui", "vizia", "egui"):
         # Use an app-local software OpenGL runtime only in the disposable trial.
         from pathlib import Path
 

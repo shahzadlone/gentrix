@@ -9,6 +9,7 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 FITTED = "GENTRIX_FITTED_HOSTS" in os.environ
+CONTROL = FITTED and os.getenv("GENTRIX_NATIVE_CONTROL") == "1"
 HOSTS = Path(os.environ.get("GENTRIX_FITTED_HOSTS", HERE.parent / "hosts"))
 D = HERE.parents[1]
 WIN = sys.platform == "win32"
@@ -134,6 +135,7 @@ def build(client, out):
             out / "cpp",
             "-DCLIENT=" + client,
             "-DPRESENTER_SOURCE=" + HOSTS.as_posix(),
+            "-DSOFTWARE=" + ("ON" if CONTROL else "OFF"),
             "-DCMAKE_BUILD_TYPE=Release",
         )
         run("cmake", "--build", out / "cpp", "--config", "Release", "--parallel", "2")

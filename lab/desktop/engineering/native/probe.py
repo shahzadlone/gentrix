@@ -12,7 +12,9 @@ from tempfile import TemporaryDirectory
 from threading import Thread, Timer
 from time import monotonic, sleep
 
-from build import CLIENTS, FITTED, HERE, WIN, MAC, build
+from contextlib import contextmanager
+import socket
+from build import CLIENTS, FITTED, CONTROL, HERE, WIN, MAC, build
 from fit import COMPACT
 from focus import observe
 from update import installs
@@ -163,11 +165,11 @@ def windows(pid, out, result):
     return capture, key
 
 
-def sample(proc, out, r, start, views):
+def sample(proc, out, r, start, views, frames, events, connection):
     replies = Queue()
 
     def read():
-        for line in proc.stdout:
+        for line in events:
             if line.strip() == b"f8":
                 replies.put("f8")
 
@@ -183,8 +185,8 @@ def sample(proc, out, r, start, views):
         # A plausible but stale adjacent frame must not satisfy the image threshold.
         pulse = (235, 43, 170) if i % 2 else (32, 206, 124)
         expected.paste(pulse, (76, 58, 100, 82))
-        proc.stdin.write(expected.convert("RGBA").tobytes())
-        proc.stdin.flush()
+        frames.write(expected.convert("RGBA").tobytes())
+        frames.flush()
         r["sent"] += 1
         deadline = monotonic() + (15 if not i else 3)
         while True:
@@ -238,7 +240,9 @@ def sample(proc, out, r, start, views):
                     pass
         if r["visible"] != r["sent"]:
             break
-    proc.stdin.close()
+    frames.close()
+    if connection is not None:
+        connection.shutdown(socket.SHUT_WR)
     r["exit"] = proc.wait(timeout=8)
     reader.join(timeout=1)
     if reader.is_alive():
@@ -246,11 +250,36 @@ def sample(proc, out, r, start, views):
     r["f8"] += replies.qsize()
 
 
+@contextmanager
+def channel(command, out, loopback):
+    options = dict(cwd=out, stderr=sp.PIPE)
+    if not loopback:
+        with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, **options) as proc:
+            yield proc, proc.stdin, proc.stdout, None
+        return
+    with socket.create_server(("127.0.0.1", 0), backlog=1) as server:
+        server.settimeout(20)
+        env = {**os.environ, "GENTRIX_TRIAL_PORT": str(server.getsockname()[1])}
+        with sp.Popen(
+            command, stdin=sp.DEVNULL, stdout=sp.DEVNULL, env=env, **options
+        ) as proc:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                proc.kill()
+                raise
+            with (
+                connection,
+                connection.makefile("wb") as frames,
+                connection.makefile("rb") as events,
+            ):
+                yield proc, frames, events, connection
+
+
 def launch(command, out, data, start, views):
     data["stage"] = "launch"
-    with sp.Popen(
-        command, cwd=out, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE
-    ) as proc:
+    loopback = CONTROL and Path(command[-1]).name == "main.cjs"
+    with channel(command, out, loopback) as (proc, frames, events, connection):
         diagnostics = []
 
         def drain():
@@ -288,7 +317,7 @@ def launch(command, out, data, start, views):
         guard = Timer(75, proc.kill)
         guard.start()
         try:
-            sample(proc, out, data, start, views)
+            sample(proc, out, data, start, views, frames, events, connection)
             data["stage"] = (
                 "pixels"
                 if data["visible"] != len(views)
@@ -331,7 +360,16 @@ def main():
         with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             out = Path(folder).resolve()
             command = build(args.client, out)
-            if WIN and FITTED and args.client in ("imgui", "vizia", "egui"):
+            if CONTROL:
+                r["variant"] = {"imgui": "SDL3 software", "electron": "loopback"}[
+                    args.client
+                ]
+            if (
+                WIN
+                and FITTED
+                and not CONTROL
+                and args.client in ("imgui", "vizia", "egui")
+            ):
                 sp.run(
                     [
                         r"C:\msys64\usr\bin\bash.exe",
