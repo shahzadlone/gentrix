@@ -10,11 +10,11 @@ on:
       route:
         description: Window readback experiment
         type: choice
-        options: [fit, probe, control]
+        options: [fit, probe, control, paired]
         default: fit
   push:
     branches: [main]
-    paths: [lab/desktop/engineering/native/software.cpp]
+    paths: [lab/desktop/engineering/native/paired.py]
 permissions:
   contents: read
 
@@ -33,8 +33,9 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        client: ${{ fromJSON((github.event_name == 'push' || inputs.route == 'control') && '["pty","imgui","electron"]' || '["pty","swing","qt","tk","imgui","gtk","electron","quick","slint","iced","egui","gpui","dioxus","floem","rune","freya","vizia"]') }}
-        os: ${{ fromJSON(inputs.platform == 'Windows' && '["windows-2025"]' || inputs.platform == 'macOS' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
+        client: ${{ fromJSON(inputs.route == 'control' && '["pty","imgui","electron"]' || '["pty","swing","qt","tk","imgui","gtk","electron","quick","slint","iced","egui","gpui","dioxus","floem","rune","freya","vizia"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || inputs.platform == 'Windows') && '["windows-2025"]' || inputs.platform == 'macOS' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"macos-15","client":"imgui"},{"os":"macos-15","client":"electron"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -66,7 +67,7 @@ jobs:
         if: matrix.client != 'pty'
         env:
           CLIENT: ${{ matrix.client }}
-          ROUTE: ${{ inputs.route || 'control' }}
+          ROUTE: ${{ inputs.route || (runner.os == 'macOS' && 'control') || 'paired' }}
         shell: bash
         run: |
           ulimit -c 0 || :

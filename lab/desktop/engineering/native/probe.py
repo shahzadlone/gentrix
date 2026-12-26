@@ -16,6 +16,7 @@ from contextlib import contextmanager
 import socket
 from build import CLIENTS, FITTED, CONTROL, HERE, WIN, MAC, build
 from fit import COMPACT
+from paired import paired_readback
 from focus import observe
 from update import installs
 from PIL import Image, ImageChops, ImageStat
@@ -129,7 +130,7 @@ def windows(pid, out, result):
         u.EnumWindows(enum(visit), 0)
         if handles:
             result["foreground"] = u.GetForegroundWindow() in handles
-            if FITTED:
+            if FITTED and not paired_readback():
                 from PIL import ImageGrab
 
                 result["display"] = [u.GetSystemMetrics(0), u.GetSystemMetrics(1)]
@@ -215,7 +216,7 @@ def sample(proc, out, r, start, views, frames, events, connection):
                     and max(abs(a - b) for a, b in zip(frame.getpixel((88, 70)), pulse))
                     < 12
                 ):
-                    if WIN and not FITTED:
+                    if WIN and (not FITTED or paired_readback()):
                         r.setdefault("matched_overlap", []).append(r.get("overlap_mae"))
                     r["errors"].append(round(err, 3))
                     r["visible"] += 1

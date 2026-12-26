@@ -171,6 +171,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Expect just the two transport and display controls plus a terminal",
     )
+    p.add_argument(
+        "--paired",
+        action="store_true",
+        help="Complete Windows fitted redraws plus the two unassigned macOS controls",
+    )
     args = p.parse_args()
     result = collect(args.run, args.cache)
     if args.system:
@@ -179,8 +184,13 @@ if __name__ == "__main__":
         )
         result["seats"] = {args.system: result["seats"][args.system]}
     for system, rows in result.get("seats", {}).items():
-        expected = {"imgui", "electron"} if args.control else set(CLIENTS)
-        if set(rows) != expected | {"pty"}:
+        if args.paired and system == "macos-15":
+            expected = {"imgui", "electron"}
+        elif args.control:
+            expected = {"imgui", "electron", "pty"}
+        else:
+            expected = set(CLIENTS) | {"pty"}
+        if set(rows) != expected:
             raise ValueError("Partial cohort")
         for client, row in rows.items():
             print(
