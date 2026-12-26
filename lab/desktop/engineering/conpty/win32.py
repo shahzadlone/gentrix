@@ -69,7 +69,11 @@ def launch(console, argv):
         # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE takes HPCON itself, not &HPCON.
         check(kernel.UpdateProcThreadAttribute(attributes, 0, SIZE(0x20016), console,
                                                 SIZE(c.sizeof(console)), None, None))
-        start = StartupInfoEx(cb=c.sizeof(StartupInfoEx), attributes=c.addressof(attributes))
+        # The keeper has redirected pipes. Without explicit null standard
+        # handles a new console child can still inherit the keeper's streams.
+        # https://github.com/microsoft/terminal/discussions/15814
+        start = StartupInfoEx(cb=c.sizeof(StartupInfoEx), flags=subprocess.STARTF_USESTDHANDLES,
+                              attributes=c.addressof(attributes))
         info = ProcessInfo()
         command = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         check(kernel.CreateProcessW(argv[0], command, None, None, False, 0x80000,
