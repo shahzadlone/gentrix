@@ -2,7 +2,7 @@
 
 [Decision record](../PLAN.md#technical-planning-baseline) · [Rune and OpenCode](rune.md) · [Native clients](native-desktop.md) · [Browser hosts](browser-hosts.md) · [Additional candidates](desktop-alternatives.md)
 
-**[Open the GUI field guide](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-gui-field-guide.html)** · [Offline edition](desktop-guide.html) · [All 23 original reports by question](desktop-guide.html#library) · [Reproduction](desktop-trial.md)
+**[Open the GUI field guide](https://raw.githack.com/shahzadlone/notes/main/artifacts/gentrix/desktop/evaluation/gentrix-desktop-evaluation-gui-field-guide.html)** · [Offline edition](desktop-guide.html) · [Reports by question](desktop-guide.html#library) · [Reproduction](desktop-trial.md)
 
 ## Direction
 
@@ -14,6 +14,15 @@
 | Browser | Try an on-demand isolated Chromium guest. Use Qt Quick + WebEngine for integrated composition and Electron for live page reflow comparisons. | If the same page cannot keep its profile, selection, accessibility and input ownership through a split, change the embedding path before changing the whole shell. |
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, SQLite WAL local baseline. Test DefraDB.rs for peer use. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+
+### What the GPUI experiments changed
+
+[Interactive comparison](desktop-gpui.html) · [Source audit and licenses](gpui-patches.md) · [Zed and Herdr interaction patterns](gpui-patterns.md) · [Reproduction](desktop-trial.md#gpui-revisited)
+
+- **Adopt a framework; own the action.** GPUI 0.3.0, registry `gpui-pre` 0.3.14 and the Herdr-sourced variant each passed 18/26. An intervening key could suppress the hover check used to accept mouse-up. Public hit testing on release and a separate one-line toolkit change both reached 26/26. Keep the former: narrower semantics and no fork. This tested our client, not Herdr's UI.
+- **Retain egui + AccessKit for the next integrated slice**, not the unmodified toggle. AT-SPI activated Park while held and mouse-up immediately recovered the tab twice in two trials. Invalidating that pointer press took egui from 24/26 to 26/26. At 120 offers/s it preserved 60/60 native cursor positions; the GPUI adapter preserved 32. Qt Widgets matched 60/60, cost less CPU and delivered the strongest full-scene result. If Rust integration cannot meet the same correctness and resource gates, revisit Qt.
+- **Do not buy a faster clock.** Both XRandR modes stayed at 59.984 Hz. A forced 4.167 ms backend interval hurt latency and software CPU. Require physical high-refresh and mixed-scale evidence. The shared frame presenter and the native controls are different binaries. No candidate has yet proved the full accessibility, IME, power and embedded-browser contract in one shipping build.
+- **Choose the phone experience independently.** [Try losing signal](desktop-gpui.html#phone). At 220 ms added RTT we saw ~223 ms median serial echo. Keep editing, navigation and reading local. Acknowledge server actions separately. Neither choosing GPUI nor streaming faster desktop frames removes that wait. See [phone acceptance](../design/decisions-sessions.md#s08a--working-from-another-country).
 
 ### What the other products chose
 

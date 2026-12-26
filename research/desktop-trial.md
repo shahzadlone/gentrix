@@ -724,6 +724,36 @@ Keep each generation and keyboard contract separate. The list workload tests the
 
 For a short shared-display control, use `LIVE_PATH=xvfb bash lab/desktop/composition/live/run.sh "$B" "$R/new" --rotation "$K" workspace fenced`. Replace `fenced` with `immediate` and use a fresh output directory to probe the first key immediately after focus. Both modes record every response; neither filters repeated characters. Keep the complete sample data, not just the survivor count.
 
+## GPUI revisited
+
+[Open workbook](desktop-gpui.html) · [Input traces and captures](../lab/desktop/engineering/gpui/) · [Eight-package inventory](gpui-patches.md) · [Implementation rationale](gpui-patterns.md)
+
+Use the Linux build environment from the native controls and workspace trials. `B` is the controls build root containing `release/egui`; `K` is the keeper executable; `U` is the prepared guest matrix root with `chat/dist` and `sdk/bundle`. Set `NATIVE_CACHE` to the workspace compiler cache. Use a private output volume **outside `/tmp`** for the guest seat: the isolated sidecar sees a different `/tmp`. Install the direct Wayland compositor and its library paths as in the display study. First builds need network access for the pinned Herdr archive and missing crates. Do not time competitors concurrently on one GPU.
+
+```bash
+set -euo pipefail
+g=lab/desktop/engineering/gpui
+work=$(mktemp -d "$HOME/.gentrix-gpui.XXXXXXXX")
+export NATIVE_CACHE CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=false
+bash "$g/variants.sh" "$work" "$B"
+for tree in upstream vendor; do bash "$g/build.sh" "$work" "$tree"; done
+bash "$g/presenters.sh" "$work"
+bash "$g/run.sh" "$work" "$K" "$work/native"
+bash "$g/integrated.sh" "$work" "$K" "$work/stage" "$U"
+pictures=$work/stage/vendor-stage/pictures
+bash "$g/wayland.sh" "$work" "$work/displays" "$pictures"
+bash "$g/followup.sh" "$work" "$work/followup-results" "$pictures"
+python3 -B "$g/collect.py" "$work" "$work/native" "$work/stage" "$work/displays" "$work/followup-results"
+python3 -B "$g/roaming.py" "$K" > "$work/roaming.json"
+cp "$work/roaming.json" "$g/roaming.json"
+```
+
+The collector replaces the public JSON and lossless WebP captures. Keep private run logs out of the worktree. Each study ran on fresh private seats. The original direct Wayland run used the equivalent earlier workspace picture set. The upstream and vendor builds share the same control source; the latter enables production capture and uses eight path overrides. The comparison is not against the entire Herdr application. `localpatch` changes only GPUI’s release test in a disposable copy. `cadence` adds an experimental Linux timer to the **adapter**, not the vendor tree. The egui guard and timer were separate follow-ups, not substituted into the earlier raw data.
+
+Score the visible label and cursor, not callback counts. A first whole-surface pilot confused unrelated Qt selection repaints with tab changes. The published release-order runs use both calibrated title references and reject ambiguity. `--interrupt` stops at first failure; do not count unreached steps as measured misses. Direct Wayland, XWayland controls, software-requested Xvfb, keeper return and the common scene all have separate outcomes. The animated gallery is deliberately slow, not the pacing measurement.
+
+`roaming.py` requires unprivileged user/network namespaces, `ip`, `tc` and netem. It creates a loopback-only namespace, not a listener on the user's network. Four one-way delays (1, 45, 110 and 180 ms), one PTY each. Time six serial keys to observed output, transfer the writer while Return is in flight, clear the retained prefix deliberately, cut a response after a one-byte file append, then reconnect as observer. The independent file, not a guessed terminal prompt, counts effects. `unknown_ms` ends at EOF, not confirmation. This fixed-delay experiment omits loss distributions, route changes, real mobile rendering, authentication and transport setup beyond TCP. [Physical qualification](../design/decisions-sessions.md#s08a--working-from-another-country) remains required.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

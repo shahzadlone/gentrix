@@ -2,6 +2,20 @@
 
 **Selected:** build Gentrix's own multiplexer runtime in Rust, starting with engineering prototypes. **Open:** the desktop toolkit, terminal library and catalog. The following is a proposed engineering specification, not APIs claimed to exist upstream. [Decision record](../PLAN.md#technical-planning-baseline) · [Architecture research](../research/architecture.md) · [Source integrations](../research/integrations.md) · [Portable profiles](profiles.md).
 
+## Desktop boundary · agreed direction
+
+A **terminal-first workspace** is not a terminal emulator with every tool painted into its grid. A plain shell works alone. A real browser, a structured review, a Gents GUI and other cooperating applications can be peers in the same split tree. A CLI harness is still a terminal process. Each pane declares its input, presentation, accessibility, preservation and recovery capabilities. See the [GUI pane contract](gui-panes.md). No promise to embed an arbitrary OS window.
+
+Start with an existing framework. Own the layout model, interaction and motion rules, not a generic wrapper around every widget. Add a custom renderer for a measured problem such as terminal damage or composition, keeping a simpler reference path until input, reduced motion, fallback, accessibility and cost are compared. This preserves room for visual specialization without first building a UI toolkit.
+
+Share the Gentrix design system and session protocol across platforms. Use native text entry, accessibility, window and device services where platforms differ. A platform adapter must not create a second persistence model, input writer or layout authority. A different renderer or platform client must reconnect to the same running work without replaying the command. [Reasons and decision status](../PLAN.md#technical-planning-baseline).
+
+### A phone is a client, not a scaled desktop
+
+Use a device-local view over the same protocol, not the desktop renderer as a mandatory server. A running home keeper must remain usable without a GUI login where the OS supports it. Deliver the visible pane, recent typed state and a bounded terminal viewport first. Prioritize control changes and acknowledgements over previews and file transfers. Coalesce replaceable visual updates, **not** input, decisions or ordered terminal bytes. Detect gaps with offsets and generations; request a checkpoint plus newer deltas, never concatenate mismatched histories. Stop background animation, frame streaming and repeat input when the app is suspended.
+
+Make chat and review edits locally; raw terminal echo belongs to the PTY. Bind a structured submission to its operation ID, target and expected revision before sending. Query its result after loss; a missing receipt is not permission to submit again. A terminal write receipt proves delivery of bytes, not execution. For a phone returning as a reader, renew neither writer nor resize authority by implication. [Interaction and physical qualification](decisions-sessions.md#s08a--working-from-another-country).
+
 ## Ownership before features
 
 One local Rust node per user/host, independent of windows. Start on demand over an OS-private endpoint. No hosted account or background network listener required. An optional user service keeps it running after login clients leave; the OS may end it at logout, report that explicitly. Prefer a **small PTY keeper** with a private control endpoint per host or isolation domain, surviving a control-plane upgrade. It alone opens/reaps PTYs, owns process groups, serializes input/resize, assigns output offsets, answers terminal queries and keeps bounded recovery state. If the keeper dies do not claim to hold the PTY. Prove the extra process buys upgrade continuity before adding per-pane processes. For Bay-managed programs the *inner* terminal authority stays in Bay.

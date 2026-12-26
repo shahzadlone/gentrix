@@ -1,0 +1,44 @@
+--- main.rs
++++ main.rs
+@@ -1,3 +1,4 @@
++mod gesture;
+ use gpui::{
+     App, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, Window,
+     WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
+@@ -14,3 +15,4 @@
+ struct Desk {
++    pressed: Option<&'static str>,
+     focus: FocusHandle,
+     inbox: bool,
+@@ -47,18 +49,13 @@
+               toggle: fn(&mut Self) -> &mut bool) -> impl IntoElement {
+         // Keep focus on the same control when its visible and accessible names change.
+         // GPUI synthesizes the existing click on a paired Space or Enter release.
+-        rect(x, y, w, 40., self.tint()).rounded(px(8.)).id(("control", order))
++        let button = rect(x, y, w, 40., self.tint()).rounded(px(8.)).id(("control", order))
+             .tab_index(order as isize)
+             .focus(|s| s.border_2().border_color(rgb(INK)))
+             .role(Role::Button).aria_label(name).cursor_pointer()
+             .flex().items_center().justify_center().text_size(px(14.))
+-            .font_weight(FontWeight::SEMIBOLD).text_color(rgb(self.accent()))
+-            .on_click(cx.listener(move |desk, _, _, cx| {
+-                let flag = toggle(desk);
+-                *flag = !*flag;
+-                cx.notify();
+-            }))
+-            .child(name)
++            .font_weight(FontWeight::SEMIBOLD).text_color(rgb(self.accent()));
++        self.control(button, cx, name, toggle)
+     }
+ 
+     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+@@ -198,5 +195,8 @@
+                 let focus = cx.focus_handle();
+                 focus.focus(window, cx);
+-                Desk { focus, inbox: false, iris: false, wide: false, parked: false, next: false, motion: 0 }
++                cx.observe_window_activation(window, |desk: &mut Desk, window, _| {
++                    if !window.is_window_active() { desk.pressed = None; }
++                }).detach();
++                Desk { pressed: None, focus, inbox: false, iris: false, wide: false, parked: false, next: false, motion: 0 }
+             })
+         }).detach_and_log_err(cx);

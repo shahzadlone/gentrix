@@ -1,0 +1,9 @@
+--- src/elements/div.rs
++++ src/elements/div.rs
+@@ -3211,5 +3211,5 @@
+                         DispatchPhase::Capture => {
+                             let mut pending_mouse_down = pending_mouse_down.borrow_mut();
+-                            if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
++                            if pending_mouse_down.is_some() && hitbox.id.is_hovered_ignoring_last_input(window) {
+                                 captured_mouse_down = pending_mouse_down.take();
+                                 window.refresh();

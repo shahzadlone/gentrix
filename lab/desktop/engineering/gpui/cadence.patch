@@ -1,0 +1,11 @@
+--- src/linux/x11/client.rs
++++ src/linux/x11/client.rs
+@@ -2060,6 +2060,8 @@
+         x_window: xproto::Window,
+         refresh_rate: Duration,
+     ) -> RegistrationToken {
++        // Diagnostic only: vary scheduling without claiming a faster physical screen.
++        let refresh_rate = refresh_rate.min(Duration::from_micros(4167));
+         self.loop_handle
+             .insert_source(calloop::timer::Timer::immediate(), {
+                 let this = self.this.clone();

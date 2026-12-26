@@ -31,6 +31,7 @@ case "${1:-}" in
     --prompt) driver=$src/../../engineering/workspace/prompt.py; shift ;;
     --marker) driver=$src/../../engineering/endurance/marker.py; shift ;;
     --controls) driver=$src/../../engineering/controls/probe.py; shift ;;
+    --release-order) driver=$src/../../engineering/gpui/order.py; shift ;;
     --crowd) driver=$src/../../engineering/controls/crowd.py; shift ;;
     --traversal) driver=$src/../../engineering/controls/traversal.py; shift ;;
 esac
@@ -55,7 +56,9 @@ cleanup() {
 trap cleanup EXIT
 case "${LIVE_PATH:-gpu}" in
     gpu)
-        weston -B headless --renderer=gl --width=1344 --height=900 --no-config --shell=kiosk-shell.so \
+        timing=()
+        if [[ -n ${GENTRIX_REFRESH_MHZ:-} ]]; then timing=(--refresh-rate="$GENTRIX_REFRESH_MHZ"); fi
+        weston -B headless --renderer=gl "${timing[@]}" --width=1344 --height=900 --no-config --shell=kiosk-shell.so \
             --idle-time=0 -S live-gl >"$out/weston.log" 2>&1 & weston=$!
         timeout 8 sh -c 'until test -S "$XDG_RUNTIME_DIR/live-gl"; do sleep .04; done'
         screen=${GENTRIX_LIVE_DISPLAY:-754}
@@ -81,6 +84,9 @@ timeout 8 sh -c 'until xdpyinfo >/dev/null 2>&1; do sleep .04; done'
 glxinfo -B >"$out/gl.txt"
 if [[ $GENTRIX_BACKEND == gpu ]]; then
     grep 'Accelerated: yes' "$out/gl.txt"
+    if [[ -n ${GENTRIX_REFRESH_MHZ:-} ]]; then
+        python3 "$src/../../engineering/gpui/clock.py" > "$out/mode.json"
+    fi
 else
     grep 'llvmpipe' "$out/gl.txt"
 fi

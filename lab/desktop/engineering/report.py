@@ -71,7 +71,7 @@ def p95(values):
     return sorted(values)[ceil(len(values) * 0.95) - 1]
 
 
-def gallery(figure):
+def gallery(figure, image=IMAGE, presenter="Qt Quick"):
     frames = [
         (
             "Before",
@@ -178,7 +178,7 @@ def gallery(figure):
         if name
     )
     slides = "".join(
-        figure(IMAGE + path + ".webp", text).replace(
+        figure(image + path + ".webp", text).replace(
             "<figure>", "<figure hidden>" if i else "<figure>"
         )
         for i, (_, path, text) in enumerate(frames)
@@ -188,7 +188,7 @@ def gallery(figure):
         + choices
         + "</div>"
         + slides
-        + """<div class="reel"><button data-play>Play park + return</button><input type="range" min="0" max="20" value="0" aria-label="Scrub park and return"><output>Before park</output></div></div><p class="caption">Actual Qt Quick readbacks, not browser reconstructions. Click a frame to enlarge. Playback is deliberately slow, not a speed measurement. The pre-park still precedes the typing test.</p>"""
+        + f"""<div class="reel"><button data-play>Play park + return</button><input type="range" min="0" max="20" value="0" aria-label="Scrub park and return"><output>Before park</output></div></div><p class="caption">Actual {h(presenter)} readbacks, not browser reconstructions. Click a frame to enlarge. Playback is deliberately slow, not a speed measurement. The pre-park still precedes the typing test.</p>"""
     )
 
 

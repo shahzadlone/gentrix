@@ -1,0 +1,78 @@
+[
+  {
+    "one_way_ms": 1,
+    "echo_ms": [
+      5.238,
+      2.253,
+      2.239,
+      2.233,
+      2.238,
+      2.251
+    ],
+    "unknown_ms": 4.239,
+    "reconnect_ms": 6.222,
+    "stale_return": "refused",
+    "side_effects": 1,
+    "reader": [
+      132,
+      40
+    ]
+  },
+  {
+    "one_way_ms": 45,
+    "echo_ms": [
+      92.701,
+      92.682,
+      92.703,
+      92.833,
+      90.754,
+      91.588
+    ],
+    "unknown_ms": 92.328,
+    "reconnect_ms": 226.147,
+    "stale_return": "refused",
+    "side_effects": 1,
+    "reader": [
+      132,
+      40
+    ]
+  },
+  {
+    "one_way_ms": 110,
+    "echo_ms": [
+      222.726,
+      222.787,
+      220.431,
+      222.705,
+      222.774,
+      220.43
+    ],
+    "unknown_ms": 222.352,
+    "reconnect_ms": 551.216,
+    "stale_return": "refused",
+    "side_effects": 1,
+    "reader": [
+      132,
+      40
+    ]
+  },
+  {
+    "one_way_ms": 180,
+    "echo_ms": [
+      362.671,
+      362.662,
+      362.682,
+      362.693,
+      362.65,
+      362.715
+    ],
+    "unknown_ms": 362.307,
+    "reconnect_ms": 901.146,
+    "stale_return": "refused",
+    "side_effects": 1,
+    "reader": [
+      132,
+      40
+    ]
+  }
+]

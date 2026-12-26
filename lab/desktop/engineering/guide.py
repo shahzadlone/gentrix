@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "gpui": "Can we fix a missed click without a fork? Try the phone handoff and compare native controls with full scenes.",
     "controls": "Which controls actually respond during motion? Compare the five captured states.",
     "engineering": "What did the live Rust-owned workspace draw under input and guest load?",
     "crossing": "Which hosted Windows and macOS windows fit? What did assistive tools see?",
@@ -172,7 +173,7 @@ def guide(document, table, figure, bullets, reports):
                 (
                     "Recommended first build",
                     "egui + AccessKit",
-                    "Draw the Gentrix shell and gestures in Rust. Measure browser integration, text and accessibility in that same build before adoption.",
+                    "Guard against a second activation on mouse-up. Require browser focus, terminal text and accessibility in one build before adoption.",
                     False,
                 ),
                 (
@@ -196,6 +197,13 @@ def guide(document, table, figure, bullets, reports):
             "controls", "Inspect every filter and the optional builds", "#decision"
         )
         + ". These are intersections across experiments, not claims about a single shipping binary.</p>"
+    )
+    first += (
+        "<h3>What changed after the initial comparison</h3><p>"
+        + report("gpui", "GPUI revisited")
+        + " separates a missed mouse release from slow presentation. The application-level fix passed 26/26 release sequences without a fork. An egui guard also prevented an assistive action being undone by mouse-up. The filters below retain the original builds; neither fix alone qualifies a desktop.</p><p>"
+        + report("gpui", "Try a phone-to-home handoff", "#phone")
+        + ". A local composer can remain responsive while a remote shell is hundreds of milliseconds away. Never replay uncertain input.</p>"
     )
     measured = (
         measurements

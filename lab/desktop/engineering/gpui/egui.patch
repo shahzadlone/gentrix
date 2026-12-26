@@ -1,0 +1,23 @@
+--- main.rs
++++ main.rs
+@@ -28,7 +28,19 @@
+ fn toggle(ui: &mut Ui, bounds: Rect, text: &str, fill: Color32, ink: Color32, state: &mut bool) {
+     let button = egui::Button::new(RichText::new(text).size(15.).color(ink))
+         .fill(fill).stroke((1., RULE)).corner_radius(7).min_size(bounds.size());
+-    if ui.put(bounds, button).clicked() {
++    let response = ui.put(bounds, button);
++    // A semantic activation consumes a pending press on the same control.
++    // Keep keyboard focus and the accessibility identity across the rename.
++    let key = response.id.with("superseded");
++    let pointer = response.clicked_by(egui::PointerButton::Primary);
++    let held = ui.input(|i| i.pointer.primary_down());
++    let superseded = ui.data_mut(|data| {
++        let stale = data.get_temp::<bool>(key).unwrap_or(false);
++        if !held { data.remove::<bool>(key); }
++        stale
++    });
++    if response.clicked() && !(pointer && superseded) {
++        if held && !pointer { ui.data_mut(|data| data.insert_temp(key, true)); }
+         *state = !*state;
+         ui.ctx().request_repaint();
+     }
