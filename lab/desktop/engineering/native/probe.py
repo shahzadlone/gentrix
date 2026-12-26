@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 from threading import Thread, Timer
 from time import monotonic, sleep
 
-from build import CLIENTS, HERE, WIN, MAC, build
+from build import CLIENTS, FITTED, HERE, WIN, MAC, build
+from fit import COMPACT
 from focus import observe
 from update import installs
 from PIL import Image, ImageChops, ImageStat
@@ -29,7 +30,7 @@ FRAMES = (
     "map",
     "verified",
 )
-SIZE = (1344, 900)
+SIZE = COMPACT if FITTED else (1344, 900)
 
 
 def mac(pid, out, result):
@@ -126,6 +127,11 @@ def windows(pid, out, result):
         u.EnumWindows(enum(visit), 0)
         if handles:
             result["foreground"] = u.GetForegroundWindow() in handles
+            if FITTED:
+                from PIL import ImageGrab
+
+                result["display"] = [u.GetSystemMetrics(0), u.GetSystemMetrics(1)]
+                return ImageGrab.grab(window=handles[-1]).convert("RGB")
             return winimage.capture(handles[-1], result)
 
     def key():
@@ -207,7 +213,7 @@ def sample(proc, out, r, start, views):
                     and max(abs(a - b) for a, b in zip(frame.getpixel((88, 70)), pulse))
                     < 12
                 ):
-                    if WIN:
+                    if WIN and not FITTED:
                         r.setdefault("matched_overlap", []).append(r.get("overlap_mae"))
                     r["errors"].append(round(err, 3))
                     r["visible"] += 1
@@ -319,11 +325,22 @@ def main():
         arch=platform.machine(),
         client=args.client,
         stage="build",
+        size=SIZE,
     )
     try:
         with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             out = Path(folder).resolve()
             command = build(args.client, out)
+            if WIN and FITTED and args.client in ("imgui", "vizia", "egui"):
+                sp.run(
+                    [
+                        r"C:\msys64\usr\bin\bash.exe",
+                        "-lc",
+                        "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-mesa",
+                    ],
+                    check=True,
+                )
+                r["mesa"] = True
             r["stage"] = "install"
             r["windows"] = []
             for index, (installed, start) in enumerate(

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(Workspace LANGUAGES CXX)
-set(src "${CMAKE_CURRENT_SOURCE_DIR}/../hosts")
+set(PRESENTER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../hosts" CACHE PATH "Workspace sources")
+set(src "${PRESENTER_SOURCE}")
 if(CLIENT STREQUAL "qt" OR CLIENT STREQUAL "quick")
   add_executable(desk "${src}/qt.cpp")
   if(APPLE)

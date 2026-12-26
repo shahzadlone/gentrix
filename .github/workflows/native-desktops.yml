@@ -7,9 +7,14 @@ on:
         type: choice
         options: [both, Windows, macOS]
         default: both
+      route:
+        description: Window readback experiment
+        type: choice
+        options: [fit, probe]
+        default: fit
   push:
     branches: [main]
-    paths: [lab/desktop/engineering/native/winimage.py]
+    paths: [lab/desktop/engineering/native/fit.py]
 permissions:
   contents: read
 
@@ -29,7 +34,7 @@ jobs:
       max-parallel: 6
       matrix:
         client: [pty, swing, qt, tk, imgui, gtk, electron, quick, slint, iced, egui, gpui, dioxus, floem, rune, freya, vizia]
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2025"]' || inputs.platform == 'Windows' && '["windows-2025"]' || inputs.platform == 'macOS' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
+        os: ${{ fromJSON(inputs.platform == 'Windows' && '["windows-2025"]' || inputs.platform == 'macOS' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -57,11 +62,27 @@ jobs:
             python -m pip install pyobjc-framework-Quartz==13.1 pyobjc-framework-ApplicationServices==13.1
             echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
           fi
+      - name: Recover the unassigned original Apple silicon seat
+        if: github.event_name == 'push' && matrix.os == 'macos-15' && matrix.client == 'floem'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 88daa1fa764fa16d063a6d001478844c3c87a430
+          path: original
+          sparse-checkout: lab/desktop
+          persist-credentials: false
+      - name: Record the missing direct observation separately
+        if: github.event_name == 'push' && matrix.os == 'macos-15' && matrix.client == 'floem'
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -B original/lab/desktop/engineering/native/probe.py floem | sed 's/title=Gentrix native/title=Gentrix direct/'
       - name: Build, install, upgrade and roll back the presenter
         if: matrix.client != 'pty'
         env:
           CLIENT: ${{ matrix.client }}
+          ROUTE: ${{ inputs.route || 'fit' }}
         shell: bash
         run: |
           ulimit -c 0 || :
-          python -B lab/desktop/engineering/native/probe.py "$CLIENT"
+          python -B "lab/desktop/engineering/native/$ROUTE.py" "$CLIENT"

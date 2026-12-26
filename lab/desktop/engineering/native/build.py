@@ -8,7 +8,8 @@ import sys
 import tomllib
 
 HERE = Path(__file__).resolve().parent
-HOSTS = HERE.parent / "hosts"
+FITTED = "GENTRIX_FITTED_HOSTS" in os.environ
+HOSTS = Path(os.environ.get("GENTRIX_FITTED_HOSTS", HERE.parent / "hosts"))
 D = HERE.parents[1]
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
@@ -132,6 +133,7 @@ def build(client, out):
             "-B",
             out / "cpp",
             "-DCLIENT=" + client,
+            "-DPRESENTER_SOURCE=" + HOSTS.as_posix(),
             "-DCMAKE_BUILD_TYPE=Release",
         )
         run("cmake", "--build", out / "cpp", "--config", "Release", "--parallel", "2")
