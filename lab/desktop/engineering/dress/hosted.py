@@ -21,7 +21,7 @@ from fit import COMPACT
 
 
 def prepare(name, dest):
-    # Change only the dimensions of the window. The whole first editor, the
+    # Fit the window to small hosted displays. The whole first editor, the
     # start of the peer transcript and the top of a guest must fit in the crop.
     shutil.copytree(SOURCE / name, dest)
     main = dest / ("main.cpp" if name == "qt" else "main.rs")
@@ -36,6 +36,23 @@ def prepare(name, dest):
     main.write_text(text.replace(size, changed), encoding="utf-8")
     if name == "qt":
         main.rename(dest / "qt.cpp")
+
+
+def set_font(name, src, result):
+    if (
+        name != "gpui"
+        or result["system"] != "Darwin"
+        or os.getenv("GENTRIX_MENLO") != "1"
+    ):
+        return
+    # Change only the requested transcript font, not the chrome, glyphs,
+    # row pitch, packet timing or acceptance thresholds.
+    path = src / "layout.rs"
+    source = path.read_text()
+    old = 'font("Noto Sans Mono CJK SC")'
+    assert source.count(old) == 1
+    path.write_text(source.replace(old, 'font("Menlo")'))
+    result["font"] = "Menlo"
 
 
 def compile_window(name, root):
@@ -211,15 +228,7 @@ def main(name):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root = Path(folder)
             prepare(name, root / "src")
-            if name == "gpui" and sys.platform == "darwin":
-                # Change only the requested transcript font, not the chrome,
-                # glyphs, row pitch, packet timing or acceptance thresholds.
-                path = root / "src/layout.rs"
-                source = path.read_text()
-                old = 'font("Noto Sans Mono CJK SC")'
-                assert source.count(old) == 1
-                path.write_text(source.replace(old, 'font("Menlo")'))
-                result["font"] = "Menlo"
+            set_font(name, root / "src", result)
             os.environ["GENTRIX_FITTED_HOSTS"] = str(root / "src")
             os.environ["GENTRIX_PAIRED_READBACK"] = "1"
             views = project(root)

@@ -1,0 +1,288 @@
+{
+  "chromium": "161.0.8219.4",
+  "playwright": "1.66.1",
+  "sizes": [
+    [
+      390,
+      844
+    ],
+    [
+      390,
+      464
+    ],
+    [
+      844,
+      390
+    ],
+    [
+      844,
+      202
+    ],
+    [
+      320,
+      568
+    ]
+  ],
+  "delay": 130,
+  "jitter": 20,
+  "runs": [
+    {
+      "preedit": "にほん",
+      "committed": "日本",
+      "blur_end": [
+        "にほん",
+        "にほん"
+      ],
+      "tap": {
+        "default": [
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ],
+        "direct": [
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ]
+      },
+      "trusted_ends": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "touch_down": 18,
+      "touch_cancel": 1,
+      "updates": 9,
+      "target_min": 44,
+      "ms": {
+        "reader": 664.5,
+        "writer": 695.4,
+        "stale": 630.9,
+        "retake": 645.9,
+        "unknown": 674.9,
+        "joined": 638.2
+      },
+      "grid": [
+        120,
+        40
+      ],
+      "denied": 4,
+      "requests": 6,
+      "stale": true,
+      "pty_lines": [
+        1,
+        0
+      ]
+    },
+    {
+      "preedit": "hanguk",
+      "committed": "한국",
+      "blur_end": [
+        "hanguk",
+        "hanguk"
+      ],
+      "tap": {
+        "default": [
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ],
+        "direct": [
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ]
+      },
+      "trusted_ends": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "touch_down": 18,
+      "touch_cancel": 1,
+      "updates": 9,
+      "target_min": 44,
+      "ms": {
+        "reader": 621.4,
+        "writer": 615.6,
+        "stale": 648.3,
+        "retake": 654.7,
+        "unknown": 650.2,
+        "joined": 630.1
+      },
+      "grid": [
+        120,
+        40
+      ],
+      "denied": 4,
+      "requests": 6,
+      "stale": true,
+      "pty_lines": [
+        1,
+        0
+      ]
+    },
+    {
+      "preedit": "zhong",
+      "committed": "中",
+      "blur_end": [
+        "zhong",
+        "zhong"
+      ],
+      "tap": {
+        "default": [
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": false,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ],
+        "direct": [
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          },
+          {
+            "focus": true,
+            "events": [
+              "pointerdown",
+              "pointerup"
+            ]
+          }
+        ]
+      },
+      "trusted_ends": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "touch_down": 18,
+      "touch_cancel": 1,
+      "updates": 9,
+      "target_min": 44,
+      "ms": {
+        "reader": 659.7,
+        "writer": 609.5,
+        "stale": 638.9,
+        "retake": 641.3,
+        "unknown": 672.8,
+        "joined": 608.6
+      },
+      "grid": [
+        120,
+        40
+      ],
+      "denied": 4,
+      "requests": 6,
+      "stale": true,
+      "pty_lines": [
+        1,
+        0
+      ]
+    }
+  ]
+}

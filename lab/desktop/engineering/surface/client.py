@@ -216,7 +216,7 @@ class Client:
 
 
 @contextmanager
-def running(root, build, keeper, name, log, screen=None):
+def running(root, build, keeper, name, log, screen=None, *, client_type=Client):
     require_seat()
     assert name in NAMES
     with ExitStack() as stack:
@@ -230,7 +230,7 @@ def running(root, build, keeper, name, log, screen=None):
             owner.request("resize", side, 64, 29)
         core = stack.enter_context(process([build / "view"], log))
         proc = stack.enter_context(process([build / "release" / name / "desk"], log))
-        client = Client(screen, proc, core, owner)
+        client = client_type(screen, proc, core, owner)
         client.focus()
         client.prepare()
         yield client

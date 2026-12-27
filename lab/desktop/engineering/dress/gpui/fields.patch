@@ -1,0 +1,62 @@
+--- layout.rs
++++ layout.rs
+@@ -7,7 +7,7 @@
+ use std::{cell::Cell, ops::Range};
+ use unicode_segmentation::UnicodeSegmentation;
+ 
+-const HEIGHT: f32 = 20.;
++const HEIGHT: f32 = 17.5;
+ 
+ #[derive(Clone, Copy, Default)]
+ pub struct Selection {
+--- text.rs
++++ text.rs
+@@ -214,10 +214,10 @@
+             },
+         ).size_full();
+         let (frame, label, role) = if output {
+-            (rect(12., 100., 532., 200., BASE).px(px(5.)), ["Shell output", "Build output"][self.side], Role::Terminal)
++            (rect(5., 175., 550., 177., BASE).px(px(8.)), ["Shell output", "Build output"][self.side], Role::Terminal)
+         } else {
+             let label = if find { ["Shell find", "Build find"] } else { ["Shell input", "Build input"] };
+-            let frame = rect(12., 310., 532., 42., BASE).rounded(px(6.)).border_1()
++            let frame = rect(5., 355., 550., 42., BASE).rounded(px(6.)).border_1()
+                 .border_color(rgb(if focused { MINT } else { EDGE }))
+                 .pl(px(if find { 55. } else { 31. })).pr(px(10.)).py(px(10.))
+                 .child(caption(11., 9., if find { "Find" } else { ">" }, 14., if focused { MINT } else { MUTED }));
+--- wire.rs
++++ wire.rs
+@@ -8,7 +8,7 @@
+ pub enum Update {
+     View { marker: u32, status: SharedString, text: String },
+     Image(Arc<RenderImage>),
+-    Title(SharedString),
++    Motion(crate::Motion),
+ }
+ 
+ pub fn event(kind: &str, side: usize, data: impl std::fmt::Display) {
+@@ -36,6 +36,16 @@
+         let invalid = io::ErrorKind::InvalidData;
+         let mut fields = header.splitn(3, ' ');
+         let kind = fields.next().unwrap();
++        if kind == "frame" {
++            let mut fields = header.split_whitespace().skip(1);
++            let mut number = || fields.next().ok_or(invalid)?.parse::<i32>().map_err(|_| invalid);
++            let frame = crate::Motion {
++                n: number()?, x: number()?, y: number()?, zone: number()?,
++                park: number()?, animate: number()? != 0,
++            };
++            if tx.send_blocking((0, Update::Motion(frame))).is_err() { break; }
++            continue;
++        }
+         let side = match fields.next() {
+             Some("0") => 0,
+             Some("1") => 1,
+@@ -65,7 +75,6 @@
+                 let image = RgbaImage::from_raw(WIDTH, HEIGHT, bytes).unwrap();
+                 Update::Image(Arc::new(RenderImage::new(vec![Frame::new(image)])))
+             }
+-            "title" => Update::Title(fields.next().unwrap_or_default().into()),
+             _ => return Err(invalid.into()),
+         };
+         if tx.send_blocking((side, update)).is_err() { break; }

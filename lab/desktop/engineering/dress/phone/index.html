@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Ridgeline · Phone lab</title>
+  <link rel="stylesheet" href="/phone.css">
+  <script defer src="/phone.js"></script>
+</head>
+<body>
+  <main>
+    <header>Gentrix <span>Home / Ridgeline</span></header>
+    <nav aria-label="Panes">
+      <button type="button" aria-pressed="true">Shell</button>
+      <button type="button" aria-pressed="false">Build</button>
+    </nav>
+    <div id="strip">Swipe to change pane</div>
+    <pre aria-label="Shared terminal">Two disposable PTYs · no shell commands.
+Compose a short test line, then read and take control. The first send races the desktop. The second loses its reply.</pre>
+    <footer>
+      <output aria-live="polite"></output>
+      <div id="composer">
+        <input aria-label="Shell private draft" placeholder="Local draft" autocomplete="off" dir="auto">
+        <input hidden aria-label="Build private draft" placeholder="Local draft" autocomplete="off" dir="auto">
+        <button type="button" id="action"></button>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

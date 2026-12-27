@@ -10,10 +10,24 @@
 
 | Decision | Current answer | What would change it |
 |---|---|---|
-| Shell and motion | Qt Widgets leads the next integrated desktop. Keep egui + AccessKit as the Rust-native alternative. Reconsider GPUI after isolating unfinished composition. | Test theme fidelity, motion, assistive access, packaging and updates with real guest input. An unacceptable boundary cost or failed platform requirement can change this lead. |
+| Shell and motion | Qt Widgets leads the next integrated desktop. Keep egui + AccessKit as the Rust-native alternative. Reconsider GPUI after isolating unfinished composition. | A failed device or accessibility requirement, unsustainable C++ integration or prohibitive toolkit distribution can change this lead. Do not confuse readback speed with physical presentation. |
 | Browser | Try an on-demand isolated Chromium guest. Use Qt Quick + WebEngine for integrated composition and Electron for live page reflow comparisons. | If the same page cannot keep its profile, selection, accessibility and input ownership through a split, change the embedding path before changing the whole shell. |
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, SQLite WAL local baseline. Test DefraDB.rs for peer use. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+
+### Workspace rehearsal
+
+[Compare three native workspaces](desktop-dress.html#studio) · [Timings](desktop-dress.html#timing) · [Shipping](desktop-dress.html#shipping) · [Hosted windows](desktop-dress.html#platforms) · [Replay](desktop-trial.md#workspace-rehearsal)
+
+**Use Qt Widgets for the next integrated build, not as the multiplexer.** All three windows handled a real shell draft, paired guest images, magnetic previews, interrupted parking and recovery. Qt recorded the shortest 95th-percentile window readback for each of three effects on both Linux seats. egui used less client CPU on the accelerated dock and park sequences and had the smallest initial Linux package. Its software fallback was expensive. A UI-only Qt upgrade was small because the larger dynamic toolkit did not change. Include that toolkit, its license terms and platform plugins when planning distribution.
+
+**Keep the information model independent of the motion.** Qt scaled a widget snapshot, egui reused guest images with schematic terminal rows, and GPUI drew a neutral split outline. Prefer the outline for protected or revoked content. Neither park nor reverse should reauthorize an input route. The [true-color control](desktop-dress.html#boundary) transported the same Ghostty cell raster exactly on both seats. It did not provide selection or speech. Combine the two paths over one source of cell positions before judging a terminal renderer complete.
+
+**A focused window can be invisible.** After [virtual monitor withdrawal](desktop-dress.html#scale), all three could retain focus off the visible workspace. Qt and GPUI accepted invisible draft edits. Restore the actual workspace and confirm visibility, pane identity, writer and gesture generation before allowing input. Do not copy the test compositor’s workspace-switch trick into a universal recovery policy.
+
+**The phone is a client of the Rust owner.** Three [emulated IME journeys](desktop-dress.html#phone) reached only the intended PTY despite an ambiguous reply. After a rapid swipe Blink delivered both touch events, but no click. Ordinary focus worked 0/9 times. Requiring a fresh tap ending on the same editor and explicitly focusing it worked 9/9 times. Do not autofocus on pane switch or add a fixed delay. Recheck the intervention with actual predictive keyboards. This host had neither an iGPU nor a system battery, and its physical output ran at 71.91 Hz. High-refresh, real mixed-DPI movement, battery and physical keyboard gates remain open.
+
+**Require visible content, not only a successful frame marker.** All three clients on Windows restored the history crop under distinct markers. Only Qt and the UCRT-first Mesa build of egui matched the visible overlap. On Intel macOS, GPUI changed the instrumentation but not the transcript. A separate Menlo control yielded zero bright transcript pixels and zero exposed edit roles on both Intel and Apple Silicon. Earlier Arm Qt and egui trials passed; their stricter reruns were cancelled for lack of capacity. See [per-run evidence](desktop-dress.html#platforms). These are tests of these adapters, not claims about all applications built with the toolkits.
 
 ### One terminal, three windows
 

@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "dress": "Can all three windows feel like Gentrix? Compare Source, docking, parking, update sizes, lost monitors and phone keyboards.",
     "surface": "Why consider Qt Widgets for the desktop? Compare native text, interrupted composition, guest recovery and software rendering against egui and GPUI.",
     "specialization": "Which parts should Gentrix own? Compare 34 PTYs, interrupted input, phone handoff and changing just one terminal row.",
     "gpui": "Can we fix a missed click without a fork? Try the phone handoff and compare native controls with full scenes.",
@@ -175,7 +176,7 @@ def guide(document, table, figure, bullets, reports):
                 (
                     "Next integrated desktop",
                     "Qt Widgets",
-                    "Strongest combination of assisted selection and software rendering in the shared terminal experiment. Test the C++ boundary and distribution before adoption.",
+                    "Native selection, quick window readback and inexpensive software fallback. Still needs a release-grade C++ boundary and physical qualification.",
                     False,
                 ),
                 (
@@ -202,6 +203,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("dress", "Workspace rehearsal")
+        + " compares the same four-pane workspace in three toolkits. All kept both jobs and recovered both guests. Qt had the shortest 95th-percentile motion readback; egui had the smallest initial Linux download. All three could stay focused on a hidden workspace after an output disappeared. Visibility must be verified separately from focus.</p><p>"
         + report("surface", "One terminal, three windows")
         + " puts the same Rust projection behind Qt Widgets, egui and GPUI. All three composed Chinese text into a shell. Changing panes mid-word separated them: GPUI sent the candidate to the other editor, Qt retained the original letters and egui dropped the preedit. Explicit cancellation prevented carryover. Only Qt verified the requested transcript range immediately. This is a reason to lead with Qt, not a production commitment.</p><p>"
         + report("specialization", "Workspace specialization")

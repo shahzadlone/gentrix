@@ -825,6 +825,51 @@ Use a fresh run ID when repeating the hosted workflow. `platforms.py` observes a
 - **Remote:** `handoff.py` drives the 390 × 520 second display on :845 over namespace-isolated delayed TCP. Reject reader mutation, grant input, deliberately withhold a reply after a real shell command, then read the result without resubmission. Verify the local draft, peer and grid. The driver mediates fixed actions, not a deployed remote protocol.
 - The collector requires all three positions, complete receipts and valid timing order. It exports only fixture results, selected lossless captures and hosted job identifiers. Keep the other run files private.
 
+## Workspace rehearsal
+
+[Offline study](desktop-dress.html) · [Compare native captures](desktop-dress.html#studio) · [Public sources and measurements](../lab/desktop/engineering/dress/) · [Hosted matrix](https://github.com/shahzadlone/gentrix/actions/runs/52185085907)
+
+Use the [native surface prerequisites](#native-terminal-surface). Keep that build as `S` for the delivery and display experiments. The animated windows below are separate binaries. The same matching **libghostty-vt** headers and library must be available at `GHOSTTY_PREFIX`; add Pango/Cairo development files, pkg-config, libdrm, libdrm tools and `patch`. The scripts require assertions enabled. Use isolated displays, disposable project directories, trusted local binaries and synthetic data only.
+
+```bash
+set -euo pipefail
+umask 077
+d=lab/desktop/engineering/dress
+seat=lab/desktop/composition/live/run.sh
+r=$(mktemp -d "$HOME/.gd.XXXXXXXX")
+mkdir "$r/release"
+ln -s "$U/chat" "$U/sdk" "$r/"
+rustc --edition 2024 -O "$d/../surface/viewport.rs" -o "$r/view"
+rustc --edition 2024 -O "$d/motion.rs" -o "$r/motion"
+cc -O2 -Wall -Wextra -Werror "$d/color.c" -I"$GHOSTTY_PREFIX/include" \
+   -L"$GHOSTTY_PREFIX/lib" -lghostty-vt $(pkg-config --libs --cflags pangocairo) -o "$r/color"
+for name in qt egui gpui; do
+  bash "$d/$name/build.sh" "$NATIVE_CACHE" "$r/$name"
+  ln -s "$r/$name" "$r/release/"
+done
+gpu() { LIVE_PATH=gpu GENTRIX_LIVE_DISPLAY=754 GENTRIX_REFRESH_MHZ=144000 bash "$seat" "$r" "$r/m$1" --dress "$K" "${@:2}"; }
+soft() { LIVE_PATH=xvfb GENTRIX_LIVE_DISPLAY=842 bash "$seat" "$r" "$r/n$1" --dress "$K" "${@:2}"; }
+(gpu 1 egui gpui qt; gpu 2 gpui qt egui; gpu 3 qt egui gpui
+ LIVE_PATH=gpu bash "$seat" "$r" "$r/color-gpu" --colors "$K") & g=$!
+(soft 1 qt gpui egui; soft 2 gpui egui qt; soft 3 egui qt gpui
+ LIVE_PATH=xvfb bash "$seat" "$r" "$r/color-software" --colors "$K") & s=$!
+wait "$g"; wait "$s"
+# Identify the connected, active CRTC from read-only modetest -p on the appropriate driver.
+# CARD and CRTC are machine-specific. The lab used /dev/dri/card1 and 492.
+python3 -B "$d/display.py" "$CARD" "$CRTC" > "$r/hardware.json"
+python3 -B "$d/collect.py" "$r" 52185085907 52185874464 52186322774 52187008124 52187791661 52189019180
+```
+
+- **Visual controls.** Qt 6.12.1 Widgets, eframe 0.38.1 + Glow + AccessKit and GPUI 0.3.0 each draw the shell, output and editors. `motion.rs` consumes physical test events and logical ticks. Grab inside the left header, cross the center with a 48 px hysteresis band, drop and cancel a second grab. Capture both previews, terminal and browser drafts, ten park positions and the recovered view. An earlier Qt pilot still emitted drop after Escape. The handle now cancels before release. No drop commits a new layout here.
+- **Frame barrier.** A previous accelerated egui sample retained the previous frame. The final run uses distinct 12-level color steps and ±3 tolerance; a stale adjacent frame cannot satisfy it. The egui adapter requests repaints every 8 ms for the first 50 ms after an update. Demand one visual acknowledgement per sample, 40 each for trail, dock and reversible park. Collect full latency arrays, wall time, process CPU and PSS. These are readbacks with 1 ms polling, not a refresh or power benchmark. The two seats share the physical machine.
+- **Authority.** The driver joins both real owner streams. The left VT switches into the alternate screen, returns, overwrites progress and resizes. Confirm clipboard text and a submitted fixture command. The two guest surfaces use the earlier isolated provider. Park both PTYs, deny input, see output advance, restore the guests with new identities and deny their old leases. Test reduced motion separately from actual lifecycle changes. Python orchestrates a lab scenario, not a shipping IPC protocol.
+- **Color plane.** Capture bytes only after the new 56 × 20 size is acknowledged. Parse both the alternate and restored views from the same journal cut using libghostty-vt with one-byte and 8 KiB reads. Compare decoded pixels, specific true-color cells and each full X readback. This dedicated control borrows the browser raster slot. It supports the fixture’s explicit RGB, default colors, bold and underline, not general graphics, font fallback, cursor, selection or screen readers.
+- **Hosted scope.** Dispatch [Native surface readback](../.github/workflows/native-surface.yml) for a fresh full matrix; pass its completed run ID to the collector in place of historical IDs. Only collect after all jobs settle, in a fresh cache directory. Supply the corrected cohort last. The original run includes an unallocated Mac seat, not a toolkit failure. The Windows controls retain a loader failure and an isolated UCRT-first Mesa path. Hosted tests use the earlier selectable widgets, a Rust viewport and cropped guest fixtures, not Linux pipes to a live guest. Keep the requested Windows redraw distinct from visible-overlap evidence.
+- **Hosted frame identity.** The first Intel GPUI receipt had no changed transcript pixels. The Rust projection advances a channel by 8, but the hosted reader accepts errors up to 13, so sampling can accept the previous frame. Preserve the four text packets, replacing only the instrument colors with red levels 48, 96, 160 and 224 against fixed green and blue. Recheck every window, not only the failure. Require an actual pixel change and return in addition to the disjoint markers; a successful redraw alone is insufficient.
+- **Mac font control.** Run once without and once with the `menlo` dispatch input. Only GPUI on macOS changes its transcript font request. The comparison uses identical line contents, native header, client bounds, history region and disjoint markers. Count pixels at luminance ≥96 in the transcript before, during and after paging. A uniformly dark or unchanged region cannot prove that text was drawn. Count exposed AX edit roles separately. Provider-cancelled jobs have no results regardless of the other architecture.
+- **Supplementary controls.** Follow the expandable commands in [package and rollback](desktop-dress.html#shipping), [Wayland density](desktop-dress.html#scale) and [phone composition](desktop-dress.html#phone). Each has its own `results.json`; the workbook includes all three plus the native and hosted receipts in its download. For new runs, copy only the corresponding checked, synthetic results into those directories. Never publish a test home, raw session stream, browser profile or user screenshot. The physical display query reads sequence counters only; do not redirect the isolated UI drivers to a personal display.
+- **Release gates.** Lack of a representative device is not a pass. The [hardware plan](desktop-dress.html#limits) requires integrated graphics, physical high-refresh mixed-density displays, discharge measurements and real iOS/Android keyboards. Compare two equivalent gestures on the same visible surface; do not substitute virtual Hz for scanout, total CPU for battery or trusted synthetic input for phone keyboard behavior.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
