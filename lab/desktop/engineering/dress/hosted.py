@@ -204,20 +204,32 @@ def main(name):
                     [
                         r"C:\msys64\usr\bin\bash.exe",
                         "-lc",
-                        "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-mesa",
+                        "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa",
                     ],
                     check=True,
                 )
                 bins = Path("C:/msys64/ucrt64/bin")
                 for file in ("opengl32.dll", "libgallium_wgl.dll"):
                     shutil.copy2(bins / file, app.parent)
-                os.environ["PATH"] += os.pathsep + str(bins)
-                os.environ["GALLIUM_DRIVER"] = "llvmpipe"
+                # Resolve Mesa's transitive libraries from its own UCRT installation
+                # before unrelated PATH entries. Only the test window needs that PATH.
+                result["driver"] = "UCRT-first Mesa / llvmpipe"
+            child_env = os.environ.copy()
+            if "driver" in result:
+                child_env.update(
+                    PATH=str(bins) + os.pathsep + child_env["PATH"],
+                    GALLIUM_DRIVER="llvmpipe",
+                )
             errors = root / "errors.log"
             with (
                 errors.open("wb") as log,
                 sp.Popen(
-                    [app], cwd=root, stdin=sp.PIPE, stdout=sp.PIPE, stderr=log
+                    [app],
+                    cwd=root,
+                    stdin=sp.PIPE,
+                    stdout=sp.PIPE,
+                    stderr=log,
+                    env=child_env,
                 ) as proc,
             ):
                 guard = Timer(70, proc.kill)
