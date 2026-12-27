@@ -10,7 +10,12 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#ifdef Q_OS_WIN
+#include <QTimer>
+#include <qt_windows.h>
+#else
 #include <unistd.h>
+#endif
 #include <utility>
 
 namespace {
@@ -218,7 +223,11 @@ public:
 
 class Desk final : public QWidget {
     Pane panes[2]{{this, 0}, {this, 1}};
+#ifdef Q_OS_WIN
+    QTimer source;
+#else
     QSocketNotifier source{STDIN_FILENO, QSocketNotifier::Read};
+#endif
     QByteArray pending;
     int side = 0, lines = 0;
     qsizetype scan = 0, remaining = 0;
@@ -283,12 +292,25 @@ class Desk final : public QWidget {
     void receive() {
         // One pipe read per event. Bulk pixels go straight into a reusable back buffer.
         char buf[4096];
+#ifdef Q_OS_WIN
+        const auto pipe = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD available, n;
+        if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr))
+            return QCoreApplication::exit(GetLastError() == ERROR_BROKEN_PIPE && !remaining && pending.isEmpty() ? 0 : 1);
+        if (!available)
+            return source.start(8);
+        void *data = remaining ? static_cast<void *>(back.bits() + back.sizeInBytes() - remaining) : buf;
+        if (!ReadFile(pipe, data, qMin(available, DWORD(remaining ? remaining : sizeof(buf))), &n, nullptr) || !n)
+            return QCoreApplication::exit(1);
+        source.start(0);
+#else
         const auto n = remaining ? ::read(STDIN_FILENO, back.bits() + back.sizeInBytes() - remaining, remaining)
                                  : ::read(STDIN_FILENO, buf, sizeof(buf));
         if (n < 0 && (errno == EINTR || errno == EAGAIN))
             return;
         if (n <= 0)
             return QCoreApplication::exit(n < 0);
+#endif
         if (remaining) {
             remaining -= n;
             if (!remaining)
@@ -323,13 +345,22 @@ public:
         label(this, {112, 856, 1120, 44}, "Enter   Send       Ctrl+F   Find       Esc   Restore draft       PgUp / PgDn   History       Ctrl+C   Copy selection",
               type(13), muted);
         panes[0].entry.setFocus();
+#ifdef Q_OS_WIN
+        connect(&source, &QTimer::timeout, this, &Desk::receive);
+        source.start(0);
+#else
         connect(&source, &QSocketNotifier::activated, this, &Desk::receive);
+#endif
     }
 };
 } // namespace
 
 int main(int argc, char **argv) {
+#ifdef Q_OS_WIN
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
     QApplication app(argc, argv);
     Desk desk;
     desk.show();

@@ -1,0 +1,40 @@
+name: Native surface readback
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - lab/desktop/engineering/dress/hosted.py
+      - .github/workflows/native-surface.yml
+permissions:
+  contents: read
+jobs:
+  window:
+    if: github.repository == 'shahzadlone/gentrix' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+        client: [qt, egui, gpui]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: lab/desktop
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Install observers
+        shell: bash
+        run: |
+          python -m pip install Pillow==13.0.0
+          if [[ $RUNNER_OS == macOS ]]; then
+            python -m pip install pyobjc-framework-Quartz==13.1 pyobjc-framework-ApplicationServices==13.1
+          fi
+      - name: Check native history, peer and guest plane
+        run: python -B lab/desktop/engineering/dress/hosted.py ${{ matrix.client }}
