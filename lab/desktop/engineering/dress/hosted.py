@@ -90,7 +90,15 @@ def project(root):
         and stream[1:11] == stream[34:44]
         and stream[23:33] != stream[1:11]
     )
-    return [b"".join(stream[i : i + 11]) for i in range(0, len(stream), 11)]
+    # The projection's tick changes red by only eight. That is smaller
+    # than the capture tolerance, so give each revision a disjoint witness.
+    packets = []
+    for i, red in enumerate((48, 96, 160, 224)):
+        start = i * 11
+        header = stream[start].split(b" ", 5)
+        header[2:5] = [str(red).encode(), b"164", b"112"]
+        packets.append(b" ".join(header) + b"".join(stream[start + 1 : start + 11]))
+    return packets
 
 
 def scene(path):
@@ -189,7 +197,11 @@ def main(name):
     ):
         raise ValueError("hosted trial only")
     result = dict(
-        client=name, system=platform.system(), arch=platform.machine(), phase="prepare"
+        client=name,
+        system=platform.system(),
+        arch=platform.machine(),
+        phase="prepare",
+        witness="disjoint",
     )
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
