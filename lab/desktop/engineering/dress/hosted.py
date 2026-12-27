@@ -163,6 +163,10 @@ def sample(proc, out, result, views):
     post(views[3])
     tail = read(marked(views[3]))
     text = (128, 100, 654, 300)
+    result["ink"] = [
+        sum(frame.crop(text).convert("L").histogram()[96:])
+        for frame in (before, history, tail)
+    ]
     result.update(
         scrolled=delta(before, history, text),
         restored=delta(before, tail, text),
@@ -207,6 +211,15 @@ def main(name):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root = Path(folder)
             prepare(name, root / "src")
+            if name == "gpui" and sys.platform == "darwin":
+                # Change only the requested transcript font, not the chrome,
+                # glyphs, row pitch, packet timing or acceptance thresholds.
+                path = root / "src/layout.rs"
+                source = path.read_text()
+                old = 'font("Noto Sans Mono CJK SC")'
+                assert source.count(old) == 1
+                path.write_text(source.replace(old, 'font("Menlo")'))
+                result["font"] = "Menlo"
             os.environ["GENTRIX_FITTED_HOSTS"] = str(root / "src")
             os.environ["GENTRIX_PAIRED_READBACK"] = "1"
             views = project(root)

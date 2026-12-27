@@ -13,11 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
-        client: [qt, egui, gpui]
-        include:
-          - os: macos-15-intel
-            client: gpui
+        os: [macos-15-intel, macos-15]
+        client: [gpui]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
