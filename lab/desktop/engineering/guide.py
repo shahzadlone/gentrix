@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "surface": "Why consider Qt Widgets for the desktop? Compare native text, interrupted composition, guest recovery and software rendering against egui and GPUI.",
     "specialization": "Which parts should Gentrix own? Compare 34 PTYs, interrupted input, phone handoff and changing just one terminal row.",
     "gpui": "Can we fix a missed click without a fork? Try the phone handoff and compare native controls with full scenes.",
     "controls": "Which controls actually respond during motion? Compare the five captured states.",
@@ -172,15 +173,15 @@ def guide(document, table, figure, bullets, reports):
                     False,
                 ),
                 (
-                    "Recommended first build",
-                    "egui + AccessKit",
-                    "Guard against a second activation on mouse-up. Require browser focus, terminal text and accessibility in one build before adoption.",
+                    "Next integrated desktop",
+                    "Qt Widgets",
+                    "Strongest combination of assisted selection and software rendering in the shared terminal experiment. Test the C++ boundary and distribution before adoption.",
                     False,
                 ),
                 (
-                    "Comparison, not a second product",
-                    "Qt Widgets",
-                    "Use its input response and CPU cost as the control. Keep Qt Quick + WebEngine for the distinct browser question.",
+                    "Rust-native alternative",
+                    "egui + AccessKit",
+                    "Resolve assistive range selection. GPUI needs composition ownership on focus changes. Keep Qt Quick + WebEngine as a separate browser experiment.",
                     False,
                 ),
                 (
@@ -201,8 +202,10 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("surface", "One terminal, three windows")
+        + " puts the same Rust projection behind Qt Widgets, egui and GPUI. All three composed Chinese text into a shell. Changing panes mid-word separated them: GPUI sent the candidate to the other editor, Qt retained the original letters and egui dropped the preedit. Explicit cancellation prevented carryover. Only Qt verified the requested transcript range immediately. This is a reason to lead with Qt, not a production commitment.</p><p>"
         + report("specialization", "Workspace specialization")
-        + " compares 15 candidates plus Qt Quick. Four modified readers updated a single strip without replacing the whole frame. egui led the Rust median, GPUI the Rust tail. Neither bitmap path proved native terminal input. Build one semantic text surface and test it in both before choosing.</p><p>"
+        + " compares 15 candidates plus Qt Quick. Four modified readers updated a single strip without replacing the whole frame. egui led the Rust median, GPUI the Rust tail. Neither bitmap path proved native terminal input.</p><p>"
         + report("gpui", "GPUI revisited")
         + " separates a missed mouse release from slow presentation. The application-level fix passed 26/26 release sequences without a fork. An egui guard also prevented an assistive action being undone by mouse-up. The filters below retain the original builds; neither fix alone qualifies a desktop.</p><p>"
         + report("gpui", "Try a phone-to-home handoff", "#phone")
@@ -241,8 +244,8 @@ def guide(document, table, figure, bullets, reports):
         "direction",
         [
             (
-                "A · Shared Rust shell",
-                "<h3>One desktop, native where it matters</h3><p>Start here. Give egui the sidebar, live tab maps, docking, overlays and motion. Put platform text services, accessibility and window conventions behind small adapters. Render terminal damage independently; start the browser only on demand. The risk is integration work for overlapping web pages, rich text and keyboard focus.</p>",
+                "A · Shared desktop",
+                "<h3>One desktop, native where it matters</h3><p>Start here. Rust owns the jobs, terminal projection and input policy. Use Qt Widgets for the next window and compare against egui if packaging or custom interaction becomes a constraint. Render terminal damage independently; start the browser only on demand. Test platform text services, accessibility, native conventions and motion together.</p>",
             ),
             (
                 "B · Platform clients",
@@ -265,7 +268,7 @@ def guide(document, table, figure, bullets, reports):
                 "Kill the renderer, then the desktop. The job must advance, the old writer must lose access, and each pane must distinguish live, restored and reload-required states. Run on physical mixed-density displays before a release decision.",
             ]
         )
-        + "<p><strong>Decision rule:</strong> wrong-target input, silent draft loss or unreadable controls block adoption regardless of speed. If only the page bridge fails, change that bridge first. If the same problem follows the shell across engines, compare the corresponding Qt implementation. Before shipping, clear dependency licenses, packaging and updates on every supported platform.</p>"
+        + "<p><strong>Decision rule:</strong> wrong-target input, silent draft loss or unreadable controls block adoption regardless of speed. If only the page bridge fails, change that bridge first. If the same problem follows the shell across engines, compare a different window adapter. Before shipping, clear dependency licenses, packaging and updates on every supported platform.</p>"
     )
     index = (
         "<p>The guide and its comparison controls work offline. The individual studies and source citations are optional online links. Download a study to keep its captures and raw data locally.</p>"

@@ -36,6 +36,7 @@ case "${1:-}" in
     --pressure) driver=$src/../../engineering/specialization/pressure/drive.py; shift ;;
     --specialize) driver=$src/../../engineering/specialization/drive.py; shift ;;
     --regions) driver=$src/../../engineering/specialization/regions.py; shift ;;
+    --surface) driver=$src/../../engineering/surface/stage.py; shift ;;
     --crowd) driver=$src/../../engineering/controls/crowd.py; shift ;;
     --traversal) driver=$src/../../engineering/controls/traversal.py; shift ;;
 esac

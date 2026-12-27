@@ -784,6 +784,47 @@ For the independent lanes use the expandable replay blocks under [34 terminals](
 - The live scene uses XTest, a Rust keeper, two PTYs, separate Chromium profiles and Gents/Pi Roam fixtures. Refresh both grids after a committed resize before comparing them to the recovered ones. The hover card is driver-controlled and never takes input. The cached and reference scenes must agree at the same animation tick.
 - Both orders use full and bridged delivery on all 16 presenters, then direct vs full inside modified egui, GPUI, Qt Widgets and Qt Quick. The fixed-size local protocol starts with a full image. Tags 1 and 2 select left and right 488 × 32 overlays; 0 invalidates both. Do not use it as a remote protocol. The 160 blocks check 3,840 isolated updates, 1,920 paired outcomes and 160 resets, plus a base per block. The clock excludes raster and subsequent full-frame comparisons. The exploratory coarse-poll pass is excluded.
 
+## Native terminal surface
+
+[Offline comparison](desktop-surface.html) · [Sources, public measurements and captures](../lab/desktop/engineering/surface/) · [Windows and macOS run](https://github.com/shahzadlone/gentrix/actions/runs/52041086925)
+
+Use the [workspace specialization environment](#workspace-specialization), including `U`, `K`, `NATIVE_CACHE`, `GUEST_RUNTIME`, `TRIAL_ELECTRON`, `HISTORY_LAVAPIPE`, `ACCESS_PREFIX`, `JWM`, `TCL_LIBRARY` and `TK_LIBRARY`. Install Qt 6 Widgets and C++20, Noto Sans and Mono with CJK fallback, the GTK 3 Python bindings for independent clipboard reads, XTest, Pillow, the [speech and phone prerequisites](desktop-specialization.html#input), `ip`, `tc` and user namespaces. The native caches must also contain the eframe clipboard and AccessKit dependencies. Do not use a login display. Use a short, private build path outside `/tmp` for the isolated guest provider; the speech runs need short paths for Unix sockets.
+
+```bash
+set -euo pipefail
+umask 077
+s=lab/desktop/engineering/surface
+seat=lab/desktop/composition/live/run.sh
+r=$(mktemp -d "$HOME/.gt.XXXXXXXX")
+a=$(mktemp -d /tmp/gt.XXXXXXXX)
+mkdir "$r/release"
+ln -s "$U/chat" "$U/sdk" "$r/"
+python3 -B "$s/platforms.py"
+rustc --edition 2024 -O "$s/viewport.rs" -o "$r/view"
+for name in qt egui gpui; do
+  bash "$s/$name/build.sh" "$NATIVE_CACHE" "$r/$name"
+  ln -s "$r/$name" "$r/release/"
+done
+gpu() { LIVE_PATH=gpu GENTRIX_REFRESH_MHZ=144000 GENTRIX_LIVE_DISPLAY=754 bash "$seat" "$r" "$r/g$1" --surface "$K" "${@:2}"; }
+soft() { LIVE_PATH=xvfb GENTRIX_LIVE_DISPLAY=842 bash "$seat" "$r" "$r/x$1" --surface "$K" "${@:2}"; }
+speech() { bash "$s/assist.sh" "$r" "$K" "$a/i$1" 883 "${@:2}"; }
+(gpu 1 egui gpui qt; gpu 2 qt egui gpui; gpu 3 gpui qt egui) & g=$!
+(soft 1 qt gpui egui; soft 2 gpui egui qt; soft 3 egui qt gpui) & x=$!
+(speech 1 qt egui gpui; speech 2 gpui qt egui; speech 3 egui gpui qt) & i=$!
+wait "$g"; wait "$x"; wait "$i"
+curl -qfsSL https://api.github.com/repos/shahzadlone/gentrix/actions/runs/52041086925/jobs > "$r/jobs.json"
+python3 -B "$s/collect.py" "$r/jobs.json" "$r/g1" "$r/x1" "$a/i1" "$r/g2" "$r/x2" "$a/i2" "$r/g3" "$r/x3" "$a/i3"
+```
+
+Use a fresh run ID when repeating the hosted workflow. `platforms.py` observes a real PTY or ConPTY, including an input fragment spanning a resize. The Rust viewport then checks 18 updates, including synthetic Unicode, repeated search, wrap, a miss, pinned history and eviction at 4,096 lines. The hosted jobs did not exercise the Linux-only guest bridge or desktop GUI.
+
+- **Terminal:** `client.py` asks two real keeper-owned shells for text. Each native client receives ten projected rows per side, not a shared desktop bitmap. Compare the external clipboard with the transcript; measure Page Down against the unselected original, not a highlight left by Ctrl+A. `highlight_px` records that difference. Search steps backward twice before Escape returns to a separate unsent draft. Only the expected fixture command is sent to Bash.
+- **Input:** `assist.py` uses the same client executables on a separate Fcitx5, AT-SPI and Orca seat without guest processes. Read AT-SPI selection right away and 300 ms later. Check the accessed result after submitting composed text. Compare no switch, switch and explicit cancel before switch. The observer reads each field through the clipboard, not just the caret. Preserve failures in the data.
+- **Guests:** `stage.py` keeps browser partitions separate, routes click coordinates and lowercase keys through the native host, then swaps one page for the Gents session component. No network account or model. Initial runs caught a stale profile on replacement. Cover the old image before swapping, publish the egui label with the next texture, require stable populated frames on static pages and validate both guest regions within four RGB levels per channel. Stale, revoked and parked requests must fail. Verify new PIDs, leases and recovered drafts, not merely identical screenshots.
+- **Motion:** send 48 prepared row/marker updates to either side at 60, 120 and 240 offers/s, alternating order, while typing in the other. A private X readback records distinct in-order samples and the last marker; missed states are not counted as visible. Compare the untouched transcript and guest pixels by counting luminance differences of at least 20. Edit timing ends at the native event, not display. PSS and CPU refer to the client, not Chromium or the session owner. The seats share a machine, so do not interpret small timing gaps as framework rankings.
+- **Remote:** `handoff.py` drives the 390 × 520 second display on :845 over namespace-isolated delayed TCP. Reject reader mutation, grant input, deliberately withhold a reply after a real shell command, then read the result without resubmission. Verify the local draft, peer and grid. The driver mediates fixed actions, not a deployed remote protocol.
+- The collector requires all three positions, complete receipts and valid timing order. It exports only fixture results, selected lossless captures and hosted job identifiers. Keep the other run files private.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.
