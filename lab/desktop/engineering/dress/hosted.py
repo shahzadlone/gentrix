@@ -188,7 +188,9 @@ def main(name):
         or sys.platform not in ("darwin", "win32")
     ):
         raise ValueError("hosted trial only")
-    result = dict(client=name, system=platform.system(), phase="prepare")
+    result = dict(
+        client=name, system=platform.system(), arch=platform.machine(), phase="prepare"
+    )
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root = Path(folder)
