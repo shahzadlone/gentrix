@@ -110,7 +110,8 @@ def sample(proc, out, result, views):
     def read(check):
         until = monotonic() + 10
         while monotonic() < until:
-            if proc.poll() != None:
+            if proc.poll() is not None:
+                result["exit"] = proc.returncode
                 raise ChildProcessError(proc.returncode)
             frame = capture()
             if frame is not None:
@@ -212,7 +213,13 @@ def main(name):
                     shutil.copy2(bins / file, app.parent)
                 os.environ["PATH"] += os.pathsep + str(bins)
                 os.environ["GALLIUM_DRIVER"] = "llvmpipe"
-            with sp.Popen([app], cwd=root, stdin=sp.PIPE, stdout=sp.DEVNULL) as proc:
+            errors = root / "errors.log"
+            with (
+                errors.open("wb") as log,
+                sp.Popen(
+                    [app], cwd=root, stdin=sp.PIPE, stdout=sp.PIPE, stderr=log
+                ) as proc,
+            ):
                 guard = Timer(70, proc.kill)
                 guard.start()
                 try:
@@ -221,6 +228,35 @@ def main(name):
                     guard.cancel()
                     if proc.poll() is None:
                         proc.kill()
+                    proc.wait()
+                    diagnostic = errors.read_text(
+                        encoding="utf-8", errors="replace"
+                    ).lower()
+                    result["diagnosis"] = [
+                        key
+                        for key in (
+                            "glutin",
+                            "wgl",
+                            "opengl",
+                            "pixel format",
+                            "accesskit",
+                            "no available",
+                            "unsupported",
+                            "panicked",
+                            "os error",
+                            "adapter",
+                            "permission",
+                            "assertion",
+                            "surface input",
+                            "font",
+                            "cjk fallback",
+                            "winit",
+                            "error:",
+                        )
+                        if key in diagnostic
+                    ]
+                    if result["phase"] != "pass":
+                        print(diagnostic, file=sys.stderr)
     finally:
         print(
             "::notice title=Gentrix window::"

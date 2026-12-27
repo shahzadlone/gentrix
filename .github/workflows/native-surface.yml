@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
-        client: [qt, egui, gpui]
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2025"]' || '["windows-2025","macos-15"]') }}
+        client: ${{ fromJSON(github.event_name == 'push' && '["egui"]' || '["qt","egui","gpui"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
