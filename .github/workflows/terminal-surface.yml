@@ -1,0 +1,31 @@
+name: Portable terminal surface
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - lab/desktop/engineering/surface/viewport.rs
+      - lab/desktop/engineering/surface/platforms.py
+      - .github/workflows/terminal-surface.yml
+permissions:
+  contents: read
+jobs:
+  terminal:
+    if: github.repository == 'shahzadlone/gentrix' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            lab/desktop/engineering/surface
+            lab/desktop/engineering/conpty
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -B lab/desktop/engineering/surface/platforms.py
