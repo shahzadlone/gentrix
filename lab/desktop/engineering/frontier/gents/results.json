@@ -1,0 +1,156 @@
+{
+  "positions": [
+    {
+      "Gents": [
+        1184,
+        896
+      ],
+      "Gentrix": [
+        0,
+        1176
+      ]
+    },
+    {
+      "Gents": [
+        0,
+        728
+      ],
+      "Gentrix": [
+        736,
+        1344
+      ]
+    },
+    {
+      "Gents": [
+        1184,
+        896
+      ],
+      "Gentrix": [
+        0,
+        1176
+      ]
+    }
+  ],
+  "observed": {
+    "local_ready": "Tool ceiling \u00a9",
+    "ceiling": "Metatools only",
+    "name": "trails|",
+    "moved": "\u2019 trails|",
+    "manager": "backend: systemctl could not report which home the Gents unit serves: Failed to connect to user scope bus via local transport: No such file or directory",
+    "foreground_ready": "Tool ceiling \u00a9",
+    "address": "Server address",
+    "target": "http://localhost:9999)|",
+    "approval": "Waiting for access Ask the node\u2019s administrator to approve this device.",
+    "node": "ridges",
+    "after_qt": "Waiting for access Ask the node\u2019s administrator to approve this device.",
+    "back": "Server address",
+    "offline": "Something went wrong. Try again."
+  },
+  "shell_ms": {
+    "before": 29.8,
+    "moved": 60.0,
+    "survived": 61.2,
+    "pending": 59.1,
+    "rejoined": 28.9,
+    "offline": 60.4
+  },
+  "local": {
+    "ready_ms": 1472.2,
+    "webkit": true,
+    "namespaces": [
+      "pid",
+      "net",
+      "mnt",
+      "ipc",
+      "user"
+    ],
+    "x_sockets": 1,
+    "tcp4_listen": [],
+    "exit": 137,
+    "kill_to_reply_ms": 76.9
+  },
+  "retakes": [
+    "moved",
+    "survived",
+    "pending",
+    "offline"
+  ],
+  "foreground": {
+    "ready_ms": 3102.1,
+    "webkit": true,
+    "namespaces": [
+      "pid",
+      "net",
+      "mnt",
+      "ipc",
+      "user"
+    ],
+    "x_sockets": 1,
+    "tcp4_listen": [
+      "0100007F:270F"
+    ]
+  },
+  "qt_kill_to_release_ms": 9.3,
+  "same_shell": true,
+  "revision": 4,
+  "row": "Maple Pass",
+  "dock": {
+    "positions": [
+      [
+        1179,
+        67,
+        891,
+        918
+      ],
+      [
+        1314,
+        67,
+        756,
+        918
+      ],
+      [
+        1314,
+        67,
+        756,
+        918
+      ]
+    ],
+    "observed": {
+      "local_ready": "Tool ceiling \u00a9\u00ae",
+      "typed": "trails|",
+      "dragged": "W\u2019 trails",
+      "recovered": "trails"
+    },
+    "shell_ms": {
+      "docked": 59.5,
+      "resized": 31.5,
+      "again": 33.3
+    },
+    "retakes": [
+      "docked",
+      "resized",
+      "again"
+    ],
+    "local": {
+      "ready_ms": 1306.8,
+      "webkit": true,
+      "namespaces": [
+        "pid",
+        "net",
+        "mnt",
+        "ipc",
+        "user"
+      ],
+      "x_sockets": 1,
+      "tcp4_listen": []
+    },
+    "writer_after_move": "free",
+    "park_hidden": true,
+    "recovered_read_only": true,
+    "same_gui": true
+  },
+  "sha256": {
+    "gents-desktop-tauri": "eed56fcd57f276c18a81912098f66f490f62bc597a6e403d5079a4ced617af10",
+    "gents": "d8119723625e41b93239dc7c3fe19f673acc2a69a67de47e3a5f3a4cf1664851"
+  }
+}

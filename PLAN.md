@@ -40,6 +40,8 @@ The [joined workspace](research/desktop-joined.html#workspace) brings these path
 
 #### Next integrated proofs
 
+[Workspace limits · five deeper experiments](research/desktop-frontier.html#decisions) · [Replay](research/desktop-trial.md#workspace-limits). Require a correct **next operation**, not just a restored frame. Reflow must preserve the next write and reveal any history truncation. Only the size owner may resize the PTY. Check composition and candidate speech across a focus transfer; do not submit or redirect a preedit. A reconnect must not spend a subsequent approval, even for the same object and device. Keep device enrollment, grant identity and delivery receipt distinct. Test catalog engine and layout schema changes separately and never discard native identity as routine cleanup.
+
 [First results across all five tracks](research/desktop-advance.html#direction) · [Reproduce](research/desktop-trial.md#integration-trials). Keep layout motion local until a deliberate commit, preserve native catalog lineage on backup, and recheck uncertain effects without replay. Keep grapheme boundaries explicit even where a native API counts UTF-16 units. One integrated Linux journey does not qualify a platform. The following tests remain the promotion criteria.
 
 | Track | Next evidence required before promotion |

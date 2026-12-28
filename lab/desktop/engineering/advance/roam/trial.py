@@ -24,7 +24,7 @@ REPLY_CAP = 4096
 FIELDS = {'list': set(), 'selected': {'revision', 'pane'}, 'read': {'revision', 'pane', 'pin'}}
 
 
-def reader():
+def reader(*, response_check='', deadline_ms=DEADLINE_MS):
     # Install a same-origin transport, keeping the reader's markup and state machine intact.
     source = (WORKBENCH / 'reader.html').read_text()
     assert source.count('default-src') == source.count('<script>') == 1
@@ -37,16 +37,20 @@ async function inspectPane(op, args) {
       cache: 'no-store', headers: {'Content-Type': 'application/json'},
       signal: AbortSignal.timeout(DEADLINE_MS), body: JSON.stringify({op, ...args})
     });
+    RESPONSE_CHECK
     if (!reply.ok) throw Error();
     return await reply.json();
   } catch (e) {
+    if (e.name === 'NotAllowedError') throw e;
     const reason = e.name === 'TimeoutError' ? 'Timed out.' : 'Connection interrupted.';
-    throw Error(reason + ' Refresh to check. Nothing was retried.');
+    throw Error(reason + ' Refresh to check. RETRY_NOTICE');
   } finally {
     performance.measure(op, {start});
   }
 }
-</script>'''.replace('DEADLINE_MS', str(DEADLINE_MS))
+</script>'''.replace('DEADLINE_MS', str(deadline_ms))
+    notice = 'Delivery unknown.' if response_check else 'Nothing was retried.'
+    transport = transport.replace('RESPONSE_CHECK', response_check).replace('RETRY_NOTICE', notice)
     return source.replace('default-src', "connect-src 'self'; default-src").replace(
         '<script>', transport + '<script>'
     ).encode()

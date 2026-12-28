@@ -984,6 +984,35 @@ HOME="$tmp" TMPDIR="$tmp" XDG_RUNTIME_DIR="$tmp" QT_QPA_PLATFORM=xcb QT_SCALE_FA
   "$W/grid_trial" "$W/gentrix-keeper-lab" "$W/gentrix-workbench"
 ```
 
+## Workspace limits
+
+[Open the offline studies](desktop-frontier.html) · [Source, receipts and sample captures](../lab/desktop/engineering/frontier/) · [Engineering decisions](desktop-frontier.html#decisions). Each chapter has a replay section. These are independent Linux experiments; display, network, database and control paths do not all share one process. Use unprivileged disposable homes and a fresh, short scratch path on an executable local filesystem. Build the [native binaries](#run-the-window) first; for the input trial use the [WebEngine build](#joined-workspace). Do not point these experiments at an existing profile, shell, project or database.
+
+| Track | What to inspect on replay |
+|---|---|
+| [Terminal](desktop-frontier.html#terminal) | `bash "$F/terminal/run.sh" "$W" "$W/terminal-proof"` uses Xvfb, XTEST, Python Xlib and Pillow. `results.json` separates socket receipts from Return-to-pixel observations. `cursor.json` has 48 inputs × three policies. Require the next write after a resize, not just matching rows. The direct engine reads history; the current desktop does not. These are accelerated output trials, not multi-day thermal measurements. |
+| [Gents GUI](desktop-frontier.html#gents) | Stage the pinned Linux package as shown in the chapter. The runner compiles a scratch Qt build with `dock.patch` and uses a fresh display per guest. Inspect `dock.positions` before the drag, after it and on recovery. Compare the unmodified client's separate-window failure tests. Neither path uses `gents config validate` as a GUI substitute. |
+| [Authenticated devices](desktop-frontier.html#phone) | Use `PHONE_PYTHON` and `PLAYWRIGHT_BROWSERS_PATH` from the [joined reader](#joined-workspace). `bash "$F/phone/run.sh" "$W" "$W" "$W/paired"` adds OpenSSL 3, iproute2, Linux network namespaces, `veth` and `netem`. Inspect `results.json` for distinct TLS connections, 36 timing requests and the browser/host count difference. Verify the old tab cannot spend a reissued approval. No host route or system trust changes. |
+| [Input and GPU](desktop-frontier.html#interaction) | Use the pinned `interaction/stage.sh` and the isolated X11 + Wayland commands in the chapter. Run twice into different directories before `collect.py`. Compare the AT-SPI offsets, actual Speech Dispatcher records and pixel crops. A usable DRM render node and matching Weston GL modules are required for the hardware arm. |
+| [DefraDB](desktop-frontier.html#storage) | Use the separate base and v2 binaries from the storage chapter. `storage/build.sh` builds a patched copy. The runner uses a new disk catalog, verifies the actual library versions loaded, checks both sides of the migration and directory exchange, and compares retained identity, history and allocation. Use a filesystem with `RENAME_EXCHANGE`. |
+
+Set `F=lab/desktop/engineering/frontier` from the checkout root. Keep `GHOSTTY_PREFIX`, `DEFRA_KIT`, `PATH` and runtime libraries from the native build. For independent reruns save new receipts separately rather than overwriting published observations. `All data` on the offline page contains all five original receipts including the resize sweep.
+
+### Physical handset procedure
+
+**Not executed on a handset.** The separate operator was tested with an isolated Chromium client and a disposable mTLS identity on Linux. It binds only `127.0.0.1` and creates a temporary five-row workspace. Use test equipment with a dedicated lab trust profile, not personal credentials. The directory `LAB_CERTS` must contain `host.pem` and `host.key` for IP SAN `127.0.0.1`, the test client CA `root.pem` and the enrolled handset's public leaf `phone.pem`. Keep the client key on the handset. Require a trusted host and a client certificate; do not disable browser checks or expose the inspector sockets.
+
+```bash
+python3 -B "$F/phone/field.py" "$W" "$W" "$LAB_CERTS" "$W/field.json"
+# On a separate console with one authorized Android test phone:
+# set PORT to the printed port before using adb.
+adb reverse tcp:$PORT tcp:$PORT
+# Open the printed HTTPS URL on the phone. Remove the mapping after the test:
+adb reverse --remove tcp:$PORT
+```
+
+Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass. Enter `park`, Refresh, then `recover`: no grant returns. Enter `4`, Refresh, enter `drop` and tap Read row. Expect no data; Refresh to verify the previous grant has been spent. Enter `1`, Refresh, then `revoke` before tapping. Expect a denial and no new row. Enter `quit` to close the fixture and save the event log. A USB link can test physical touch and platform UI, not carrier latency. Repeat over an approved private network tunnel preserving the loopback endpoint and port. Compare Wi-Fi, cellular handoff, lock/resume and duplicate effects; never forward this lab service publicly.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

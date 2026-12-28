@@ -1,0 +1,887 @@
+{
+  "kernel": "7.3.8-1-cachyos",
+  "fs": "btrfs",
+  "python": "3.14.10",
+  "hashes": {
+    "gentrix-workbench": "4a33ed6ee84fe708d33f63b64c7aca3e1bfcf74c2dffae0e0cb51699abea80da",
+    "gentrix-keeper-lab": "3e7ed98daa08da0468f133eff1c4574b2150fcf63131312e7e3d889b0937946b",
+    "panes": "629f6068572f6706a474f0eac0d701d3d78f80ad69ebb991ae9a5b2ac3da124e",
+    "defra.h": "d56b613f43ccec406e4b19187eb3643f10dee0a446bd352d1f3e8b155b256381",
+    "libdefra_ffi.so": "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934",
+    "old/libdefra_ffi.so": "cc5042176c17f02d2eed6fa3c87e7bfdea676fb79c7f61c44cffed7b10f6669d",
+    "libghostty-vt.so": "5c3350fcefdefe91ada058392221123dd9ed5d6e13f932df4a009497f41b1432",
+    "v2": "2a12f158c4ba3432943ebebffa1a328303dcc9a8200faebb126c938e186fd413"
+  },
+  "batch": 128,
+  "windows": 8,
+  "native": {
+    "original": {
+      "revision": 69,
+      "schema": 1,
+      "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+      "payload_bytes": 460,
+      "payload_sha256": "c3bb0e593cee21d317914187596240839b3c206c636eb4a656a09e42e6ff47a0",
+      "commits": 207,
+      "history_sha256": "949e9fcad9de79d401c3adabfe34ec7af442cfa6284f75737d63926c50ee855b"
+    },
+    "files": 4,
+    "closed": {
+      "files": 4,
+      "bytes": 66950,
+      "allocated": 81920
+    },
+    "manifest_sha256": "5d6f97616f4cef921f5c1f9f524ba8fbc01164f6e8ca9380fbd7b5a932300061",
+    "forward_ms": 10.555,
+    "forward": {
+      "revision": 70,
+      "schema": 1,
+      "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+      "payload_bytes": 460,
+      "payload_sha256": "7de38ad5ced267f9dea317a66505dbd1bd41d9351c276488e65fdff0f5c40ba4",
+      "commits": 210,
+      "history_sha256": "8af67469a0fd13d58cab3883988c1896e7134fd20cece1882e5d28b7d27070fa"
+    },
+    "backward_ms": 10.348,
+    "reread_ms": 9.062,
+    "backward": {
+      "revision": 71,
+      "schema": 1,
+      "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+      "payload_bytes": 460,
+      "payload_sha256": "7078e8af2d552f28110ea10e0d51a1e342d36dfd77cf39e88bb622a666793ef0",
+      "commits": 213,
+      "history_sha256": "8c35ae77a1b4568b98dc89eb9afa355848c586078ed7aae36b78536bbeccf1d4"
+    }
+  },
+  "migration": {
+    "cuts": {
+      "before": {
+        "signal": 9,
+        "recovered": {
+          "revision": 70,
+          "schema": 1,
+          "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+          "payload_bytes": 460,
+          "payload_sha256": "7de38ad5ced267f9dea317a66505dbd1bd41d9351c276488e65fdff0f5c40ba4",
+          "commits": 210,
+          "history_sha256": "8af67469a0fd13d58cab3883988c1896e7134fd20cece1882e5d28b7d27070fa"
+        },
+        "reopen_ms": 8.653,
+        "retry": "applied",
+        "retried_revision": 71
+      },
+      "after": {
+        "signal": 9,
+        "recovered": {
+          "revision": 71,
+          "schema": 2,
+          "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+          "payload_bytes": 465,
+          "payload_sha256": "668c124704f60a5a2b225d9127afbf168377f7f9901cd6c60f2854a51fc0871a",
+          "commits": 213,
+          "history_sha256": "122a05b72e90ee7a9c325927d004602b0a6f52f04682109388fe18c2442c294d"
+        },
+        "reopen_ms": 12.632,
+        "retry": "already applied",
+        "retried_revision": 71
+      }
+    },
+    "v1_refusal": "Error: Error(\"missing field `ratio`\", line: 1, column: 465)",
+    "bad_pair_refusal": "Error: Error(\"inconsistent layout split\", line: 1, column: 74)",
+    "stale_edit": "stale workspace revision; refresh first",
+    "late_retry": "source changed",
+    "edited": {
+      "revision": 72,
+      "schema": 2,
+      "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+      "payload_bytes": 465,
+      "payload_sha256": "d0ee51402011daf7e56d8e53151eac3e26fd9d081fd3f8aa095f99eec03d75b3",
+      "commits": 216,
+      "history_sha256": "c954487a81718c870f58094e521d3814cd70870e9b6a03287464a0598fc200f6"
+    }
+  },
+  "control": [
+    {
+      "edits": 128,
+      "live": {
+        "files": 4,
+        "bytes": 484398,
+        "allocated": 491520
+      },
+      "edit_ms_p50": 2.178,
+      "edit_ms_p95": 2.948,
+      "live_total": {
+        "files": 4,
+        "bytes": 484398,
+        "allocated": 491520
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 190178,
+        "allocated": 204800
+      },
+      "head": {
+        "revision": 200,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "80b63f8d76bdb917ec76b8ae25d879bfcdb6266e6ea7ae1afd62b34e3081fc7e",
+        "commits": 600,
+        "history_sha256": "530ad876452d8e81045148ebcefcc5423407e9df4939484ca66bc07f0793bc87"
+      },
+      "reopen_ms": 8.808,
+      "pause_ms": 57.505
+    },
+    {
+      "edits": 256,
+      "live": {
+        "files": 5,
+        "bytes": 608480,
+        "allocated": 622592
+      },
+      "edit_ms_p50": 2.421,
+      "edit_ms_p95": 2.948,
+      "live_total": {
+        "files": 5,
+        "bytes": 608480,
+        "allocated": 622592
+      },
+      "closed": {
+        "files": 6,
+        "bytes": 314395,
+        "allocated": 331776
+      },
+      "head": {
+        "revision": 328,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "2c007a8f9de76bf2ad0ded3b94e5af9fdcbc77183cc98f4670dafae1f0e72cc6",
+        "commits": 984,
+        "history_sha256": "5f978bd90d3c527fa625716dc0afca7b04438f3c1150eb0406dd9815525399a6"
+      },
+      "reopen_ms": 8.985,
+      "pause_ms": 62.748
+    },
+    {
+      "edits": 384,
+      "live": {
+        "files": 6,
+        "bytes": 732972,
+        "allocated": 749568
+      },
+      "edit_ms_p50": 2.492,
+      "edit_ms_p95": 3.332,
+      "live_total": {
+        "files": 6,
+        "bytes": 732972,
+        "allocated": 749568
+      },
+      "closed": {
+        "files": 7,
+        "bytes": 438334,
+        "allocated": 458752
+      },
+      "head": {
+        "revision": 456,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "938998f9a39b92dda59457d3b271ce6fc95f6ab24bcb3c218e74dbde0f326982",
+        "commits": 1368,
+        "history_sha256": "5fefe0ec2fdaf997a8a92cb28975dc12d140ec43fa49d4b9caeab83a5f548c58"
+      },
+      "reopen_ms": 11.134,
+      "pause_ms": 77.565
+    },
+    {
+      "edits": 512,
+      "live": {
+        "files": 7,
+        "bytes": 856911,
+        "allocated": 876544
+      },
+      "edit_ms_p50": 2.795,
+      "edit_ms_p95": 3.436,
+      "live_total": {
+        "files": 7,
+        "bytes": 856911,
+        "allocated": 876544
+      },
+      "closed": {
+        "files": 4,
+        "bytes": 537589,
+        "allocated": 548864
+      },
+      "head": {
+        "revision": 584,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "13ad8d85fd29ff6d94df9e91219f8d167c4b3c3f5715920b82570a85e0bc71f4",
+        "commits": 1752,
+        "history_sha256": "f595f54eddd5b99083f032fbe68b0b83ded69d6ca16361a356b5d5f2c7c8a200"
+      },
+      "reopen_ms": 9.37,
+      "pause_ms": 100.324
+    },
+    {
+      "edits": 640,
+      "live": {
+        "files": 4,
+        "bytes": 956166,
+        "allocated": 966656
+      },
+      "edit_ms_p50": 2.404,
+      "edit_ms_p95": 2.943,
+      "live_total": {
+        "files": 4,
+        "bytes": 956166,
+        "allocated": 966656
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 661717,
+        "allocated": 675840
+      },
+      "head": {
+        "revision": 712,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "51f485bee4b25a0539c77ac602c7c3042ce7134d97bff1273c102810f98f7cf5",
+        "commits": 2136,
+        "history_sha256": "d23ef55835c4fe045689d4ef594b10900e78231db5dfc98bd1bb1192c464117a"
+      },
+      "reopen_ms": 8.549,
+      "pause_ms": 91.861
+    },
+    {
+      "edits": 768,
+      "live": {
+        "files": 5,
+        "bytes": 1080294,
+        "allocated": 1093632
+      },
+      "edit_ms_p50": 2.515,
+      "edit_ms_p95": 3.276,
+      "live_total": {
+        "files": 5,
+        "bytes": 1080294,
+        "allocated": 1093632
+      },
+      "closed": {
+        "files": 6,
+        "bytes": 785471,
+        "allocated": 802816
+      },
+      "head": {
+        "revision": 840,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "159e3b9d23d1c80dc032d4387d60bd2411e4929eb6005472b207a18254705c78",
+        "commits": 2520,
+        "history_sha256": "8df17b4cda9706043588f965f8c8e4de8fc73097bc2b495577226fa3b7c4033a"
+      },
+      "reopen_ms": 10.234,
+      "pause_ms": 108.12
+    },
+    {
+      "edits": 896,
+      "live": {
+        "files": 6,
+        "bytes": 1204048,
+        "allocated": 1220608
+      },
+      "edit_ms_p50": 2.666,
+      "edit_ms_p95": 3.355,
+      "live_total": {
+        "files": 6,
+        "bytes": 1204048,
+        "allocated": 1220608
+      },
+      "closed": {
+        "files": 7,
+        "bytes": 909505,
+        "allocated": 929792
+      },
+      "head": {
+        "revision": 968,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "87b9aa07df73395e727ff850374dd5269b254ab7e645a2ea39eb8ffa7c79fff5",
+        "commits": 2904,
+        "history_sha256": "3d705efbf37cefb90778c1cb93e4a75e5e44569d69c9b5199cc8bfc8f8cb4576"
+      },
+      "reopen_ms": 10.402,
+      "pause_ms": 120.914
+    },
+    {
+      "edits": 1024,
+      "live": {
+        "files": 7,
+        "bytes": 1328082,
+        "allocated": 1347584
+      },
+      "edit_ms_p50": 2.746,
+      "edit_ms_p95": 3.525,
+      "live_total": {
+        "files": 7,
+        "bytes": 1328082,
+        "allocated": 1347584
+      },
+      "closed": {
+        "files": 4,
+        "bytes": 1005442,
+        "allocated": 1015808
+      },
+      "head": {
+        "revision": 1096,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "8087e1e40f00f152cd678f730510e6d2be31b7c370a93ffe6b7872e2f1b10d0f",
+        "commits": 3288,
+        "history_sha256": "a0f33c5422937b5edb1d62331e70fdb517ba0da7383b9cd156daf450e7ae6bbc"
+      },
+      "reopen_ms": 11.098,
+      "pause_ms": 142.656,
+      "final_closed": {
+        "files": 4,
+        "bytes": 1005459,
+        "allocated": 1015808
+      },
+      "maintenance": {
+        "input": {
+          "files": 4,
+          "bytes": 1005459,
+          "allocated": 1015808
+        },
+        "commits": 3288,
+        "reopen": {
+          "files": 4,
+          "bytes": 1005476,
+          "allocated": 1015808
+        },
+        "reply": {},
+        "downsample": {
+          "files": 4,
+          "bytes": 1005476,
+          "allocated": 1015808
+        }
+      }
+    }
+  ],
+  "rolling": [
+    {
+      "edits": 128,
+      "live": {
+        "files": 4,
+        "bytes": 484398,
+        "allocated": 491520
+      },
+      "edit_ms_p50": 2.407,
+      "edit_ms_p95": 3.067,
+      "live_total": {
+        "files": 4,
+        "bytes": 484398,
+        "allocated": 491520
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 190178,
+        "allocated": 204800
+      },
+      "head": {
+        "revision": 200,
+        "schema": 2,
+        "document": "bae-5e1faf66-c7a1-52a9-a0bd-9ab6ee0a6607",
+        "payload_bytes": 465,
+        "payload_sha256": "80b63f8d76bdb917ec76b8ae25d879bfcdb6266e6ea7ae1afd62b34e3081fc7e",
+        "commits": 600,
+        "history_sha256": "530ad876452d8e81045148ebcefcc5423407e9df4939484ca66bc07f0793bc87"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2548,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 9,
+        "bytes": 192726,
+        "allocated": 221184
+      },
+      "build_check_sync_ms": 35.848,
+      "cut": {
+        "point": "before",
+        "signal": 9,
+        "active_commits": 600,
+        "staged_commits": 3
+      },
+      "renewed": {
+        "revision": 200,
+        "schema": 2,
+        "document": "bae-4ebeea56-6b27-5fd0-8eff-a8c1a6dd64c9",
+        "payload_bytes": 465,
+        "payload_sha256": "80b63f8d76bdb917ec76b8ae25d879bfcdb6266e6ea7ae1afd62b34e3081fc7e",
+        "commits": 3,
+        "history_sha256": "db5c2f75e9bbfdc9d2ae34b03e19c8b53f95ba42c63b10785c2827f55bde0345"
+      },
+      "reopen_ms": 10.64,
+      "pause_ms": 267.453,
+      "retained": {
+        "files": 9,
+        "bytes": 192726,
+        "allocated": 221184
+      }
+    },
+    {
+      "edits": 256,
+      "live": {
+        "files": 4,
+        "bytes": 420187,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.407,
+      "edit_ms_p95": 3.196,
+      "live_total": {
+        "files": 9,
+        "bytes": 610365,
+        "allocated": 634880
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 127126,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 328,
+        "schema": 2,
+        "document": "bae-4ebeea56-6b27-5fd0-8eff-a8c1a6dd64c9",
+        "payload_bytes": 465,
+        "payload_sha256": "2c007a8f9de76bf2ad0ded3b94e5af9fdcbc77183cc98f4670dafae1f0e72cc6",
+        "commits": 387,
+        "history_sha256": "6542363c251d3a2c3d1fccc26bedb7ded37135ca4a2fb2f19c580876a30b4d1b"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2553,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 319857,
+        "allocated": 364544
+      },
+      "build_check_sync_ms": 31.199,
+      "cut": {
+        "point": "after",
+        "signal": 9,
+        "active_commits": 3,
+        "staged_commits": 387
+      },
+      "renewed": {
+        "revision": 328,
+        "schema": 2,
+        "document": "bae-246a9cc1-b611-5a7f-a576-d9e3fab82794",
+        "payload_bytes": 465,
+        "payload_sha256": "2c007a8f9de76bf2ad0ded3b94e5af9fdcbc77183cc98f4670dafae1f0e72cc6",
+        "commits": 3,
+        "history_sha256": "0ba0ccc409ea15a30e51f4456b774faa91cfb2ed794bac6b2fb0dd2311c28f16"
+      },
+      "reopen_ms": 8.481,
+      "pause_ms": 231.364,
+      "retired": {
+        "files": 5,
+        "bytes": 190178,
+        "allocated": 204800
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 129679,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 384,
+      "live": {
+        "files": 4,
+        "bytes": 420302,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.345,
+      "edit_ms_p95": 3.007,
+      "live_total": {
+        "files": 9,
+        "bytes": 547428,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126533,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 456,
+        "schema": 2,
+        "document": "bae-246a9cc1-b611-5a7f-a576-d9e3fab82794",
+        "payload_bytes": 465,
+        "payload_sha256": "938998f9a39b92dda59457d3b271ce6fc95f6ab24bcb3c218e74dbde0f326982",
+        "commits": 387,
+        "history_sha256": "ba9359d0a9a970ba2c43fe4f08001281fa4c2fe1be7b06b907261f1550a8ad9a"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2549,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 256208,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 34.046,
+      "renewed": {
+        "revision": 456,
+        "schema": 2,
+        "document": "bae-c336755c-5dbc-52d6-b111-26baacce37c4",
+        "payload_bytes": 465,
+        "payload_sha256": "938998f9a39b92dda59457d3b271ce6fc95f6ab24bcb3c218e74dbde0f326982",
+        "commits": 3,
+        "history_sha256": "4abcf7c7f66c10431b8154f2a234d8e3a549821961a53b63068b86b16260cf8a"
+      },
+      "reopen_ms": 8.41,
+      "pause_ms": 102.924,
+      "retired": {
+        "files": 5,
+        "bytes": 127126,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 129082,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 512,
+      "live": {
+        "files": 4,
+        "bytes": 420298,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.39,
+      "edit_ms_p95": 3.074,
+      "live_total": {
+        "files": 9,
+        "bytes": 546831,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126418,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 584,
+        "schema": 2,
+        "document": "bae-c336755c-5dbc-52d6-b111-26baacce37c4",
+        "payload_bytes": 465,
+        "payload_sha256": "13ad8d85fd29ff6d94df9e91219f8d167c4b3c3f5715920b82570a85e0bc71f4",
+        "commits": 387,
+        "history_sha256": "37299c031e8a77000f04609bd9f5e4e536172ec20cb86d75c004b9da7ae465a2"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2523,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 255474,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 38.228,
+      "renewed": {
+        "revision": 584,
+        "schema": 2,
+        "document": "bae-a90c20f5-30ad-555f-be8d-ed3d37b3b3bc",
+        "payload_bytes": 465,
+        "payload_sha256": "13ad8d85fd29ff6d94df9e91219f8d167c4b3c3f5715920b82570a85e0bc71f4",
+        "commits": 3,
+        "history_sha256": "4e2298ce764ca157298aa0f85dfeb635d9176e5a69e45a5f65301c75f43dd09b"
+      },
+      "reopen_ms": 11.07,
+      "pause_ms": 113.879,
+      "retired": {
+        "files": 5,
+        "bytes": 126533,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 128941,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 640,
+      "live": {
+        "files": 4,
+        "bytes": 420272,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.438,
+      "edit_ms_p95": 3.037,
+      "live_total": {
+        "files": 9,
+        "bytes": 546690,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126371,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 712,
+        "schema": 2,
+        "document": "bae-a90c20f5-30ad-555f-be8d-ed3d37b3b3bc",
+        "payload_bytes": 465,
+        "payload_sha256": "51f485bee4b25a0539c77ac602c7c3042ce7134d97bff1273c102810f98f7cf5",
+        "commits": 387,
+        "history_sha256": "ae34ad99eaa9f140834b05d1c10646224429a74ce4a84a80fc84475e11092ac3"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2544,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 255333,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 29.671,
+      "renewed": {
+        "revision": 712,
+        "schema": 2,
+        "document": "bae-687b3c03-a9f4-5bba-b1c8-4dfd5ad99880",
+        "payload_bytes": 465,
+        "payload_sha256": "51f485bee4b25a0539c77ac602c7c3042ce7134d97bff1273c102810f98f7cf5",
+        "commits": 3,
+        "history_sha256": "1b4964329aa63dca0b10010b98fa55a3ab90850251160e0d0d57d85e882b515d"
+      },
+      "reopen_ms": 8.627,
+      "pause_ms": 98.362,
+      "retired": {
+        "files": 5,
+        "bytes": 126418,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 128915,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 768,
+      "live": {
+        "files": 4,
+        "bytes": 420293,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.314,
+      "edit_ms_p95": 3.056,
+      "live_total": {
+        "files": 9,
+        "bytes": 546664,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126206,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 840,
+        "schema": 2,
+        "document": "bae-687b3c03-a9f4-5bba-b1c8-4dfd5ad99880",
+        "payload_bytes": 465,
+        "payload_sha256": "159e3b9d23d1c80dc032d4387d60bd2411e4929eb6005472b207a18254705c78",
+        "commits": 387,
+        "history_sha256": "ed7db1f98aac29f532770a22930309e8098da3404434670b109a6741a431c877"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2504,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 255081,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 30.14,
+      "renewed": {
+        "revision": 840,
+        "schema": 2,
+        "document": "bae-7235f699-b14a-58c7-9a61-e48957805dea",
+        "payload_bytes": 465,
+        "payload_sha256": "159e3b9d23d1c80dc032d4387d60bd2411e4929eb6005472b207a18254705c78",
+        "commits": 3,
+        "history_sha256": "4701bbfd6e3e68650938cf9cfcd5c769fdaeaa0887c04251b1f1595d15aeef7f"
+      },
+      "reopen_ms": 9.746,
+      "pause_ms": 100.52,
+      "retired": {
+        "files": 5,
+        "bytes": 126371,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 128710,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 896,
+      "live": {
+        "files": 4,
+        "bytes": 420253,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.326,
+      "edit_ms_p95": 2.961,
+      "live_total": {
+        "files": 9,
+        "bytes": 546459,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126688,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 968,
+        "schema": 2,
+        "document": "bae-7235f699-b14a-58c7-9a61-e48957805dea",
+        "payload_bytes": 465,
+        "payload_sha256": "87b9aa07df73395e727ff850374dd5269b254ab7e645a2ea39eb8ffa7c79fff5",
+        "commits": 387,
+        "history_sha256": "8f97fc01093f999dd3d6c3a47188b3c6a60a4f772b942dc90a1feffa139c9d54"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2520,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 255414,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 34.467,
+      "renewed": {
+        "revision": 968,
+        "schema": 2,
+        "document": "bae-b5c21cb0-6000-5e4e-9dcb-9e3a98d58388",
+        "payload_bytes": 465,
+        "payload_sha256": "87b9aa07df73395e727ff850374dd5269b254ab7e645a2ea39eb8ffa7c79fff5",
+        "commits": 3,
+        "history_sha256": "6f7a28ad68924e68e47c951f9fd177e66e110adb6147ae2b67eb379215c99a68"
+      },
+      "reopen_ms": 9.579,
+      "pause_ms": 108.457,
+      "retired": {
+        "files": 5,
+        "bytes": 126206,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 129208,
+        "allocated": 159744
+      }
+    },
+    {
+      "edits": 1024,
+      "live": {
+        "files": 4,
+        "bytes": 420269,
+        "allocated": 430080
+      },
+      "edit_ms_p50": 2.301,
+      "edit_ms_p95": 2.836,
+      "live_total": {
+        "files": 9,
+        "bytes": 546957,
+        "allocated": 573440
+      },
+      "closed": {
+        "files": 5,
+        "bytes": 126228,
+        "allocated": 143360
+      },
+      "head": {
+        "revision": 1096,
+        "schema": 2,
+        "document": "bae-b5c21cb0-6000-5e4e-9dcb-9e3a98d58388",
+        "payload_bytes": 465,
+        "payload_sha256": "8087e1e40f00f152cd678f730510e6d2be31b7c370a93ffe6b7872e2f1b10d0f",
+        "commits": 387,
+        "history_sha256": "95e545f8ad1051c56f692f0c6ac7c105d003d04b6bac0cbc18c18f0e9361d4c4"
+      },
+      "fresh": {
+        "files": 4,
+        "bytes": 2546,
+        "allocated": 16384
+      },
+      "staged_total": {
+        "files": 14,
+        "bytes": 255462,
+        "allocated": 303104
+      },
+      "build_check_sync_ms": 31.332,
+      "renewed": {
+        "revision": 1096,
+        "schema": 2,
+        "document": "bae-cc2f9fc6-1674-5072-946a-37a4ead289df",
+        "payload_bytes": 465,
+        "payload_sha256": "8087e1e40f00f152cd678f730510e6d2be31b7c370a93ffe6b7872e2f1b10d0f",
+        "commits": 3,
+        "history_sha256": "3067602d1b4198d12e87e74684629c6b777007911050dda66f30ff61ff3ca95a"
+      },
+      "reopen_ms": 8.224,
+      "pause_ms": 97.787,
+      "retired": {
+        "files": 5,
+        "bytes": 126688,
+        "allocated": 143360
+      },
+      "retained": {
+        "files": 9,
+        "bytes": 128774,
+        "allocated": 159744
+      },
+      "final_closed": {
+        "files": 9,
+        "bytes": 128791,
+        "allocated": 159744
+      },
+      "rollback_ms": 8.504
+    }
+  ],
+  "restore": {
+    "rejected": "native file manifest differs",
+    "revision": 69,
+    "reopen_ms": 9.819,
+    "unchanged_archive": true,
+    "identical_head_and_history": true
+  }
+}

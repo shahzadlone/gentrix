@@ -1,0 +1,50 @@
+--- a/src/workspace.rs
++++ b/src/workspace.rs
+@@ -8,11 +8,29 @@
+ };
+ 
++// Version two stores both percentages; preserve the socket's left-only contract.
++mod split {
++    use serde::{Deserialize, Deserializer, Serialize, Serializer};
++
++    pub fn serialize<S: Serializer>(left: &u64, out: S) -> Result<S::Ok, S::Error> {
++        [*left, 100 - left].serialize(out)
++    }
++
++    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<u64, D::Error> {
++        let [left, right] = <[u64; 2]>::deserialize(input)?;
++        if !(25..=75).contains(&left) || right != 100 - left {
++            return Err(serde::de::Error::custom("inconsistent layout split"));
++        }
++        Ok(left)
++    }
++}
++
+ // Only durable intent. No rows, terminal text, process IDs, input grants,
+ // external read permissions, live sockets or render resources in DefraDB.
+ #[derive(Clone, Serialize, Deserialize)]
+ struct Layout {
+     schema: u8,
+     owner: String,
++    #[serde(rename = "split", with = "split")]
+     ratio: u64,
+     parked: bool,
+     next: u64,
+@@ -119,7 +137,7 @@
+         let (revision, layout) = match catalog.load()? {
+             Some((rev, data)) => {
+                 let layout: Layout = serde_json::from_str(&data)?;
+-                if layout.schema != 1 || layout.owner != terminal.epoch {
++                if layout.schema != 2 || layout.owner != terminal.epoch {
+                     return Err("catalog belongs to a different keeper or version; inspect before starting anew".into());
+                 }
+                 (rev, layout)
+@@ -127,7 +145,7 @@
+             }
+             None => {
+                 let layout = Layout {
+-                    schema: 1,
++                    schema: 2,
+                     owner: terminal.epoch.clone(),
+                     parked: terminal.parked,
+                     ratio: 40,

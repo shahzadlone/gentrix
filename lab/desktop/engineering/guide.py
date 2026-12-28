@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "frontier": "What happens on the next terminal write, after losing a phone reply or after a catalog upgrade? Test the Gents GUI, Pinyin, screen reader speech and actual GPU composition too.",
     "joined": "Can the native grid, row tools, embedded Gents review, phone reader and DefraDB recover together around one live shell?",
     "advance": "What happens when a tool changes, a browser disappears or a reply is lost? Test one-row providers, native Unicode selection, Gents, phone handoff and DefraDB history.",
     "workbench": "Can Files, Data, a terminal and a phone reader share one Rust-owned workspace? Follow the selected row through provider loss and DefraDB recovery.",
@@ -206,6 +207,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("frontier", "Workspace limits")
+        + " shows why a matching frame is not enough. A resize moved the cursor, Pinyin changed an unsent draft and a lost phone response produced an extra request. Compare the actual Gents GUI experiment, graphics controls and two DefraDB.rs releases.</p><p>"
         + report("joined", "Joined workspace")
         + " puts five previously separate experiments on the same live session. Follow one row through the native desktop, an embedded Gents review and a phone reader, then distinguish a replaced client from a restored layout.</p><p>"
         + report("advance", "Integration trials")

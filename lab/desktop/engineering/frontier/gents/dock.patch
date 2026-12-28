@@ -1,0 +1,24 @@
+--- window.cpp
++++ window.cpp
+@@ -401,3 +401,4 @@
+ #include "row_tools.hpp"
++#include <QWindow>
+ 
+ class Workbench final : public QWidget {
+@@ -877,3 +878,15 @@
+         center->addWidget(pages, 1);
+-        pages->addWidget(workspace);
++        // A private test display, never an arbitrary desktop application.
++        auto *surface = QWindow::fromWinId(qEnvironmentVariableIntValue("TEST_SEAT"));
++        if (!surface) qFatal("No guest display");
++        auto *pair = new QSplitter;
++        auto *guest = QWidget::createWindowContainer(surface, pair);
++        guest->setAccessibleName("Gents Desktop");
++        guest->setMinimumSize(640, 720);
++        pair->setChildrenCollapsible(false);
++        pair->setHandleWidth(12);
++        pair->setOpaqueResize(false);
++        pair->insertWidget(0, workspace);
++        pair->setSizes({960, 896});
++        pages->addWidget(pair);
+         auto *paused = frame("panel");

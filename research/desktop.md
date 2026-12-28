@@ -15,6 +15,20 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Workspace limits
+
+[Terminal load & reflow](desktop-frontier.html#terminal) · [Gents GUI](desktop-frontier.html#gents) · [Authenticated reader](desktop-frontier.html#phone) · [Accessibility, input & GPU](desktop-frontier.html#interaction) · [DefraDB](desktop-frontier.html#storage) · [Replay](desktop-trial.md#workspace-limits)
+
+**The next action is the acceptance test.** For libghostty-vt 1.0.2, every one of 48 alternate-screen width cases preserved the primary text. When the saved insertion point no longer fit, all 32 affected cases overwrote text on the next write. Returning to the primary screen before resizing avoided the overwrite but withholds geometry from the full-screen program. Keep observer sizes local. Require a correct writer-side resize with application redraw, not a frozen PTY. The active grid is not scrollback: near capacity one narrowing dropped 5,205 complete records. Make truncation visible.
+
+**A fast frame and a usable frame are different.** The 64 native Wayland crops matched across Radeon and llvmpipe. The hardware compositor posted faster in this sample. On the separate X11 input seat, a focus change during Pinyin composition left different unsent text under different engine settings. Orca dispatched the row values, but candidate navigation changed visible pixels without a recorded announcement. Do not infer screen reader behavior from a native widget's presence or selection from keyboard focus.
+
+**One approval is not one connection.** The private TLS 1.3 reader observed 33 browser calls but 34 requests at the gateway. The extra request followed a dropped response. Bind each ticket to an authenticated device and the exact approval, not just the same file and revision. A second page could not spend a fresh approval for the same row. The two network namespaces shared a kernel. The [physical-device operator](../lab/desktop/engineering/frontier/phone/field.py) was driven with a local browser; handset keyboards and a live WAN are not qualified.
+
+**Upgrade the engine and the application separately.** The 0.19.0 → 0.20.0 DefraDB.rs test preserved 207 earlier records and identity, while the old application refused the migrated layout. With 1,024 changes per arm, keeping a new head and one closed reserve reduced final allocated space from 992 to 156 KiB at the cost of discarding active lineage. Keep native copies by default. Do not silently rotate a document that peers or references depend on.
+
+**Host a view, not the node.** We dragged a real Gents Desktop rc8 surface from 891 to 756 px inside a test build of the Qt workbench. Parking hid it. Recovery preserved the width, typed setup text and selected table row but not shell control. The guest was still running, not reconstructed from disk. A separate run reached device approval on a disposable node; managed startup needed a user service bus. Keep the node independent. Require a supported surface and reconnect protocol rather than shipping this Linux-only nested display.
+
 ### One live workspace
 
 [Workspace](desktop-joined.html#workspace) · [Embedded Gents review](desktop-joined.html#review) · [Phone without the desktop](desktop-joined.html#handoff) · [Restore](desktop-joined.html#restore) · [Reproduce](desktop-trial.md#joined-workspace)
