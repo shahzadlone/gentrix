@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "workbench": "Can Files, Data, a terminal and a phone reader share one Rust-owned workspace? Follow the selected row through provider loss and DefraDB recovery.",
     "dress": "Can all three windows feel like Gentrix? Compare Source, docking, parking, update sizes, lost monitors and phone keyboards.",
     "surface": "Why consider Qt Widgets for the desktop? Compare native text, interrupted composition, guest recovery and software rendering against egui and GPUI.",
     "specialization": "Which parts should Gentrix own? Compare 34 PTYs, interrupted input, phone handoff and changing just one terminal row.",
@@ -203,6 +204,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("workbench", "Native workbench")
+        + " integrates the Rust keeper, native Qt Widgets, a separate file and data provider and a private DefraDB.rs catalog. A replacement window recovered the split and selection, but not shell control. A separate phone-sized reader rejected a tap on a stale selection.</p><p>"
         + report("dress", "Workspace rehearsal")
         + " compares the same four-pane workspace in three toolkits. All kept both jobs and recovered both guests. Qt had the shortest 95th-percentile motion readback; egui had the smallest initial Linux download. All three could stay focused on a hidden workspace after an output disappeared. Visibility must be verified separately from focus.</p><p>"
         + report("surface", "One terminal, three windows")
@@ -242,7 +245,7 @@ def guide(document, table, figure, bullets, reports):
     <p><strong>Pay for rich surfaces only when needed.</strong> In the {report("matrix", "workspace matrix")}, eight split moves took a median 15.8 ms with structured text versus 49.6 ms with full offscreen images. Two isolated Gents pages added about 362 MiB PSS. Use typed data for Files, Changes and review. Open a real page or cooperative GUI when its interaction is the point. A texture alone carries no editable text semantics.</p>
     <p><strong>Animation must not own input.</strong> The {report("composition", "composition study")} measured high update rates with prepared content. The {report("controls", "ownership follow-up", "#ownership")} found inherited keys even after a redraw. The guarded run passed 32 transfers and 96 intentional double edits. Bind the original press to its writer and window. Drop superseded animation, never ordered input.</p>
     <p><strong>Readiness needs evidence.</strong> After broker loss, all 64 acknowledged saves returned. The {report("controls", "guest experiment", "#guests")} matched all restored composer images on only 8/16 first paints versus 16/16 after two identical paints. Use an explicit ready signal for animated panes. Unacknowledged edits were not durable. A {report("controls", "spoken preedit", "#speech")} could announce a different character from the one actually committed.</p>
-    <p><strong>Keep storage independent.</strong> The {report("controls", "catalog experiments", "#storage")} favored SQLite WAL locally. A packed 14,796-record DefraDB.rs rebuild took 126.9 ms versus 42,389.3 ms for the earlier native import. Different formats: the rebuild did not restore native history or permissions. Test peer replication separately. Neither moves a live process.</p>"""
+    <p><strong>Keep storage independent.</strong> The {report("controls", "catalog experiments", "#storage")} favored SQLite WAL locally. A packed 14,796-record DefraDB.rs rebuild took 126.9 ms versus 42,389.3 ms for the earlier native import. Different formats: the rebuild did not restore native history or permissions. The {report("workbench", "integrated build", "#catalog")} uses DefraDB.rs alone for durable workspace intent. Keep SQLite as the comparison, not a fallback. Test peer replication separately. Neither moves a live process.</p>"""
     choices = panels(
         "direction",
         [

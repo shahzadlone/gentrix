@@ -1,0 +1,45 @@
+{
+  "first_page_ms": 18.96,
+  "ptys": 1,
+  "shared_row": [
+    "Maple Pass",
+    "Cascades",
+    "11.9",
+    "Check snow"
+  ],
+  "selected_text": "> Maple Pass    Cascades  11.9         Check snow",
+  "race": {
+    "base": 10,
+    "committed": 11,
+    "refused": "stale workspace revision; refresh first"
+  },
+  "layout_ms": [
+    2.108,
+    2.084,
+    2.029,
+    2.296,
+    2.082,
+    2.13,
+    1.939,
+    1.924,
+    2.063,
+    1.989,
+    2.229,
+    1.963,
+    2.256,
+    2.208,
+    1.983,
+    1.986,
+    2.049,
+    2.193,
+    2.141,
+    2.192
+  ],
+  "median_ms": 2.083,
+  "copied": 4928935,
+  "reopen_ms": 30.09,
+  "restored_row": "Cascade Pass",
+  "replacement_denied": true,
+  "same_shell": true,
+  "catalog_bytes": 39287
+}

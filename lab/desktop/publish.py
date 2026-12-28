@@ -575,6 +575,7 @@ NOTES_REPORTS = {
     "desktop-gpui": ("evaluation", "gpui-revisited", "GPUI revisited"),
     "desktop-specialization": ("evaluation", "workspace-specialization", "Workspace specialization"),
     "desktop-surface": ("evaluation", "native-terminal-surface", "One terminal, three windows"),
+    "desktop-workbench": ("evaluation", "native-workbench", "Native workbench"),
     "desktop-dress": ("evaluation", "workspace-rehearsal", "Workspace rehearsal"),
     "desktop-guide": ("evaluation", "gui-field-guide", "GUI field guide"),
 }
@@ -611,6 +612,7 @@ if __name__ == "__main__":
     from engineering.specialization.report import specialization
     from engineering.surface.report import surface
     from engineering.dress.report import dress
+    from engineering.workbench.report import workbench
     from engineering.guide import guide
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
@@ -668,6 +670,7 @@ if __name__ == "__main__":
         ("desktop-specialization", specialization(document, table, figure, bullets)),
         ("desktop-surface", surface(document, table, figure, bullets)),
         ("desktop-dress", dress(document, table, figure, bullets)),
+        ("desktop-workbench", workbench(document, table, figure, bullets)),
         ("desktop-guide", guide(document, table, figure, bullets, NOTES_REPORTS)),
     ):
         editions = [(RESEARCH / f"{name}.html", source)]

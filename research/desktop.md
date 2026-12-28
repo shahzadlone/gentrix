@@ -13,7 +13,15 @@
 | Shell and motion | Qt Widgets leads the next integrated desktop. Keep egui + AccessKit as the Rust-native alternative. Reconsider GPUI after isolating unfinished composition. | A failed device or accessibility requirement, unsustainable C++ integration or prohibitive toolkit distribution can change this lead. Do not confuse readback speed with physical presentation. |
 | Browser | Try an on-demand isolated Chromium guest. Use Qt Quick + WebEngine for integrated composition and Electron for live page reflow comparisons. | If the same page cannot keep its profile, selection, accessibility and input ownership through a split, change the embedding path before changing the whole shell. |
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
-| Session and data | Rust keeper, libghostty-vt trial, SQLite WAL local baseline. Test DefraDB.rs for peer use. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+| Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
+
+### Native workbench
+
+[Native walkthrough](desktop-workbench.html#studio) · [Pane contract](desktop-workbench.html#panes) · [DefraDB](desktop-workbench.html#catalog) · [Break and rejoin](desktop-workbench.html#recovery) · [Phone reader](desktop-workbench.html#phone) · [Reproduce](desktop-trial.md#native-workbench)
+
+**Own the meaning of the pane, not every widget.** The [non-terminal blocks study](rex.md#rv15--non-terminal-blocks) suggested a simple test: can a tool join a running session, open a resource beside it and answer a question about the highlighted row? Files and Data now do this without another PTY. Rust resolves the media type and pins a page, source revision and selection. Qt changes the representation. A trusted text client highlights the same row. An inspector receives only metadata until the user shares one row. A delayed tap fails even when the new row also has permission.
+
+**Keep the failure boundaries.** Killing the provider did not interrupt a Bash read. Replacing the coordinator reopened the same private DefraDB.rs head and joined the original keeper. A new window displayed the saved split and prompt, not the old writer grant. These are separate checks against the same architecture. A full terminal, independently scheduled providers, authenticated cross-host delivery, browser and Gents surfaces in this build, and real phone input are still unqualified.
 
 ### Workspace rehearsal
 
@@ -86,7 +94,7 @@ Use one real workspace. Start with a draft in a shell, open two independently si
 
 **[Interrupt a control](desktop-controls.html#operate) · [Protect input](desktop-controls.html#ownership).** GPUI finished the playhead but not the overlapping pointer park. Swing parked but stopped one input short; synchronizing repaints helped quiet latency, not this overlap. Vizia and Dioxus Native needed toolkit patches for accessible controls. In the independent presenter tests both also reported keys originating in another window. Admit only source-stamped input for the current writer, wait for release on inherited presses and never debounce intentional repeats.
 
-**[Speech and composition](desktop-controls.html#speech) · [Application recovery](desktop-controls.html#guests) · [Catalogs](desktop-controls.html#storage).** A spoken preedit did not reliably identify the selected Chinese candidate. A first frame did not reliably restore a composer. Preserve the original session while a replacement proves readiness. Use SQLite WAL locally and keep DefraDB.rs for peer comparisons. Pack verified snapshots, not every frequently edited row. The 14,796-record application rebuild verified logical data, not a native history or its permissions.
+**[Speech and composition](desktop-controls.html#speech) · [Application recovery](desktop-controls.html#guests) · [Catalogs](desktop-controls.html#storage).** A spoken preedit did not reliably identify the selected Chinese candidate. A first frame did not reliably restore a composer. Preserve the original session while a replacement proves readiness. SQLite WAL led this local comparison; the [integration study](desktop-workbench.html#catalog) tests DefraDB.rs on the actual workspace path. Pack verified snapshots, not every frequently edited row. The 14,796-record application rebuild verified logical data, not a native history or its permissions.
 
 ### Live sessions, platform fit and endurance
 

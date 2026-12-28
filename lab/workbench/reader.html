@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Gentrix · Shared selection</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0b100e;color:#edf7f0;--green:#59eb99;--line:#2c3832;--soft:#aec2b8}
+body{max-width:32rem;margin:auto;padding:24px 20px;overflow-wrap:anywhere}header,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}header{font-size:20px;font-weight:600;border-bottom:1px solid var(--line);padding-bottom:20px}small{font:12px monospace;color:var(--green);letter-spacing:1px}h1{font-size:28px;line-height:1.2;letter-spacing:-.8px;margin:32px 0 18px}nav{justify-content:flex-start;margin-bottom:18px}button{background:#1b2520;border:1px solid var(--line);border-radius:10px;color:inherit;font:inherit;padding:10px 16px;min-height:46px;cursor:pointer}button[aria-pressed=true]{border-color:var(--green);color:var(--green);background:#123322}button:focus-visible{outline:3px solid white}button:disabled{opacity:.55}article{padding:18px;background:#141c18;border:1px solid var(--line);border-radius:16px}p,dt,footer{color:var(--soft);font-size:14px}dl{margin:0}dt{border-top:1px solid var(--line);padding-top:12px}dd{margin:0 0 12px;font-weight:550}dd:first-of-type{font-size:22px}#action{width:100%;background:var(--green);color:#051c10;font-weight:600}footer{padding:18px 4px}
+</style>
+<header>Gentrix <small>READ ONLY</small></header>
+<main><h1>Shared selection</h1><nav aria-label="Panes"></nav>
+<article><small id="target"></small><p id="status" role="status"></p><dl></dl><button id="action">Refresh</button></article>
+<footer>Only the selected row can be shared. No screen capture or terminal control.</footer></main>
+<script>
+const nav=document.querySelector('nav'), info=document.querySelector('#status'), action=document.querySelector('#action'), fields=document.querySelector('dl'), title=document.querySelector('#target');
+let selection, current, busy=false;
+function line(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+async function update(id,read=false){
+  if(busy)return;
+  busy=true;action.disabled=true;fields.replaceChildren();info.textContent='Checking selection…';
+  const previous=selection; selection=null; action.textContent='Refresh';
+  try {
+    if(read){
+      const result=await inspectPane('read',previous);
+      if(result.error) throw Error('Selection expired. Refresh before reading again.');
+      result.columns.forEach((name,i)=>fields.append(line('dt',name),line('dd',result.row[i])));
+      info.textContent='Snapshot · one read used';
+      return;
+    }
+    nav.replaceChildren();title.textContent='';
+    const list=await inspectPane('list',{});
+    if(list.error)throw Error(list.error==='parked'?'Tab parked. Recover it at the host.':'Workspace unavailable.');
+    current=list.panes.find(p=>p.id===id) || list.panes.at(-1);
+    if(!current)throw Error('No data panes are open.');
+    for(const p of list.panes){
+      const button=line('button',p.tool+' · '+p.id);button.setAttribute('aria-pressed',String(current.id===p.id));
+      button.onclick=()=>update(p.id);nav.append(button);
+    }
+    const pin=await inspectPane('selected',{revision:list.revision,pane:current.id});
+    if(pin.error)throw Error('No current selection. Refresh the source at the host.');
+    title.textContent=`${current.host.toUpperCase()}  /  ROW ${pin.row+1}  /  R${list.revision}`;
+    if(pin.shared){
+      selection={revision:pin.revision,pane:pin.pane,pin:pin.pin};
+      info.textContent='One read available for this selection.';action.textContent='Read row';
+    }else info.textContent='Choose Share once in this pane on the host, then refresh.';
+  }catch(e){info.textContent= e instanceof Error ? e.message : 'Connection interrupted. Refresh to check.'}
+  finally{busy=false;action.disabled=false}
+}
+action.onclick=()=>update(current?.id,Boolean(selection));
+if(typeof inspectPane==='function')update();else{info.textContent='Open from the private reader trial.';action.disabled=true}
+</script></html>

@@ -870,6 +870,65 @@ python3 -B "$d/collect.py" "$r" 52185085907 52185874464 52186322774 52187008124 
 - **Supplementary controls.** Follow the expandable commands in [package and rollback](desktop-dress.html#shipping), [Wayland density](desktop-dress.html#scale) and [phone composition](desktop-dress.html#phone). Each has its own `results.json`; the workbook includes all three plus the native and hosted receipts in its download. For new runs, copy only the corresponding checked, synthetic results into those directories. Never publish a test home, raw session stream, browser profile or user screenshot. The physical display query reads sequence counters only; do not redirect the isolated UI drivers to a personal display.
 - **Release gates.** Lack of a representative device is not a pass. The [hardware plan](desktop-dress.html#limits) requires integrated graphics, physical high-refresh mixed-density displays, discharge measurements and real iOS/Android keyboards. Compare two equivalent gestures on the same visible surface; do not substitute virtual Hz for scanout, total CPU for battery or trusted synthetic input for phone keyboard behavior.
 
+## Native workbench
+
+[Walkthrough and raw results](desktop-workbench.html#studio) · [Rust host and native client](../lab/workbench/) · [Design boundary](desktop.md#native-workbench)
+
+This is a **real shell** and a separate native window, not the static design lab. Use an isolated unprivileged test account and synthetic data. Do not expose either Unix socket over a network or give the workspace socket to an untrusted program. The reader API narrows methods; it does not isolate programs sharing an OS user. The home and peer roots are local directories, not a Bay or another machine.
+
+### Run the window
+
+Linux x86-64 with Bash, Rust 1.100, C/C++17, pkg-config, Qt 6 Widgets and Network (tested 6.12.1), matching libghostty-vt headers and library (tested 1.0.2) and a working desktop. Use a short private path on an executable local filesystem with `/proc`, `O_TMPFILE` and `linkat`. The [existing storage kit](../lab/storage/fetch.sh) also stages the comparison tools and needs curl, tar, unzip, uv and `/usr/bin/python3.14`; the workbench only links its DefraDB.rs 0.20.0 lean library. Reuse an already verified kit by exporting `DEFRA_KIT` instead of fetching. No system database is opened.
+
+```bash
+W=$(mktemp -d "$HOME/gx.XXXXXXXX")
+export GHOSTTY_PREFIX=${GHOSTTY_PREFIX:-/usr}
+export DEFRA_KIT="$W/kit"
+bash lab/storage/fetch.sh "$DEFRA_KIT"
+bash lab/workbench/build.sh "$W"
+export LD_LIBRARY_PATH="$DEFRA_KIT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+bash lab/workbench/demo.sh "$W" "$W/session"
+```
+
+1. Choose **Home → Files** (`Alt+H`, `Alt+N`). Open `routes.csv` with Enter. Press Down to select Maple Pass, `Ctrl+G` to switch between table and cards, `Ctrl+I` for details or `Ctrl+F` to filter and Enter to apply. Drag the divider, close the window and repeat the last command to join the same keeper.
+2. `Ctrl+Shift+T` takes control. Type `echo ready` and press Enter. It goes to a real shell. `Ctrl+L` focuses the draft without taking control. Losing window focus releases control. `Ctrl+P` parks the entire tab; press it again to recover without a writer. This study has no expiry timer. Shell state survives closing the window; a window-local draft does not.
+3. In Files select `routes.csv`, **Copy to Peer** and confirm. Pick **Peer → Files**. A second copy won't replace the existing name. Test absent tools with the unregistered start in `journey.py`; only the supervisor supplies the provider executable.
+4. Return to the Data pane. From another shell with the same `W` and `LD_LIBRARY_PATH`, run the commands below. `show` is a trusted full-page client. `inspect` sees data-pane IDs, then metadata only. Use the Data ID from `list` (normally `p3` in a fresh workspace). Click **Share once** or press `Ctrl+Shift+S` in Data before `read`. A second read requires another approval. Use `jq` for the example.
+
+```bash
+gx() { "$W/gentrix-workbench" "$W/session" "$@"; }
+gx inspect '{"op":"list"}'
+p=p3
+gx show "$p"
+rev=$(gx inspect '{"op":"list"}' | jq .revision)
+selected=$(gx inspect "$(jq -cn --arg pane "$p" --argjson revision "$rev" '{op:"selected",pane:$pane,revision:$revision}')")
+gx inspect "$(jq -c '{op:"read",pane,revision,pin}' <<<"$selected")"
+```
+
+Close all test windows, then run `bash lab/workbench/demo.sh "$W" "$W/session" stop` and type `END` to terminate this disposable keeper and any jobs in it. The catalog and files remain for inspection. A stopped job cannot be resurrected from the catalog; use a fresh session directory for the next independent run.
+
+### Replay the experiments
+
+The automated display trial uses private authenticated Xvfb with XTEST, `xauth`, `mcookie`, `xdpyinfo`, Python Xlib and Pillow. The reader uses a sandboxed, offline Chromium instance with an explicit binding to the inspector, not a server listening on a TCP port. Use enabled Python assertions. No desktop is required for these tests.
+
+```bash
+export CARGO_TARGET_DIR="$W/target"
+cargo test --locked --release --manifest-path lab/workbench/Cargo.toml
+mkdir -p "$W/receipts/images"
+python3 -B lab/workbench/journey.py "$W" "$W" "$W/receipts/results.json"
+python3 -B lab/workbench/window_trial.py "$W" "$W" "$W/receipts/images"
+uv venv "$W/mobile"
+uv pip install --python "$W/mobile/bin/python" playwright==1.66.1
+export PLAYWRIGHT_BROWSERS_PATH="$W/browsers"
+"$W/mobile/bin/python" -m playwright install chromium --only-shell
+"$W/mobile/bin/python" -B lab/workbench/reader_trial.py "$W" "$W" "$W/receipts"
+```
+
+- **Journey:** one 150,000-record CSV plus small folder fixtures. Assert MIME dispatch, last-record filtering, one PTY, pinned reads, no overwrite, stale-writer rejection, a two-client race, provider death during a pending shell read, coordinator death, interrupted park and a replaced source. Timings are local request-to-reply and process reopen samples, not display latency, durability after power loss or WAN performance.
+- **Window:** use real key events on the private display. Check both acknowledged state and rendered transcript/divider pixels before and after killing and replacing the window. The desktop fixture has five routes; it does not display a 150,000-row screenshot.
+- **Phone:** issue approved and stale taps through the real inspection API without Qt. Confirm no data before consent, changed selections fail closed, one successful read consumes the approval, parked panes disappear on refresh, and a new coordinator returns no grants. Check portrait, narrow portrait and landscape. Physical input and remote transport remain separate gates.
+- **Publication:** only copy the synthetic `results.json`, `reader.json` and `images/` from a successful run to `lab/desktop/engineering/workbench/`. Do not copy the build, catalog, authentication file, sockets, terminal history or browser profile. Read the [limits](desktop-workbench.html#limits) before extrapolating.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

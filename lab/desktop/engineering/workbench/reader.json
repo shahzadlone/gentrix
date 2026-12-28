@@ -1,0 +1,36 @@
+{
+  "chromium": "161.0.8219.4",
+  "playwright": "1.66.1",
+  "sizes": [
+    [
+      390,
+      760
+    ],
+    [
+      320,
+      640
+    ],
+    [
+      844,
+      390
+    ]
+  ],
+  "methods": [
+    "list",
+    "selected",
+    "list",
+    "selected",
+    "list",
+    "selected",
+    "read",
+    "list",
+    "selected",
+    "read",
+    "list",
+    "selected",
+    "list",
+    "list",
+    "selected"
+  ],
+  "restored": "HOME / ROW 3 / R7"
+}
