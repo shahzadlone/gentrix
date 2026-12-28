@@ -1,0 +1,25 @@
+#!/bin/busybox sh
+# Only as PID 1 in the cold boot appliance. No host mounts or shutdown hooks.
+set -eu
+[ "$$" = 1 ] && [ -x /stage/client ] || exit 2
+export PATH=/bin HOME=/tmp TMPDIR=/tmp LANG=C.UTF-8 LD_LIBRARY_PATH=/stage/lib
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+trap 'echo GX:failed; sleep 60' EXIT
+stty raw -echo
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+[ -e /dev/ptmx ] || ln -s pts/ptmx /dev/ptmx
+mount -t ext4 /dev/vda /state
+chmod 700 /state
+umask 077
+cd /state
+echo "GX:boot $(uname -r) $(cat /proc/sys/kernel/random/boot_id)"
+read -r mode
+case "$mode" in
+    init|serve) /stage/client "$mode" ;;
+    *) exit 2 ;;
+esac

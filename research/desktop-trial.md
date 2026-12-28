@@ -1032,6 +1032,35 @@ Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass.
 | [Mobile](desktop-resumption.html#phone) | Keep `IMAGE` and `Q` from the receipt build. Use [the prior VM kit](#session-continuity) and a new `V`. The Android runner clears **only the disposable test browser**. The isolated Chromium control uses the [joined reader](#joined-workspace) Playwright environment and no ADB. Inspect both event sequences and the independently audited counts. No physical handset was available. |
 | [Terminal](desktop-resumption.html#terminal) | `bash "$P/terminal/run.sh" "$W/history"` compares stock, cursor-only and both patches. Read `matrix` for exact UTF-8, destination and widening checks. Inspect `edges` separately for truncation, off-screen restore and disabled wrap. This run tests library output, not screen-reader or clipboard integration. |
 
+## Three spaces, one runtime
+
+[Interactive evidence](desktop-runtime.html) · [Rust host, Qt client and runners](../lab/desktop/engineering/runtime/) · [Recorded run](../lab/desktop/engineering/runtime/service.json) · [Original captures](../lab/desktop/engineering/runtime/images/)
+
+Use the [previous slice's environment and pinned inputs](#one-workspace) on Linux x86-64. Additionally require Rust with the standard file-lock API, OpenSSL development files, `pkg-config`, nested PID and mount namespaces, pidfds and inotify. The build stages a private DefraDB.rs v0.20.0 library; the VM also needs static BusyBox, `/dev/kvm`, `ldd`, a guest kernel with built-in virtio block, ext4 and devpts, and an executable scratch filesystem. The five live cases each launch their own loopback-only Gents and llama.cpp instance. Budget for concurrent model loads. Start in disposable, short, owner-only paths; never point the lab at an existing user profile, workspace or service.
+
+```bash
+P=lab/desktop/engineering/runtime
+bash "$P/build.sh" "$W/native"
+bash "$P/run.sh" "$W/native" "$GENTS" "$LLAMA_ARCHIVE" "$GGUF" "$W/observations"
+# To isolate a failure, use another new output path and append one or more names:
+# journey pending before after both cold
+```
+
+`run.sh` creates credentials only for `journey`. Its test PID 1 is the measuring process; exiting removes all remaining children in that namespace. All cases run in parallel by default. Inspect each case's log and `results.json`. Kernel process IDs, ephemeral TLS identities, boot IDs, request IDs, model choices and timings need not match. Do not commit raw logs, the generated CA, ephemeral keys or VM disk.
+
+| Case | Intervention | Acceptance evidence |
+|---|---|---|
+| `journey` | Drive the desktop via XTest, then the touch client. Kill gateway, Gents, admission node, coordinator and one keeper separately. | Distinct real shell results, split and parked state, native question IDs, one denial and one allowed file, TLS receipt and shell digest. Compare post-restart ATIF audit separately from the saved receipt. |
+| `pending` | Kill rc8 with a live approval. Restart it, then kill the coordinating service. | Both attempts on the old question fail. A pending marker cannot recreate a grant. No file events or automatic model submission. |
+| `before` | Kill Rust after persisting intent and immediately before invoking the native answer. | One event. No file, no second prompt, no authorization to retry. |
+| `after` | Kill Rust after the observed native effect but before persisting its outcome. | One event at startup. Reconcile from the original request, completed trace and file. Only then may there be two events. |
+| `both` | Same post-effect cut, then terminate and replace Gents before starting the new Rust owner. | Reopen the original session. Require reconstruction from fresh evidence and reject a second reconciliation. |
+| `cold` | Power off the entire KVM guest on the park reply. Boot another guest against the same disk. | Check epochs, parked split, file lines and independent `/proc` and `/dev/pts` inventories. No restored writers, old shell variables or replay. Explicit restart must allocate a new epoch. |
+
+**Measurement boundaries.** A sample includes command submission, Bash expansion and polling until a distinct computed output row appears in the same PTY; not a keypress-to-photon measurement. Interleave a short pause, exclude a sample crossing the end of an operation and compare each distribution separately. The cold guest runs the actual Rust host and terminal binaries without Gents, Qt or TLS. Never count this as full agent resurrection. The desktop's observation title is enabled only on its private X server.
+
+**Phone field protocol.** `remote.py --handset STAGE` is an operator step, not part of the automated run. Prepare a separate, disposable authorized lab on the same loopback network as its running `phone.sock`, with a fresh native review, `host.pem`, `host.key`, `root.pem` and an enrolled `phone.pem` plus client key from the test CA. The automated namespace and keys are deliberately gone when the run finishes. Use a dedicated test device with that client identity and temporary CA, an authorized loopback tunnel on the printed port and the same browser tab. Do not copy the server key or publish the listener. Verify the origin, ask once, lose the reply, check the receipt after relaunch and verify revocation; record OS/browser, real network, lock, eviction and background behavior separately. Remove trust, credentials and tunnel afterwards. No real device is implied by the viewport dimensions in the report.
+
 ## One workspace
 
 [Interactive evidence](desktop-slice.html) · [Source](../lab/desktop/engineering/slice/) · [Original captures](../lab/desktop/engineering/slice/images/) · [Machine-readable run](../lab/desktop/engineering/slice/results.json)

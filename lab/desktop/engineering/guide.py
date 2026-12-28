@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "runtime": "Can I keep typing in another space during inference and recovery? What returns after actual machine loss?",
     "slice": "One workspace: can a phone approve a real Gents file creation and recover its receipt after the desktop disappears and both Rust owners stop?",
     "ownership": "Who can act after a disconnect? Inspect native tool decisions, competing writes, terminal history and a mobile draft. Try the local handset check.",
     "resumption": "What survives when both ends go away? Reopen a note after a cold boot, compare Unicode copies and check the scope of an agent action.",
@@ -211,6 +212,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("runtime", "Three spaces, one runtime")
+        + " takes the coordinator out of Python. Compare a live shell with a restored layout, cut a phone approval and follow the next command through a second Linux boot.</p><p>"
         + report("slice", "One workspace")
         + " connects a native review, a phone, a signed journal and a surviving terminal. Inspect the repeated delivery of a single decision.</p><p>"
         + report("ownership", "Who can act?")

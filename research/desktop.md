@@ -15,6 +15,14 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Three spaces, one runtime
+
+[Native walkthrough](desktop-runtime.html#workspace) · [Concurrent PTY results](desktop-runtime.html#latency) · [Phone and interrupted reply](desktop-runtime.html#phone) · [Cold boot](desktop-runtime.html#cold) · [Replay](desktop-trial.md#three-spaces-one-runtime)
+
+Rust now owns routing, terminal admission, layout, native approval and private DefraDB.rs persistence in the integrated Linux experiment. Python still starts disposable test appliances, constrains local inference and measures results; it no longer makes coordination decisions. Qt can leave a native request open, finish a shell command elsewhere, return via Agents, deny, split another tab and recover both live shells together.
+
+**Use the smallest recovery action supported by evidence.** Replace a dead admission process without replacing a healthy keeper. Reconcile a completed creation from the original native call, not the filename. After loss of the whole Linux guest, reopen the stored layout offline and offer a fresh start, not a pretend reattachment. None of those actions grants a returning phone permission to type. The recorded remote path is a delayed TLS stream on loopback, not a field trial.
+
 ### One workspace
 
 [Walk the integrated slice](desktop-slice.html) · [Wire evidence](desktop-slice.html#wire) · [Reproduce](desktop-trial.md#one-workspace)
