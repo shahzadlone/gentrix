@@ -187,6 +187,16 @@ def exercise(stage, root, out):
         assert first["phase"] == "ready" and len(first["tabs"]) == 1
         alpha_pid = pane(first, 0)["shell"]
         ui.key("Control_L+r", "alpha")
+        ui.key("Control_L+l")
+        same_start = monotonic()
+        live = ui.run("alpha", 0, "echo live $((7*9))", "live 63")
+        same_ms = milliseconds(same_start)
+        assert live["state"]["operation"] == live["gents_op"] == "review"
+        assert pane(live["state"], 0)["shell"] == alpha_pid
+        ui.capture(
+            "same",
+            "Ridgeline evaluates 7 × 9 while Gents prepares a proposal in the very same tab.",
+        )
         switch = monotonic()
         ui.key("Alt_L+2")
         beta = ui.run("beta", 0, "echo notes $((12*7))", "notes 84")
@@ -294,6 +304,7 @@ def exercise(stage, root, out):
             "shots": ui.shots,
             "elapsed_ms": milliseconds(start),
             "beta_ms": beta_ms,
+            "same_ms": same_ms,
             "review_in_flight_at_first_output": beta["gents_op"] == "review",
             "question": question,
             "fingerprint": fingerprint,

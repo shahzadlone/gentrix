@@ -1,0 +1,71 @@
+--- window.cpp
++++ window.cpp
+@@ -292,2 +292,3 @@
+ static constexpr int Agent = -1;
++#include "guests.hpp"
+ struct Tab : QWidget {
+@@ -299,4 +300,5 @@
+     Review *review;
++    Guests *guests = nullptr;
+ 
+-    Tab(int number, bool mixed) : id(number), key(button({}, {}, "tab")), review(mixed ? new Review : nullptr) {
++    Tab(int number, bool mixed, bool dock) : id(number), key(button({}, {}, "tab")), review(mixed ? new Review : nullptr) {
+         auto *line = new QHBoxLayout(this);
+@@ -306,3 +308,4 @@
+         if (review) line->addWidget(review, 2);
++        if (dock) line->addWidget(guests = new Guests, 8);
+         key->setCheckable(true);
+     }
+@@ -338,3 +341,3 @@
+-        const int width = review ? 11 : 18;
++        const int width = guests ? 5 : review ? 11 : 18;
+         for (int i = 0; i < shells.size(); ++i) {
+             const auto r = cell(i, shells.size());
+@@ -343,2 +346,6 @@
+         if (review) draw({22, 0, 14, 24}, Agent);
++        if (guests) {
++            draw({10, 0, 12, 24}, Browser);
++            draw({22, 0, 14, 24}, Native);
++        }
+         p.end();
+@@ -350,2 +357,6 @@
+         if (review) flag(review, "hot", focused == Agent);
++        if (guests) {
++            flag(guests->web, "hot", focused == Browser);
++            flag(guests->gui, "hot", focused == Native);
++        }
+         key->setIcon(map(focused));
+@@ -356,5 +367,11 @@
+         else if (review) review->setFocus();
++        else if (guests) guests->take(focused);
+     }
+ 
+     void cycle() {
++        if (guests && (focused < 0 || shell(focused) == shells.last())) {
++            focused = focused == Native ? shells.first()->id : focused == Browser ? Native : Browser;
++            resume();
++            return;
++        }
+         const int count = shells.size() + (review != nullptr);
+@@ -441,2 +458,3 @@
+-        auto *tab = new Tab(number, code == "alpha" && number == 1);
++        auto *tab = new Tab(number, code == "alpha" && number == 1, code == "gamma" && number == 1);
++        if (tab->guests) tab->guests->changed = [this] { changed(); };
+         tabs.insert(number, tab);
+@@ -692,2 +710,4 @@
+-            setWindowTitle("Gentrix " + QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
++            if (auto *first = space->tabs.value(1); first && first->guests)
++                report["guests"] = first->guests->report(first->shells.first()->line);
++            setWindowTitle("Gentrix " + QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
+         });
+@@ -757,2 +777,6 @@
+             if (!next || !tab) return;
++            if (tab->guests) {
++                if (tab->guests->web->isAncestorOf(next)) tab->focused = Browser;
++                if (tab->guests->gui->isAncestorOf(next)) tab->focused = Native;
++            }
+             if (tab->review && (next == tab->review || tab->review->isAncestorOf(next))) tab->focused = Agent;
+@@ -762,2 +786,3 @@
+         shortcut("Ctrl+G", [this] { agent->click(); });
++        shortcut("Ctrl+Q", [] { qApp->quit(); });
+         shortcut("Alt+Left", [this] { back->click(); });

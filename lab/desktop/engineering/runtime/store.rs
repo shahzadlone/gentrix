@@ -23,6 +23,8 @@ pub struct Tab {
 #[derive(Serialize, Deserialize)]
 pub struct Head {
     pub epoch: String,
+    // A cold shell restart must not rebind a historical grant to that shell.
+    pub decision_epoch: String,
     pub active: usize,
     pub tabs: Vec<Tab>,
     pub session: String,
@@ -38,6 +40,7 @@ impl Head {
         }
         .into();
         Self {
+            decision_epoch: epoch.clone(),
             epoch,
             session,
             reviewing: false,
@@ -50,6 +53,9 @@ impl Head {
             }],
             events: vec![],
         }
+    }
+    pub fn pane_count(&self) -> usize {
+        self.tabs.iter().map(|tab| tab.panes.len()).sum()
     }
     pub fn active(&self) -> Option<&Tab> {
         self.tabs.iter().find(|t| t.id == self.active && !t.parked)

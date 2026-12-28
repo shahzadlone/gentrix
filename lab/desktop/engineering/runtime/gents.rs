@@ -338,11 +338,28 @@ impl Gents {
         }
         Ok(())
     }
-    pub fn status(&self) -> Check<()> {
+    fn status(&self) -> Check<()> {
+        self.check_identity(false)
+    }
+    fn check_identity(&self, reading_history: bool) -> Check<()> {
         let ws = &self.scope["workspace"];
         let status = self.query(&["status", "--output", "json"])?;
-        if status["readiness_status"] != "ready"
-            || status["runnable_agent_count"] != 1
+        let ready = status["readiness_status"] == "ready" && status["runnable_agent_count"] == 1;
+        // A missing inference backend need not prevent checking a completed
+        // native tool receipt. Never use this exception to start or grant work.
+        let node = &status["node_readiness"];
+        let readable = reading_history
+            && status["readiness_status"] == "degraded"
+            && status["runnable_agent_count"] == 0
+            && node["process_state"] == "ready"
+            && node["router_failed"] == false
+            && node["default_agent_did"] == ws["agentDid"]
+            && node["agents"].as_array().is_some_and(|agents| {
+                matches!(agents.as_slice(),
+                [a] if a["agent_did"] == ws["agentDid"] && a["state"] == "unavailable"
+                && a["reason"] == "backend_temporarily_unavailable")
+            });
+        if !(ready || readable)
             || status["node_did"] != ws["nodeDid"]
             || status["default_agent_did"] != ws["agentDid"]
         {
@@ -503,7 +520,7 @@ impl Gents {
         Ok(result)
     }
     pub fn inspect(&mut self, request: &str) -> Check<Value> {
-        self.status()?;
+        self.check_identity(true)?;
         let (call, result) = self.trace(request, "completed")?;
         action(&call)?;
         let word = field(&call["arguments"], "content")?;

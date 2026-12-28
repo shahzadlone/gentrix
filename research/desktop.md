@@ -15,6 +15,16 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Keep working during a review
+
+[Native tour](desktop-live.html#workspace) · [Latency](desktop-live.html#latency) · [Dynamic terminals](desktop-live.html#demand) · [Browser and Gents Desktop](desktop-live.html#guests) · [Agent reboot](desktop-live.html#power) · [Handset exercise](desktop-handset.html) · [Replay](desktop-trial.md#keep-working-during-a-review)
+
+**Separate waiting from ownership.** A long-running tool review can wait on its own thread while the same space continues to accept input and layout changes. The space commits both kinds of change. Having two independent writers to a saved layout would race the very split we want to preserve. One initial shell per space replaces the fixed pool. A fresh terminal is not a recovered terminal, even if Linux reuses its PID.
+
+**Keep three different promises.** A parked tab can bring back living views. After a renderer or guest failure, surviving panes keep working; restarting the failed application need not recover its unsent edit. After machine loss, the original operation can be proven from a matching native trace, stored decision and independently read file, but this grants no authority to resume a process. The two-boot study tests history, not spontaneous resumption.
+
+Keep Qt Widgets as the replaceable integration client. The Linux guest path does not settle production browser isolation, native Wayland surfaces, platform packaging or the Gents embed API. Prefer a cooperating GUI protocol over remoting arbitrary windows. Qualify actual handheld devices separately from the desktop-browser and delayed-loopback exercises.
+
 ### Three spaces, one runtime
 
 [Native walkthrough](desktop-runtime.html#workspace) · [Concurrent PTY results](desktop-runtime.html#latency) · [Phone and interrupted reply](desktop-runtime.html#phone) · [Cold boot](desktop-runtime.html#cold) · [Replay](desktop-trial.md#three-spaces-one-runtime)

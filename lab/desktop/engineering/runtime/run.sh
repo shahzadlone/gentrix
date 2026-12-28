@@ -19,16 +19,16 @@ edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72  $gents
 SUM
 lane() (
     if [[ $1 == cold ]]; then exec bash "$here/cold/run.sh" "$stage" "$out/cold"; fi
-    case $1 in journey|before|after|pending|both) ;; *) exit 2;; esac
+    case $1 in journey|before|after|pending|both|demand|guests) ;; *) exit 2;; esac
     mkdir "$out/$1" "$out/$1/images"
     work=$(mktemp -d "$stage/r.XXXX")
     trap 'rm -rf -- "$work"' EXIT
     cd "$work"
     mkdir ll node work
-    tar xzf "$archive" --strip-components=1 -C ll
+    if [[ $1 != demand && $1 != guests ]]; then tar xzf "$archive" --strip-components=1 -C ll; fi
     if [[ $1 == journey ]]; then bash "$here/../frontier/phone/certs.sh" 127.0.0.1 phone tablet; fi
     env -i HOME="$work" XDG_RUNTIME_DIR="$work" TMPDIR="$work" LANG=C.UTF-8 PATH="$vt/bin:$PATH" \
-        GENTS="$gents" PYTHONPATH="$vt/lib/python3.14/site-packages" PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-}" \
+        GENTS="$gents" GENTS_GUI="${GENTS_GUI:-}" PYTHONPATH="$vt/lib/python3.14/site-packages" PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-}" \
         NODE_EXTRA_CA_CERTS="$work/root.pem" unshare -Ucn --pid --fork --mount-proc --kill-child --keep-caps -- sh -ec '
         ip link set lo up
         exec setpriv --ambient-caps=-all --inh-caps=-all "$@"
@@ -36,13 +36,24 @@ lane() (
         tail -n 15 runtime.log gents.log || :
         exit 1
     }
+    if [[ $1 == both ]]; then
+        GENTS="$gents" bash "$here/agentboot/run.sh" "$stage" "$work/disk" "$out/agentboot"
+    fi
 )
-if (( !$# )); then set -- journey before after pending both cold; fi
+if (( !$# )); then set -- journey before after pending both cold demand; fi
 jobs=()
 for name; do lane "$name" > "$out/$name.log" 2>&1 & jobs+=("$!"); done
 failed=0
-for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+i=0
 for name; do
-    if [[ -s $out/$name/results.json ]]; then printf '%s passed\n' "$name"; else tail -60 "$out/$name.log"; failed=1; fi
+    if wait "${jobs[i]}" && [[ -s $out/$name/results.json ]] &&
+        [[ $name != both || -s $out/agentboot/results.json ]]; then
+        printf '%s passed\n' "$name"
+        if [[ $name == both ]]; then printf 'agentboot passed\n'; fi
+    else
+        tail -60 "$out/$name.log"
+        failed=1
+    fi
+    i=$((i+1))
 done
 (( failed == 0 ))

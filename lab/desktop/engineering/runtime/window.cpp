@@ -191,7 +191,12 @@ struct Review : QFrame {
     void render(const QJsonObject &state, bool enabled) {
         const auto phase = state["phase"].toString();
         badge->setText(phaseName(phase));
-        if (phase == "ready") {
+        const QString operation = state["operation"].toString();
+        if (operation == "review" || operation == "decide") {
+            badge->setText(operation == "review" ? "Generating" : "Checking");
+            headline->setText(operation == "review" ? "Preparing a proposal" : "Confirming the result");
+            detail->setText("Keep working in the terminal. This pane updates when Gents responds.");
+        } else if (phase == "ready") {
             headline->setText("Ready for review");
             detail->setText("Ask Gents to propose a new file. Inspect the contents before deciding whether to let it write.");
         } else if (phase == "pending") {
@@ -221,7 +226,7 @@ struct Review : QFrame {
         proof->setVisible(phase == "verified");
         word->setText(state["word"].toString());
         preview->setVisible(!word->text().isEmpty());
-        start->setVisible(phase == "ready" || phase == "denied");
+        start->setVisible(operation.isEmpty() && !state["historical"].toBool() && (phase == "ready" || phase == "denied"));
         start->setEnabled(enabled);
         for (auto *b : {deny, allow}) {
             b->setVisible(phase == "pending");
@@ -365,7 +370,8 @@ struct Tab : QWidget {
     }
 };
 
-// One independent socket flight per space. Polls may repeat, commands never do.
+// One ordered layout/input stream plus an independent model call per space.
+// Only the ordered stream renders snapshots. A late model reply cannot rewind it.
 // Tabs, editors, scroll positions and drafts stay with their original keeper epoch.
 struct Space : QWidget {
     const QString code, path;
@@ -381,6 +387,25 @@ struct Space : QWidget {
     QLabel *notice = label({}, "warning"), *epoch = label({}, "code"), *capacity = label({}, "muted");
     QMap<int, Tab *> tabs;
     QJsonObject state, command;
+    QString modelOp;
+    QString operation() const { return modelOp.isEmpty() ? state["operation"].toString() : modelOp; }
+    QScrollArea *railFor(QHBoxLayout *&rail, QVBoxLayout *body) {
+        auto *area = new QScrollArea;
+        auto *content = new QWidget;
+        rail = new QHBoxLayout(content);
+        rail->setSpacing(7);
+        rail->setContentsMargins(0, 0, 0, 0);
+        rail->setSizeConstraint(QLayout::SetMinAndMaxSize);
+        area->setWidget(content);
+        area->setWidgetResizable(true);
+        area->setFrameShape(QFrame::NoFrame);
+        area->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        area->setFixedHeight(50);
+        area->setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; } QScrollBar:horizontal{height:6px;background:transparent} QScrollBar::handle:horizontal{background:#45685b;border-radius:3px;min-width:24px} QScrollBar::sub-line:horizontal,QScrollBar::add-line:horizontal{width:0}");
+        body->addWidget(area);
+        return area;
+    }
+    QScrollArea *tabsRail;
     QLocalSocket *flight = nullptr;
     bool online = false;
     int commands = 0;
@@ -401,12 +426,12 @@ struct Space : QWidget {
             b->setEnabled(false);
             head->addWidget(b);
         }
-        strip = row(body, 7);
+        tabsRail = railFor(strip, body);
         strip->addStretch();
         empty->setAlignment(Qt::AlignCenter);
         pages->addWidget(empty);
         body->addWidget(pages, 1);
-        shelf = new QHBoxLayout(parked);
+        railFor(shelf, column(parked, 4, 0));
         shelf->addWidget(label("PARKED", "caption"));
         shelf->addStretch();
         parked->hide();
@@ -477,8 +502,8 @@ struct Space : QWidget {
     }
 
     void render() {
-        const auto op = command.value("op").toString();
-        health->setText(!online ? "Offline" : op == "review" ? "Waiting for Gents…" : idle() ? "●  Connected" : "Working…");
+        const auto op = operation();
+        health->setText(!online ? "Offline" : op == "review" ? "Gents is working…" : op == "decide" ? "Verifying…" : idle() ? "●  Connected" : "Working…");
         const auto name = state.value("name").toString(code);
         title->setText(name);
         const int before = pages->currentIndex();
@@ -505,7 +530,7 @@ struct Space : QWidget {
                 if (number == active()) focus = true;
             }
             count += panes.size();
-            if (tab->review) tab->review->render(state, idle());
+            if (tab->review) tab->review->render(state, idle() && op.isEmpty());
             if (tab->parked != data["parked"].toBool()) {
                 tab->parked = !tab->parked;
                 auto *bar = tab->parked ? shelf : strip;
@@ -532,13 +557,14 @@ struct Space : QWidget {
         if (tab && isVisible() && (focus || before != pages->currentIndex())) {
             tab->focused = selected;
             tab->resume();
+            QTimer::singleShot(0, tab, [this, tab]{ if (tab == current()) tabsRail->ensureWidgetVisible(tab->key); });
         }
-        capacity->setText(QString("%1 / 4 terminals").arg(count));
+        capacity->setText(QString("%1 live terminal%2").arg(count).arg(count==1 ? "" : "s"));
         const int open = tabs.size() - hidden;
         place->setText(QString("  %1   ·   %2").arg(name, online ? QString::number(open) : "Offline"));
-        create->setEnabled(idle() && count < 4);
-        park->setEnabled(idle() && tab);
-        split->setEnabled(idle() && tab && count < 4);
+        create->setEnabled(idle() && count < 16);
+        park->setEnabled(idle() && tab && !(tab->review && (!op.isEmpty() || state["phase"] == "pending" || state["phase"] == "uncertain")));
+        split->setEnabled(idle() && tab && count < 16 && tab->shells.size() < 4);
         changed();
     }
 
@@ -546,8 +572,34 @@ struct Space : QWidget {
         if (!idle()) return;
         request["space"] = code;
         request["epoch"] = state["epoch"];
-        command = request;
         notice->clear();
+        const auto op = request.value("op").toString();
+        if (op == "review" || op == "decide") {
+            if (!operation().isEmpty()) return;
+            modelOp = op;
+            ++commands;
+            render();
+            auto *socket = new QLocalSocket(this);
+            connect(socket, &QLocalSocket::connected, this, [socket, request] {
+                socket->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+            });
+            auto finish = [this, socket] {
+                if (socket->property("done").toBool()) return;
+                socket->setProperty("done",true);
+                socket->deleteLater();
+                const auto result = QJsonDocument::fromJson(socket->readLine()).object()["result"].toString();
+                if (result != "ok" && result != "saved") notice->setText("Not confirmed. Inspect before retrying.");
+                modelOp.clear();
+                poll();
+            };
+            connect(socket, &QLocalSocket::readyRead, this, [socket, finish]{ if (socket->canReadLine()) finish(); });
+            connect(socket, &QLocalSocket::errorOccurred, this, finish);
+            connect(socket, &QLocalSocket::disconnected, this, finish);
+            QTimer::singleShot(90000, socket, finish);
+            socket->connectToServer(path);
+            return;
+        }
+        command = request;
         render();
         poll();
     }
@@ -662,7 +714,7 @@ class Desktop : public QWidget {
         auto *home = spaces[0];
         auto *review = home->tabs.value(1);
         const auto phase = home->state.value("phase").toString();
-        const auto op = home->command.value("op").toString();
+        const auto op = home->operation();
         const bool pending = phase == "pending" && home->online;
         agent->setText(pending ? "  Gents     1 request" : "  Gents");
         flag(agent, "pending", pending);
@@ -688,7 +740,7 @@ class Desktop : public QWidget {
                                {"line", s && s->line->hasFocus()}, {"online", space->online},
                                {"busy", !space->command.isEmpty()}, {"commands", space->commands},
                                {"gents", spaces[0]->state.value("phase").toString()},
-                               {"gents_op", spaces[0]->command.value("op").toString()}};
+                               {"gents_op", spaces[0]->operation()}};
             setWindowTitle("Gentrix " + QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
         });
     }

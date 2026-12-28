@@ -1032,7 +1032,40 @@ Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass.
 | [Mobile](desktop-resumption.html#phone) | Keep `IMAGE` and `Q` from the receipt build. Use [the prior VM kit](#session-continuity) and a new `V`. The Android runner clears **only the disposable test browser**. The isolated Chromium control uses the [joined reader](#joined-workspace) Playwright environment and no ADB. Inspect both event sequences and the independently audited counts. No physical handset was available. |
 | [Terminal](desktop-resumption.html#terminal) | `bash "$P/terminal/run.sh" "$W/history"` compares stock, cursor-only and both patches. Read `matrix` for exact UTF-8, destination and widening checks. Inspect `edges` separately for truncation, off-screen restore and disabled wrap. This run tests library output, not screen-reader or clipboard integration. |
 
+## Keep working during a review
+
+[Illustrated study](desktop-live.html) · [Raw observations](../lab/desktop/engineering/runtime/live.json) · [Images](../lab/desktop/engineering/runtime/captures/) · [Local handset exercise](desktop-handset.html)
+
+Use the [native runtime setup below](#three-spaces-one-runtime), including its pinned inputs, in a **new** short private directory. The catalog now separates shell and decision generations; this is not an upgrade tool. Use the same `GHOSTTY_PREFIX`, `DEFRA_KIT`, `PHONE_PYTHON`, `PLAYWRIGHT_BROWSERS_PATH`, `Q` and guest kernel as before. Include Playwright Firefox and sandboxed Chromium, Qt 6 WebEngine Widgets and XCB development files, Tesseract English, Python Xlib, Pillow and the [vendor GUI runtime dependencies](desktop-frontier.html#gents). The agent appliance additionally needs `/usr/bin/python3`, `bwrap`, GNU `timeout`, a kernel with user namespaces, and e2fsprogs with tar import. The test guest has no NIC, host directory or model. Use a disposable profile and test credentials only.
+
+```bash
+P=lab/desktop/engineering/runtime
+export GENTS_GUI="$W/vendor"
+bash "$P/../frontier/gents/stage.sh" "$GENTS_GUI"  # download, verify, extract once
+bash "$P/build.sh" "$W/native"
+bash "$P/guests/build.sh" "$W/native"
+bash "$P/field/run.sh" "$W/field" & field=$!
+bash "$P/run.sh" "$W/native" "$GENTS" "$LLAMA_ARCHIVE" "$GGUF" "$W/run" \
+    journey before after pending both cold demand guests
+wait "$field"
+```
+
+Use fresh paths for each replay. The command starts independent PID and network namespaces, including five model servers. `both` takes a copy at the crash boundary before restarting either service and automatically runs `agentboot` on that copy after the live trial exits. The boot check is dependent on that snapshot, not on any host reconciliation. The optional `guests` arm needs the separate client build. Collect `results.json` under each named directory, including `run/agentboot` and `field`. Never publish credentials, raw guest disks, workspace backups, profiles or logs.
+
+| Question | Intervention and acceptance |
+|---|---|
+| Can the agent's **own** shell work? | Start a native Gents review from Qt, evaluate arithmetic on the same tab, then switch spaces. In the next turn overlap 19 reads, a redundant review, a park attempt and a split. Only reads and the split may succeed. Check the original shell, newly assigned pane and final decision after service replacement. |
+| Which measurements count? | For each distinct expression require its computed output, original PID and same keeper epoch. For overlap, both input reply and observed output must show the same in-flight operation. Baseline is a tight loop; the concurrent sampler pauses 23 ms between commands. Report median, nearest-rank p95 when n ≥ 20 and maximum. These are service round trips, not frame times. Only the desktop exercise uses XTest. |
+| Does growth mean another real shell? | `demand` walks the namespace's Bash executables and unique controlling terminals after every allocation, checks 16 slots in one space, refuses overflow and stale or observer attempts. Kill the admission node: all writer generations must advance, while identical shell IDs, parked flags, text and sizes survive. Replace the coordinator, recover the last slot and expand its saved variable. Allocate an extra unassigned shell while the service is absent: that space must open offline, not invent a layout or repeat allocation. |
+| What can a cold agent prove? | `both` kills Rust after the native create and before saving its result, then kills Gents. Stage only the stopped lab node, scope, tool root, original proposal and three signed stores. Guest one starts rc8 and Rust, checks the historical fingerprint and completed tool projection, starts fresh shells explicitly and reconciles once. Hard-kill QEMU after the reply and observation, without guest shutdown. Guest two must retrieve and audit the saved result, refuse repeat reconciliation, and retain two records. Both observe the work directory and reject any model request other than a model-list probe. |
+| Can panes fail independently? | `guests` drives the outer X display only. Observe the actual Qt WebEngine renderer, nested X ancestry, guest process and visible English text. Resize, park the mixed tab, run a second shell, recover the exact geometry and both drafts. Kill the renderer, then the Gents GUI, explicitly restarting each. Require new PIDs, an unchanged sibling and successful new input. The guest is the vendor's setup window, not the same agent or node as the inference lane. |
+| What is handset evidence? | `field` uses an offline page and two desktop browsers. Inspect actual committed text, selection, history return, Chromium profile restart, stale-tab erase and storage denial. An automated viewport, browser history or a covered draft is not evidence about OS app previews, real IME, sleep, screen readers or radio. See the separate [authorized phone procedure](#three-spaces-one-runtime) for the live TLS path. |
+
+The private DefraDB.rs head and signed witness are on the same disk. A full rollback, a torn checkpoint, a recipient without a durable trace, and a power cut during the **original** inference are not tested by the two-boot result. The terminal-only cold case separately checks the active split and parked tab at power loss. Do not equate these cases with process migration or general exactly-once execution.
+
 ## Three spaces, one runtime
+
+To reproduce this historical fixed-pool result, use [revision `0c27e3f`](https://github.com/shahzadlone/gentrix/tree/0c27e3f/lab/desktop/engineering/runtime) in a separate checkout. The current experiment above uses the same inputs but allocates terminals as needed.
 
 [Interactive evidence](desktop-runtime.html) · [Rust host, Qt client and runners](../lab/desktop/engineering/runtime/) · [Recorded run](../lab/desktop/engineering/runtime/service.json) · [Original captures](../lab/desktop/engineering/runtime/images/)
 

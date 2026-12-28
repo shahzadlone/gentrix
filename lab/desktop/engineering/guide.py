@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "live": "Can I type and split beside a running model? Watch browser and Gents panes fail separately, then recover an agent receipt after a cold boot.",
     "runtime": "Can I keep typing in another space during inference and recovery? What returns after actual machine loss?",
     "slice": "One workspace: can a phone approve a real Gents file creation and recover its receipt after the desktop disappears and both Rust owners stop?",
     "ownership": "Who can act after a disconnect? Inspect native tool decisions, competing writes, terminal history and a mobile draft. Try the local handset check.",
@@ -212,6 +213,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("live", "Keep working during a review")
+        + " tests the same tab during inference, grows terminals on demand and checks an actual agent receipt across two Linux boots. The guest tour and phone exercise show which state belongs to each view.</p><p>"
         + report("runtime", "Three spaces, one runtime")
         + " takes the coordinator out of Python. Compare a live shell with a restored layout, cut a phone approval and follow the next command through a second Linux boot.</p><p>"
         + report("slice", "One workspace")

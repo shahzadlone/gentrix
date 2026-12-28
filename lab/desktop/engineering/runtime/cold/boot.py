@@ -185,7 +185,7 @@ def exercise():
         assert live.exchange("!sync") == "synced"
         inventory = json.loads(live.exchange("!inventory"))
         parked = live.ask("park", old, tab=1)
-    before = snapshot(live, parked, inventory, 12, notes)
+    before = snapshot(live, parked, inventory, 6, notes)
     before.update(ready_ms=live.ready_ms, markers=markers)
     assert before["epoch"] == old
 

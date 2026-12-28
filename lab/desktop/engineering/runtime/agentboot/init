@@ -1,0 +1,26 @@
+#!/bin/busybox sh
+# This initramfs has no network device or host mounts. rc8 uses loopback.
+set -eu
+[ "$$" = 1 ] && [ -f /guest.py ] || exit 2
+export PATH=/usr/bin HOME=/home/node LANG=C.UTF-8
+/bin/busybox --install -s /usr/bin
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+stty raw -echo
+trap 'echo GX:failed; sleep 60' EXIT
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+[ -e /dev/ptmx ] || ln -s pts/ptmx /dev/ptmx
+ip link set lo up
+mount -t ext4 /dev/vda /state
+chmod 700 /state /state/alpha /state/beta /state/gamma
+[ -x /gents ]
+mount -o bind /state/node /home/node
+mount -o bind /state/work /work
+umask 077
+cd /state
+echo "GX:boot $(uname -r) $(cat /proc/sys/kernel/random/boot_id)"
+read -r mode
+python3 -ISBu /guest.py "$mode" 2>/tmp/services.log || tail -40 /tmp/services.log

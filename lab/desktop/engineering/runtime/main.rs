@@ -6,7 +6,7 @@ mod decisions;
 mod gents;
 mod store;
 mod terminal;
-use decisions::Decisions;
+use decisions::{Commit, Decisions};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -39,10 +39,17 @@ struct Space {
     db: Store,
     head: Head,
     term: Option<Terminal>,
-    agent: Option<Decisions>,
+    agent: Option<SyncSender<Request>>,
+    operation: String,
+    snapshot: Option<Value>,
 }
 impl Space {
-    fn open(key: &'static str, name: &'static str, init: bool) -> Result<Self> {
+    fn open(
+        key: &'static str,
+        name: &'static str,
+        init: bool,
+        queue: SyncSender<Event>,
+    ) -> Result<Self> {
         let root = std::env::current_dir()?.join(key);
         let stage = std::env::current_exe()?.parent().unwrap().to_path_buf();
         if init {
@@ -55,10 +62,10 @@ impl Space {
             None
         };
         let (head, term) = if let Some(head) = prior {
-            let t = Terminal::attach(&root, &head.epoch).ok();
+            let t = Terminal::attach(&root, &head.epoch, head.pane_count()).ok();
             (head, t)
         } else {
-            let t = Terminal::create(&root, &stage)?;
+            let t = Terminal::create(&root, &stage, 1)?;
             let head = Head::new(
                 t.epoch().to_owned(),
                 gents.as_ref().map(|g| g.session()).unwrap_or_default(),
@@ -81,7 +88,9 @@ impl Space {
             db,
             head,
             term,
-            agent,
+            snapshot: agent.as_ref().map(|a| a.state.clone()),
+            agent: agent.map(|a| a.serve(queue)),
+            operation: String::new(),
         };
         if space.term.is_some() {
             space.apply_layout()?;
@@ -100,8 +109,8 @@ impl Space {
         Ok(())
     }
     fn frame(&mut self, phone: bool, mut result: &str, extra: Value) -> Value {
-        let mut state = match &self.agent {
-            Some(a) => a.state.clone(),
+        let mut state = match &self.snapshot {
+            Some(snapshot) => snapshot.clone(),
             None => {
                 json!({"word":"","question":"","fingerprint":"","sha":"","choice":"","session":self.head.session,
                 "records":self.head.events.len(),"phase":if self.head.session.is_empty(){"ready"}else{"uncertain"}})
@@ -109,6 +118,9 @@ impl Space {
         };
         state["parked"] = json!(self.head.tabs[0].parked);
         if !phone {
+            state["operation"] = json!(self.operation);
+            state["historical"] =
+                json!(self.head.epoch != self.head.decision_epoch && !self.head.session.is_empty());
             let mut tabs = vec![];
             for tab in &self.head.tabs {
                 let mut panes = vec![];
@@ -151,9 +163,20 @@ impl Space {
     fn layout(&mut self, op: &str, id: usize) -> Result<&'static str> {
         let h = &mut self.head;
         let index = h.tabs.iter().position(|tab| tab.id == id);
-        let count = h.tabs.iter().map(|tab| tab.panes.len()).sum::<usize>();
+        let count = h.pane_count();
+        if matches!(op, "split" | "new") {
+            if count >= 16
+                || (op == "split" && !h.active().is_some_and(|t| t.id == id && t.panes.len() < 4))
+            {
+                return Ok("blocked");
+            }
+            let t = self.term.as_mut().ok_or("offline")?;
+            if t.count() != count || t.grow()? != count {
+                return Err("keeper inventory mismatch".into());
+            }
+        }
         match op {
-            "new" if count < 4 => {
+            "new" => {
                 h.active = h.tabs.len() + 1;
                 h.tabs.push(Tab {
                     id: h.active,
@@ -162,9 +185,7 @@ impl Space {
                     parked: false,
                 });
             }
-            "split" if count < 4 && id == h.active && id != 0 => {
-                h.tabs[index.unwrap()].panes.push(count)
-            }
+            "split" => h.tabs[index.unwrap()].panes.push(count),
             "park" | "recover" | "select" => {
                 let Some(index) = index else {
                     return Ok("blocked");
@@ -172,7 +193,10 @@ impl Space {
                 if (op == "recover") != h.tabs[index].parked {
                     return Ok("blocked");
                 }
-                if op == "park" && id == 1 && (h.reviewing || h.events.len() % 2 != 0) {
+                if op == "park"
+                    && id == 1
+                    && (!self.operation.is_empty() || h.reviewing || h.events.len() % 2 != 0)
+                {
                     return Ok("blocked");
                 }
                 h.tabs[index].parked = op == "park";
@@ -191,29 +215,128 @@ impl Space {
         }
         Ok("ok")
     }
-    fn dispatch(&mut self, phone: bool, mut req: Value) -> Result<Value> {
-        let op = req["op"].as_str().unwrap_or_default().to_owned();
-        if phone && (self.agent.is_none() || !matches!(op.as_str(), "state" | "lookup" | "decide"))
-        {
-            return Ok(json!({"result":"blocked"}));
+    fn commit(&mut self, op: Commit) -> Result<Value> {
+        match op {
+            Commit::Begin => {
+                self.head.reviewing = true;
+                self.db.save(&self.head)?;
+                Ok(Value::Null)
+            }
+            Commit::Live => Ok(json!(
+                !self.head.tabs[0].parked
+                    && self.head.decision_epoch == self.head.epoch
+                    && self.term.as_mut().is_some_and(|t| t.read(0).is_ok())
+            )),
+            Commit::Latest => Ok(self
+                .head
+                .events
+                .last_chunk::<2>()
+                .map(|pair| pair[0].clone())
+                .unwrap_or(Value::Null)),
+            Commit::Append(a) => {
+                let h = &mut self.head;
+                let n = h.events.len();
+                if a["base"] != n
+                    || n >= 64
+                    || h.events.iter().any(|r| r["reference"] == a["reference"])
+                {
+                    return Err("invalid append".into());
+                }
+                let target = &self.snapshot.as_ref().ok_or("no agent")?["target"];
+                h.events.push(json!({"target":target,"revision":n+1,"base":n,"reference":a["reference"],"body":a["body"]}));
+                h.reviewing = false;
+                self.db.save(h)?;
+                Ok(json!({"result":"inserted","revision":n+1}))
+            }
         }
-        if !phone && op != "state" && req["epoch"] != self.head.epoch {
-            return Ok(self.frame(phone, "stale", Value::Null));
+    }
+    fn handle(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Commit(op, reply) => {
+                let _ = reply.send(self.commit(op)?);
+            }
+            Event::Done(mut req, state, result, extra) => {
+                self.operation.clear();
+                if result == "error" {
+                    self.agent = None;
+                    self.snapshot = None;
+                } else {
+                    self.snapshot = Some(state);
+                }
+                req.send(self.frame(req.phone, &result, extra));
+            }
+            Event::Client(mut request) => {
+                let phone = request.phone;
+                let op = request.packet["op"].as_str().unwrap_or_default().to_owned();
+                if phone
+                    && (self.agent.is_none()
+                        || !matches!(op.as_str(), "state" | "lookup" | "decide"))
+                {
+                    request.send(json!({"result":"blocked"}));
+                    return Ok(());
+                }
+                if !phone && op != "state" && request.packet["epoch"] != self.head.epoch {
+                    request.send(self.frame(false, "stale", Value::Null));
+                    return Ok(());
+                }
+                if let Some(agent) = &self.agent
+                    && matches!(
+                        op.as_str(),
+                        "audit" | "review" | "decide" | "lookup" | "reconcile"
+                    )
+                {
+                    let old = self.head.epoch != self.head.decision_epoch;
+                    let refused = if self.term.is_none() {
+                        Some("offline")
+                    } else if !self.operation.is_empty() {
+                        Some("busy")
+                    } else if old && op == "review" {
+                        Some("stale")
+                    } else if op == "review"
+                        && (self.head.active != 1 || self.head.events.len() >= 64)
+                    {
+                        Some("blocked")
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = refused {
+                        request.send(self.frame(phone, reason, Value::Null));
+                        return Ok(());
+                    }
+                    request.packet["client"] = json!(if phone {
+                        "phone"
+                    } else if op == "reconcile" {
+                        "host"
+                    } else {
+                        "desktop"
+                    });
+                    request.packet["parked"] = json!(self.head.tabs[0].parked);
+                    request.packet["narrow"] = json!(false);
+                    self.operation = op;
+                    agent.send(request).map_err(|_| "agent unavailable")?;
+                } else {
+                    let state = self.dispatch(phone, request.packet.take(), &op)?;
+                    request.send(state);
+                }
+            }
         }
+        Ok(())
+    }
+    fn dispatch(&mut self, phone: bool, req: Value, op: &str) -> Result<Value> {
         let id = req["tab"].as_u64().unwrap_or(0) as usize;
         let mut extra = Value::Null;
-        let result = match op.as_str() {
-            "state" => "ok".into(),
-            "restart" if self.term.is_none() && self.head.session.is_empty() => {
-                let t = Terminal::create(&self.root, &self.stage)?;
+        let result: &str = match op {
+            "state" => "ok",
+            "restart" if self.term.is_none() && self.operation.is_empty() => {
+                let t = Terminal::create(&self.root, &self.stage, self.head.pane_count())?;
                 self.head.epoch = t.epoch().into();
                 self.db.save(&self.head)?;
                 self.term = Some(t);
                 self.apply_layout()?;
-                "ok".into()
+                "ok"
             }
-            _ if self.term.is_none() => "offline".into(),
-            "new" | "split" | "park" | "select" | "recover" => self.layout(&op, id)?.into(),
+            _ if self.term.is_none() => "offline",
+            "new" | "split" | "park" | "select" | "recover" => self.layout(op, id)?,
             "run" | "resize" | "freeze" => {
                 let Some(pane) = req["pane"].as_u64().map(|n| n as usize) else {
                     return Ok(self.frame(phone, "blocked", extra));
@@ -226,7 +349,7 @@ impl Space {
                     return Ok(self.frame(phone, "blocked", extra));
                 }
                 let t = self.term.as_mut().unwrap();
-                match op.as_str() {
+                match op {
                     "run" => t.line(pane, req["text"].as_str().ok_or("missing line")?)?,
                     "resize" => t.resize(
                         pane,
@@ -235,46 +358,11 @@ impl Space {
                     )?,
                     _ => extra = t.freeze(pane)?,
                 }
-                "ok".into()
+                "ok"
             }
-            "audit" => {
-                let outcome = self
-                    .agent
-                    .as_mut()
-                    .map_or("no session", |a| a.audit(&self.head));
-                extra = json!(outcome);
-                if outcome == "confirmed" {
-                    "ok"
-                } else {
-                    "unknown"
-                }
-                .into()
-            }
-            "review" | "decide" | "lookup" | "reconcile" if self.agent.is_some() => {
-                if op == "review" && (self.head.active != 1 || self.head.events.len() >= 64) {
-                    return Ok(self.frame(phone, "blocked", extra));
-                }
-                let a = self.agent.as_mut().unwrap();
-                req["client"] = json!(if phone {
-                    "phone"
-                } else if op == "reconcile" {
-                    "host"
-                } else {
-                    "desktop"
-                });
-                req["parked"] = json!(self.head.tabs[0].parked);
-                req["narrow"] = json!(false);
-                match a.command(&mut self.head, &mut self.db, req) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        self.agent = None;
-                        return Err(e);
-                    }
-                }
-            }
-            _ => "blocked".into(),
+            _ => "blocked",
         };
-        Ok(self.frame(phone, &result, extra))
+        Ok(self.frame(phone, result, extra))
     }
 }
 
@@ -283,11 +371,22 @@ struct Request {
     packet: Value,
     answer: UnixStream,
 }
-fn worker((key, name): (&'static str, &'static str), init: bool) -> Result<SyncSender<Request>> {
-    let (tx, rx) = sync_channel::<Request>(32);
+impl Request {
+    fn send(&mut self, state: Value) {
+        let _ = writeln!(self.answer, "{state}");
+    }
+}
+enum Event {
+    Client(Request),
+    Commit(Commit, SyncSender<Value>),
+    Done(Request, Value, String, Value),
+}
+fn worker((key, name): (&'static str, &'static str), init: bool) -> Result<SyncSender<Event>> {
+    let (tx, rx) = sync_channel::<Event>(32);
+    let queue = tx.clone();
     let (started, check) = sync_channel(1);
     thread::Builder::new().name(key.into()).spawn(move || {
-        let mut space = match Space::open(key, name, init) {
+        let mut space = match Space::open(key, name, init, queue) {
             Ok(s) => s,
             Err(e) => {
                 let _ = started.send(Err(e.to_string()));
@@ -295,24 +394,17 @@ fn worker((key, name): (&'static str, &'static str), init: bool) -> Result<SyncS
             }
         };
         started.send(Ok(())).unwrap();
-        for mut request in rx {
-            let state = match space.dispatch(request.phone, request.packet) {
-                Ok(state) => state,
-                Err(e) => {
-                    // Unknown storage or side-effect status must never leave a
-                    // partially applied in-memory layout open to more writes.
-                    eprintln!("{key} fenced: {e}");
-                    let _ = writeln!(request.answer, "{{\"result\":\"error\"}}");
-                    break;
-                }
-            };
-            let _ = writeln!(request.answer, "{state}");
+        for event in rx {
+            if let Err(e) = space.handle(event) {
+                eprintln!("{key} fenced: {e}");
+                break;
+            }
         }
     })?;
     check.recv()??;
     Ok(tx)
 }
-type Routes = Vec<SyncSender<Request>>;
+type Routes = Vec<SyncSender<Event>>;
 fn route(link: UnixStream, phone: bool, routes: &Routes) -> Result<()> {
     link.set_read_timeout(Some(Duration::from_secs(3)))?;
     link.set_write_timeout(Some(Duration::from_secs(3)))?;
@@ -332,16 +424,18 @@ fn route(link: UnixStream, phone: bool, routes: &Routes) -> Result<()> {
     };
     // Never pin an ingress thread to a slow model. Even a full alpha lane
     // must leave clients for the other two spaces able to submit work.
-    if let Err(e) = routes[index].try_send(Request {
+    if let Err(e) = routes[index].try_send(Event::Client(Request {
         phone,
         packet,
         answer: link,
-    }) {
-        let mut req = match e {
+    })) {
+        let event = match e {
             std::sync::mpsc::TrySendError::Full(r)
             | std::sync::mpsc::TrySendError::Disconnected(r) => r,
         };
-        writeln!(req.answer, "{{\"result\":\"busy\"}}")?;
+        if let Event::Client(mut req) = event {
+            req.send(json!({"result":"busy"}));
+        }
     }
     Ok(())
 }

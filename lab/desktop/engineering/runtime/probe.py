@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 from select import select
+import shutil
+import hashlib
 import signal
 import socket
 import subprocess as sp
@@ -61,27 +63,35 @@ def output(space, mark, tab=1, index=0):
     raise AssertionError((mark, call(space)))
 
 
-def echo(s, n):
+def echo(s, n, overlaps=None):
     t = monotonic()
-    do(s, "run", tab=1, pane=0, text=f"printf 'observed:%d\\n' $(({n}+7))")
+    sent = do(s, "run", tab=1, pane=0, text=f"printf 'observed:%d\\n' $(({n}+7))")
     got = output(s["space"], f"observed:{n + 7}")
     assert pane(got)["shell"] == pane(s)["shell"] and got["epoch"] == s["epoch"]
-    return ms(t)
+    elapsed = ms(t)
+    if (
+        overlaps is not None
+        and sent["operation"]
+        and sent["operation"] == got["operation"]
+    ):
+        overlaps.setdefault(sent["operation"], []).append(elapsed)
+    return elapsed
 
 
 def during(s, start, base, interval=0.023):
-    """Run the operation on the long-lived thread, sample Notes in parallel.
+    """Run the operation on the long-lived thread, sample a shell in parallel.
 
     Gents runs under bwrap --die-with-parent: it must outlive the sampler's
     worker thread. The sampler has no lifecycle responsibilities.
     """
     done = Event()
+    overlaps = {}
 
     def sample():
         attempts = []
         while not done.is_set():
             stamp = monotonic()
-            elapsed = echo(s, base + len(attempts))
+            elapsed = echo(s, base + len(attempts), overlaps)
             attempts.append((stamp, elapsed, monotonic()))
             done.wait(interval)
         return attempts
@@ -101,7 +111,10 @@ def during(s, start, base, interval=0.023):
         ]
         assert samples, base
         return value, dict(
-            window_ms=round((end - begin) * 1000, 3), roundtrips_ms=samples
+            window_ms=round((end - begin) * 1000, 3),
+            roundtrips_ms=samples,
+            space=s["space"],
+            enclosed_ms=overlaps,
         )
 
 
@@ -189,6 +202,35 @@ class Lab:
         if CASE == "both":
             self.node.runtime.kill()
             self.node.runtime.wait(5)
+            # Export only the stopped pre-reconciliation image. Never reuse
+            # a catalog repaired by the host-side restart for the guest test.
+            disk = Path("disk")
+            disk.mkdir()
+            for folder in ("node", "work"):
+                shutil.copytree(
+                    folder,
+                    disk / folder,
+                    symlinks=True,
+                    ignore=lambda base, names: [
+                        n for n in names if (Path(base) / n).is_socket()
+                    ],
+                )
+            for space in ("alpha", "beta", "gamma"):
+                shutil.copytree(Path(space) / "catalog", disk / space / "catalog")
+                for file in ("service.pem", "witness"):
+                    shutil.copyfile(Path(space) / file, disk / space / file)
+            shutil.copyfile("scope.json", disk / "scope.json")
+            proposal = json.loads(Path("request.json").read_text())
+            assert (
+                proposal["question"] == a["question"]
+                and proposal["session"] == a["session"]
+            )
+            proposal.update(
+                epoch=a["epoch"],
+                fingerprint=a["fingerprint"],
+                sha=hashlib.sha256((disk / "work/leaf.txt").read_bytes()).hexdigest(),
+            )
+            (disk / "request.json").write_text(json.dumps(proposal))
             restarted = self.restart_gents()
         boot = self.launch("serve")
         s = self.alpha
@@ -264,21 +306,28 @@ class Lab:
             deny["question"] == ui["question"]
             and do(deny, "audit")["phase"] == "denied"
         )
-        windows = {"baseline": dict(roundtrips_ms=[echo(b, i) for i in range(24)])}
+        windows = {
+            "baseline": dict(
+                space="alpha", roundtrips_ms=[echo(a, i) for i in range(24)]
+            )
+        }
 
-        # Saturate ingress while inference owns alpha. Other work must still be admitted.
+        # The same actor admits input, reads and layout changes throughout a turn.
         def review():
             with ThreadPoolExecutor(20) as burst:
                 pending = burst.submit(do, a, "review")
                 trial.until(lambda: self.node.proxy.choices == 2, "tool turn")
                 requests = [burst.submit(call, "alpha") for _ in range(19)]
-                question = pending.result()
-                assert all(
-                    f.result()["question"] == question["question"] for f in requests
-                )
-                return question
+                assert all(f.result()["operation"] == "review" for f in requests)
+                do(a, "review", "busy")
+                do(a, "park", "blocked", tab=1)
+                grown = do(a, "split", tab=1)
+                assert grown["operation"] == "review" and pane(grown, 1, 1)["shell"]
+                return pending.result()
 
-        pending, windows["review"] = during(b, review, 1000)
+        pending, windows["review"] = during(a, review, 1000)
+        assert windows["review"]["enclosed_ms"]["review"]
+        assert len(pending["tabs"][0]["panes"]) == 2
         assert pending["question"] != deny["question"] and pending["phase"] == "pending"
         assert do(pending, "park", "blocked", tab=1)["phase"] == "pending"
         assert (
@@ -293,8 +342,9 @@ class Lab:
             == 2
         )
         remote_proof, windows["phone"] = during(
-            b, lambda: remote.exercise(STAGE, ROOT, OUT), 2000
+            a, lambda: remote.exercise(STAGE, ROOT, OUT), 2000
         )
+        assert windows["phone"]["enclosed_ms"]["decide"]
         saved = call("alpha")
         assert saved["question"] == remote_proof["question"] == pending["question"]
         assert saved["sha"] == remote_proof["sha"] and saved["records"] == 4
@@ -347,6 +397,7 @@ class Lab:
         boot = self.launch("serve")
         assert (
             self.alpha["records"] == 4
+            and pane(self.alpha, 1, 1)["shell"] == pane(pending, 1, 1)["shell"]
             and self.alpha["sha"] == saved["sha"]
             and pane(self.alpha)["shell"] == pane(a)["shell"]
         )
@@ -401,8 +452,34 @@ if __name__ == "__main__":
     if not __debug__ or os.getuid() == 0 or os.getpid() != 1:
         raise RuntimeError("use the isolated runner")
     with ExitStack() as stack:
-        lab = Lab(stack)
-        evidence = lab.journey() if CASE == "journey" else lab.isolated_failure()
+        if CASE in ("demand", "guests"):
+
+            def start(mode):
+                proc = sp.Popen(
+                    [STAGE / "runtime", mode],
+                    stdout=sp.PIPE,
+                    stderr=stack.enter_context(open("runtime.log", "ab")),
+                )
+                stack.callback(proc.wait, 5)
+                stack.callback(proc.kill)
+                assert (
+                    select([proc.stdout], [], [], 35)[0]
+                    and proc.stdout.readline() == b"ready\n"
+                )
+                return proc
+
+            proc = start("init")
+            if CASE == "guests":
+                from guests.trial import exercise
+
+                evidence = exercise(STAGE, ROOT, OUT)
+            else:
+                from demand import measure
+
+                evidence = measure(proc, start, call, do, output, cut_process)
+        else:
+            lab = Lab(stack)
+            evidence = lab.journey() if CASE == "journey" else lab.isolated_failure()
     if CASE == "journey":
         for line in Path("runtime.log").read_text().splitlines():
             if line.startswith("Independent audit:"):

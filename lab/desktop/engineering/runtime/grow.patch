@@ -1,0 +1,169 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -16,6 +16,7 @@
+ }
+ const PORTS: [&str; 2] = ["view", "control"];
+ const LIMIT: usize = 128;
++const MAX_PANES: usize = 16;
+ 
+ // A replacement node can rebind while its predecessor is still exiting.
+ // Only unlink a pathname that still identifies our own socket.
+@@ -103,7 +104,7 @@
+     if expected.is_some_and(|known| known != *epoch)
+         || n.parse::<usize>()
+             .ok()
+-            .filter(|count| (1..=100).contains(count))
++            .filter(|count| (1..=MAX_PANES).contains(count))
+             .is_none_or(|count| fields.len() != 3 + count * 7)
+     {
+         return Err(io::Error::other("wrong owner or inventory"));
+@@ -147,12 +148,44 @@
+     fn answer(
+         &mut self,
+         line: &str,
+-        panes: &mut [Pane],
++        panes: &mut Vec<Pane>,
+         epoch: &str,
+         generation: u64,
+         evicted: u64,
++        open: &impl Fn(usize) -> io::Result<Pane>,
+     ) -> String {
+         let parts: Vec<_> = line.split_whitespace().collect();
++        if let ["grow-v1", target, prior] = parts.as_slice() {
++            if self.role != 1 {
++                return "observer\n".into();
++            }
++            if self.generation != generation {
++                return "revoked\n".into();
++            }
++            if *target != epoch {
++                return "wrong-owner\n".into();
++            }
++            // One owner thread serializes this check with the append. Closed
++            // panes retain their ID, final screen and copy slot indefinitely.
++            let id = panes.len();
++            if prior.parse::<usize>() != Ok(id) {
++                return "stale\n".into();
++            }
++            if id >= MAX_PANES {
++                return "limit\n".into();
++            }
++            let name = format!("pane-{id}");
++            if panes.iter().any(|p| p.name == name) {
++                return "invalid-or-duplicate-name\n".into();
++            }
++            match open(id) {
++                Ok(pane) => {
++                    panes.push(pane);
++                    return format!("grown {epoch} {id}\n");
++                }
++                Err(e) => return format!("open failed: {e}\n"),
++            }
++        }
+         if let ["list-v1", target] = parts.as_slice() {
+             if *target != "new" && *target != epoch {
+                 return "wrong-owner\n".into();
+@@ -212,10 +245,11 @@
+     fn pump(
+         &mut self,
+         ready: bool,
+-        panes: &mut [Pane],
++        panes: &mut Vec<Pane>,
+         epoch: &str,
+         generation: u64,
+         evicted: u64,
++        open: &impl Fn(usize) -> io::Result<Pane>,
+     ) -> io::Result<bool> {
+         if ready {
+             let mut b = [0; 8192];
+@@ -241,7 +275,7 @@
+                         self.stream.write_all(b"wrong-owner\n")?;
+                         continue;
+                     }
+-                    let msg = self.answer(line, panes, epoch, generation, evicted);
++                    let msg = self.answer(line, panes, epoch, generation, evicted, open);
+                     self.stream.write_all(msg.as_bytes())?;
+                     data.clear();
+                     self.line = data;
+@@ -279,9 +313,8 @@
+     }
+     let epoch = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
+     let epoch = epoch.trim();
+-    let mut panes = (0..n)
+-        .map(|i| Pane::open(i, &home, cwd.unwrap_or(&home)))
+-        .collect::<io::Result<Vec<_>>>()?;
++    let open = |i| Pane::open(i, &home, cwd.unwrap_or(&home));
++    let mut panes = (0..n).map(&open).collect::<io::Result<Vec<_>>>()?;
+     let ports = if split {
+         vec![listen("issuer")?]
+     } else {
+@@ -294,6 +327,9 @@
+     let signals = lifecycle::signals(false)?;
+     println!("ready {epoch} {n}");
+     let mut stopper = 'serve: loop {
++        // PTY, child, node and port readiness belongs to this snapshot.
++        // Only peer requests below can append; rebuild all offsets next turn.
++        let n = panes.len();
+         fds.clear();
+         fds.extend(panes.iter().map(Pane::interest));
+         fds.extend(ports.iter().map(readable));
+@@ -358,6 +394,7 @@
+                 epoch,
+                 generation,
+                 evicted,
++                &open,
+             );
+             if let Ok(true) = result {
+                 break 'serve Some(peers.swap_remove(i).stream);
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -22,7 +22,7 @@
+ 
+ Foreground for supervision: keeper [COUNT [PROJECT]] + node [EPOCH], or single [COUNT [PROJECT]].
+ Ctrl-] detaches. Ctrl-C goes to the foreground job. A new writer takes over, never shares.
+-PANE is a name or zero-based number (default 0). COUNT 1–100, default 1. Without -d use
++PANE is a name or zero-based number (default 0). COUNT 1–16, default 1. Without -d use
+ an owner-only current directory (0700). Relative PROJECT resolves from the invoking directory.
+ Shell profiles and inherited environment are disabled; HOME and default PROJECT are DIR/home.
+ A client can omit EPOCH to target the current owner; automation should pin the printed EPOCH.
+@@ -68,8 +68,8 @@
+     match args {
+         [mode @ ("start" | "single" | "keeper"), rest @ ..] if rest.len() <= 2 => {
+             let count = rest.first().copied().unwrap_or("1");
+-            let n = count.parse().ok().filter(|n| (1..=100).contains(n))
+-                .ok_or_else(|| io::Error::other("COUNT must be 1–100"))?;
++            let n = count.parse().ok().filter(|n| (1..=crate::MAX_PANES).contains(n))
++                .ok_or_else(|| io::Error::other("COUNT must be 1–16"))?;
+             if *mode == "start" {
+                 match cwd.as_deref().map(Path::to_str) {
+                     Some(Some(dir)) => lifecycle::start(&["keeper", count, dir]),
+--- a/src/pane.rs
++++ b/src/pane.rs
+@@ -194,7 +194,14 @@
+             .stderr(tty);
+         unsafe {
+             cmd.pre_exec(|| {
+-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
++                // Later shells fork after the keeper has blocked signals for
++                // signalfd. Don't leak that mask to the shell or its jobs.
++                let mut mask = std::mem::zeroed();
++                libc::sigemptyset(&mut mask);
++                if libc::sigprocmask(libc::SIG_SETMASK, &mask, ptr::null_mut()) < 0
++                    || libc::setsid() < 0
++                    || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0
++                {
+                     return Err(io::Error::last_os_error());
+                 }
+                 Ok(())
+--- a/src/lifecycle.rs
++++ b/src/lifecycle.rs
+@@ -6,8 +6,7 @@
+ use std::process::{Child, Command, Stdio};
+ use std::time::{Duration, Instant};
+ 
+-// Single-threaded executables. Set the mask only after launching shells so
+-// applications keep ordinary terminal signal handling.
++// Single-threaded executables. Pane::open clears this mask in every child.
+ pub fn signals(resize: bool) -> io::Result<File> {
+     unsafe {
+         let mut set = std::mem::zeroed();

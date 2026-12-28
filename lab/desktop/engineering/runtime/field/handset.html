@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Keep a draft · Gentrix field exercise</title>
+<style>
+:root { color-scheme: light; --ink:#152e36; --dim:#436069; --paper:#f3f3ed; --sea:#006959; --line:#c8d4ce; --mint:#d3f1e4; --rust:#922f17; }
+* { box-sizing:border-box; min-width:0 }
+[hidden] { display:none !important }
+body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.48 system-ui,sans-serif; overflow-wrap:anywhere }
+main { margin:auto; max-width:64rem; padding:max(1rem,env(safe-area-inset-top)) max(.8rem,env(safe-area-inset-right)) max(2rem,env(safe-area-inset-bottom)) max(.8rem,env(safe-area-inset-left)) }
+header,.row,.band { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem }
+header { border-bottom:1px solid var(--line); padding-bottom:.8rem }
+header strong,.tag,.step { font:700 .79rem/1.3 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.07em }
+.tag { font-size:.72rem; padding:.35rem .55rem; background:var(--mint); color:#07564b; border-radius:.35rem }
+h1,h2,p,dl { margin:0 }
+h1 { font-size:clamp(2rem,7vw,3rem); line-height:1.1; letter-spacing:-.045em; margin-top:1rem }
+h2 { font-size:1.23rem; letter-spacing:-.025em }
+p { color:var(--dim); margin-top:.45rem; font-size:.93rem }
+.columns,.stack { display:grid; align-items:start; gap:1rem }
+.columns { margin-top:1rem }
+section { padding:clamp(.85rem,3.5vw,1.35rem); border:1px solid var(--line); border-radius:1rem; background:white }
+.step { color:var(--sea); margin-right:.55rem; font-size:.85rem }
+button,textarea,select { color:inherit; font:inherit; border:1px solid var(--line); border-radius:.65rem; background:white; min-height:46px; padding:.6rem .8rem }
+textarea,select { display:block; width:100%; margin:.65rem 0; font-size:max(16px,1rem) }
+textarea { line-height:1.4; resize:vertical; border-color:#819796; scroll-margin:1rem }
+:focus-visible { outline:3px solid #c55a16; outline-offset:3px }
+button { font-weight:650; color:var(--sea); cursor:pointer; touch-action:manipulation }
+button:active { background:var(--mint) }
+.primary { color:white; background:var(--sea); border-color:transparent }
+.primary:active { background:#03463f }
+.warn,.warn p { color:var(--rust) }
+.row > button { flex:auto }
+#covered { margin:.7rem 0; padding:1rem; border-radius:.8rem; background:var(--ink); color:white }
+#covered p { color:#d3e4e6; margin-bottom:.8rem }
+#mode,#count { font-size:.85rem; font-weight:650 }
+#mode:not(.warn) { color:var(--sea) }
+#count { font-variant-numeric:tabular-nums; color:var(--dim) }
+#live { background:var(--ink); color:white; border-color:transparent }
+#live .step,#live dd { color:#93ebc7 }
+#live p,#live dt { color:#d4e4e6 }
+dl { display:grid; grid-template-columns:repeat(3,1fr); gap:.7rem .4rem; margin:.8rem 0 }
+dl div { display:flex; flex-direction:column-reverse; justify-content:end; border-top:1px solid #45626a; padding-top:.5rem }
+dt { font-size:.8rem }
+dd { margin:0; font:650 1.4rem/1.3 ui-monospace,monospace }
+summary { cursor:pointer; font-weight:650; padding:.65rem 0; min-height:46px }
+details p,footer p,#live p { font-size:.85rem }
+fieldset { border:0; margin:1rem 0 0; padding:0 }
+legend { padding:0; font-size:.95rem; font-weight:600; margin-bottom:.5rem }
+.options { display:grid; grid-template-columns:repeat(3,1fr); gap:.3rem }
+.options label { display:flex; flex-wrap:wrap; gap:.3rem; align-items:center; justify-content:center; min-height:46px; border:1px solid var(--line); border-radius:.6rem; font-size:.85rem; cursor:pointer }
+input { margin:0; accent-color:var(--sea); width:1rem; height:1rem }
+.options label:has(:checked) { background:var(--mint); border-color:var(--sea) }
+.options label:first-child:has(:checked) { background:var(--paper); border-color:#818f88 }
+.options label:last-child:has(:checked) { background:#fff1e7; border-color:var(--rust) }
+#report,#confirm,.actions { margin-top:1rem }
+#receipt { font:1rem/1.45 ui-monospace,monospace }
+#confirm { border-top:1px solid var(--line); padding-top:.7rem }
+#confirm p { margin-bottom:.7rem }
+footer { margin:.9rem .25rem 0 }
+@media (min-width:44rem) { .columns { grid-template-columns:1fr 1fr } }
+@media (max-height:30rem) { #draft { height:5rem } h1 { font-size:1.65rem; margin-top:.5rem } .columns { margin-top:.6rem } }
+@media (max-width:21rem) { dl { grid-template-columns:repeat(2,1fr) } .options label { flex-direction:column; padding:.3rem } }
+</style>
+</head>
+<body>
+<main>
+<header><strong>Gentrix / Field 05</strong><span class="tag" id="source">Local exercise</span></header>
+<h1>Keep a draft</h1>
+<p>No account, no sending. Use invented text only. This exercise is separate from your workspace.</p>
+<noscript>Open this file in a browser with JavaScript enabled, not a document preview.</noscript>
+<div class="columns" id="exercise" hidden>
+<div class="stack">
+<section>
+<h2><span class="step">01</span><label for="draft">Write a sample</label></h2>
+<p id="hint">Try “Ferry 7 at noon”. Add an accented word with your keyboard, then switch apps and return.</p>
+<div id="editor">
+<textarea id="draft" rows="3" maxlength="240" aria-describedby="hint mode" placeholder="Type a made-up note…" autocomplete="off" spellcheck="false" autocorrect="off"></textarea>
+<div class="band"><span id="count"></span><button id="cover">Cover now</button></div>
+</div>
+<div id="covered" hidden>
+<strong>Draft covered</strong><p id="reason"></p>
+<div class="row"><button id="show">Show draft</button><button id="previous" hidden>Last committed text</button></div>
+</div>
+<p id="mode" role="status"></p>
+<details><summary>Where is the draft?</summary>
+<p>One tab only. This page makes no network requests. It stores the sample, selection, counts and choices as plain text in this browser. Other pages on this origin could read it. Use a dedicated test profile. Your keyboard or cloud clipboard may have its own network access.</p>
+<p>Keep the file in place. Storage can be blocked, evicted or temporary, especially in private windows and file viewers. Covering is not encryption or a guarantee about app previews. No page can reliably detect a lock. Clear the run when done.</p>
+</details>
+</section>
+<section id="live">
+<h2><span class="step">02</span>Browser signals</h2>
+<dl>
+<div><dt>Draft inputs</dt><dd id="inputs">0</dd></div><div><dt>Touch downs</dt><dd id="touches">0</dd></div><div><dt>IME ends</dt><dd id="ends">0</dd></div>
+<div><dt>Page hidden</dt><dd id="hiddenCount">0</dd></div><div><dt>Visible again</dt><dd id="visibleCount">0</dd></div><div><dt>Local reads</dt><dd id="reads">0</dd></div>
+</dl>
+<p id="view"></p>
+<p>Hidden means the browser reported a visibility change. Cover now is separate. A smaller viewport is not proof of a keyboard; composition events vary by input method.</p>
+</section>
+</div>
+<div class="stack">
+<section>
+<h2><span class="step">03</span>What worked?</h2>
+<p>On a test handset, try each step and mark only what you observed. Nothing here verifies physical hardware.</p>
+<label for="device" id="deviceLabel">Test setting · self-reported</label>
+<select id="device" autocomplete="off">
+<option value="unspecified">Not specified</option><option value="android">Physical Android</option><option value="ios">Physical iPhone or iPad</option><option value="other">Other / simulation</option>
+</select>
+<div id="checks"></div>
+</section>
+<section>
+<h2><span class="step">04</span>Return a receipt</h2>
+<p>Review the snapshot, then paste it back in the chat. Only event counts and preset answers travel with it. No note, device identifier, URL or time.</p>
+<div class="row actions"><button id="make" class="primary">Prepare receipt</button><button id="clear" class="warn">Clear run</button></div>
+<div id="confirm" hidden>
+<p>Remove this sample, its local record and your observations? This cannot clear a clipboard copy or another open tab’s memory.</p>
+<div class="row"><button id="cancel">Cancel</button><button class="warn" id="erase">Erase run</button></div>
+</div>
+<div id="report" hidden>
+<label for="receipt">Snapshot · prepare again after more steps</label>
+<textarea readonly rows="8" id="receipt" autocomplete="off" spellcheck="false"></textarea>
+<button id="copy">Copy receipt</button>
+</div>
+<p id="notice" role="status"></p>
+</section>
+</div>
+</div>
+<footer><p>Local browser exercise only. A desktop run, even with touch enabled, does not qualify a handset.</p></footer>
+</main>
+<script>
+(() => {
+  'use strict';
+  const get = id => document.getElementById(id);
+  const draft = get('draft'), device = get('device'), receipt = get('receipt');
+  const automated = navigator.webdriver === true;
+  const key = 'gentrix.field.1.' + (automated ? 'automation' : 'manual');
+  const checks = {
+    keyboard: 'Open the keyboard. Can you see the caret and keep typing?',
+    composition: 'Compose a word and accept it. Does it appear exactly once?',
+    background: 'Switch apps. Is the note covered on return and intact when shown?',
+    lock: 'Lock and unlock the device. Is the note covered and recoverable?',
+    rotation: 'Rotate and zoom. Can you still edit and reach the controls?',
+    reopen: 'Close the tab. Reopen this same file offline. Can you recover the note?',
+    reader: 'Try a screen reader. Are labels clear and the covered note skipped?'
+  };
+  const answers = ['Skip','Pass','Issue'];
+  const signals = ['inputs','beforeInputs','keys','touches','starts','updates','ends','interruptions',
+    'hiddenCount','visibleCount','pageHides','cachedReturns','freezes','covers','reveals','reads',
+    'resizes','turns','visualResizes','editShrinks'];
+  const fresh = () => Object.fromEntries(signals.map(id => [id, 0]));
+  const empty = () => ({text:'', start:0, end:0, direction:'none'});
+  let events = fresh(), last = empty(), interrupted = null, composing = false;
+  let stored = null, storage = 'local', covered = false, started = false;
+  const options = {};
+  get('source').textContent = automated ? 'Automation · not hardware' : 'Manual · unverified';
+  device.hidden = get('deviceLabel').hidden = automated;
+  for (const [id, title] of Object.entries(checks)) {
+    const field = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = title;
+    const row = document.createElement('div');
+    row.className = 'options';
+    options[id] = answers.map(answer => {
+      const label = document.createElement('label'), radio = document.createElement('input');
+      radio.type = 'radio'; radio.name = id; radio.autocomplete = 'off';
+      radio.checked = answer === 'Skip'; radio.onchange = change;
+      label.append(radio, answer); row.append(label);
+      return radio;
+    });
+    field.append(legend, row); get('checks').append(field);
+  }
+  device.onchange = change;
+  function observations() {
+    return Object.fromEntries(Object.keys(checks).map(id => [id, answers[options[id].findIndex(r => r.checked)]]));
+  }
+  function display() {
+    for (const el of document.querySelectorAll('#live dd')) el.textContent = events[el.id];
+    get('count').textContent = composing ? 'Composing…' : `${last.text.length} / 240`;
+    const v = window.visualViewport || window;
+    get('view').textContent = `${Math.round(v.width || innerWidth)} × ${Math.round(v.height || innerHeight)} visible CSS px · ${events.visualResizes} visual resizes · ${events.editShrinks} editing shrinks`;
+    const mode = get('mode');
+    mode.classList.toggle('warn', storage !== 'local');
+    mode.textContent = {
+      local: stored === null ? 'Local save starts with your first edit.' : 'Saved locally · one browser only',
+      denied: 'Memory only. Storage unavailable. Closing may lose edits; an older copy may remain.',
+      changed: 'Local record changed or removed. This copy is memory only. Reopen before editing further.',
+      unreadable: 'Local record unreadable. Memory only. Clear run to remove the old copy.'
+    }[storage];
+  }
+  function change() {
+    started = true;
+    get('report').hidden = true;
+    get('notice').textContent = '';
+    save();
+  }
+  function current() {
+    if (storage !== 'local') return false;
+    try {
+      if (localStorage.getItem(key) === stored) return true;
+      storage = 'changed';
+    } catch { storage = 'denied'; }
+    display();
+    return false;
+  }
+  function save() {
+    if (started && current()) {
+      const value = JSON.stringify({last, interrupted, events, checks:observations(), device:device.value});
+      try {
+        if (value !== stored) localStorage.setItem(key, value);
+        stored = value;
+      } catch { storage = 'denied'; }
+    }
+    display();
+  }
+  function read() {
+    try { stored = localStorage.getItem(key); }
+    catch { storage = 'denied'; return; }
+    if (stored === null) return;
+    try {
+      const data = JSON.parse(stored);
+      const valid = item => typeof item.text === 'string' && item.text.length <= draft.maxLength &&
+        Number.isInteger(item.start) && Number.isInteger(item.end) && item.start >= 0 &&
+        item.start <= item.end && item.end <= item.text.length && ['none','forward','backward'].includes(item.direction);
+      if (!valid(data.last) || (data.interrupted !== null && !valid(data.interrupted)) ||
+          !signals.every(id => Number.isSafeInteger(data.events[id]) && data.events[id] >= 0) ||
+          !Object.keys(checks).every(id => answers.includes(data.checks[id])) ||
+          !Array.from(device.options).some(option => option.value === data.device)) {
+        storage = 'unreadable'; return;
+      }
+      last = data.last; interrupted = data.interrupted;
+      for (const id of signals) events[id] = data.events[id];
+      for (const id of Object.keys(checks)) options[id][answers.indexOf(data.checks[id])].checked = true;
+      device.value = data.device;
+      started = true;
+      ++events.reads;
+      hide('Recovered from this browser. Check your sample before editing.');
+    } catch { storage = 'unreadable'; }
+  }
+  function position() {
+    return {text:draft.value, start:draft.selectionStart, end:draft.selectionEnd, direction:draft.selectionDirection};
+  }
+  function hide(reason) {
+    if (!covered) {
+      // Never merge provisional IME text into the committed snapshot.
+      if (composing && draft.value !== last.text && draft.value.length <= draft.maxLength) {
+        interrupted = position(); ++events.interruptions; started = true;
+      } else if (draft.value === last.text) last = position();
+      covered = true; composing = false;
+      get('editor').hidden = true;
+      draft.blur(); draft.value = '';
+    }
+    get('covered').hidden = false;
+    get('reason').textContent = interrupted ? 'Composition paused. Choose the visible work in progress or the last committed text.' : reason;
+    get('previous').hidden = !interrupted;
+    get('show').textContent = interrupted ? 'Use work in progress' : 'Show draft';
+    save();
+  }
+  function reveal(candidate) {
+    if (candidate && interrupted) last = interrupted;
+    interrupted = null; covered = false;
+    get('covered').hidden = true; get('editor').hidden = false;
+    draft.value = last.text;
+    draft.focus(); draft.setSelectionRange(last.start, last.end, last.direction);
+    ++events.reveals;
+    change();
+  }
+  get('cover').onclick = () => {
+    ++events.covers; hide('Covered by hand. This is not a visibility event.'); get('show').focus();
+  };
+  get('show').onclick = () => reveal(true);
+  get('previous').onclick = () => reveal(false);
+  function listen(target, name, callback) {
+    target.addEventListener(name, event => { if (event.isTrusted) callback(event); });
+  }
+  listen(document, 'pointerdown', e => {
+    if (e.pointerType === 'touch') { ++events.touches; display(); }
+  });
+  listen(draft, 'keydown', () => ++events.keys);
+  listen(draft, 'beforeinput', () => ++events.beforeInputs);
+  listen(draft, 'compositionstart', () => {
+    if (!covered) { ++events.starts; composing = true; last = position(); display(); }
+  });
+  listen(draft, 'compositionupdate', () => ++events.updates);
+  // Chromium may report a browser-driven composition commit without the
+  // trusted bit. Finish only a composition we actually observed, and read
+  // the editor itself, never the event payload.
+  draft.addEventListener('compositionend', () => {
+    if (!composing) return;
+    ++events.ends;
+    if (!covered) { composing = false; last = position(); change(); }
+  });
+  listen(draft, 'input', e => {
+    ++events.inputs;
+    if (covered) { draft.value = ''; return; }
+    if (e.isComposing || composing) { display(); return; }
+    last = position(); change();
+  });
+  listen(draft, 'select', () => {
+    if (!covered && !composing && last.text === draft.value) { last = position(); save(); }
+  });
+  const away = () => hide('The page went away. Check your sample before continuing.');
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) { ++events.hiddenCount; away(); }
+    else { ++events.visibleCount; save(); }
+  });
+  listen(document, 'freeze', () => { ++events.freezes; away(); });
+  listen(window, 'pagehide', () => { ++events.pageHides; away(); });
+  listen(window, 'pageshow', e => {
+    if (e.persisted) { ++events.cachedReturns; away(); }
+    // Browser history may restore form state independently of our local record.
+    if (covered) draft.value = '';
+  });
+  listen(window, 'storage', e => {
+    if ((e.key === key || e.key === null) && !current()) away();
+  });
+  listen(window, 'resize', () => { ++events.resizes; display(); });
+  if (screen.orientation) listen(screen.orientation, 'change', () => { ++events.turns; });
+  const viewport = window.visualViewport;
+  if (viewport) {
+    let height = viewport.height, width = viewport.width;
+    listen(viewport, 'resize', () => {
+      ++events.visualResizes;
+      if (document.activeElement === draft && viewport.scale === 1 && Math.abs(width - viewport.width) < 2 && height - viewport.height >= 80) {
+        ++events.editShrinks;
+        const rect = draft.getBoundingClientRect();
+        if (rect.bottom > viewport.offsetTop + viewport.height || rect.top < viewport.offsetTop) {
+          draft.scrollIntoView({block:'center'});
+        }
+      }
+      height = viewport.height; width = viewport.width; display();
+    });
+  }
+  get('make').onclick = () => {
+    save();
+    // Fixed vocabulary. Never serialize the saved record or any user text.
+    receipt.value = JSON.stringify({exercise:'gentrix-field-1', source:automated ? 'automation' : 'manual-unverified',
+      selfReportedDevice:automated ? 'none' : device.value, storage, events, observations:observations()}, null, 2);
+    get('report').hidden = false; get('notice').textContent = ''; receipt.focus();
+  };
+  get('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(receipt.value);
+      get('notice').textContent = 'Copied without the draft.';
+    } catch {
+      receipt.focus(); receipt.select(); get('notice').textContent = 'Use your browser’s Copy action on the selected receipt.';
+    }
+  };
+  get('clear').onclick = () => { get('confirm').hidden = false; get('cancel').focus(); };
+  get('cancel').onclick = () => { get('confirm').hidden = true; get('clear').focus(); };
+  get('erase').onclick = () => {
+    let removed = false;
+    try {
+      // Do not erase another tab's newer record.
+      if (storage !== 'changed' && localStorage.getItem(key) === stored) {
+        localStorage.removeItem(key); removed = localStorage.getItem(key) === null;
+      }
+    } catch { storage = 'denied'; }
+    if (removed) { storage = 'local'; stored = null; }
+    events = fresh(); last = empty(); interrupted = null;
+    composing = covered = started = false;
+    draft.value = receipt.value = ''; device.selectedIndex = 0;
+    for (const radios of Object.values(options)) radios[0].checked = true;
+    get('confirm').hidden = get('report').hidden = get('covered').hidden = true;
+    get('editor').hidden = false;
+    get('notice').textContent = removed ? 'Run cleared from this browser.' : 'Memory cleared. Local deletion not confirmed.';
+    display(); get('clear').focus();
+  };
+  read(); display(); get('exercise').hidden = false;
+})();
+</script>
+</body>
+</html>

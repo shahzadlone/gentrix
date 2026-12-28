@@ -1,5 +1,5 @@
-//! One private four-PTY keeper per space. Only explicit creation starts shells;
-//! normal service startup attaches to the epoch in the catalog. Dropping this
+//! One private keeper per space. Only create and grow start shells. Startup
+//! attaches to the exact epoch and pane count in the catalog. Dropping this
 //! client (including killing the runtime) does not stop the keeper or node.
 use crate::Result as Check;
 use serde_json::{Value, json};
@@ -18,18 +18,33 @@ use std::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(4);
+const MAX_PANES: usize = 16;
+
+fn check_count(count: usize) -> Check<()> {
+    if !(1..=MAX_PANES).contains(&count) {
+        return Err(format!("expected 1–{MAX_PANES} panes").into());
+    }
+    Ok(())
+}
 
 pub struct Terminal {
     root: PathBuf,
     binary: PathBuf,
     epoch: String,
+    count: usize,
 }
 
 // The readiness pipe is private and closes on the runtime side after one
 // line. Neither service inherits the desktop's environment, pipes or TTY.
-fn launch(root: &Path, binary: &Path, pinned: Option<&str>) -> Check<(Child, String)> {
+fn launch(
+    root: &Path,
+    binary: &Path,
+    pinned: Option<&str>,
+    count: usize,
+) -> Check<(Child, String)> {
+    let count = count.to_string();
     let (role, arg) = match pinned {
-        None => ("keeper", "4"),
+        None => ("keeper", count.as_str()),
         Some(epoch) => ("node", epoch),
     };
     let mut cmd = Command::new(binary);
@@ -62,12 +77,16 @@ fn launch(root: &Path, binary: &Path, pinned: Option<&str>) -> Check<(Child, Str
         }
         let mut line = String::new();
         BufReader::new(pipe).read_line(&mut line)?;
-        let Some(epoch) = line
+        let Some((epoch, actual)) = line
             .strip_prefix("ready ")
-            .and_then(|s| s.strip_suffix(" 4\n"))
+            .and_then(|s| s.strip_suffix('\n'))
+            .and_then(|s| s.split_once(' '))
         else {
             return Err(format!("{role} failed: {}", line.trim_end()).into());
         };
+        if actual != count {
+            return Err(format!("expected {count} panes, {role} reported {actual}").into());
+        }
         if pinned.is_some_and(|expected| expected != epoch) {
             return Err("node joined the wrong keeper".into());
         }
@@ -97,7 +116,7 @@ fn reap(mut child: Child) {
 struct Control {
     socket: BufReader<UnixStream>,
     buf: String,
-    parked: [bool; 4],
+    parked: [bool; MAX_PANES],
 }
 
 struct Frame<'a> {
@@ -143,19 +162,19 @@ impl Control {
 
     // list-v1 (not the screen packet) carries the actual parked bit. This
     // exchange also confirms the admission FD reached the pinned keeper.
-    fn open(path: &Path, epoch: &str) -> io::Result<Self> {
+    fn open(path: &Path, epoch: &str, count: usize) -> io::Result<Self> {
         let stream = UnixStream::connect(path)?;
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         let mut c = Self {
             socket: BufReader::new(stream),
             buf: String::new(),
-            parked: [false; 4],
+            parked: [false; MAX_PANES],
         };
-        if c.ask(&format!("list-v1 {epoch}"))? != format!("panes {epoch} 4") {
+        if c.ask(&format!("list-v1 {epoch}"))? != format!("panes {epoch} {count}") {
             return Err(io::Error::other("wrong keeper epoch or pane count"));
         }
-        for i in 0..4 {
+        for i in 0..count {
             let mut fields = c.reply()?.split_ascii_whitespace();
             if fields.next().and_then(|v| v.parse::<usize>().ok()) != Some(i) {
                 return Err(io::Error::other("invalid keeper inventory"));
@@ -277,14 +296,16 @@ fn request<T>(f: impl FnOnce() -> Check<T>) -> Result<T, String> {
 }
 
 impl Terminal {
-    pub fn create(root: &Path, stage: &Path) -> Result<Self, String> {
+    pub fn create(root: &Path, stage: &Path, count: usize) -> Result<Self, String> {
         request(|| {
+            check_count(count)?;
             let binary = stage.join("owner-candidate");
-            let (mut keeper, epoch) = launch(root, &binary, None)?;
+            let (mut keeper, epoch) = launch(root, &binary, None, count)?;
             let mut terminal = Self {
                 root: root.to_owned(),
                 binary,
                 epoch,
+                count,
             };
             if let Err(e) = terminal.start_node().and_then(|_| terminal.initialize()) {
                 // Only the creator can unwind a failed initialization. No PID
@@ -315,21 +336,25 @@ impl Terminal {
                 Err(e) => return Err(e.into()),
             }
         }
-        for id in 0..4 {
-            let mut c = self.control()?;
-            let writer = c.join(id, &self.epoch)?.writer;
-            c.prompt(&self.epoch, "lab $")?;
-            if id == 0 && project {
-                c.line(writer, "cd ~/ridgeline && dirs")?;
-                c.prompt(&self.epoch, "~/ridgeline\nlab $")?;
-            }
-            c.expect("study arm original", "armed")?;
+        for id in 0..self.count {
+            self.initialize_pane(self.control()?, id, id == 0 && project)?;
         }
         Ok(())
     }
 
-    pub fn attach(root: &Path, epoch: &str) -> Result<Self, String> {
+    fn initialize_pane(&self, mut c: Control, id: usize, project: bool) -> Check<()> {
+        let writer = c.join(id, &self.epoch)?.writer;
+        c.prompt(&self.epoch, "lab $")?;
+        if project {
+            c.line(writer, "cd ~/ridgeline && dirs")?;
+            c.prompt(&self.epoch, "~/ridgeline\nlab $")?;
+        }
+        c.expect("study arm original", "armed")
+    }
+
+    pub fn attach(root: &Path, epoch: &str, count: usize) -> Result<Self, String> {
         request(|| {
+            check_count(count)?;
             // Never accept the keeper CLI's unpinned "new" selector.
             if epoch.len() != 36 || !epoch.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
                 return Err("invalid keeper epoch".into());
@@ -338,6 +363,7 @@ impl Terminal {
                 root: root.to_owned(),
                 binary: env::current_exe()?.with_file_name("owner-candidate"),
                 epoch: epoch.to_owned(),
+                count,
             };
             terminal.control()?;
             Ok(terminal)
@@ -345,7 +371,7 @@ impl Terminal {
     }
 
     fn start_node(&self) -> Check<()> {
-        let (node, _) = launch(&self.root, &self.binary, Some(&self.epoch))?;
+        let (node, _) = launch(&self.root, &self.binary, Some(&self.epoch), self.count)?;
         reap(node);
         Ok(())
     }
@@ -356,7 +382,7 @@ impl Terminal {
     fn control(&self) -> Check<Control> {
         use io::ErrorKind::*;
         let path = self.root.join("control");
-        match Control::open(&path, &self.epoch) {
+        match Control::open(&path, &self.epoch, self.count) {
             Ok(c) => return Ok(c),
             Err(e)
                 if matches!(
@@ -373,17 +399,41 @@ impl Terminal {
             Err(e) => return Err(e.into()),
         }
         self.start_node()?;
-        Ok(Control::open(&path, &self.epoch)?)
+        Ok(Control::open(&path, &self.epoch, self.count)?)
     }
 
     pub fn epoch(&self) -> &str {
         &self.epoch
     }
 
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn grow(&mut self) -> Result<usize, String> {
+        request(|| {
+            let id = self.count;
+            if id == MAX_PANES {
+                return Err("pane limit reached".into());
+            }
+            // Compare and append exactly once at the keeper. If the reply or
+            // initialization is lost, the old count fails the next inventory
+            // check; never replay this request or adopt an unassigned shell.
+            let mut c = self.control()?;
+            c.expect(
+                &format!("grow-v1 {} {id}", self.epoch),
+                &format!("grown {} {id}", self.epoch),
+            )?;
+            self.initialize_pane(c, id, false)?;
+            self.count += 1;
+            Ok(id)
+        })
+    }
+
     pub fn read(&mut self, id: usize) -> Result<Value, String> {
         request(|| {
             let mut c = self.control()?;
-            let parked = *c.parked.get(id).ok_or("no such pane")?;
+            let parked = *c.parked[..self.count].get(id).ok_or("no such pane")?;
             let f = c.join(id, &self.epoch)?;
             let mut view = json!({"id":id,"shell":f.shell,"parked":parked,"offset":f.offset,
                 "writer":f.writer,"cols":f.cols,"rows":f.rows});

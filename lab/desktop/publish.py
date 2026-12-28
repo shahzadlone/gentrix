@@ -577,6 +577,7 @@ NOTES_REPORTS = {
     "desktop-surface": ("evaluation", "native-terminal-surface", "One terminal, three windows"),
     "desktop-frontier": ("evaluation", "workspace-limits", "Workspace limits"),
     "desktop-session": ("evaluation", "session-continuity", "Session continuity"),
+    "desktop-live": ("recovery", "live-workspace", "Keep working during a review"),
     "desktop-runtime": ("recovery", "native-runtime", "Three spaces, one runtime"),
     "desktop-slice": ("recovery", "one-workspace", "One workspace"),
     "desktop-ownership": ("recovery", "who-can-act", "Who can act?"),
@@ -625,6 +626,7 @@ if __name__ == "__main__":
     from engineering.joined.report import joined
     from engineering.frontier.report import frontier
     from engineering.continuity.report import session
+    from engineering.runtime.live import live_workspace
     from engineering.runtime.service import native_runtime
     from engineering.slice.report import slice_report
     from engineering.ownership.report import ownership
@@ -691,6 +693,8 @@ if __name__ == "__main__":
         ("desktop-joined", joined(document, table, figure, bullets)),
         ("desktop-frontier", frontier(document, table, figure, bullets)),
         ("desktop-session", session(document, table, figure, bullets)),
+        ("desktop-live", live_workspace(document, table, figure, bullets)),
+        ("desktop-handset", (HERE / "engineering/runtime/field/handset.html").read_text()),
         ("desktop-runtime", native_runtime(document, table, figure, bullets)),
         ("desktop-slice", slice_report(document, table, figure, bullets)),
         ("desktop-ownership", ownership(document, table, figure, bullets)),
@@ -699,7 +703,10 @@ if __name__ == "__main__":
     ):
         editions = [(RESEARCH / f"{name}.html", source)]
         if args.notes:
-            editions.append(_notes_edition(args.notes, name, source))
+            if name == "desktop-handset":
+                editions.append((args.notes / "artifacts/gentrix/desktop/recovery/gentrix-desktop-recovery-handset.html", source))
+            else:
+                editions.append(_notes_edition(args.notes, name, source))
         for path, page in editions:
             artifact = page.encode()
             if args.check:
