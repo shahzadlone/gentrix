@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "advance": "What happens when a tool changes, a browser disappears or a reply is lost? Test one-row providers, native Unicode selection, Gents, phone handoff and DefraDB history.",
     "workbench": "Can Files, Data, a terminal and a phone reader share one Rust-owned workspace? Follow the selected row through provider loss and DefraDB recovery.",
     "dress": "Can all three windows feel like Gentrix? Compare Source, docking, parking, update sizes, lost monitors and phone keyboards.",
     "surface": "Why consider Qt Widgets for the desktop? Compare native text, interrupted composition, guest recovery and software rendering against egui and GPUI.",
@@ -204,6 +205,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("advance", "Integration trials")
+        + " tests one-row extensions, a shared map for terminal paint and accessible selection, Gents CLI validation from Chromium, a lost phone reply and DefraDB restore. These independent checks identify which responsibilities must stay with the host.</p><p>"
         + report("workbench", "Native workbench")
         + " integrates the Rust keeper, native Qt Widgets, a separate file and data provider and a private DefraDB.rs catalog. A replacement window recovered the split and selection, but not shell control. A separate phone-sized reader rejected a tap on a stale selection.</p><p>"
         + report("dress", "Workspace rehearsal")

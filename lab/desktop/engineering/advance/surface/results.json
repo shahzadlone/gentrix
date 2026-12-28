@@ -1,0 +1,39 @@
+{
+    "after": "#67e7b3",
+    "alternate_copied": "cluster",
+    "alternate_units": 213,
+    "before": "#ffc163",
+    "changed_pixels": 1873,
+    "clusters": {
+        "combining": {
+            "offset": 92,
+            "pixels": 12,
+            "units": 2
+        },
+        "supplementary": {
+            "offset": 97,
+            "pixels": 12,
+            "units": 2
+        },
+        "wide": {
+            "offset": 112,
+            "pixels": 24,
+            "units": 1
+        }
+    },
+    "copied": "é / 𝕏\n  route     界",
+    "end": 113,
+    "ghostty_headers": "1.0.2",
+    "height": 320,
+    "identical_write_area": 0,
+    "paint_area": 2016,
+    "platform": "xcb",
+    "primary_units": 187,
+    "qt": "6.12.1",
+    "raw_low_surrogate_only": true,
+    "raw_mark_only": true,
+    "restored_reselection_equal": true,
+    "selection_pixels": 6720,
+    "start": 92,
+    "width": 736
+}

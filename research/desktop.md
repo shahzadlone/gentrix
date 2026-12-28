@@ -15,6 +15,14 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Integration trials
+
+[One-row extensions](desktop-advance.html#sdk) · [Cell selection](desktop-advance.html#surface) · [Gents and Chromium](desktop-advance.html#guests) · [Phone link](desktop-advance.html#roam) · [DefraDB](desktop-advance.html#catalog) · [Reproduce](desktop-trial.md#integration-trials)
+
+**What changed:** keep one geometry source for paint, copy and accessibility, but do not expose unqualified UTF-16 fragments as whole characters. Let a reviewed provider receive a typed display row instead of mounting the project. Keep command dispatch outside the page. After a lost response ask for current state before a new decision. Persist deliberate layout changes, not animation frames: even a tiny layout accumulated three native commit records per edit in this fixture. JSON export preserved current values but not document lineage.
+
+The [toolkit checklist](gui-toolkit.md) turns previous trial failures into general-purpose acceptance criteria. The new widget exercises QAccessible, not end-to-end speech. The phone used private TCP on one machine and the browser used a packaged Gents validation command, not a signed-in GUI. Test these paths in one visible application before drawing platform conclusions.
+
 ### Native workbench
 
 [Native walkthrough](desktop-workbench.html#studio) · [Pane contract](desktop-workbench.html#panes) · [DefraDB](desktop-workbench.html#catalog) · [Break and rejoin](desktop-workbench.html#recovery) · [Phone reader](desktop-workbench.html#phone) · [Reproduce](desktop-trial.md#native-workbench)

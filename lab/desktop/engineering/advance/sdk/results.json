@@ -1,0 +1,63 @@
+{
+  "choices": [
+    "record",
+    "trail"
+  ],
+  "duplicate": "refused",
+  "incompatible": "refused",
+  "permission": "refused",
+  "render_ms": 39.12,
+  "trail": {
+    "fields": [
+      [
+        "Region",
+        "Cascades"
+      ],
+      [
+        "Distance",
+        "11.9 km / 7.39 mi"
+      ],
+      [
+        "Conditions",
+        "Check snow"
+      ]
+    ],
+    "title": "Maple Pass"
+  },
+  "record": {
+    "fields": [
+      [
+        "Trail",
+        "Maple Pass"
+      ],
+      [
+        "Region",
+        "Cascades"
+      ],
+      [
+        "Distance km",
+        "11.9"
+      ],
+      [
+        "Status",
+        "Check snow"
+      ]
+    ],
+    "title": "Record details"
+  },
+  "upgrade": "new approval required",
+  "input": [
+    "columns",
+    "protocol",
+    "row"
+  ],
+  "action": "refused",
+  "oversize": "refused",
+  "exit": "refused",
+  "shell_ms": 27.84,
+  "timeout_ms": 903.68,
+  "discarded": [
+    "uninstalled while running",
+    "changed selection while running"
+  ]
+}

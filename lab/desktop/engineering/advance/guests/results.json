@@ -1,0 +1,80 @@
+{
+  "python": "3.14.10",
+  "playwright": "1.66.1",
+  "chromium": "161.0.8219.4",
+  "renderers": [
+    [
+      {
+        "pid_levels": 3,
+        "seccomp_filters": 2
+      }
+    ],
+    [
+      {
+        "pid_levels": 3,
+        "seccomp_filters": 2
+      }
+    ]
+  ],
+  "gents": "gents 1.0.0-rc8 (56699e38c91eed831fa471f03804641462c07bdf, tag v1.0.0-rc8)",
+  "reads": [
+    "denied",
+    "Maple Pass",
+    "denied",
+    "Maple Pass",
+    "denied",
+    "Cascade Pass"
+  ],
+  "checks": [
+    {
+      "trail": "Maple Pass",
+      "revision": 4,
+      "template": "legacy",
+      "manifest_sha256": "e6728949bc2529d0b49d4ef1ba3ffc82dd9d1898ddb9b777c98e996358cedc25",
+      "shell_ms": 78.21,
+      "status": "invalid",
+      "scope": "offline_shape",
+      "contexts": 0,
+      "tools": 0,
+      "errorText": "decoding canonical node configuration: unknown field `enable_bash`",
+      "exit": 1
+    },
+    {
+      "trail": "Maple Pass",
+      "revision": 4,
+      "template": "current",
+      "manifest_sha256": "23af6deac1609eb193178246f29ed70be762a346ea201059e32b2925fcc8edde",
+      "shell_ms": 77.81,
+      "status": "validated",
+      "scope": "offline_shape",
+      "contexts": 1,
+      "tools": 1,
+      "errorText": "",
+      "exit": 0
+    },
+    {
+      "trail": "Cascade Pass",
+      "revision": 5,
+      "template": "current",
+      "manifest_sha256": "b6589c5c134065d5264eb31e13ad5df26b8c576aab7867144f3be04644f59725",
+      "shell_ms": 81.48,
+      "status": "validated",
+      "scope": "offline_shape",
+      "contexts": 1,
+      "tools": 1,
+      "errorText": "",
+      "exit": 0
+    }
+  ],
+  "kill_to_shell_ms": 12.02,
+  "kill_to_denial_ms": 200.96,
+  "continued": [
+    "revision",
+    "grant",
+    "provider",
+    "owner",
+    "selection",
+    "bash_pid"
+  ],
+  "stale_sent": false
+}

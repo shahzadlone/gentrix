@@ -38,6 +38,8 @@ The [native workbench](research/desktop-workbench.html#studio) is the starting p
 
 #### Next integrated proofs
 
+[First results across all five tracks](research/desktop-advance.html#direction) · [Reproduce](research/desktop-trial.md#integration-trials). Keep layout motion local until a deliberate commit, preserve native catalog lineage on backup, and recheck uncertain effects without replay. Keep grapheme boundaries explicit even where a native API counts UTF-16 units. The isolated lens, terminal widget, browser validator, phone link and catalog experiments do not constitute one qualified build.
+
 | Track | Next evidence required before promotion |
 |---|---|
 | Pane SDK | Independently install, discover, negotiate, replace and withdraw a provider. Reject ambiguous handlers and unsupported versions. Bound stalls and permissions. A failed tool must not stop unrelated work or retain a grant. |

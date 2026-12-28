@@ -1,0 +1,13 @@
+# gentrix-lens {"protocol":1,"id":"trail","accepts":["text/csv"],"requires":["selection.read-once"]}
+"""Convert the displayed distance to miles without opening the source file."""
+import json
+import sys
+
+page = json.load(sys.stdin)
+if page['protocol'] != 1 or page['columns'] != ['Trail', 'Region', 'Distance km', 'Status']:
+    sys.exit('not a trail record')
+name, region, km, status = page['row']
+print(json.dumps({
+    'title': name,
+    'fields': [['Region', region], ['Distance', f'{km} km / {float(km) / 1.609344:.2f} mi'], ['Conditions', status]],
+}))

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 // Only durable intent. No rows, terminal text, process IDs, input grants,
@@ -63,6 +64,36 @@ fn number(v: &Value, k: &str) -> Result<u64> {
     v[k].as_u64().ok_or_else(|| format!("missing {k}").into())
 }
 
+// A package fingerprint binds a local inspector's choice, not the OS identity
+// of the caller. This study still assumes a trusted same-user broker.
+struct Share {
+    pane: String,
+    recipient: Option<String>,
+    expires: Option<Instant>,
+}
+impl Share {
+    fn permits(&self, pane: &str, target: Option<&str>, now: Instant) -> bool {
+        self.pane == pane
+            && self.recipient.as_deref() == target
+            && self.expires.is_none_or(|limit| now < limit)
+    }
+}
+
+#[test]
+fn named_share_expires_even_without_a_layout_change() {
+    let limit = Instant::now();
+    let share = Share {
+        pane: "p2".into(),
+        recipient: Some("trail".into()),
+        expires: Some(limit),
+    };
+    let earlier = limit - Duration::from_secs(1);
+    assert!(share.permits("p2", Some("trail"), earlier));
+    assert!(!share.permits("p2", Some("trail"), limit));
+    assert!(!share.permits("p2", None, earlier));
+    assert!(!share.permits("p3", Some("trail"), earlier));
+}
+
 pub struct Workspace {
     catalog: Catalog,
     layout: Layout,
@@ -72,7 +103,7 @@ pub struct Workspace {
     program: PathBuf,
     service: Option<Service>,
     frames: HashMap<String, Value>,
-    shared: Option<String>,
+    shared: Option<Share>,
 }
 
 impl Workspace {
@@ -235,13 +266,21 @@ impl Workspace {
         }
         self.check_base(q)?;
         let p = self.layout.panes[self.index(q)?].clone();
+        let recipient = q
+            .get("recipient")
+            .map(|_| field(q, "recipient"))
+            .transpose()?;
+        let permitted = self
+            .shared
+            .as_ref()
+            .is_some_and(|s| s.permits(&p.id, recipient, Instant::now()));
         if op == "selected" {
             let frame = self.checked(&p, &json!({"pin":p.pin}), "check")?;
             return Ok(
-                json!({"pane":p.id,"revision":self.revision,"pin":p.pin,"row":p.offset+p.selected as u64,"mime":frame["mime"],"bytes":frame["bytes"],"shared":self.shared.as_ref()==Some(&p.id)}),
+                json!({"pane":p.id,"revision":self.revision,"pin":p.pin,"row":p.offset+p.selected as u64,"mime":frame["mime"],"bytes":frame["bytes"],"shared":permitted}),
             );
         }
-        if self.shared.as_ref() != Some(&p.id) {
+        if !permitted {
             return Err("ask the user to share this selection once".into());
         }
         self.shared = None;
@@ -293,7 +332,21 @@ impl Workspace {
         }
         if op == "share" {
             self.checked(pane, q, "check")?;
-            self.shared = Some(id);
+            let recipient = q
+                .get("recipient")
+                .map(|_| field(q, "recipient"))
+                .transpose()?;
+            if recipient.is_some_and(|r| r.is_empty() || r.len() > 129) {
+                return Err("invalid recipient".into());
+            }
+            self.shared = Some(Share {
+                pane: id,
+                expires: recipient.map(|_| Instant::now() + Duration::from_secs(30)),
+                recipient: recipient.map(str::to_owned),
+            });
+            if recipient.is_some() {
+                return Ok("One read by the chosen lens · 30 seconds".into());
+            }
             return Ok("One read of this row · expires on change".into());
         }
         let current = self.frames.get(&id);

@@ -16,6 +16,6 @@ bash "$here/window.sh" "$out/window" & ui=$!
 cargo build --locked --release --manifest-path "$here/../keeper/Cargo.toml"
 cargo build --locked --release --manifest-path "$here/Cargo.toml"
 wait "$ui"
-for app in gentrix-keeper-lab gentrix-workbench panes; do
+for app in gentrix-keeper-lab gentrix-workbench panes lens; do
     ln -sfn "target/release/$app" "$out/$app"
 done

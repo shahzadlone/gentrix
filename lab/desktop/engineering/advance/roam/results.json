@@ -1,0 +1,156 @@
+{
+  "chromium": "161.0.8219.4",
+  "playwright": "1.66.1",
+  "python": "3.14.10",
+  "linux": "7.3.8-1-cachyos",
+  "delay_per_leg_ms": 35,
+  "deadline_ms": 700,
+  "quiet_ms": 1400,
+  "request_cap": 1024,
+  "response_cap": 4096,
+  "html_bytes": 4957,
+  "events": [
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.3,
+      "outcome": "ok",
+      "client_ms": 73.1
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.47,
+      "outcome": "ok",
+      "row": 1,
+      "shared": false,
+      "client_ms": 72.5
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.24,
+      "outcome": "ok",
+      "client_ms": 72.4
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.45,
+      "outcome": "ok",
+      "row": 2,
+      "shared": true,
+      "client_ms": 72.5
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 51,
+      "inspect_ms": 0.22,
+      "outcome": "stale workspace revision; refresh first",
+      "client_ms": 76.5
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 1.81,
+      "outcome": "ok",
+      "client_ms": 76.4
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.5,
+      "outcome": "ok",
+      "row": 3,
+      "shared": true,
+      "client_ms": 72.8
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 0,
+      "inspect_ms": 0.48,
+      "outcome": "discarded",
+      "trail": "Cascade Pass",
+      "discarded": 126,
+      "client_ms": 73.2
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.29,
+      "outcome": "ok",
+      "client_ms": 73.8
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 1.91,
+      "outcome": "ok",
+      "row": 3,
+      "shared": false,
+      "client_ms": 75.8
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 1.91,
+      "outcome": "ok",
+      "client_ms": 77.3
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.53,
+      "outcome": "ok",
+      "row": 4,
+      "shared": true,
+      "client_ms": 73.7
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 123,
+      "inspect_ms": 1.39,
+      "outcome": "ok",
+      "trail": "Tolmie Peak",
+      "client_ms": 75.6
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 0,
+      "outcome": "cancelled",
+      "client_ms": 700.3
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.33,
+      "outcome": "ok",
+      "client_ms": 73.6
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.73,
+      "outcome": "ok",
+      "row": 4,
+      "shared": false,
+      "client_ms": 74.4
+    }
+  ]
+}
