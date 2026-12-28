@@ -1,0 +1,1249 @@
+{
+  "matrix": {
+    "published": {
+      "primary": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 25,
+        "wide": 48,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42
+        ],
+        "example": {
+          "width": 23,
+          "cursor": [
+            15,
+            3
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "!",
+          "restored": "gap",
+          "narrow": "gap\n\n                                   !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                                                                                 !"
+        }
+      },
+      "saved": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "example": {
+          "width": 23,
+          "cursor": [
+            22,
+            0
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "",
+          "restored": "gap",
+          "narrow": "gap                   !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                   !"
+        }
+      },
+      "leading": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            19,
+            2
+          ],
+          "expected": [
+            4,
+            6
+          ],
+          "cell": "",
+          "restored": "top",
+          "narrow": "top\n\n                   !",
+          "wanted": "top\n\n                                                                                    !",
+          "wide": "top\n\n                   !"
+        }
+      },
+      "literal": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            19,
+            0
+          ],
+          "expected": [
+            4,
+            4
+          ],
+          "cell": "",
+          "restored": "gap",
+          "narrow": "gap                !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                !"
+        }
+      },
+      "hard": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "marks": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            19,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "",
+          "restored": "xxxxxxxxxxxxxxxxxxxẹ́",
+          "narrow": "xxxxxxxxxxxxxxxxxxxö́",
+          "wanted": "xxxxxxxxxxxxxxxxxxxẹ́ö́",
+          "wide": "xxxxxxxxxxxxxxxxxxxö́"
+        }
+      },
+      "extension_b": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            19,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "",
+          "restored": "xxxxxxxxxxxxxxxxxx𠀀",
+          "narrow": "xxxxxxxxxxxxxxxxxx ö́",
+          "wanted": "xxxxxxxxxxxxxxxxxx𠀀ö́",
+          "wide": "xxxxxxxxxxxxxxxxxx ö́"
+        }
+      },
+      "variation": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            19,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "",
+          "restored": "xxxxxxxxxxxxxxxxxx葛󠄀",
+          "narrow": "xxxxxxxxxxxxxxxxxx ö́",
+          "wanted": "xxxxxxxxxxxxxxxxxx葛󠄀ö́",
+          "wide": "xxxxxxxxxxxxxxxxxx ö́"
+        }
+      },
+      "split": {
+        "cases": 48,
+        "restored": 48,
+        "target": 0,
+        "after": 0,
+        "wide": 0,
+        "example": {
+          "width": 23,
+          "cursor": [
+            22,
+            0
+          ],
+          "expected": [
+            4,
+            1
+          ],
+          "cell": "",
+          "restored": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏",
+          "narrow": "xxxxxxxxxxxxxxxxxxxxxx葛󠄀é𝕏",
+          "wanted": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀",
+          "wide": "xxxxxxxxxxxxxxxxxxxxxx葛󠄀é𝕏"
+        }
+      },
+      "last": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "padding": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 0,
+        "wide": 48,
+        "example": {
+          "width": 23,
+          "cursor": [
+            22,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "文",
+          "restored": "",
+          "narrow": "\n文",
+          "wanted": "                      文",
+          "wide": "                      文"
+        }
+      }
+    },
+    "cursor": {
+      "primary": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 25,
+        "wide": 48,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42
+        ],
+        "example": {
+          "width": 23,
+          "cursor": [
+            15,
+            3
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "!",
+          "restored": "gap",
+          "narrow": "gap\n\n                                   !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                                                                                 !"
+        }
+      },
+      "saved": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 25,
+        "wide": 48,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42
+        ],
+        "example": {
+          "width": 23,
+          "cursor": [
+            15,
+            3
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "!",
+          "restored": "gap",
+          "narrow": "gap\n\n                                   !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                                                                                 !"
+        }
+      },
+      "leading": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 0,
+        "wide": 48,
+        "failure": {
+          "width": 20,
+          "cursor": [
+            4,
+            6
+          ],
+          "expected": [
+            4,
+            6
+          ],
+          "cell": "!",
+          "restored": "top",
+          "narrow": "top\n\n\n\n\n\n                     !",
+          "wanted": "top\n\n                                                                                    !",
+          "wide": "top\n\n                                                                                    !"
+        }
+      },
+      "literal": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "hard": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "marks": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "extension_b": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "variation": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "split": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": [],
+        "example": {
+          "width": 23,
+          "cursor": [
+            4,
+            1
+          ],
+          "expected": [
+            4,
+            1
+          ],
+          "cell": "葛󠄀",
+          "restored": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏",
+          "narrow": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀",
+          "wanted": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀",
+          "wide": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀"
+        }
+      },
+      "last": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "padding": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 0,
+        "wide": 48,
+        "example": {
+          "width": 23,
+          "cursor": [
+            22,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "文",
+          "restored": "",
+          "narrow": "\n文",
+          "wanted": "                      文",
+          "wide": "                      文"
+        }
+      }
+    },
+    "candidate": {
+      "primary": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": [],
+        "example": {
+          "width": 23,
+          "cursor": [
+            15,
+            3
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "!",
+          "restored": "gap",
+          "narrow": "gap                                                                                 !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                                                                                 !"
+        }
+      },
+      "saved": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": [],
+        "example": {
+          "width": 23,
+          "cursor": [
+            15,
+            3
+          ],
+          "expected": [
+            15,
+            3
+          ],
+          "cell": "!",
+          "restored": "gap",
+          "narrow": "gap                                                                                 !",
+          "wanted": "gap                                                                                 !",
+          "wide": "gap                                                                                 !"
+        }
+      },
+      "leading": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "literal": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "hard": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "marks": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "extension_b": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "variation": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "split": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": [],
+        "example": {
+          "width": 23,
+          "cursor": [
+            4,
+            1
+          ],
+          "expected": [
+            4,
+            1
+          ],
+          "cell": "葛󠄀",
+          "restored": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏",
+          "narrow": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀",
+          "wanted": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀",
+          "wide": "xxxxxxxxxxxxxxxxxxxxxx𠀀é𝕏葛󠄀"
+        }
+      },
+      "last": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": []
+      },
+      "padding": {
+        "cases": 48,
+        "restored": 48,
+        "target": 48,
+        "after": 48,
+        "wide": 48,
+        "failed_widths": [],
+        "example": {
+          "width": 23,
+          "cursor": [
+            22,
+            0
+          ],
+          "expected": [
+            0,
+            1
+          ],
+          "cell": "文",
+          "restored": "",
+          "narrow": "                      文",
+          "wanted": "                      文",
+          "wide": "                      文"
+        }
+      }
+    }
+  },
+  "edges": {
+    "row0": {
+      "cursor": [
+        0,
+        0
+      ],
+      "scrollback": 22,
+      "restored": true,
+      "full": false,
+      "widened": false,
+      "appended": false,
+      "widened_append": false,
+      "touched": "!ow-0022",
+      "before_bytes": 359,
+      "back_bytes": 359,
+      "before_lines": 40,
+      "back_lines": 40,
+      "suffix": true,
+      "whole": true,
+      "head": "row-0000",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "history"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": true,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "!ow-0022"
+    },
+    "row21": {
+      "cursor": [
+        0,
+        0
+      ],
+      "scrollback": 22,
+      "restored": true,
+      "full": false,
+      "widened": false,
+      "appended": false,
+      "widened_append": false,
+      "touched": "!ow-0022",
+      "before_bytes": 359,
+      "back_bytes": 359,
+      "before_lines": 40,
+      "back_lines": 40,
+      "suffix": true,
+      "whole": true,
+      "head": "row-0000",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "history"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": true,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "!ow-0022"
+    },
+    "row22": {
+      "cursor": [
+        4,
+        0
+      ],
+      "scrollback": 22,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": false,
+      "widened_append": false,
+      "touched": "row-!022",
+      "before_bytes": 359,
+      "back_bytes": 359,
+      "before_lines": 40,
+      "back_lines": 40,
+      "suffix": true,
+      "whole": true,
+      "head": "row-0000",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": true,
+      "published_appended": false,
+      "published_touched": "row-!022"
+    },
+    "row39": {
+      "cursor": [
+        4,
+        17
+      ],
+      "scrollback": 22,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": false,
+      "widened_append": false,
+      "touched": "row-!039",
+      "before_bytes": 359,
+      "back_bytes": 359,
+      "before_lines": 40,
+      "back_lines": 40,
+      "suffix": true,
+      "whole": true,
+      "head": "row-0000",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": true,
+      "published_appended": false,
+      "published_touched": "row-!039"
+    },
+    "row0grow": {
+      "cursor": [
+        0,
+        0
+      ],
+      "scrollback": 22,
+      "restored": true,
+      "full": false,
+      "widened": false,
+      "appended": false,
+      "widened_append": false,
+      "touched": "!ow-0022",
+      "before_bytes": 359,
+      "back_bytes": 359,
+      "before_lines": 40,
+      "back_lines": 40,
+      "suffix": true,
+      "whole": true,
+      "head": "row-0000",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "history"
+        },
+        {
+          "size": [
+            120,
+            40
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "history"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": true,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "!ow-0022"
+    },
+    "enabled": {
+      "cursor": [
+        3,
+        2
+      ],
+      "scrollback": 0,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": true,
+      "widened_append": true,
+      "touched": "XXX!",
+      "before_bytes": 49,
+      "back_bytes": 49,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": true,
+      "head": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "XXXXXXXXXXXXXXXXXXXXXX!"
+    },
+    "restored_early": {
+      "cursor": [
+        3,
+        2
+      ],
+      "scrollback": 0,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": true,
+      "widened_append": true,
+      "touched": "XXX!",
+      "before_bytes": 49,
+      "back_bytes": 49,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": true,
+      "head": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "XXXXXXXXXXXXXXXXXXXXXX!"
+    },
+    "restored_late": {
+      "cursor": [
+        22,
+        0
+      ],
+      "scrollback": 0,
+      "restored": false,
+      "full": false,
+      "widened": false,
+      "appended": false,
+      "widened_append": false,
+      "touched": "XXXXXXXXXXXXXXXXXXXXXX!",
+      "before_bytes": 49,
+      "back_bytes": 23,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": false,
+      "head": "XXXXXXXXXXXXXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": false,
+          "clip_risk": true,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": true,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "XXXXXXXXXXXXXXXXXXXXXX!"
+    },
+    "disabled_grow": {
+      "cursor": [
+        22,
+        0
+      ],
+      "scrollback": 0,
+      "restored": false,
+      "full": false,
+      "widened": false,
+      "appended": false,
+      "widened_append": false,
+      "touched": "XXXXXXXXXXXXXXXXXXXXXX!",
+      "before_bytes": 49,
+      "back_bytes": 23,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": false,
+      "head": "XXXXXXXXXXXXXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": false,
+          "clip_risk": true,
+          "first": "active",
+          "saved": "active"
+        },
+        {
+          "size": [
+            120,
+            40
+          ],
+          "wrap": false,
+          "clip_risk": false,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": true,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "XXXXXXXXXXXXXXXXXXXXXX!"
+    },
+    "short": {
+      "cursor": [
+        12,
+        0
+      ],
+      "scrollback": 0,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": true,
+      "widened_append": true,
+      "touched": "XXXXXXXXXXXX!",
+      "before_bytes": 12,
+      "back_bytes": 12,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": true,
+      "head": "XXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            23,
+            18
+          ],
+          "wrap": false,
+          "clip_risk": true,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": true,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": true,
+      "published_appended": true,
+      "published_touched": "XXXXXXXXXXXX!"
+    },
+    "rows_only": {
+      "cursor": [
+        49,
+        0
+      ],
+      "scrollback": 0,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": true,
+      "widened_append": true,
+      "touched": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX!",
+      "before_bytes": 49,
+      "back_bytes": 49,
+      "before_lines": 1,
+      "back_lines": 1,
+      "suffix": true,
+      "whole": true,
+      "head": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "events": [
+        {
+          "size": [
+            120,
+            18
+          ],
+          "wrap": false,
+          "clip_risk": false,
+          "first": "active",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": true,
+      "published_appended": true,
+      "published_touched": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX!"
+    },
+    "retained": {
+      "cursor": [
+        32,
+        35
+      ],
+      "scrollback": 3564,
+      "restored": true,
+      "full": true,
+      "widened": true,
+      "appended": true,
+      "widened_append": true,
+      "touched": "23456789界é𝕏0123456789界é𝕏:01199!",
+      "before_bytes": 255594,
+      "back_bytes": 255594,
+      "before_lines": 1200,
+      "back_lines": 1200,
+      "suffix": true,
+      "whole": true,
+      "head": "00000:Café界𝕏·0123456789界é𝕏01234567",
+      "hashes": {
+        "input": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+        "before": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+        "back": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+        "after": "6419e6207c3ee5ce1d198249d9063063589e291831cab4187f3e82c40e1f4743",
+        "wide": "6419e6207c3ee5ce1d198249d9063063589e291831cab4187f3e82c40e1f4743"
+      },
+      "events": [
+        {
+          "size": [
+            37,
+            30
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "active"
+        },
+        {
+          "size": [
+            130,
+            44
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "active"
+        },
+        {
+          "size": [
+            57,
+            36
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "history",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": false,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "23456789界é𝕏012!456789界é𝕏:01199"
+    },
+    "cut": {
+      "cursor": [
+        26,
+        39
+      ],
+      "scrollback": 1814,
+      "restored": false,
+      "full": false,
+      "widened": false,
+      "appended": true,
+      "widened_append": true,
+      "touched": "89界é𝕏0123456789界é𝕏:01199!",
+      "before_bytes": 255594,
+      "back_bytes": 197437,
+      "before_lines": 1200,
+      "back_lines": 927,
+      "suffix": true,
+      "whole": false,
+      "head": "fé界𝕏·0123456789界é𝕏0123456789界é𝕏01",
+      "hashes": {
+        "input": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+        "before": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+        "back": "09d3665f414c3b9fd4aea1f7af52fa4860157c10d1755c6f8fa61eaf3ac26d99",
+        "after": "6c3f6166bc7ac237264f26a86e777b6f6094546ef1f4da29df62ad724f2575ef",
+        "wide": "6c3f6166bc7ac237264f26a86e777b6f6094546ef1f4da29df62ad724f2575ef"
+      },
+      "events": [
+        {
+          "size": [
+            17,
+            18
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "lost",
+          "saved": "active"
+        },
+        {
+          "size": [
+            120,
+            40
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "lost",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": true,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "89界é𝕏012345678!界é𝕏:01199"
+    },
+    "overflow": {
+      "cursor": [
+        12,
+        35
+      ],
+      "scrollback": 9594,
+      "restored": false,
+      "full": false,
+      "widened": false,
+      "appended": true,
+      "widened_append": true,
+      "touched": "89界é𝕏:13999!",
+      "before_bytes": 931856,
+      "back_bytes": 447782,
+      "before_lines": 10020,
+      "back_lines": 4815,
+      "suffix": true,
+      "whole": true,
+      "head": "09185:Café界𝕏·0123456789界é𝕏01234567",
+      "hashes": {
+        "input": "b4cdf1f6a41d7df4f1dfa25bc9cf38f8138d5ca436a5c0f89d01acdea3ef02cb",
+        "before": "27a91ae02a13160143ed70185e1c6fdfcb490f52cc52fa4b1093ee8de6c2c1e8",
+        "back": "8bc0132055813336832a51f1dba61c0ba5d98b0c8dffa941c9f80a565df9b74c",
+        "after": "5e1f31e170bc3fcb6fde93fe616a149d299131e6bafa09028b2d38a324e002a2",
+        "wide": "5e1f31e170bc3fcb6fde93fe616a149d299131e6bafa09028b2d38a324e002a2"
+      },
+      "events": [
+        {
+          "size": [
+            37,
+            30
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "lost",
+          "saved": "active"
+        },
+        {
+          "size": [
+            130,
+            44
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "lost",
+          "saved": "active"
+        },
+        {
+          "size": [
+            57,
+            36
+          ],
+          "wrap": true,
+          "clip_risk": false,
+          "first": "lost",
+          "saved": "active"
+        }
+      ],
+      "clip_risk": false,
+      "anchor_left": false,
+      "oldest_lost": true,
+      "published_full": false,
+      "published_appended": false,
+      "published_touched": "13999:-------Café界𝕏·0123456789界é𝕏0!23456789界é𝕏01234567"
+    }
+  }
+}

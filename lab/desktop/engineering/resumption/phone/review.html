@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Gentrix · Trail review</title>
+<style>
+*{box-sizing:border-box}body{--mint:#65eb9f;--edge:#2b4037;--secondary:#b1c3ba;background:#0a100e;color:#eff8f2;font:16px/1.45 system-ui,sans-serif;margin:auto;max-width:35rem;padding:14px 18px}header,nav,.line{display:flex;align-items:center;justify-content:space-between}header{border-bottom:1px solid var(--edge);padding:4px 0 14px;font-size:21px;letter-spacing:-.6px}svg{vertical-align:-4px;margin-right:8px}small{font:12px/1.4 monospace;letter-spacing:.4px;color:var(--secondary)}#mode{color:var(--mint);border:1px solid var(--edge);border-radius:24px;padding:4px 10px}h1{font-size:26px;line-height:1.15;letter-spacing:-.8px;font-weight:500;margin:5px 0 16px}article{padding:18px 0 4px}p{font-size:14px;color:var(--secondary);margin:8px 0 14px}section{padding:14px 15px;background:#12241c;border-radius:15px;border:1px solid var(--edge);margin:0 0 18px}section p{margin:6px 0 0}section strong{font-weight:500;color:var(--mint)}.warn{background:#211d14;border-color:#564323}.warn strong{color:#ffcf76}button,textarea{background:#111d18;border:1px solid var(--edge);color:inherit;border-radius:13px;font:inherit}textarea{display:block;width:100%;padding:13px;margin:8px 0;resize:vertical}button{padding:11px 12px;min-height:48px;font-weight:500}#main{flex:1;background:var(--mint);color:#0c2b1a}#back{margin-right:10px}#main:disabled{background:#22332b;color:#99aca1}button:focus-visible,textarea:focus{outline:2px solid var(--mint);outline-offset:3px}footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--edge)}nav{margin-top:14px}#ticket{display:block;color:var(--mint);margin-top:16px}[hidden]{display:none!important}
+@media(max-height:500px){header,footer,article small{display:none}article{padding:0}h1{font-size:19px;margin:0 0 5px}section{padding:8px;margin:6px 0}section p{margin-top:0}textarea{height:54px;padding:8px}nav{margin-top:8px}}
+</style>
+<header><b><svg width="24" height="24" viewBox="0 0 96 96" aria-hidden="true"><path fill="none" stroke="#65eb9f" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M83 21L58.5 7Q51.5 3 44.5 7L27 17Q13 25 13 41V73L44.5 91L69 77Q83 69 83 53V37L55 53M27 81V53Q27 37 41 29L69 13M83 21L48 41Q41 45 41 53V73L62 61Q69 57 69 49V45"/></svg>Gentrix</b><small id="mode">Reader</small></header>
+<article><small>HOME　/　RIDGELINE</small><h1>Trail review</h1></article>
+<section role="status" id="status"><strong id="headline">Connecting</strong><p id="hint"></p><small id="ticket" hidden></small></section>
+<div id="compose"><div class="line"><label for="text">Field note</label><small id="count">0 / 160</small></div><textarea autocomplete="off" maxlength="160" rows="3" id="text" placeholder="Leave a note for the trail team…"></textarea></div>
+<nav><button id="back">Refresh</button><button id="main" disabled>Review note</button></nav>
+<footer><small>DEVICE PRIVACY</small><p>Only a reference number is saved by this page. Unsent text stays in memory. Closing the app can lose it.</p></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), text=$('text'), main=$('main'), back=$('back');
+const key='gentrix.pending.home.ridgeline.review.1';
+let offer=null,pending=null,submitted=null,review=false,busy=false,epoch=0,composing=false,blocked=false;
+function controls(){
+  $('count').textContent=text.value.length+' / 160';
+  $('compose').hidden=!!pending; text.readOnly=busy||review;
+  $('ticket').hidden=!pending; $('ticket').textContent=pending?'REFERENCE  /  '+pending.slice(0,8):'';
+  $('mode').textContent=pending?'Unconfirmed':offer?'One note':'Reader';
+  main.textContent=pending?'Check receipt':review?'Send note':'Review note';
+  main.disabled=busy||blocked||(!pending&&(!offer||!text.value.trim()||composing));
+  back.hidden=!!pending; back.disabled=busy||blocked; back.textContent=review?'Edit':'Refresh';
+}
+function show(title,detail,warn=false){
+  $('headline').textContent=title;$('hint').textContent=detail;$('status').className=warn?'warn':'';controls();
+}
+function recall(){
+  // Another tab clearing shared storage is not a receipt for this editor.
+  try{pending=submitted||localStorage.getItem(key);if(pending&&!/^[a-f0-9]{32}$/.test(pending))throw Error();return true}
+  catch(e){blocked=true;show('Storage unavailable','Check Home before trying another device.',true);return false}
+}
+function check(){show('Check your last note','The reference survived. Check Home for the result before writing another note.',true)}
+function pause(){
+  epoch++;offer=null;busy=review=false;
+  if(!recall())return;
+  if(pending)check();else show('Paused','Refresh to check access. Your draft is still here.');
+}
+async function request(op){
+  if(blocked||busy)return;
+  let msg={op:op};
+  if(op==='send'){
+    if(!recall())return;
+    if(pending)return pause();
+    try{localStorage.setItem(key,offer.id)}catch(e){show('Nothing sent','Storage is unavailable. Check your settings.',true);return}
+    submitted=pending=offer.id;msg={op:op,id:offer.id,proof:offer.proof,note:text.value};
+  }else if(op==='receipt')msg.id=pending;
+  const serial=++epoch;busy=true;offer=null;review=false;
+  show(op==='send'?'Sending once':'Checking Home','Leave this tab open while the host responds.');
+  const cancel=new AbortController(),timer=setTimeout(()=>cancel.abort(),7000);
+  try{
+    const r=await fetch('/note',{method:'POST',body:JSON.stringify(msg),headers:{'Content-Type':'application/json'},cache:'no-store',signal:cancel.signal});
+    if(!r.ok)throw Error();const answer=await r.json();if(serial!==epoch)return;
+    busy=false;
+    if(answer.result==='ready'){offer=answer;show('Ready for one note','Review before sending. No terminal control needed.');return}
+    if(answer.result==='saved'&&msg.id===pending){
+      if(localStorage.getItem(key)===msg.id)localStorage.removeItem(key);
+      pending=null;
+      if(submitted===msg.id)text.value='';
+      submitted=null;
+      show('Saved on Home','Confirmed as note '+answer.seq+'. No need to send it again.');return;
+    }
+    if(op==='send'&&(answer.result==='conflict'||answer.result==='denied')){
+      if(localStorage.getItem(key)===msg.id)localStorage.removeItem(key);
+      pending=submitted=null;
+      show('Not sent','Approval changed. Your draft is still here. Ask Home before trying again.',true);return;
+    }
+    if(answer.result==='removed'){text.value='';show('Access ended','Ask the host to verify your last note.',true);return}
+    if(pending)show('No confirmation yet','Check with the host. This page will not repeat your note.',true);
+    else show('Read only','Ask Home to approve one note, then refresh.');
+  }catch(e){
+    if(serial!==epoch)return;busy=false;
+    if(pending)show('Delivery uncertain','Keep this reference. Check the receipt instead of sending again.',true);
+    else show('Home unavailable','Your draft is still here. Refresh when connected.',true);
+  }finally{clearTimeout(timer)}
+}
+text.oninput=controls;text.oncompositionstart=()=>{composing=true;controls()};text.oncompositionend=()=>{composing=false;controls()};
+back.onclick=()=>{if(review){review=false;show('Editing locally','Review before sending.')}else request('status')};
+main.onclick=()=>{if(main.disabled)return;if(pending)request('receipt');else if(review)request('send');else{review=true;show('Send to Home / Ridgeline?','This note goes to Trail review, not to a terminal.')}};
+window.addEventListener('storage',event=>{if(event.key===key||event.key===null)pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});window.addEventListener('pagehide',pause);
+if(recall()){if(pending)check();else request('status')}
+</script></html>

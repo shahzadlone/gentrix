@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "resumption": "What survives when both ends go away? Reopen a note after a cold boot, compare Unicode copies and check the scope of an agent action.",
     "session": "Does the next character land correctly after Vim exits? Can Gents recover without taking shell control? What if Android loses a note’s receipt?",
     "frontier": "What happens on the next terminal write, after losing a phone reply or after a catalog upgrade? Test the Gents GUI, Pinyin, screen reader speech and actual GPU composition too.",
     "joined": "Can the native grid, row tools, embedded Gents review, phone reader and DefraDB recover together around one live shell?",
@@ -208,6 +209,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("resumption", "After a restart")
+        + " follows an operation past the loss of the receiving machine. Compare visible and durable writes, and see why putting a character in the right cell does not guarantee a faithful copy.</p><p>"
         + report("session", "Session continuity")
         + " compares the saved cursor fix with two published libraries. Follow a Gents reader through failure on X11 and Wayland, then a note from an Android keyboard through a lost reply and a new coordinator.</p><p>"
         + report("frontier", "Workspace limits")

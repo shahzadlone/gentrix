@@ -15,6 +15,18 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### After a restart
+
+[Native Gents](desktop-resumption.html#gents) · [Android recovery](desktop-resumption.html#phone) · [Durable receipts](desktop-resumption.html#receipt) · [Unicode](desktop-resumption.html#terminal) · [Replay](desktop-trial.md#after-a-restart)
+
+**The session, not the process, remembers.** The native pane sent a real prompt to Gents rc8 and Qwen2.5 via llama.cpp on CPU. After restarting the Qt client, adapter, node and model server, continuing the original session recalled “Maple Grove.” Deny created no child. A fresh one-use Gentrix decision forked only the first exchange; a separate query checked the copied message references after restart. This is a host-mediated action, not native agent tool approval.
+
+**The phone should ask what happened.** One Android send reached a Rust note recipient. We killed the Linux VM after saving but before replying, force-stopped the browser and replaced the bridge and gateway. A new Android browser process retained the reference, not write permission. The other certificate could not retrieve it. The first identity confirmed one record after cold boot. In a separate Chromium run, one client-observed send reached the gateway twice with the same ID. A sibling tab could confirm the operation without losing its own unsent text. The lab relay held the Android certificate; real handsets and carrier handoff are untested.
+
+**Visibility and persistence differ.** Three rounds cut two isolated recipients at explicit storage boundaries. A published hard link without a directory sync disappeared in all three cuts; each DefraDB.rs commit was found in that comparison. Both paths retained every record cut after the explicit persistence barrier and before or after acknowledgement. The private catalog stores a small list in one transaction; this is not a choice of production journal schema, nor a test of physical power failure.
+
+**The cell and copied text differ too.** Across 528 cases, exact text after writing passed 121 times on stock libghostty-vt 1.1.0, 386 with saved-cursor reflow and 528 with the additional [plain formatter patch](../lab/desktop/engineering/resumption/terminal/plain-gap.patch). Narrowing a retained history to 17 columns and returning to 120 still lost 58,157 bytes. Neither patch addresses that loss, clipped text with wrap off or saved positions outside the editable grid. No installed library change.
+
 ### Session continuity
 
 [Saved cursor](desktop-session.html#terminal) · [Gents reader](desktop-session.html#guest) · [Android journey](desktop-session.html#phone) · [Replay](desktop-trial.md#session-continuity)

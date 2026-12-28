@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+set -eu
+[ "$$" = 1 ] && [ -e /gentrix-receipt-image ] || exit 2
+export PATH=/bin HOME=/tmp
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+trap 'echo GX:STOP; sleep 90' EXIT
+stty raw -echo
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t ext4 /dev/vda /state
+mount -t tmpfs -o size=4k tmpfs /small
+# Exact exhaustion control on a second mount; not an ext4 crash simulation.
+dd if=/dev/zero of=/small/fill bs=4096 count=1 2>/dev/null
+umask 077
+cd /state
+recipient

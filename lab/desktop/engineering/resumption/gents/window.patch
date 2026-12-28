@@ -1,0 +1,78 @@
+--- window.cpp
++++ window.cpp
+@@ -401,3 +401,4 @@
+ #include "row_tools.hpp"
++#include "chat.hpp"
+ 
+ class Workbench final : public QWidget {
+@@ -417,2 +418,3 @@
+     RowTools *dock = nullptr;
++    Chat *chat = new Chat;
+     QSplitter *deck = new QSplitter;
+@@ -469,3 +471,3 @@
+     void activity() {
+-        if (!active()) release();
++        if (!active()) { chat->withdraw(); release(); }
+         else writerUi();
+@@ -480,2 +482,2 @@
+-        if (!draft->text().isEmpty() && QMessageBox::question(this, "Unsent command",
+-            "Discard the local draft and close this window?", QMessageBox::Discard | QMessageBox::Cancel,
++        if ((!draft->text().isEmpty() || chat->hasDraft()) && QMessageBox::question(this, "Unsent drafts",
++            "Discard local drafts and close this window?", QMessageBox::Discard | QMessageBox::Cancel,
+@@ -538,2 +540,3 @@
+         auto id = args.value("pane").toString();
++        if (chat->focused() && !id.isEmpty()) return;
+         Pane *pane = panes.value(id);
+@@ -564,1 +567,1 @@
+-        if (op == "park") release();
++        if (op == "park") { chat->withdraw(); release(); }
+@@ -705,2 +708,3 @@
+         parked = s["parked"].toBool();
++        if (parked) chat->withdraw();
+         provider = s["provider"].toInteger();
+@@ -789,2 +793,3 @@
+             "Ctrl+P            Park or recover the tab\n\nArrow keys        Select a row or card\nEnter             Open the selection\n"
++            "Alt+G             Open Gents or compose\nAlt+B             Review a fork after the first reply\n"
+             "Ctrl+G            Switch grid / table\nCtrl+F            Filter, then Enter to apply\nCtrl+R            Refresh the active pane\n"
+@@ -799,4 +804,6 @@
+         shortcut("F1", [this] { help(); });
++        shortcut("Alt+G", [this] { if (active()) chat->compose(); });
++        shortcut("Alt+B", [this] { if (active()) chat->prepare(); });
+         shortcut("Ctrl+P", [this] { dispatch(parked ? "recover" : "park"); });
+-        shortcut("Ctrl+Shift+T", [this] { toggleControl(); });
++        shortcut("Ctrl+Shift+T", [this] { if (!chat->focused()) toggleControl(); });
+         shortcut("Ctrl+L", [this] { visit(order.value(0)); });
+@@ -809,1 +816,1 @@
+-        shortcut("Ctrl+F", [this] { if (auto *p = panes.value(focus)) p->focusFilter(); });
++        shortcut("Ctrl+F", [this] { if (!chat->focused()) if (auto *p = panes.value(focus)) p->focusFilter(); });
+@@ -812,2 +819,2 @@
+-        shortcut("Ctrl+I", [this] { if (auto *p = panes.value(focus); p && !parked) p->details(); });
+-        shortcut("Ctrl+Shift+E", [this] { toggleTools(); });
++        shortcut("Ctrl+I", [this] { if (auto *p = panes.value(focus); p && !parked && !chat->focused()) p->details(); });
++        shortcut("Ctrl+Shift+E", [this] { if (!chat->focused()) toggleTools(); });
+@@ -877,3 +884,9 @@
+         center->addWidget(pages, 1);
+-        pages->addWidget(workspace);
++        auto *pair = new QSplitter;
++        pair->setChildrenCollapsible(false);
++        pair->setHandleWidth(12);
++        pair->addWidget(workspace);
++        pair->addWidget(chat);
++        pair->setSizes({675, 505});
++        pages->addWidget(pair);
+         auto *paused = frame("panel");
+@@ -940,2 +953,10 @@
+             if (!now || applying || order.isEmpty() || now->window() != this) return;
++            flag(chat, "active", chat->isAncestorOf(now));
++            if (chat->isAncestorOf(now)) {
++                release();
++                flag(shell, "active", false);
++                note("Alt+G   Compose      Alt+B   Review fork      Ctrl+L   Command");
++                for (auto *p : panes) flag(p, "active", false);
++                return;
++            }
+             if (shell->isAncestorOf(now)) highlight(order.first());
+@@ -947,2 +968,3 @@
+         auto lost = [this] {
++            chat->withdraw();
+             poll.stop();

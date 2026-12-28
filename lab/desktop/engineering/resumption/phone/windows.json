@@ -1,0 +1,66 @@
+{
+  "chromium": "161.0.8219.4",
+  "events": [
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "denied",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "interrupted",
+      "tls": "TLSv1.3",
+      "same_as_interruption": true
+    },
+    {
+      "op": "send",
+      "result": "offline",
+      "tls": "TLSv1.3",
+      "same_as_interruption": true
+    },
+    {
+      "op": "receipt",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "receipt",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    }
+  ],
+  "storage_blocked_posts": 0,
+  "interrupted_client_posts": [
+    "send",
+    "receipt"
+  ],
+  "interrupted_arrivals": 2,
+  "notes": 2,
+  "stale_draft_preserved": true,
+  "sibling_draft_preserved": true
+}

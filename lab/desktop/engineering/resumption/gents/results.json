@@ -1,0 +1,64 @@
+{
+  "qt": "6.12.1",
+  "gents": "v1.0.0-rc8",
+  "llama": "b13740",
+  "model": "Qwen2.5-0.5B-Instruct Q4_K_M",
+  "source": "df75f8ec-427f-4f26-ac55-55bc5ab4197e",
+  "turns": [
+    {
+      "request": "1899fda6-e2cb-4daf-8645-27750ac301c8",
+      "prompt": "suggest a short name for a trail through maple trees",
+      "answer": "A good name for a trail through maple trees could be \"Maple Grove\". It evokes the natural setting and the idea of a peaceful, serene path.",
+      "sequence": 3,
+      "tokens": [
+        1575,
+        33
+      ],
+      "wire": "openai_chat_completions"
+    },
+    {
+      "request": "25e0a849-32ed-42ed-bfdd-f1e75d55d0fe",
+      "prompt": "what name did you suggest for the trail",
+      "answer": "I suggested \"Maple Grove\" as the name for the trail through maple trees. It captures the natural setting and the idea of a peaceful, serene path.",
+      "sequence": 6,
+      "tokens": [
+        1660,
+        33
+      ],
+      "wire": "openai_chat_completions"
+    }
+  ],
+  "enter_to_result_ms": [
+    9018,
+    8524
+  ],
+  "denied": {
+    "wrong_session": "Session changed",
+    "after_deny": "No current review",
+    "new_connection": "No current review",
+    "second_fork": "Session changed"
+  },
+  "child": {
+    "session": "cebaa084-fae5-4a1a-941b-31aac6eb342f",
+    "fork": {
+      "source_session_id": "df75f8ec-427f-4f26-ac55-55bc5ab4197e",
+      "at_user_turn": 1
+    },
+    "new_requests": 0,
+    "matching_blocks": [
+      [
+        "user",
+        2,
+        "bae-94b06c03-9d6d-531e-8f79-e4cd528c0f42"
+      ],
+      [
+        "assistant",
+        3,
+        "bae-a3f04faa-9ba5-5255-af15-5c5d6dc392a4"
+      ]
+    ]
+  },
+  "selected": "Maple Pass",
+  "restart_before_second": true,
+  "persisted_after_restart": true
+}

@@ -1,0 +1,80 @@
+{
+  "events": [
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "interrupted",
+      "tls": "TLSv1.3",
+      "same_as_interruption": true
+    },
+    {
+      "op": "receipt",
+      "result": "offline",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "receipt",
+      "result": "unknown",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "receipt",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "reader",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "removed",
+      "tls": "TLSv1.3"
+    }
+  ],
+  "pictures": {
+    "draft": [
+      720,
+      1440
+    ],
+    "review": [
+      720,
+      1440
+    ],
+    "lost": [
+      720,
+      1440
+    ],
+    "return": [
+      720,
+      1440
+    ],
+    "offline": [
+      720,
+      1440
+    ],
+    "confirmed": [
+      720,
+      1440
+    ],
+    "reader": [
+      720,
+      1440
+    ],
+    "revoked": [
+      720,
+      1440
+    ]
+  },
+  "boots_ms": [
+    512.5,
+    532.7
+  ],
+  "browser_replaced": true,
+  "notes": 1
+}

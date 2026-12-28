@@ -1,0 +1,147 @@
+{
+  "qemu": "QEMU emulator version 11.1.4",
+  "file": {
+    "cuts": [
+      {
+        "boundary": "before",
+        "result": "unknown",
+        "total": 8
+      },
+      {
+        "boundary": "staged",
+        "result": "unknown",
+        "total": 8
+      },
+      {
+        "boundary": "visible",
+        "result": "unknown",
+        "total": 8
+      },
+      {
+        "boundary": "durable",
+        "result": "saved",
+        "total": 9
+      },
+      {
+        "boundary": "ack",
+        "result": "saved",
+        "total": 10
+      }
+    ],
+    "boot_ms": [
+      1450.9,
+      1079.4,
+      1004.3,
+      1332.6,
+      765.5,
+      553.7
+    ],
+    "writes_us": [
+      [
+        4470,
+        9249
+      ],
+      [
+        4600,
+        7967
+      ],
+      [
+        3795,
+        7352
+      ],
+      [
+        3798,
+        7246
+      ],
+      [
+        3906,
+        7504
+      ],
+      [
+        5778,
+        9301
+      ],
+      [
+        4011,
+        7509
+      ],
+      [
+        4055,
+        78291
+      ]
+    ],
+    "initial": 8,
+    "final": 11
+  },
+  "defra": {
+    "cuts": [
+      {
+        "boundary": "before",
+        "result": "unknown",
+        "total": 8
+      },
+      {
+        "boundary": "visible",
+        "result": "saved",
+        "total": 9
+      },
+      {
+        "boundary": "durable",
+        "result": "saved",
+        "total": 10
+      },
+      {
+        "boundary": "ack",
+        "result": "saved",
+        "total": 11
+      }
+    ],
+    "boot_ms": [
+      470.0,
+      470.7,
+      508.4,
+      480.7,
+      489.9
+    ],
+    "writes_us": [
+      [
+        8096,
+        8374
+      ],
+      [
+        4373,
+        4704
+      ],
+      [
+        4412,
+        4689
+      ],
+      [
+        4927,
+        5244
+      ],
+      [
+        4909,
+        5223
+      ],
+      [
+        4294,
+        4624
+      ],
+      [
+        4001,
+        4355
+      ],
+      [
+        4088,
+        4423
+      ]
+    ],
+    "initial": 8,
+    "final": 12
+  },
+  "full": {
+    "errno": 28,
+    "result": "unknown"
+  }
+}

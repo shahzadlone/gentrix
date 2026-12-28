@@ -29,7 +29,7 @@ while time.monotonic() - start < 60:
         s.settimeout(2)
         try:
             s.connect('console')
-            s.sendall(b'\nif [ "$(getprop sys.boot_completed)" = 1 ]; then ifconfig wifi_eth 10.0.2.15 netmask 255.255.255.0 up && ip rule add to 10.0.2.0/24 priority 30000 lookup main && echo nic-$(getprop init.svc.adbd); fi\n')
+            s.sendall(b'\nif [ "$(getprop sys.logbootcomplete)" = 1 ] && [ "$(getprop sys.boot_completed)" = 1 ]; then ifconfig wifi_eth 10.0.2.15 netmask 255.255.255.0 up && ip rule add to 10.0.2.0/24 priority 30000 lookup main && echo nic-$(getprop init.svc.adbd); fi\n')
             data = b''
             while b'nic-running' not in data:
                 part = s.recv(4096)
@@ -42,10 +42,27 @@ while time.monotonic() - start < 60:
 else:
     raise SystemExit('guest interface unavailable')
 PY
+# Finish first-run activity initialization over the independent console
+# before opening a transport to adbd. No installer traffic during boot.
+python3 - <<'PY'
+import socket
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(20)
+    s.connect('console')
+    s.sendall(b'\nam start -W -a android.settings.SETTINGS && echo activity-$(getprop init.svc.adbd)\n')
+    data = b''
+    while b'activity-running' not in data:
+        chunk = s.recv(4096)
+        if not chunk:
+            raise SystemExit('activity unavailable')
+        data += chunk
+PY
 timeout 12 adb connect 127.0.0.1:15555
 timeout 15 adb -s 127.0.0.1:15555 wait-for-device
-adb -s 127.0.0.1:15555 shell -n getprop sys.boot_completed | grep -q ^1
-adb -s 127.0.0.1:15555 install browser.apk </dev/null
+# Avoid streamed install and check the registered package.
+adb -s 127.0.0.1:15555 push browser.apk /data/local/tmp/reader.apk
+adb -s 127.0.0.1:15555 shell -n pm install /data/local/tmp/reader.apk
+adb -s 127.0.0.1:15555 shell -n pm path acr.browser.lightning | grep -q ^package:
 echo "Android seat ready"
 wait "$vm"
 ISOLATED
