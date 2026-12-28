@@ -577,6 +577,7 @@ NOTES_REPORTS = {
     "desktop-surface": ("evaluation", "native-terminal-surface", "One terminal, three windows"),
     "desktop-frontier": ("evaluation", "workspace-limits", "Workspace limits"),
     "desktop-session": ("evaluation", "session-continuity", "Session continuity"),
+    "desktop-slice": ("recovery", "one-workspace", "One workspace"),
     "desktop-ownership": ("recovery", "who-can-act", "Who can act?"),
     "desktop-resumption": ("recovery", "after-a-restart", "After a restart"),
     "desktop-joined": ("evaluation", "joined-workspace", "Joined workspace"),
@@ -623,6 +624,7 @@ if __name__ == "__main__":
     from engineering.joined.report import joined
     from engineering.frontier.report import frontier
     from engineering.continuity.report import session
+    from engineering.slice.report import slice_report
     from engineering.ownership.report import ownership
     from engineering.resumption.report import resumption
     from engineering.guide import guide
@@ -687,6 +689,7 @@ if __name__ == "__main__":
         ("desktop-joined", joined(document, table, figure, bullets)),
         ("desktop-frontier", frontier(document, table, figure, bullets)),
         ("desktop-session", session(document, table, figure, bullets)),
+        ("desktop-slice", slice_report(document, table, figure, bullets)),
         ("desktop-ownership", ownership(document, table, figure, bullets)),
         ("desktop-resumption", resumption(document, table, figure, bullets)),
         ("desktop-guide", guide(document, table, figure, bullets, NOTES_REPORTS)),

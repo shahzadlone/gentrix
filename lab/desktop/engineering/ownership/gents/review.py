@@ -9,13 +9,11 @@ import re
 import sys
 import tempfile
 from time import monotonic, time_ns
-import tkinter as tk
 
-QUEUE = Path('/queue')
 LEASE = 8
 
 
-def inspect(scope, call, existed):
+def write_action(call, existed):
     # Check the *native* WriteFileArgs serialization including rc8's defaults.
     args = call['arguments']
     if call['function_name'] != 'write' or args not in (
@@ -24,9 +22,13 @@ def inspect(scope, call, existed):
     normalized = dict(path=args['path'], content=args['content'], raw_json=False,
                       expected_content_hash=None, overwrite=False)
     digest = sha256(json.dumps(normalized, separators=(',', ':')).encode()).hexdigest()
-    action = dict(kind='fileMutation', tool='write', inputDigest=digest, path=args['path'],
-                  root='/work', existed=existed)
-    path, = QUEUE.glob('*.json')
+    return dict(kind='fileMutation', tool='write', inputDigest=digest, path=args['path'],
+                root='/work', existed=existed)
+
+
+def inspect(scope, call, existed, queue):
+    action = write_action(call, existed)
+    path, = queue.glob('*.json')
     question = json.loads(path.read_bytes())
     qid = path.stem
     if not re.fullmatch('[0-9a-f]{32}', qid) or question != dict(
@@ -36,41 +38,44 @@ def inspect(scope, call, existed):
     return question
 
 
-def current(question):
+def current(question, queue):
     qid = question['id']
     try:
         return (question['created_at_ms'] <= time_ns() // 1_000_000 < question['expires_at_ms'] and
-                not (QUEUE / f'{qid}.decision').exists() and
-                json.loads((QUEUE / f'{qid}.json').read_bytes()) == question)
-    except FileNotFoundError:
+                not (queue / f'{qid}.decision').exists() and
+                json.loads((queue / f'{qid}.json').read_bytes()) == question)
+    except (FileNotFoundError, ValueError):
         return False
 
 
-def answer(question, allow, until):
+def answer(question, allow, queue, lock_path, valid):
     # Same advisory lock and decision wire as rc8. The Gents waiter validates
     # the binding against its live preferences; we cannot change those here.
-    with open('/lock', 'r+b') as lock:
+    with open(lock_path, 'r+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if monotonic() >= until or not current(question):
+        if not valid() or not current(question, queue):
             return 'stale'
-        with tempfile.NamedTemporaryFile(dir=QUEUE, mode='w', delete=False) as tmp:
+        with tempfile.NamedTemporaryFile(dir=queue, mode='w', delete=False) as tmp:
             json.dump(dict(allow=allow, binding=question['binding']), tmp)
-        os.replace(tmp.name, QUEUE / (question['id'] + '.decision'))
+        os.replace(tmp.name, queue / (question['id'] + '.decision'))
     return 'once' if allow else 'deny'
 
 
-def show(scope, call, existed, request):
+def show(scope, call, existed, request, lock_path):
+    import tkinter as tk
+
+    queue = Path('/queue')
     root = tk.Tk()
     root.title('Gentrix · Gents tool review')
     root.geometry('950x480+80+80')
     bg, fg, muted, mint = '#11202c', '#f1f4f6', '#a4bbce', '#78ebc5'
     root.configure(bg=bg)
     root.tk.call('tk', 'scaling', 1.33)
-    question = inspect(scope, call, existed)
+    question = inspect(scope, call, existed, queue)
     workspace = scope['workspace']
-    if not current(question):
+    if not current(question, queue):
         raise ValueError('No pending action')
-    (QUEUE / '.listening').touch()
+    (queue / '.listening').touch()
     until = monotonic() + LEASE
 
     def label(x, y, text, size=14, color=fg, bold=False):
@@ -101,7 +106,7 @@ def show(scope, call, existed, request):
 
     def choose(allow):
         root.after_cancel(timer)
-        finish(answer(question, allow, until))
+        finish(answer(question, allow, queue, lock_path, lambda: monotonic() < until))
 
     for x, name, allow in [(494, 'Deny', False), (698, 'Allow once', True)]:
         button = tk.Button(root, text=name, font=('DejaVu Sans', 15, 'bold'), bg='#224258', fg=fg,

@@ -1,0 +1,415 @@
+{
+  "target": "home/ridgeline/review#1",
+  "session": "ce49359a-69dc-4b93-87d9-4939594c5a93",
+  "epoch": "95ffe1f9-7e6a-4fe7-b279-a2de30aa422d",
+  "native": {
+    "requests": 2,
+    "choices": [
+      "deny",
+      "once"
+    ],
+    "model_turns": 2,
+    "sha": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c",
+    "rows": [
+      {
+        "phase": "denied",
+        "sha": "",
+        "call": "vJIg2InM1s2DuyeUZD4B28bPb14yDLRw",
+        "word": "maple",
+        "request": "2cc6a690-aa97-48d7-9f4c-88d223e116f5",
+        "question": "88d049bfab144d35ad62b4f891f32ea1",
+        "choice": "deny",
+        "events": [],
+        "digest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+        "scope": "e36312d89f794572bcf24ba91e54adce74c0d725dd3601b7488540790043789d"
+      },
+      {
+        "phase": "verified",
+        "sha": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c",
+        "call": "v9JlucG0bwaSqfjzA93mKSRHfj1v4noV",
+        "word": "maple",
+        "request": "205f6c73-d569-44e8-a3b8-4631e729a412",
+        "question": "e2e2792afcb24342b3982ee4b8a4e354",
+        "choice": "once",
+        "events": [
+          "create",
+          "modify",
+          "close-write"
+        ],
+        "digest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+        "scope": "e36312d89f794572bcf24ba91e54adce74c0d725dd3601b7488540790043789d"
+      }
+    ]
+  },
+  "terminal": {
+    "terminal_sha": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c",
+    "copy": {
+      "ticket": 1,
+      "bytes": 176,
+      "offset": 224,
+      "ns": 41891,
+      "sha256": "0f21820f4dcd476f84d5bd06478932b926754bf10558d8281972e21a286f86c1"
+    },
+    "offset": 235,
+    "same_grid": true,
+    "same_copy": true,
+    "shell": 3193316,
+    "old_writer": "stale"
+  },
+  "checks": {
+    "other_shell": "mismatch",
+    "other_session": "mismatch",
+    "reversed": "mismatch"
+  },
+  "revoked": 403,
+  "timeline": [
+    {
+      "label": "Both clients inspected the first call",
+      "ms": 2336,
+      "records": 0
+    },
+    {
+      "label": "Desktop denied; the older phone decision lost",
+      "ms": 4168,
+      "records": 2
+    },
+    {
+      "label": "Second call; desktop terminated with review open",
+      "ms": 6615,
+      "records": 2
+    },
+    {
+      "label": "Native answer sent; owner and storage guest killed before outcome",
+      "ms": 9467,
+      "records": 3
+    },
+    {
+      "label": "Three rows: missing outcome, no second dispatch",
+      "ms": 10298,
+      "records": 3
+    },
+    {
+      "label": "Fresh native trace and bytes proved the receipt after a second cold boot",
+      "ms": 11320,
+      "records": 4
+    },
+    {
+      "label": "Frozen copy and live shell survived a new admission process",
+      "ms": 11572,
+      "records": 4
+    },
+    {
+      "label": "Resumed original shell with a fresh writer",
+      "ms": 11848,
+      "records": 4
+    }
+  ],
+  "events": [
+    {
+      "client": "desktop",
+      "op": "review",
+      "ms": 2027.36,
+      "result": "ok",
+      "records": 0
+    },
+    {
+      "client": "desktop",
+      "op": "decide",
+      "ms": 1621.4,
+      "result": "saved",
+      "records": 2
+    },
+    {
+      "client": "phone",
+      "op": "decide",
+      "ms": 0.1,
+      "result": "stale",
+      "records": 2
+    },
+    {
+      "client": "desktop",
+      "op": "review",
+      "ms": 2107.73,
+      "result": "ok",
+      "records": 2
+    },
+    {
+      "client": "phone",
+      "op": "decide",
+      "ms": 0.11,
+      "result": "stale",
+      "records": 2
+    },
+    {
+      "client": "phone",
+      "op": "decide",
+      "ms": 0.03,
+      "result": "stale",
+      "records": 2
+    },
+    {
+      "client": "phone",
+      "op": "park",
+      "ms": 0.02,
+      "result": "blocked",
+      "records": 2
+    },
+    {
+      "client": "desktop",
+      "op": "park",
+      "ms": 0.27,
+      "result": "blocked",
+      "records": 2
+    },
+    {
+      "client": "phone",
+      "op": "decide",
+      "ms": 2549.91,
+      "result": "cut",
+      "records": 3
+    },
+    {
+      "client": "phone",
+      "op": "lookup",
+      "ms": 0.15,
+      "result": "unknown",
+      "records": 3
+    },
+    {
+      "client": "phone",
+      "op": "decide",
+      "ms": 0.07,
+      "result": "unknown",
+      "records": 3
+    },
+    {
+      "client": "desktop",
+      "op": "review",
+      "ms": 0.26,
+      "result": "blocked",
+      "records": 3
+    },
+    {
+      "client": "host",
+      "op": "reconcile",
+      "ms": 196.22,
+      "result": "saved",
+      "records": 4
+    },
+    {
+      "client": "host",
+      "op": "reconcile",
+      "ms": 0.06,
+      "result": "blocked",
+      "records": 4
+    },
+    {
+      "client": "phone",
+      "op": "lookup",
+      "ms": 45.24,
+      "result": "saved",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "verify",
+      "ms": 5.19,
+      "result": "ok",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "history",
+      "ms": 0.9,
+      "result": "ok",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "live",
+      "ms": 0.95,
+      "result": "ok",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "park",
+      "ms": 0.12,
+      "result": "ok",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "verify",
+      "ms": 0.07,
+      "result": "blocked",
+      "records": 4
+    },
+    {
+      "client": "desktop",
+      "op": "resume",
+      "ms": 1.06,
+      "result": "ok",
+      "records": 4
+    }
+  ],
+  "mobile": [
+    {
+      "op": "state",
+      "fetch": "ce9bd89e-3795-4549-be23-d8594cf49c49",
+      "channel": 2,
+      "question": null,
+      "tls": "TLSv1.3",
+      "result": "ok"
+    },
+    {
+      "op": "state",
+      "fetch": "3eaf41cd-105b-4b54-8805-f50762591aa2",
+      "channel": 2,
+      "question": null,
+      "tls": "TLSv1.3",
+      "result": "ok"
+    },
+    {
+      "op": "decide",
+      "fetch": "fdcb0826-7d2b-4e81-be3f-d26c73dda080",
+      "channel": 2,
+      "question": "88d049bfab144d35ad62b4f891f32ea1",
+      "tls": "TLSv1.3",
+      "result": "stale"
+    },
+    {
+      "op": "state",
+      "fetch": "3a4d8810-41f9-4cd4-9f01-c94db0d03752",
+      "channel": 2,
+      "question": null,
+      "tls": "TLSv1.3",
+      "result": "ok"
+    },
+    {
+      "op": "decide",
+      "fetch": "8ebbc96c-628f-48f9-92a9-edf0684ff6e6",
+      "channel": 2,
+      "question": "e2e2792afcb24342b3982ee4b8a4e354",
+      "tls": "TLSv1.3",
+      "result": "lost"
+    },
+    {
+      "op": "decide",
+      "fetch": "8ebbc96c-628f-48f9-92a9-edf0684ff6e6",
+      "channel": 4,
+      "question": "e2e2792afcb24342b3982ee4b8a4e354",
+      "tls": "TLSv1.3",
+      "result": "lost"
+    },
+    {
+      "op": "lookup",
+      "fetch": "d9cba9dc-dbbd-455b-932a-278070976cfe",
+      "channel": 6,
+      "question": "e2e2792afcb24342b3982ee4b8a4e354",
+      "tls": "TLSv1.3",
+      "result": "unknown"
+    },
+    {
+      "op": "lookup",
+      "fetch": "c2e1fde9-0289-4cac-bf65-94c4063e8aac",
+      "channel": 6,
+      "question": "e2e2792afcb24342b3982ee4b8a4e354",
+      "tls": "TLSv1.3",
+      "result": "saved"
+    },
+    {
+      "op": "state",
+      "fetch": "3e7b8b88-0c97-4362-82d8-59d999df9a24",
+      "channel": 6,
+      "question": null,
+      "tls": "TLSv1.3",
+      "result": "ok"
+    }
+  ],
+  "boots": [
+    506.8,
+    464.1,
+    488.3
+  ],
+  "owners": [
+    {
+      "records": 0,
+      "phase": "ready"
+    },
+    {
+      "records": 3,
+      "phase": "uncertain"
+    },
+    {
+      "records": 4,
+      "phase": "verified"
+    }
+  ],
+  "journal": [
+    {
+      "revision": 1,
+      "reference": "88d049bfab144d35ad62b4f891f32ea1",
+      "doc": "bae-3f636f71-81ce-5b04-acc5-03e87661ad27",
+      "event": {
+        "by": "desktop",
+        "choice": "deny",
+        "fingerprint": "718507069b9bea76dfcdd637b708c0cf8ade16be1ad01851c546d59ae21f96be",
+        "proposal": {
+          "call": "vJIg2InM1s2DuyeUZD4B28bPb14yDLRw",
+          "digest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+          "question": "88d049bfab144d35ad62b4f891f32ea1",
+          "request": "2cc6a690-aa97-48d7-9f4c-88d223e116f5",
+          "scope": "e36312d89f794572bcf24ba91e54adce74c0d725dd3601b7488540790043789d",
+          "session": "ce49359a-69dc-4b93-87d9-4939594c5a93",
+          "word": "maple"
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "reference": "dfb670562321037538a787d93b161542",
+      "doc": "bae-c5634266-0735-5982-b5bf-1adafc07d819",
+      "event": {
+        "call": "vJIg2InM1s2DuyeUZD4B28bPb14yDLRw",
+        "fingerprint": "718507069b9bea76dfcdd637b708c0cf8ade16be1ad01851c546d59ae21f96be",
+        "phase": "denied",
+        "question": "88d049bfab144d35ad62b4f891f32ea1",
+        "sha": "",
+        "word": "maple"
+      }
+    },
+    {
+      "revision": 3,
+      "reference": "e2e2792afcb24342b3982ee4b8a4e354",
+      "doc": "bae-311b5a11-9d70-5c79-9967-8c3bd2aadcfc",
+      "event": {
+        "by": "phone",
+        "choice": "once",
+        "fingerprint": "b8c185a3352982c40656adeac05a7d8ec06c17d22721bf4bfda75e26826452fc",
+        "proposal": {
+          "call": "v9JlucG0bwaSqfjzA93mKSRHfj1v4noV",
+          "digest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+          "question": "e2e2792afcb24342b3982ee4b8a4e354",
+          "request": "205f6c73-d569-44e8-a3b8-4631e729a412",
+          "scope": "e36312d89f794572bcf24ba91e54adce74c0d725dd3601b7488540790043789d",
+          "session": "ce49359a-69dc-4b93-87d9-4939594c5a93",
+          "word": "maple"
+        }
+      }
+    },
+    {
+      "revision": 4,
+      "reference": "d9b77bb1d54363e84a857eaabcb3d33a",
+      "doc": "bae-c9a3a8c5-0a2f-5ed4-934e-0317265d7650",
+      "event": {
+        "call": "v9JlucG0bwaSqfjzA93mKSRHfj1v4noV",
+        "fingerprint": "b8c185a3352982c40656adeac05a7d8ec06c17d22721bf4bfda75e26826452fc",
+        "phase": "verified",
+        "question": "e2e2792afcb24342b3982ee4b8a4e354",
+        "sha": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c",
+        "word": "maple"
+      }
+    }
+  ]
+}

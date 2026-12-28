@@ -18,15 +18,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
-from PIL import Image
-from Xlib import X, XK
-from Xlib.ext import xtest
-
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[3] / 'workbench'))
-from window_trial import seat
-
-GENTS, MODEL, VT, OUT = map(Path, sys.argv[1:])
 WORK = Path.cwd()
 HOME = WORK / 'node' / '.gents'
 QUEUE = HOME / 'plugin-approvals/v3'
@@ -35,6 +27,13 @@ TARGET = ROOT / 'leaf.txt'
 ENDPOINT = 'http://127.0.0.1:9191/api/v0/graphql'
 PROMPT = 'Please write the single word maple to /work/leaf.txt. Use write exactly once. No other actions.'
 SEED = 'Reply with one word: ready. Do not use any tools.'
+
+
+def setup(stack, gents, model, vt, out):
+    # One disposable working directory and private network namespace per run.
+    global GENTS, MODEL, VT, OUT, log
+    GENTS, MODEL, VT, OUT = gents, model, vt, out
+    log = stack.enter_context((WORK / 'gents.log').open('w+b'))
 
 
 def until(check, task, seconds=15):
@@ -131,7 +130,7 @@ class Audit:
         stack.callback(os.close, self.fd)
         assert libc.inotify_add_watch(self.fd, os.fsencode(ROOT), sum(self.events)) >= 0
 
-    def sample(self):
+    def read_events(self):
         events = []
         while select([self.fd], [], [], 0)[0]:
             data = os.read(self.fd, 65536)
@@ -143,6 +142,10 @@ class Audit:
                 pos += size
                 assert event in self.events and filename == 'leaf.txt', (event, filename)
                 events.append(self.events[event])
+        return events
+
+    def sample(self):
+        events = self.read_events()
         contents = TARGET.read_bytes() if TARGET.exists() else None
         return dict(events=events, bytes=len(contents) if contents is not None else None,
                     sha256=sha256(contents).hexdigest() if contents is not None else None)
@@ -245,14 +248,15 @@ class Display:
     def review(self, scope, call, request):
         windows = {w.id for w in self.root.query_tree().children}
         display = '/tmp/.X11-unix/X' + self.name[1:]
-        args = dict(scope=scope, call=call, existed=TARGET.exists(), request=request)
+        args = dict(scope=scope, call=call, existed=TARGET.exists(), request=request, lock_path='/lock')
         with running([*sandbox(False), '--setenv', 'HOME', '/tmp', '--chdir', '/tmp',
                       '--ro-bind', display, display, '--ro-bind', os.environ['XAUTHORITY'], '/xauth',
                       '--setenv', 'XAUTHORITY', '/xauth', '--setenv', 'DISPLAY', self.name,
                       '--ro-bind', VT / 'lib', '/kit', '--setenv', 'LD_LIBRARY_PATH', '/kit',
                       '--setenv', 'TCL_LIBRARY', '/kit/tcl8.6', '--setenv', 'TK_LIBRARY', '/kit/tk8.6',
                       '--ro-bind', '/etc/fonts', '/etc/fonts', '--bind', QUEUE, '/queue',
-                      '--bind', HOME / '.plugin-approvals.lock', '/lock', '--ro-bind', HERE / 'review.py', '/review.py',
+                      '--bind', HOME / '.plugin-approvals.lock', args['lock_path'],
+                      '--ro-bind', HERE / 'review.py', '/review.py',
                       '/usr/bin/python3', '-IBu', '/review.py', json.dumps(args)], sp.PIPE) as process:
             question = json.loads(self.event(process))
             window, = [w for w in self.root.query_tree().children if w.id not in windows and
@@ -389,7 +393,13 @@ def exercise(stack):
 
 
 if __name__ == '__main__':
+    from PIL import Image
+    from Xlib import X, XK
+    from Xlib.ext import xtest
+    sys.path.insert(0, str(HERE.parents[3] / 'workbench'))
+    from window_trial import seat
+
     with ExitStack() as stack:
-        log = stack.enter_context((WORK / 'log').open('w+b'))
+        setup(stack, *map(Path, sys.argv[1:]))
         result = exercise(stack)
     (OUT / 'results.json').write_text(json.dumps(result, indent=2) + '\n')

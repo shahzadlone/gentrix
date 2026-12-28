@@ -1032,6 +1032,35 @@ Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass.
 | [Mobile](desktop-resumption.html#phone) | Keep `IMAGE` and `Q` from the receipt build. Use [the prior VM kit](#session-continuity) and a new `V`. The Android runner clears **only the disposable test browser**. The isolated Chromium control uses the [joined reader](#joined-workspace) Playwright environment and no ADB. Inspect both event sequences and the independently audited counts. No physical handset was available. |
 | [Terminal](desktop-resumption.html#terminal) | `bash "$P/terminal/run.sh" "$W/history"` compares stock, cursor-only and both patches. Read `matrix` for exact UTF-8, destination and widening checks. Inspect `edges` separately for truncation, off-screen restore and disabled wrap. This run tests library output, not screen-reader or clipboard integration. |
 
+## One workspace
+
+[Interactive evidence](desktop-slice.html) · [Source](../lab/desktop/engineering/slice/) · [Original captures](../lab/desktop/engineering/slice/images/) · [Machine-readable run](../lab/desktop/engineering/slice/results.json)
+
+This is a destructive **fault injection into disposable processes only**, not a command to run against a personal Gents node. No account, user project, external model endpoint, production key or real device is needed. Use the Linux x86-64 environment and pinned inputs from [After a restart](#after-a-restart) and [Who can act?](#who-can-act). Use a short, private, executable `W` outside both repositories. Require user and network namespaces, bubblewrap, KVM, Xvfb, Xauth, XTest, Qt6 Widgets and Network, a C++20 compiler, Rust 2024, OpenSSL 3, busybox, cpio, tmux, e2fsprogs and an accessible guest kernel. The recorded run used Python 3.14, staged Pillow and python-xlib, Playwright Chromium and the prior candidate VT prefixes.
+
+```bash
+P=lab/desktop/engineering/slice
+# GHOSTTY_PREFIX: staged usr for X tools and Python packages.
+# DEFRA_KIT: pinned DefraDB.rs FFI kit. Q: QEMU usr. GUEST_KERNEL: bootable guest kernel.
+# PHONE_PYTHON: Playwright interpreter. PLAYWRIGHT_BROWSERS_PATH: matching Chromium install.
+# VT_BUILDS: optional trusted parent of published/, cursor/ and candidate/.
+# Without VT_BUILDS, optionally pass the pinned VT/Zig archive directory as argument two.
+bash "$P/build.sh" "$W/slice"
+bash "$P/run.sh" "$W/slice" "$GENTS" "$LLAMA_ARCHIVE" "$GGUF" "$W/evidence"
+```
+
+`build.sh` builds the decision owner with the existing workbench lockfile, the patched keeper lab, a private DefraDB.rs appliance and the Qt reference client. The runner verifies the standalone rc8 CLI, llama.cpp b13740 archive and Qwen2.5 0.5B Q4_K_M weights by digest. It creates a one-day test CA, deletes its signing key, and binds the clients to a loopback-only network namespace. Use **fresh** stage and evidence paths. The TLS gateway and native runtime share the test network. Never expose the local controller, private approval queue or serial control plane to a network. The display driver uses a test-only window title containing rendered state on a private X server.
+
+### Read the one-workspace result
+
+1. Compare the two records in `native.rows`. One seed turn is excluded. The controlled model calls have distinct request, tool call and question IDs, with one identical action digest. The first ends in policy denial with no file events. A real phone tap from the old review must be stale. Crossing the question or fingerprint between turns must also fail.
+2. `journal` must contain decision, observation, decision, observation in order. The service reuses the signed Rust admission path, not the mobile note store. DefraDB.rs runs in a VM without a network interface, on one fresh 192 MiB ext4 disk. Each append is read back and its ordered prefix witnessed outside the VM. The lab holder of that witness stays up throughout.
+3. The failpoint stops the waiting decision owner and the storage VM **after** the adapter sees file creation, **before** it returns the observation to the owner. Only the decision exists for that question. The phone keeps just its lookup ID across page reload. Require `owners` to show `ready → uncertain → verified` across the three storage boots, and the two `mobile` lookups to return `unknown → saved`. Reconciliation uses a fresh ATIF query plus file read, not a cached answer. The final receipt must match both stored document IDs. Reverse the journal or change session or keeper identity and the replacement owner refuses it.
+4. Compare `mobile` fetch IDs and TLS channel numbers, not just raw POST counts. An interrupted request arrived twice in this run. Do not require transport retries on every engine. The extra arrival found the owner offline. An explicit repeated decision after restart returned unknown, with no additional native answer. A second reconciliation was blocked. Removing the enrolled certificate produced HTTP 403 on reload.
+5. The desktop independently asks the original PTY to run `sha256sum leaf.txt && cat leaf.txt && echo`. Require a matching digest. Freeze the primary text before shrinking from 120 to 17 columns, replace the keeper admission process, compare the entire grid and retained copy, widen again, park the tab, replace Qt and recover. Compare shell PID, epoch and text; reject the old writer before requesting another. Neither the phone nor the GUI has a general command endpoint here.
+
+The minutes-to-rebuild cost, the elapsed time inside this scripted journey and UI responsiveness are different quantities. Measurements in `events` exclude waiting to enter the adapter lock. This is a real integration proof with explicit test controls, not a concurrent production gateway. See [the next gates](../PLAN.md#next-integrated-proofs).
+
 ## Who can act?
 
 [Illustrated study](desktop-ownership.html) · [Source and measurements](../lab/desktop/engineering/ownership/) · [Try the local phone exercise](desktop-ownership.html#field). Set `P=lab/desktop/engineering/ownership` from this checkout. Chapters contain complete environment and replay commands. Keep outputs outside the working tree. No personal data, personal agent sessions, or production machines.

@@ -15,6 +15,14 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### One workspace
+
+[Walk the integrated slice](desktop-slice.html) · [Wire evidence](desktop-slice.html#wire) · [Reproduce](desktop-trial.md#one-workspace)
+
+A native Qt reviewer denied a Gents write. An older phone tap failed. On a fresh question the phone approved the same five bytes with the desktop gone. Gents created the file; we stopped the Rust decision owner and storage VM before the outcome reached the journal. Three rows meant **uncertain**, not failed. A fresh native trace and file read supplied row four. After another cold guest boot the phone recovered the receipt, and the original shell printed the same SHA-256.
+
+**Keep receipt checks independent of delivery.** A single browser fetch for that approval arrived on two TLS connections. No second native dispatch occurred. The second arrived during the outage; a separate replay against the restarted owner also failed to dispatch. The surviving adapter, Qwen tool constraints and a phone-sized Chromium viewport limit this result. Do not generalize it to arbitrary external tools, physical devices or recovery after the entire machine disappears.
+
 ### Who can act?
 
 [Native tool review](desktop-ownership.html#gents) · [Operation races](desktop-ownership.html#receipt) · [Terminal history](desktop-ownership.html#terminal) · [Mobile](desktop-ownership.html#phone) · [Try the local device exercise](desktop-ownership.html#field) · [Replay](desktop-trial.md#who-can-act)

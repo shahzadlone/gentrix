@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Gentrix · File review</title>
+<style>
+:root {
+  color-scheme: dark;
+  --mint: #46e69d;
+  --text: #f3f8f5;
+  --muted: #b1c1ba;
+  --line: #293832;
+  --mono: ui-monospace, 'DejaVu Sans Mono', monospace;
+  --pad: clamp(16px, 5.6vw, 26px);
+  font: 16px/1.45 system-ui, sans-serif;
+  background: #0a100f;
+  color: var(--text);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: auto;
+  max-width: 31rem;
+  padding: max(16px, env(safe-area-inset-top)) var(--pad) max(20px, env(safe-area-inset-bottom));
+}
+header, aside, .brand, nav, footer, button { display: flex; align-items: center; gap: 10px }
+header, aside { justify-content: space-between }
+.brand { font-size: 22px; font-weight: 680; letter-spacing: -.8px }
+.brand svg { color: var(--mint) }
+svg { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round }
+button {
+  font: 650 16px/1.25 system-ui, sans-serif;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid #465851;
+  border-radius: 13px;
+  color: var(--text);
+  background: #18221f;
+  justify-content: center;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+button:active { filter: brightness(.82) }
+button:focus-visible { outline: 3px solid white; outline-offset: 3px }
+#refresh { font-size: 14px; font-weight: 550; min-height: 44px; border-color: var(--line); background: transparent }
+#refresh:disabled { opacity: .55 }
+aside {
+  margin-top: 15px;
+  padding: 17px 0;
+  border-block: 1px solid var(--line);
+  flex-wrap: wrap;
+  font: 13px/1.5 var(--mono);
+  color: var(--muted);
+}
+#tab { display: inline-flex; align-items: center; gap: 7px; font: 550 13px/1.5 system-ui, sans-serif }
+#tab::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50% }
+#tab[data-open] { color: var(--mint) }
+main { margin-top: clamp(23px, 4.5vh, 42px) }
+small { display: block; font: 12px/1.5 var(--mono); letter-spacing: 1px; color: var(--muted); text-transform: uppercase }
+#label { color: var(--mint) }
+:is([data-status=interrupted], [data-status=stale], [data-status=unknown]) #label { color: #ffce87 }
+h1 { margin: 8px 0 9px; font: 600 clamp(27px, 8.1vw, 34px)/1.15 system-ui, sans-serif; letter-spacing: -1.1px; text-wrap: balance }
+p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; text-wrap: pretty }
+#file {
+  margin-top: 24px;
+  padding: 19px;
+  border: 1px solid #32473e;
+  border-radius: 17px;
+  background: linear-gradient(135deg, #16241f, #111a17);
+}
+code { display: block; font-family: var(--mono); overflow-wrap: anywhere }
+#path { margin: 6px 0 17px; font-size: 19px; letter-spacing: -.35px }
+#word { margin: 7px 0 0; padding: 10px 13px; font-size: 18px; background: #0a100f; border-radius: 8px; color: var(--mint) }
+#bounds { margin-top: 14px; font-size: 14px; color: var(--text) }
+#details { margin-top: 22px }
+#value { margin-top: 6px; font-size: 13px; line-height: 1.6; max-width: 32ch }
+nav { margin-top: 26px; flex-wrap: wrap }
+nav button { flex: 1 1 auto }
+#inspect, #lookup { background: var(--mint); border-color: var(--mint); color: #071b12 }
+#once { border-color: var(--mint); color: var(--mint); background: #122a20 }
+footer { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 18px; color: var(--muted); font-size: 13px }
+@media(max-width: 360px), (max-height: 740px) {
+  aside { padding: 12px 0; margin-top: 11px; font-size: 12px }
+  main { margin-top: 20px }
+  #file { padding: 15px; margin-top: 17px }
+  #details, nav, footer { margin-top: 18px }
+  #value { font-size: 12px }
+  #path { margin-bottom: 12px }
+  #refresh { padding-inline: 10px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="28" height="28" viewBox="0 0 96 96" stroke-width="5.5" aria-hidden="true"><path d="M83 21L58.5 7Q51.5 3 44.5 7L27 17Q13 25 13 41V73L44.5 91L69 77Q83 69 83 53V37L55 53M27 81V53Q27 37 41 29L69 13M83 21L48 41Q41 45 41 53V73L62 61Q69 57 69 49V45"/></svg>
+    Gentrix
+  </div>
+  <button id="refresh" disabled>
+    <svg width="16" height="16" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path d="M21 4v6h-6M21 10a9 9 0 1 0-1 7"/></svg>
+    Refresh
+  </button>
+</header>
+<aside aria-label="Desktop tab"><span>home/ridgeline/review#1</span><span id="tab">Unchecked</span></aside>
+<main aria-busy="true">
+  <div role="status" aria-atomic="true">
+    <small id="label">File review</small>
+    <h1 id="heading">Checking Home</h1>
+    <p id="hint"></p>
+  </div>
+  <section id="file" aria-label="File details" hidden>
+    <small>File</small>
+    <code id="path">/work/leaf.txt</code>
+    <small>Contents · 5 bytes · No newline</small>
+    <code id="word"></code>
+    <p id="bounds">One creation only · No overwrite</p>
+  </section>
+  <section id="details" hidden>
+    <small id="kind"></small>
+    <code id="value"></code>
+  </section>
+  <nav aria-label="Request actions" hidden>
+    <button id="inspect">Inspect request</button>
+    <button id="deny">Deny</button>
+    <button id="once">Allow once</button>
+    <button id="lookup">Check receipt</button>
+  </nav>
+</main>
+<footer>
+  <svg width="16" height="18" viewBox="0 0 18 20" stroke-width="1.6" aria-hidden="true"><rect x="2" y="8" width="14" height="10" rx="2"/><path d="M5 8V6a4 4 0 0 1 8 0v2M9 12v2"/></svg>
+  Review only · No terminal access
+</footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const view = document.querySelector('main');
+const referenceKey = 'gentrix.receipt';
+const questionId = /^[0-9a-f]{32}$/;
+const sha256 = /^[0-9a-f]{64}$/;
+const messages = {
+  ready: ['Gents · File review', 'Nothing waiting', 'Refresh to check for a new request from the desktop.'],
+  pending: ['Gents · Waiting for review', 'New file request', 'Gents wants to create this file. The default is deny. Inspect the request before deciding.'],
+  reviewing: ['Gents · Your decision', 'Create this file?', 'Deny by default. Allow once applies only to this exact request, never to future writes.'],
+  accepted: ['Decision saved', 'Allowed once', 'Permission was recorded. The file is not verified yet. Refresh after the desktop checks it.'],
+  verified: ['File verified', 'Write confirmed', 'Home checked the Gents result against the file on disk. Its SHA-256 matches the approved contents.'],
+  denied: ['Decision saved', 'Request denied', 'This request has no permission to write. A new request needs a new decision.'],
+  stale: ['Review closed', 'Request changed', 'This decision was not applied. Refresh to see the latest result before reviewing again.'],
+  interrupted: ['Confirmation interrupted', 'Decision unconfirmed', 'The decision may have been saved. Check the receipt on Home. This page will not send it again.'],
+  unknown: ['Not confirmed', 'Outcome unknown', 'Check with the desktop before taking further action.'],
+  busy: ['File review', 'Checking Home', 'Waiting for a response.']
+};
+let proposal = null;
+let reference = null;
+let active = null;
+
+function show(status, state = null, copy = messages[status]) {
+  const reviewing = status === 'reviewing';
+  const pending = status === 'pending';
+  const busy = status === 'busy';
+  proposal = pending || reviewing ? state : null;
+  view.dataset.status = status;
+  $('label').textContent = copy[0];
+  $('heading').textContent = copy[1];
+  $('hint').textContent = copy[2];
+  $('tab').textContent = !state ? 'Unchecked' : state.parked ? 'Parked' : 'Attached';
+  $('tab').toggleAttribute('data-open', state?.parked === false);
+
+  const file = proposal || ['accepted', 'denied', 'verified'].includes(status);
+  $('file').hidden = !file;
+  $('word').textContent = file ? state.word : '';
+  $('bounds').hidden = !proposal;
+  const detail = reviewing ? ['Request fingerprint', state.fingerprint]
+    : status === 'verified' ? ['File SHA-256', state.sha]
+    : ['Request reference', reference || (file && !pending ? state.question : '')];
+  $('details').hidden = !detail[1];
+  $('kind').textContent = detail[0];
+  $('value').textContent = detail[1];
+
+  $('refresh').hidden = !!reference;
+  $('refresh').disabled = busy;
+  $('inspect').hidden = !pending;
+  $('deny').hidden = $('once').hidden = !reviewing;
+  $('lookup').hidden = !reference;
+  document.querySelector('nav').hidden = busy || !(proposal || reference);
+  view.ariaBusy = String(busy);
+}
+
+function storageUnavailable() {
+  show('unknown', null, ['Review unavailable', 'Storage unavailable', 'This tab cannot keep a receipt reference. Check the desktop before continuing.']);
+  $('refresh').disabled = true;
+  $('lookup').hidden = true;
+}
+
+function receive(request, state) {
+  const {result, phase, question} = state;
+  if (request.op === 'decide' && ['stale', 'blocked'].includes(result)) {
+    sessionStorage.removeItem(referenceKey);
+    reference = null;
+    show('stale', state);
+    return;
+  }
+  const saved = ['accepted', 'denied', 'verified'].includes(phase);
+  if (!['ok', 'saved'].includes(result) || (reference && (!saved || question !== reference))) {
+    show('unknown', state);
+    return;
+  }
+  if (phase === 'pending' || saved) {
+    if (!questionId.test(question) || !['maple', 'cedar'].includes(state.word) ||
+        (phase === 'pending' && !sha256.test(state.fingerprint)) ||
+        (phase === 'verified' && !sha256.test(state.sha))) {
+      show('unknown', state);
+      return;
+    }
+  } else if (phase !== 'ready') {
+    show('unknown', state);
+    return;
+  }
+  if (reference) {
+    sessionStorage.removeItem(referenceKey);
+    reference = null;
+  }
+  show(phase, state);
+}
+
+async function send(request) {
+  const controller = new AbortController();
+  active = controller;
+  show('busy');
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch('/api', {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'X-Fetch-Id': crypto.randomUUID()},
+      body: JSON.stringify(request), cache: 'no-store', redirect: 'error', signal: controller.signal
+    });
+    if (!response.ok) throw Error('Home unavailable');
+    const state = await response.json();
+    if (active === controller) receive(request, state);
+  } catch {
+    if (active !== controller) return;
+    if (reference) show('interrupted');
+    else show('unknown', null, ['Connection interrupted', 'Home unavailable', 'Refresh when you are connected again.']);
+  } finally {
+    clearTimeout(timeout);
+    if (active === controller) active = null;
+  }
+}
+
+function decide(choice) {
+  if (document.hidden || view.dataset.status !== 'reviewing') return;
+  const {question, fingerprint} = proposal;
+  // Save only the lookup key, before the first byte can leave this tab.
+  try { sessionStorage.setItem(referenceKey, question); }
+  catch { storageUnavailable(); return; }
+  reference = question;
+  send({op: 'decide', question, fingerprint, choice});
+}
+
+function pause() {
+  if (active) {
+    active.abort();
+    active = null;
+    show(reference ? 'interrupted' : 'unknown');
+  } else if (proposal) {
+    show('pending', proposal);
+  }
+}
+
+$('refresh').onclick = () => send({op: 'state'});
+$('inspect').onclick = () => show('reviewing', proposal);
+$('deny').onclick = () => decide('deny');
+$('once').onclick = () => decide('once');
+$('lookup').onclick = () => send({op: 'lookup', question: reference});
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+window.addEventListener('pagehide', pause);
+try {
+  reference = sessionStorage.getItem(referenceKey);
+  if (reference === null) send({op: 'state'});
+  else if (questionId.test(reference)) show('interrupted');
+  else storageUnavailable();
+} catch { storageUnavailable(); }
+</script>
+</body>
+</html>
