@@ -1,0 +1,225 @@
+{
+  "open_ms": 357.3,
+  "shell_ms": 27.78,
+  "color_pixels": 968,
+  "ratio": 34,
+  "trail_ms": 126.25,
+  "record_ms": 126.25,
+  "guest_ms": 605.89,
+  "legacy_ms": 378.62,
+  "valid_ms": 277.83,
+  "writer_retained": true,
+  "kill_to_shell_ms": 53.16,
+  "reopen_guest_ms": 151.52,
+  "new_window_ms": 253.54,
+  "offline_shell_ms": 26.98,
+  "revision": 9,
+  "coordinator_ms": 13.05,
+  "restored_window_ms": 253.34,
+  "requests": [
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.47,
+      "outcome": "ok",
+      "client_ms": 74.5
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.43,
+      "outcome": "ok",
+      "row": 2,
+      "shared": false,
+      "client_ms": 72.4
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.21,
+      "outcome": "ok",
+      "client_ms": 72.4
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.39,
+      "outcome": "ok",
+      "row": 2,
+      "shared": false,
+      "client_ms": 72.5
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.24,
+      "outcome": "ok",
+      "client_ms": 72.9
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.55,
+      "outcome": "ok",
+      "row": 2,
+      "shared": false,
+      "client_ms": 73.5
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.2,
+      "outcome": "ok",
+      "client_ms": 72.7
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.35,
+      "outcome": "ok",
+      "row": 3,
+      "shared": false,
+      "client_ms": 72.4
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.25,
+      "outcome": "ok",
+      "client_ms": 72.8
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.41,
+      "outcome": "ok",
+      "row": 3,
+      "shared": true,
+      "client_ms": 72.5
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 0,
+      "inspect_ms": 0.4,
+      "outcome": "discarded",
+      "trail": "Cascade Pass",
+      "discarded": 126,
+      "client_ms": 83
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.23,
+      "outcome": "ok",
+      "client_ms": 72.6
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.33,
+      "outcome": "ok",
+      "row": 3,
+      "shared": false,
+      "client_ms": 72.4
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.19,
+      "outcome": "ok",
+      "client_ms": 72.2
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.5,
+      "outcome": "ok",
+      "row": 3,
+      "shared": true,
+      "client_ms": 72.5
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 126,
+      "inspect_ms": 0.32,
+      "outcome": "ok",
+      "trail": "Cascade Pass",
+      "client_ms": 72.3
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.28,
+      "outcome": "ok",
+      "client_ms": 73
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 152,
+      "inspect_ms": 0.36,
+      "outcome": "ok",
+      "row": 3,
+      "shared": false,
+      "client_ms": 72.3
+    },
+    {
+      "op": "list",
+      "sent": 13,
+      "received": 105,
+      "inspect_ms": 0.29,
+      "outcome": "ok",
+      "client_ms": 72.3
+    },
+    {
+      "op": "selected",
+      "sent": 42,
+      "received": 151,
+      "inspect_ms": 0.41,
+      "outcome": "ok",
+      "row": 3,
+      "shared": true,
+      "client_ms": 73.2
+    },
+    {
+      "op": "read",
+      "sent": 111,
+      "received": 126,
+      "inspect_ms": 0.37,
+      "outcome": "ok",
+      "trail": "Cascade Pass",
+      "client_ms": 72.5
+    }
+  ],
+  "rollback_ms": 10.5,
+  "commits": 27,
+  "catalog_bytes": 8431,
+  "advanced": 10,
+  "kernel": "7.3.8-1-cachyos",
+  "python": "3.14.10",
+  "hashes": {
+    "gents": "edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72",
+    "window": "b7f216b377da0d74ff85c9c1b17710129d2ee95efe401691187693e2ed1e8c7a",
+    "gentrix-workbench": "4a33ed6ee84fe708d33f63b64c7aca3e1bfcf74c2dffae0e0cb51699abea80da",
+    "gentrix-keeper-lab": "3e7ed98daa08da0468f133eff1c4574b2150fcf63131312e7e3d889b0937946b",
+    "panes": "629f6068572f6706a474f0eac0d701d3d78f80ad69ebb991ae9a5b2ac3da124e",
+    "lens": "83db1a33a66b0e0cf133b3123b4e6bb816e30b734273c31108ee48a872fd535c"
+  }
+}

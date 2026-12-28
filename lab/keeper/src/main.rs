@@ -190,6 +190,10 @@ impl Peer {
         let pane = &mut panes[i];
         match parts.as_slice() {
             ["get"] => pane.screen(epoch, evicted),
+            ["grid-v1", since] => match since.parse() {
+                Ok(since) => pane.grid(epoch, since),
+                Err(_) => "invalid\n".into(),
+            },
             ["watch"] => {
                 self.watch = Some(pane.revision);
                 pane.screen(epoch, evicted)

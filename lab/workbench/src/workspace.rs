@@ -68,6 +68,8 @@ fn number(v: &Value, k: &str) -> Result<u64> {
 // of the caller. This study still assumes a trusted same-user broker.
 struct Share {
     pane: String,
+    // Dock requests live only while their dedicated client is connected.
+    client: Option<u64>,
     recipient: Option<String>,
     expires: Option<Instant>,
 }
@@ -84,6 +86,7 @@ fn named_share_expires_even_without_a_layout_change() {
     let limit = Instant::now();
     let share = Share {
         pane: "p2".into(),
+        client: None,
         recipient: Some("trail".into()),
         expires: Some(limit),
     };
@@ -194,6 +197,13 @@ impl Workspace {
         Ok(())
     }
     pub fn release(&mut self, client: u64) {
+        if self
+            .shared
+            .as_ref()
+            .is_some_and(|s| s.client == Some(client))
+        {
+            self.shared = None;
+        }
         if self.terminal.release(client) {
             self.version += 1;
         }
@@ -202,7 +212,10 @@ impl Workspace {
         let grant = self.terminal.grant(client);
         let mut panes = Vec::new();
         if !self.layout.parked {
-            panes.push(json!({"id":"p1","type":"terminal","title":"Shell","host":"home","text":self.terminal.text}));
+            panes.push(
+                json!({"id":"p1","type":"terminal","title":"Shell","host":"home",
+                "text":self.terminal.text,"grid":self.terminal.grid}),
+            );
             for pane in &self.layout.panes {
                 panes.push(self.frames.get(&pane.id).cloned().unwrap_or_else(||{
                     let mut frame=json!({"title":pane.tool,"detail":"Source changed or unavailable · Refresh to inspect again", "columns":["Unavailable"],"rows":[],"selected":-1,"offset":0,"more":false,"actions":[],"pin":""});
@@ -319,6 +332,31 @@ impl Workspace {
         self.frames.insert(id, frame);
         Ok(())
     }
+    fn share(&mut self, q: &Value, client: Option<u64>) -> Result<String> {
+        let recipient = q
+            .get("recipient")
+            .map(|_| field(q, "recipient"))
+            .transpose()?;
+        if (client.is_some() && recipient.is_none())
+            || recipient.is_some_and(|r| r.is_empty() || r.len() > 129)
+        {
+            return Err("invalid recipient".into());
+        }
+        let pane = self.layout.panes[self.index(q)?].clone();
+        self.checked(&pane, q, "check")?;
+        self.shared = Some(Share {
+            pane: pane.id,
+            client,
+            expires: recipient.map(|_| Instant::now() + Duration::from_secs(30)),
+            recipient: recipient.map(str::to_owned),
+        });
+        Ok(if recipient.is_some() {
+            "One read by the chosen tool · 30 seconds"
+        } else {
+            "One read of this row · expires on change"
+        }
+        .into())
+    }
     fn change(&mut self, op: &str, q: &Value) -> Result<String> {
         let i = self.index(q)?;
         let mut next = self.layout.clone();
@@ -329,25 +367,6 @@ impl Workspace {
             self.commit(next)?;
             self.frames.remove(&id);
             return Ok("View closed · files untouched".into());
-        }
-        if op == "share" {
-            self.checked(pane, q, "check")?;
-            let recipient = q
-                .get("recipient")
-                .map(|_| field(q, "recipient"))
-                .transpose()?;
-            if recipient.is_some_and(|r| r.is_empty() || r.len() > 129) {
-                return Err("invalid recipient".into());
-            }
-            self.shared = Some(Share {
-                pane: id,
-                expires: recipient.map(|_| Instant::now() + Duration::from_secs(30)),
-                recipient: recipient.map(str::to_owned),
-            });
-            if recipient.is_some() {
-                return Ok("One read by the chosen lens · 30 seconds".into());
-            }
-            return Ok("One read of this row · expires on change".into());
         }
         let current = self.frames.get(&id);
         if op != "refresh" && current.is_none() {
@@ -475,6 +494,11 @@ impl Workspace {
                 return Err("parked; recover before acting".into());
             }
             match op {
+                "share" => notice = self.share(&q, None)?,
+                "borrow" => {
+                    self.share(&q, Some(id))?;
+                    return Ok(json!({"approved":true}));
+                }
                 "register" => self.register()?,
                 "unregister" => self.offline(),
                 "take" => {

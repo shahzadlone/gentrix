@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "joined": "Can the native grid, row tools, embedded Gents review, phone reader and DefraDB recover together around one live shell?",
     "advance": "What happens when a tool changes, a browser disappears or a reply is lost? Test one-row providers, native Unicode selection, Gents, phone handoff and DefraDB history.",
     "workbench": "Can Files, Data, a terminal and a phone reader share one Rust-owned workspace? Follow the selected row through provider loss and DefraDB recovery.",
     "dress": "Can all three windows feel like Gentrix? Compare Source, docking, parking, update sizes, lost monitors and phone keyboards.",
@@ -205,6 +206,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("joined", "Joined workspace")
+        + " puts five previously separate experiments on the same live session. Follow one row through the native desktop, an embedded Gents review and a phone reader, then distinguish a replaced client from a restored layout.</p><p>"
         + report("advance", "Integration trials")
         + " tests one-row extensions, a shared map for terminal paint and accessible selection, Gents CLI validation from Chromium, a lost phone reply and DefraDB restore. These independent checks identify which responsibilities must stay with the host.</p><p>"
         + report("workbench", "Native workbench")

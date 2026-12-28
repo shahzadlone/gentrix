@@ -943,6 +943,47 @@ export PLAYWRIGHT_BROWSERS_PATH="$W/browsers"
 
 The SDK is **not a public plugin loader**. A user-controlled installation directory holds `record.lens` and `trail.lens`. `lens ROOT INSTALL_DIR choices PANE` lists compatible offers. The trusted controller can authorize a specific offer with `share` and its `recipient` for one read within 30 seconds. `lens ROOT INSTALL_DIR render OFFER_JSON` consumes that approval through the inspector. The card is withheld if its selected source or installed bytes no longer match at the final check. The ordinary unaddressed **Share once** action is separate. This narrows disclosure in a trusted local experiment; a fingerprint does not authenticate a same-user process. The chapter includes the interactive command sequence.
 
+## Joined workspace
+
+[Illustrated journey](desktop-joined.html#workspace) · [Integration runner](../lab/desktop/engineering/joined/) · [Actual window](../lab/workbench/window.cpp). This combines the five [integration trials](#integration-trials) in a **single** keeper session. The desktop owns no shell, public network endpoint or durable grant.
+
+Use the [native prerequisites](#run-the-window) and a fresh private directory. The workbench and keeper must be built together. The ordinary build needs no web engine, Gents executable, Python provider or phone. The full run adds Qt6WebEngineWidgets (pkg-config 6.140.0), Bubblewrap, nested Linux user/network namespaces, util-linux, iproute2, Xvfb, xauth, XTEST, `xdpyinfo`, system CPython 3.14 with Pillow and python-xlib, and the staged browser. Use the matching Ghostty 1.0.2 prefix, Qt 6.12.1, Rust 1.100, locked Cargo manifests and DefraDB.rs 0.20.0 kit. Use a short executable local disk path with room for Chromium. Never disable browser sandboxing. The [workbook's replay section](desktop-joined.html#method) includes setup with the pinned Gents archive and Playwright dependencies.
+
+```bash
+# W, DEFRA_KIT, GHOSTTY_PREFIX and LD_LIBRARY_PATH as in Run the window.
+GENTRIX_WEB=1 bash lab/workbench/build.sh "$W"
+export GENTRIX_GENTS="$W/cli/gents" GENTRIX_LENSES="$W/installed"
+mkdir -m 700 "$GENTRIX_LENSES"
+install -m 600 lab/desktop/engineering/advance/sdk/*.lens "$GENTRIX_LENSES/"
+bash lab/workbench/demo.sh "$W" "$W/session"
+```
+
+1. **Open a source.** In the native window press `Alt+N`, enter `routes.csv` with Return and select Maple Pass with Down. Drag the divider. The tab saves the split on release, not on each pointer movement.
+2. **Share with one tool.** `Ctrl+Shift+E` opens **Row tools**. The drawer itself shares nothing. Select the named destination by button or its displayed shortcut. Compare the two installed lenses, closing the drawer between choices. A temporary view closes when the workspace revision changes, the provider disconnects, the host disconnects or the tab parks. No attempt is made to recall previously disclosed copies. If Files stops, use **Connect tools** (`Ctrl+Shift+R`).
+3. **Check a pack.** With the optional build and `GENTRIX_GENTS` set, choose Gents review. Try the retired and current templates. This is a local Qt WebEngine review page and a fixed CLI check, not the signed-in Gents GUI. It runs separately from Bash and cannot take the writer. Browser results are disposable, not persisted with the workspace.
+4. **Return to the terminal.** `Ctrl+L` focuses the local command draft. `Ctrl+Shift+T` takes control; Enter runs a shell line. `Ctrl+P` parks/reopens the tab without restoring control. Closing a window leaves the keeper alive. End only this test session with `bash lab/workbench/demo.sh "$W" "$W/session" stop` and confirm `END`.
+5. **Exercise the separate reader and interruptions.** The ordinary desktop does not host an HTTP listener. The automated runner creates its own workspace, authenticated X display, isolated loopback network and sandboxed Chromium touch viewport. It uses `Ctrl+Shift+S` for ordinary one-use reader grants, not Row tools. Use the Playwright interpreter and browser directory from the [reader setup](#replay-the-experiments).
+
+```bash
+export PHONE_PYTHON="$W/phone/bin/python" PLAYWRIGHT_BROWSERS_PATH="$W/browser"
+bash lab/desktop/engineering/joined/run.sh "$W" "$W" "$GENTRIX_GENTS" "$W/report"
+```
+
+Read the runner's `results.json` beside the captures. The process kills and closed-copy rollback target only a new scratch fixture. One run is not a performance distribution. No external site, real phone, GPU throughput, model subscription, WAN, live backup, cross-machine migration or power-loss recovery is being qualified. For publication keep only the successful fixture's JSON and synthetic captures; never copy the store, raw session directory, private browser data or authority file.
+
+**Native surface comparison.** The original X11 run lost its top-level handle and writer when the first WebEngine child appeared. The [comparison](desktop-joined.html#review) preserves `before.webp` from that separate run. The current probe fails if Qt replaces the top-level XID or releases the writer when merely adding the child. Closing the actual window must still release the writer. The dock's `borrow` request uses a dedicated workspace connection: closing it revokes any unused named approval, whereas **Share once** deliberately lets a reader continue when the desktop closes. Neither survives a coordinator restart. The guest requires the pinned executable SHA-256, `/usr/bin/sh`, `sha256sum`, Linux `/proc` and Bubblewrap with `--ro-bind-data`.
+
+**Live cell companion.** For a separate pixel, clipboard and QAccessible check, install Qt Test, Noto Sans Mono, Noto Sans Math, CJK fallback fonts and `xvfb-run`. Use the same binaries on a private display. The widget consumes the keeper's `grid-v1` snapshot; plain capture still returns the old text representation. This checks active screen geometry, not unlimited scrollback, assistive speech or production reflow.
+
+```bash
+c++ -std=c++17 -O1 -fPIC -Wall -Wextra -Werror lab/workbench/grid_trial.cpp \
+  $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6Network) -o "$W/grid_trial"
+tmp=$(mktemp -d "$W/cell.XXXXXX")
+HOME="$tmp" TMPDIR="$tmp" XDG_RUNTIME_DIR="$tmp" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 \
+  DBUS_SESSION_BUS_ADDRESS=disabled: xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
+  "$W/grid_trial" "$W/gentrix-keeper-lab" "$W/gentrix-workbench"
+```
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

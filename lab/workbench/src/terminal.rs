@@ -47,6 +47,7 @@ pub struct Terminal {
     revision: u64,
     pub epoch: String,
     pub text: String,
+    pub grid: serde_json::Value,
     pub parked: bool,
 }
 impl Terminal {
@@ -71,21 +72,30 @@ impl Terminal {
             generation: 0,
             revision: 0,
             text: String::new(),
+            grid: serde_json::Value::Null,
         };
         term.refresh()?;
         Ok(term)
     }
     pub fn refresh(&mut self) -> Result<bool> {
-        let raw = self.observer.ask("get")?;
-        let mut fields = raw.split_ascii_whitespace();
-        if fields.next() != Some("screen") || fields.next() != Some(self.epoch.as_str()) {
-            return Err("keeper identity changed".into());
+        let raw = self.observer.ask(&format!("grid-v1 {}", self.revision))?;
+        let mut fields = raw.splitn(6, ' ');
+        let kind = fields.next();
+        if fields.next() != Some(self.epoch.as_str()) {
+            return Err("expected grid-v1 from the pinned keeper".into());
         }
         let revision = fields.next().ok_or("no screen revision")?.parse()?;
-        if revision == self.revision {
+        if kind == Some("unchanged") && revision == self.revision {
             return Ok(false);
         }
-        self.generation = fields.nth(1).ok_or("no input generation")?.parse()?;
+        if kind != Some("grid-v1") {
+            return Err("invalid keeper grid".into());
+        }
+        let generation = fields.next().ok_or("no input generation")?.parse()?;
+        let text = String::from_utf8(hex::decode(fields.next().ok_or("no screen text")?)?)?;
+        self.grid = serde_json::from_str(fields.next().ok_or("no grid attributes")?)?;
+        self.text = text;
+        self.generation = generation;
         if self
             .writer
             .as_ref()
@@ -93,7 +103,6 @@ impl Terminal {
         {
             self.writer = None;
         }
-        self.text = String::from_utf8(hex::decode(fields.nth(14).ok_or("no screen text")?)?)?;
         self.revision = revision;
         Ok(true)
     }

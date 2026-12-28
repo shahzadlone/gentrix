@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -14,7 +15,16 @@ const REPLY_LIMIT: usize = 16384;
 unsafe extern "C" {
     fn vt_open(cols: u16, rows: u16, history: usize) -> Vt;
     fn vt_state(term: Vt, x: *mut u16, y: *mut u16, history: *mut usize) -> bool;
-    fn pane_text(term: Vt, x: u16, y: u16, out: *mut u32, capacity: usize) -> usize;
+    fn pane_text(
+        term: Vt,
+        x: u16,
+        y: u16,
+        out: *mut u32,
+        capacity: usize,
+        colors: *const Colors,
+        cell: *mut Cell,
+    ) -> usize;
+    fn pane_colors(term: Vt, colors: *mut Colors);
     fn subscribe(
         term: Vt,
         context: *mut c_void,
@@ -23,6 +33,65 @@ unsafe extern "C" {
     fn ghostty_terminal_vt_write(term: Vt, data: *const u8, len: usize);
     fn ghostty_terminal_resize(term: Vt, cols: u16, rows: u16, width: u32, height: u32) -> i32;
     fn ghostty_terminal_free(term: Vt);
+}
+
+#[repr(C)]
+struct Colors {
+    fg: u32,
+    bg: u32,
+    palette: [[u8; 3]; 256],
+    cursor: bool,
+    reverse: bool,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Cell {
+    fg: u32,
+    bg: u32,
+    flags: u16,
+    width: u8,
+    wrapped: bool,
+}
+
+// Sparse additions to the physical, right-trimmed LF rows. Positions are
+// zero-based row-major cell indices, never UTF-8 byte offsets. Ordinary cells
+// occupy one column and one UTF-16 unit; wraps give the exclusive end column
+// (a wide character may leave a spacer at the right margin).
+struct Grid {
+    colors: Colors,
+    wraps: Vec<u32>,
+    clusters: Vec<[u32; 3]>,
+    styles: Vec<[u32; 5]>,
+}
+
+impl Grid {
+    fn record(&mut self, pos: u32, cell: Cell, units: u32) {
+        let width = u32::from(cell.width);
+        if width == 0 {
+            if let Some(end) = self.wraps.last_mut()
+                && *end == pos + 1
+            {
+                *end = pos;
+            }
+            return;
+        }
+        if width != 1 || units != 1 {
+            self.clusters.push([pos, width, units]);
+        }
+        if cell.fg == self.colors.fg && cell.bg == self.colors.bg && cell.flags == 0 {
+            return;
+        }
+        let flags = u32::from(cell.flags);
+        if let Some([start, len, fg, bg, style]) = self.styles.last_mut()
+            && *start + *len == pos
+            && (*fg, *bg, *style) == (cell.fg, cell.bg, flags)
+        {
+            *len += width;
+        } else {
+            self.styles.push([pos, width, cell.fg, cell.bg, flags]);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -295,43 +364,115 @@ impl Pane {
         self.pidfd.as_ref().map(|_| self.child.id() as i32)
     }
 
-    pub fn screen(&self, epoch: &str, evicted: u64) -> String {
-        let (mut x, mut y, mut history) = (0, 0, 0);
-        let alt = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
+    fn capture(&self, mut grid: Option<&mut Grid>) -> String {
         let mut text = String::with_capacity(self.rows as usize * self.cols as usize);
         let mut chars = [0; 8];
         let mut extended = Vec::new();
         for row in 0..self.rows {
             for col in 0..self.cols {
+                let mut cell = Cell::default();
+                let (colors, attrs) = match &grid {
+                    Some(g) => (ptr::from_ref(&g.colors), ptr::from_mut(&mut cell)),
+                    None => (ptr::null(), ptr::null_mut()),
+                };
                 let read = |buf: &mut [u32]| unsafe {
-                    pane_text(self.term, col, row, buf.as_mut_ptr(), buf.len())
+                    pane_text(self.term, col, row, buf.as_mut_ptr(), buf.len(), colors, attrs)
                 };
                 let n = read(&mut chars);
                 if n == usize::MAX {
                     continue;
                 }
+                let mut units = 0;
                 if n == 0 {
                     text.push(' ');
-                    continue;
-                }
-                let cluster = if n > chars.len() {
-                    extended.resize(n, 0);
-                    read(&mut extended);
-                    &extended[..]
+                    units = 1;
                 } else {
-                    &chars[..n]
-                };
-                for &v in cluster {
-                    text.push(
-                        char::from_u32(v)
+                    let cluster = if n > chars.len() {
+                        extended.resize(n, 0);
+                        read(&mut extended);
+                        &extended[..]
+                    } else {
+                        &chars[..n]
+                    };
+                    for &v in cluster {
+                        let c = char::from_u32(v)
                             .filter(|c| !c.is_control())
-                            .unwrap_or(char::REPLACEMENT_CHARACTER),
-                    );
+                            .unwrap_or(char::REPLACEMENT_CHARACTER);
+                        text.push(c);
+                        units += c.len_utf16() as u32;
+                    }
+                }
+                if let Some(g) = &mut grid {
+                    let base = u32::from(row) * u32::from(self.cols);
+                    if cell.wrapped {
+                        g.wraps.push(base + u32::from(self.cols));
+                    }
+                    g.record(base + u32::from(col), cell, units);
                 }
             }
             text.truncate(text.trim_end_matches(' ').len());
             text.push('\n');
         }
+        text
+    }
+
+    // Conditional fetch: polling an idle shell never walks its cells. The JSON
+    // extension contains numbers and booleans only; terminal text stays hex.
+    pub fn grid(&self, epoch: &str, since: u64) -> String {
+        if since == self.revision {
+            return format!("unchanged {epoch} {since}\n");
+        }
+        let (mut x, mut y, mut history) = (0, 0, 0);
+        let alternate = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
+        let mut grid = Grid {
+            colors: Colors {
+                fg: 0,
+                bg: 0,
+                palette: [[0; 3]; 256],
+                cursor: false,
+                reverse: false,
+            },
+            wraps: Vec::new(),
+            clusters: Vec::new(),
+            styles: Vec::new(),
+        };
+        unsafe { pane_colors(self.term, &mut grid.colors) };
+        let text = self.capture(Some(&mut grid));
+        let colors = grid.colors;
+        let mut line = format!(
+            "grid-v1 {epoch} {} {} {} {{\"cols\":{},\"rows\":{},\"x\":{x},\"y\":{y},\
+             \"alternate\":{alternate},\"cursor\":{},\"reverse\":{},\"fg\":{},\"bg\":{},\"wraps\":[",
+            self.revision, self.writer.generation, hex::encode(text), self.cols, self.rows,
+            colors.cursor, colors.reverse, colors.fg, colors.bg
+        );
+        for (i, end) in grid.wraps.iter().enumerate() {
+            if i > 0 {
+                line.push(',');
+            }
+            write!(line, "{end}").unwrap();
+        }
+        line.push_str("],\"clusters\":[");
+        for (i, [pos, width, units]) in grid.clusters.iter().enumerate() {
+            if i > 0 {
+                line.push(',');
+            }
+            write!(line, "[{pos},{width},{units}]").unwrap();
+        }
+        line.push_str("],\"styles\":[");
+        for (i, [pos, len, fg, bg, flags]) in grid.styles.iter().enumerate() {
+            if i > 0 {
+                line.push(',');
+            }
+            write!(line, "[{pos},{len},{fg},{bg},{flags}]").unwrap();
+        }
+        line.push_str("]}\n");
+        line
+    }
+
+    pub fn screen(&self, epoch: &str, evicted: u64) -> String {
+        let (mut x, mut y, mut history) = (0, 0, 0);
+        let alt = unsafe { vt_state(self.term, &mut x, &mut y, &mut history) };
+        let text = self.capture(None);
         let fg = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
         format!(
             "screen {epoch} {} {fg} {} {} {x} {y} {} {history} {} {} {evicted} {}\n",

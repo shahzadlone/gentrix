@@ -2,6 +2,7 @@
 #include <QtWidgets>
 #include <QLocalSocket>
 #include <optional>
+#include "grid.hpp"
 
 using Object = QJsonObject;
 using Array = QJsonArray;
@@ -397,6 +398,8 @@ public:
     }
 };
 
+#include "row_tools.hpp"
+
 class Workbench final : public QWidget {
     QLocalSocket socket;
     QTimer poll;
@@ -408,7 +411,11 @@ class Workbench final : public QWidget {
     bool applying = false, busy = false, releasing = false, taking = false, parked = false;
     qint64 revision = -1, version = -1;
     std::optional<qint64> grant;
-    QString owner, focus, left, right, destination = "home", screen;
+    QString owner, focus, left, right, destination = "home", root;
+    qint64 provider = 0;
+    QPushButton *rowButton, *reconnect;
+    RowTools *dock = nullptr;
+    QSplitter *deck = new QSplitter;
     QStringList order;
     QHash<QString, Pane *> panes;
     Array tools;
@@ -422,7 +429,7 @@ class Workbench final : public QWidget {
     QLabel *access = label("Read only", "muted"), *shellHost = label("", "chip"), *shellTitle = label("", "title");
     QLabel *split = label("", "muted"), *tab = label("Workspace", "tab");
     QPushButton *home, *peer, *park, *take, *run;
-    QPlainTextEdit *terminal = new QPlainTextEdit;
+    ShellGrid *terminal = new ShellGrid;
     QLineEdit *draft = new QLineEdit;
 
     bool online() const { return socket.state() == QLocalSocket::ConnectedState; }
@@ -587,6 +594,7 @@ class Workbench final : public QWidget {
             apply(s, sent);
             if (!active()) release();
             if (!reply["notice"].toString().isEmpty()) note(reply["notice"].toString());
+            if (sent.op != "state") trace("accepted " + sent.op + " " + QString::number(revision));
             if (sent.op == "take" && grant) draft->setFocus();
             if (sent.op == "select" && navigation) {
                 auto nav = *navigation;
@@ -620,27 +628,34 @@ class Workbench final : public QWidget {
     void displayShell(Object pane) {
         shellHost->setText(hostName(pane["host"].toString()));
         shellTitle->setText(pane["title"].toString());
-        auto text = pane["text"].toString();
-        if (screen == text) return;
-        screen = text;
-        auto cursor = terminal->textCursor();
-        int anchor = cursor.anchor(), pos = cursor.position();
-        auto *bar = terminal->verticalScrollBar();
-        int top = bar->value(), x = terminal->horizontalScrollBar()->value();
-        bool follow = top == bar->maximum() && !cursor.hasSelection();
-        // The keeper sends the entire VT grid. Following its unused rows in a
-        // shorter transcript would scroll the last prompt out of sight.
-        qsizetype end = screen.size();
-        while (end && screen.at(end - 1).isSpace()) --end;
-        terminal->setPlainText(screen.left(end));
-        if (anchor != pos && qMax(anchor, pos) < terminal->document()->characterCount()) {
-            cursor = terminal->textCursor();
-            cursor.setPosition(anchor);
-            cursor.setPosition(pos, QTextCursor::KeepAnchor);
-            terminal->setTextCursor(cursor);
+        terminal->display(pane);
+    }
+    void closeTools() {
+        if (!dock) return;
+        dock->hide();
+        dock->deleteLater();
+        dock = nullptr;
+        rowButton->setChecked(false);
+        trace("tools-closed");
+    }
+    bool eligible(Pane *p) const {
+        return p && p->state["tool"] == "data" && !p->state["pin"].toString().isEmpty();
+    }
+    void toggleTools() {
+        if (dock) { closeTools(); return; }
+        auto *p = panes.value(focus);
+        if (!eligible(p) || !active() || busy) {
+            rowButton->setChecked(false);
+            note("Select a row in a Data pane first.", true);
+            return;
         }
-        bar->setValue(follow ? bar->maximum() : top);
-        terminal->horizontalScrollBar()->setValue(x);
+        auto canShare = [this] { return active() && !busy && !navigation; };
+        dock = new RowTools(root, p->state, revision, provider, canShare, [this] { closeTools(); });
+        deck->addWidget(dock);
+        deck->setSizes({deck->width() * 2 / 3, deck->width() / 3});
+        dock->show();
+        rowButton->setChecked(true);
+        rowButton->setVisible(true);
     }
     void sizeColumns() {
         if (right.isEmpty()) { split->clear(); return; }
@@ -654,6 +669,7 @@ class Workbench final : public QWidget {
         split->setText(QString("%1 : %2").arg(ratio).arg(100 - ratio));
     }
     void arrange() {
+        deck->setVisible(!left.isEmpty());
         columns->setVisible(!left.isEmpty());
         for (auto it = panes.begin(); it != panes.end(); ++it)
             it.value()->setVisible(it.key() == left || it.key() == right);
@@ -668,6 +684,7 @@ class Workbench final : public QWidget {
         flag(shell, "active", id == order.first());
         for (auto it = panes.begin(); it != panes.end(); ++it) flag(it.value(), "active", it.key() == id);
         navigator->setCurrentRow(order.indexOf(id));
+        rowButton->setVisible(dock || eligible(panes.value(focus)));
     }
     void visit(QString id) {
         if (parked || !order.contains(id)) return;
@@ -686,6 +703,10 @@ class Workbench final : public QWidget {
         revision = s["revision"].toInteger();
         owner = s["owner"].toString();
         parked = s["parked"].toBool();
+        provider = s["provider"].toInteger();
+        reconnect->setVisible(!parked && !provider);
+        if (!provider && !parked) trace("offline");
+        if (dock && (parked || revision != dock->rev || provider != dock->provider)) closeTools();
         status->setText(QString("DefraDB   ·   r%1").arg(revision));
         tab->setText(parked ? "Workspace   /   Parked" : "Workspace");
         park->setText(parked ? "Recover tab" : "Park tab");
@@ -723,6 +744,7 @@ class Workbench final : public QWidget {
         for (auto id : previous) if (!order.contains(id)) {
             if (auto *p = panes.take(id)) { p->hide(); p->deleteLater(); }
         }
+        rowButton->setVisible(!parked && (dock || eligible(panes.value(focus))));
         if (parked) {
             displayShell({});
             split->clear();
@@ -752,6 +774,7 @@ class Workbench final : public QWidget {
         if (sent.op == "view" || sent.op == "filter" || sent.op == "open") visit(changed ? focus : sent.pane);
         if (first || changed || recovering) note(order.size() == 1 ? "Choose a host, then launch a tool beside the shell."
             : "↑ ↓   Select      Enter   Open      Right-click   Actions      Ctrl+L   Command");
+        if (first || changed || recovering) trace("layout " + QString::number(revision));
         writerUi();
     }
     void shortcut(QString key, std::function<void()> handler) {
@@ -766,7 +789,9 @@ class Workbench final : public QWidget {
             "Ctrl+P            Park or recover the tab\n\nArrow keys        Select a row or card\nEnter             Open the selection\n"
             "Ctrl+G            Switch grid / table\nCtrl+F            Filter, then Enter to apply\nCtrl+R            Refresh the active pane\n"
             "Ctrl+I            Inspect selection and pin\nCtrl+C            Copy selected row as text\n"
-            "Ctrl+Shift+S      Share one row once with a local inspector\n\n"
+            "Ctrl+Shift+S      Share one row once with a local inspector\n"
+            "Ctrl+Shift+E      Open or close Row tools on Data · Alt+1 … 9 to share with one tool\n"
+            "Ctrl+Shift+R      Reconnect Files and Data if the provider stopped\n\n"
             "Ctrl+L            Focus the local command draft\nCtrl+Shift+T      Take or release shell control\nEnter             Run only while in control\n\n"
             "Control is released when this window loses focus.\nRight-click a row for actions. Drag the dividers to resize.");
     }
@@ -785,6 +810,8 @@ class Workbench final : public QWidget {
         shortcut("Ctrl+R", [this] { if (panes.contains(focus)) dispatch("refresh", {{"pane", focus}}); });
         shortcut("Ctrl+G", [this] { if (auto *p = panes.value(focus)) p->view(p->state["view"] == "grid" ? "table" : "grid"); });
         shortcut("Ctrl+I", [this] { if (auto *p = panes.value(focus); p && !parked) p->details(); });
+        shortcut("Ctrl+Shift+E", [this] { toggleTools(); });
+        shortcut("Ctrl+Shift+R", [this] { if (!provider) dispatch("register"); });
         shortcut("Ctrl+Shift+S", [this] {
             auto *p = panes.value(focus);
             if (p && !p->state["pin"].toString().isEmpty()) dispatch("share", {{"pane", focus}});
@@ -792,6 +819,7 @@ class Workbench final : public QWidget {
     }
 public:
     explicit Workbench(QString path) {
+        root = QFileInfo(path).absolutePath();
         setObjectName("workbench");
         setWindowTitle("Gentrix · Workbench");
         auto logo = weave();
@@ -809,6 +837,11 @@ public:
         head->addWidget(tab);
         head->addStretch();
         head->addWidget(status);
+        head->addWidget(reconnect = button("Connect tools", "Start the Files and Data provider", [this] { dispatch("register"); }));
+        reconnect->hide();
+        head->addWidget(rowButton = button("Row tools", "Share with one selected tool  ·  Ctrl+Shift+E", [this] { toggleTools(); }));
+        rowButton->setCheckable(true);
+        rowButton->hide();
         head->addWidget(button("Keys   F1", "Show shortcuts", [this] { help(); }, "flat"));
         head->addWidget(park = button("Park tab", "Park or recover this tab  ·  Ctrl+P", [this] { dispatch(parked ? "recover" : "park"); }));
         park->setEnabled(false);
@@ -851,7 +884,11 @@ public:
         rest->addWidget(button("Recover tab    Ctrl+P", "Recover workspace", [this] { dispatch("recover"); }, "primary"), 0, Qt::AlignCenter);
         rest->addStretch();
         pages->addWidget(paused);
-        workspace->addWidget(columns);
+        deck->setChildrenCollapsible(false);
+        deck->setHandleWidth(10);
+        deck->addWidget(columns);
+        workspace->addWidget(deck);
+        deck->hide();
         workspace->addWidget(shell);
         workspace->setChildrenCollapsible(false);
         workspace->setHandleWidth(10);
@@ -876,13 +913,10 @@ public:
         title->addStretch();
         title->addWidget(access);
         title->addWidget(take = button("Take control", "Take or release shell control  ·  Ctrl+Shift+T", [this] { toggleControl(); }));
-        terminal->setReadOnly(true);
-        terminal->setLineWrapMode(QPlainTextEdit::NoWrap);
         terminal->setAccessibleName("Shell screen");
-        terminal->setMinimumHeight(58);
+        terminal->setMinimumHeight(90);
         QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
         mono.setPixelSize(14);
-        terminal->setFont(mono);
         term->addWidget(terminal, 1);
         auto *input = box(nullptr);
         term->addLayout(input);
@@ -913,8 +947,12 @@ public:
         auto lost = [this] {
             poll.stop();
             grant.reset();
+            closeTools();
+            rowButton->hide();
+            reconnect->hide();
             writerUi();
             status->setText("Disconnected");
+            trace("disconnected");
             note("Connection lost. No input will be replayed. Check the host before reopening.", true);
         };
         connect(&socket, &QLocalSocket::disconnected, this, lost);
@@ -930,6 +968,9 @@ public:
 
 int main(int argc, char **argv) {
     if (argc != 2) { qCritical("usage: gentrix-window SOCKET"); return 2; }
+#ifdef GENTRIX_WEB
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+#endif
     QApplication app(argc, argv);
     app.setApplicationName("Gentrix");
     app.setStyle("Fusion");

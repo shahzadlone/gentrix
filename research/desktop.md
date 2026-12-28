@@ -15,13 +15,21 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### One live workspace
+
+[Workspace](desktop-joined.html#workspace) · [Embedded Gents review](desktop-joined.html#review) · [Phone without the desktop](desktop-joined.html#handoff) · [Restore](desktop-joined.html#restore) · [Reproduce](desktop-trial.md#joined-workspace)
+
+One keeper serves a real shell and the same coordinator supplies Files, Data, a one-use row inspector and a private DefraDB layout. The native client can add a disposable result beside the source. Two independent Python lenses and an optional Qt WebEngine review consume named approvals. Unlike the earlier browser study, the review now runs a fixed Gents validator outside the PTY. There is no need to steal shell control to check a configuration.
+
+Keep **different failure boundaries**. Replacing a renderer must not restart the shell. A phone can finish an already approved read after the desktop closes, but a lost response consumes permission and the coordinator cannot restore it from disk. Recovery compares the actual dataset, selection, split, session identity and grants, not simply the presence of a window. Browser profiles, a cooperative signed-in GUI, external accessibility and authenticated device handoff remain separate qualification work.
+
 ### Integration trials
 
 [One-row extensions](desktop-advance.html#sdk) · [Cell selection](desktop-advance.html#surface) · [Gents and Chromium](desktop-advance.html#guests) · [Phone link](desktop-advance.html#roam) · [DefraDB](desktop-advance.html#catalog) · [Reproduce](desktop-trial.md#integration-trials)
 
 **What changed:** keep one geometry source for paint, copy and accessibility, but do not expose unqualified UTF-16 fragments as whole characters. Let a reviewed provider receive a typed display row instead of mounting the project. Keep command dispatch outside the page. After a lost response ask for current state before a new decision. Persist deliberate layout changes, not animation frames: even a tiny layout accumulated three native commit records per edit in this fixture. JSON export preserved current values but not document lineage.
 
-The [toolkit checklist](gui-toolkit.md) turns previous trial failures into general-purpose acceptance criteria. The new widget exercises QAccessible, not end-to-end speech. The phone used private TCP on one machine and the browser used a packaged Gents validation command, not a signed-in GUI. Test these paths in one visible application before drawing platform conclusions.
+The [toolkit checklist](gui-toolkit.md) turns previous trial failures into general-purpose acceptance criteria. The isolated widget exercises QAccessible, not end-to-end speech. The phone used private TCP on one machine and the browser used a packaged Gents validation command, not a signed-in GUI. Start with these focused reproductions when diagnosing a failure in the combined run.
 
 ### Native workbench
 

@@ -36,9 +36,11 @@ Keep the [approved interaction baseline](design/decisions.md). Linux first; desi
 
 The [native workbench](research/desktop-workbench.html#studio) is the starting point: one real PTY, native Files and Data views, a narrow reader and a private catalog. It establishes a local recovery boundary, not a finished terminal, public SDK, remote service or mobile release.
 
+The [joined workspace](research/desktop-joined.html#workspace) brings these paths together on one live keeper. Keep the terminal, named row tools and optional WebEngine review as different kinds of view. The page can request a fixed offline Gents validation without receiving a command channel. A phone reader is independent of the desktop; a lost reply is not permission to retry. Layout recovery must never reconstruct a writer, a review page or a pending read. [Run and interrupt the build](research/desktop-trial.md#joined-workspace).
+
 #### Next integrated proofs
 
-[First results across all five tracks](research/desktop-advance.html#direction) · [Reproduce](research/desktop-trial.md#integration-trials). Keep layout motion local until a deliberate commit, preserve native catalog lineage on backup, and recheck uncertain effects without replay. Keep grapheme boundaries explicit even where a native API counts UTF-16 units. The isolated lens, terminal widget, browser validator, phone link and catalog experiments do not constitute one qualified build.
+[First results across all five tracks](research/desktop-advance.html#direction) · [Reproduce](research/desktop-trial.md#integration-trials). Keep layout motion local until a deliberate commit, preserve native catalog lineage on backup, and recheck uncertain effects without replay. Keep grapheme boundaries explicit even where a native API counts UTF-16 units. One integrated Linux journey does not qualify a platform. The following tests remain the promotion criteria.
 
 | Track | Next evidence required before promotion |
 |---|---|
