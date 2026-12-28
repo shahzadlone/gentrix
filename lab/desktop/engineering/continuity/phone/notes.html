@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Gentrix · Field notes</title>
+<style>
+*{box-sizing:border-box}body{background:#0a100e;color:#eef7f0;max-width:35rem;margin:auto;padding:12px 18px;padding-bottom:calc(14px + env(safe-area-inset-bottom));font:16px/1.42 system-ui,sans-serif;--mint:#65eb9f;--rule:#294136;--muted:#abc1b4}header,nav,.row{display:flex;align-items:center;justify-content:space-between}header{font-size:21px;letter-spacing:-.7px;border-bottom:1px solid var(--rule);padding:4px 0 12px}b{font-weight:550}small{font:12px monospace;letter-spacing:.4px;color:var(--muted)}#mode{color:var(--mint);border:1px solid var(--rule);border-radius:30px;padding:5px 10px}h1{font-size:27px;font-weight:500;letter-spacing:-.8px;line-height:1.12;margin:10px 0}article{padding:19px 0 10px}p{margin:8px 0 12px;color:var(--muted);font-size:14px}button,textarea{border-radius:13px;border:1px solid var(--rule);background:#15231c;color:inherit;font:inherit}textarea{width:100%;margin:9px 0;resize:vertical;padding:13px;background:#0e1813;min-height:94px;display:block}textarea:focus,button:focus{outline:2px solid var(--mint);outline-offset:2px}button{padding:9px 16px;min-height:48px;font-weight:500}button+button{margin-left:10px;background:var(--mint);color:#0c2b1a;flex:1}button:disabled{background:#223029;color:#91a79a}#notice{border-left:3px solid var(--mint);padding:6px 12px;min-height:32px}#notice.warn{border-color:#ffcf76;color:#ffcf76}footer{margin-top:18px;border-top:1px solid var(--rule);padding-top:12px}svg{vertical-align:-4px;margin-right:8px}label{font-weight:550}#stage{display:block;color:var(--mint);padding-bottom:6px}nav{margin-top:14px}@media(max-height:500px){header,footer{display:none}article{padding:6px 0}h1{font-size:19px;margin:2px 0}textarea{min-height:55px;height:60px}#notice{margin:4px 0}nav{margin-top:8px}}
+</style>
+<header><b><svg width="24" height="24" viewBox="0 0 96 96" aria-hidden="true"><path fill="none" stroke="#65eb9f" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M83 21L58.5 7Q51.5 3 44.5 7L27 17Q13 25 13 41V73L44.5 91L69 77Q83 69 83 53V37L55 53M27 81V53Q27 37 41 29L69 13M83 21L48 41Q41 45 41 53V73L62 61Q69 57 69 49V45"/></svg>Gentrix</b><small id="mode">Reader</small></header>
+<article><small>HOME　/　RIDGELINE　/　P1</small><h1>Trail review</h1><p id="notice" role="status">Checking the host…</p></article>
+<main><div class="row"><label for="draft">Field note</label><small id="count">Local draft</small></div>
+<textarea id="draft" rows="3" maxlength="160" autocomplete="off" placeholder="Leave a note for the trail team…"></textarea>
+<small id="stage">Draft only · nothing sent</small>
+<nav><button id="back">Refresh</button><button id="go" disabled>Review note</button></nav></main>
+<footer><small>TEST WORKSPACE　/　ONE NOTE</small><p>Only this note goes to the host. Your phone never takes the terminal’s size or sends raw keys.</p></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), text=$('draft'), go=$('go'), back=$('back');
+let grant=null, preview=false, busy=false, pending=null, generation=0, composing=false;
+function render(message,warn){
+  $('notice').textContent=message;$('notice').className=warn?'warn':'';
+  $('mode').textContent=pending?'Unconfirmed':grant?'One note':'Reader';
+  $('stage').textContent=pending?'Do not send again':preview?'Confirm · Home / Ridgeline / P1':text.value?'Draft only · nothing sent':'Notes stay local until you send';
+  $('count').textContent=text.value.length+' / 160';
+  text.readOnly=preview||busy||!!pending;
+  back.textContent=pending?'Check receipt':preview?'Edit':'Refresh';back.disabled=busy;
+  go.disabled=!grant||busy||!!pending||!text.value.trim()||composing;
+  go.textContent=preview?'Send note':'Review note';
+}
+function update(){render($('notice').textContent,$('notice').className==='warn')}
+function pause(){
+  if(grant)fetch('/note',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({op:'leave',id:grant})}).catch(()=>{});
+  generation++;busy=false;preview=false;grant=null;render('Paused. Refresh before continuing.',true)
+}
+async function request(op){
+  const id=++generation, body={op:op};
+  if(op==='send'){pending=grant;body.note=text.value;grant=null;preview=false}
+  if(pending)body.id=pending;
+  busy=true;render(op==='send'?'Sending once…':'Checking the host…');
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);
+  try{
+    const r=await fetch('/note',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(body),signal:controller.signal});
+    if(!r.ok)throw Error();const a=await r.json();
+    if(id!==generation)return;
+    busy=false;grant=null;
+    if(a.result==='removed'){text.value='';pending=null;return render('Access revoked. Local note cleared.',true)}
+    if(a.result==='saved'){text.value='';pending=null;return render('Saved on Home · receipt confirmed.')}
+    if(a.result==='denied'){pending=null;return render('Not sent. Control changed. Draft kept.',true)}
+    if(pending)return render('Delivery unknown. Check the host.',true);
+    if(a.result==='parked')return render('Tab parked. Recover it on Home.',true);
+    if(a.result==='ready'){grant=a.id;return render('Home approved one note.')}
+    render('Read only. Request approval on Home.');
+  }catch(e){if(id===generation){busy=false;grant=null;render(pending?'Delivery unknown. Check the receipt.':'Offline. Draft kept on this page.',true)}}
+  finally{clearTimeout(timer)}
+}
+text.oninput=update;text.addEventListener('compositionstart',()=>{composing=true;update()});text.addEventListener('compositionend',()=>{composing=false;update()});
+back.onclick=()=>{if(preview){preview=false;render('Editing locally. Review before sending.');return}request(pending?'receipt':'status')};
+go.onclick=()=>{if(go.disabled)return;if(preview){request('send');return}preview=true;render('Save this exact note on Home?')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});window.addEventListener('pagehide',pause);window.addEventListener('offline',pause);request('status');
+</script></html>

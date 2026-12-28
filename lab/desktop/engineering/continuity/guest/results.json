@@ -1,0 +1,271 @@
+{
+  "gents": "gents 1.0.0-rc8 (56699e38c91eed831fa471f03804641462c07bdf, tag v1.0.0-rc8)",
+  "digest": "edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72",
+  "caps": [
+    "status",
+    "tools"
+  ],
+  "denied": {
+    "read before attach": "attach",
+    "wrong node": "identity",
+    "unsupported version": "version",
+    "boolean version": "version",
+    "extra authority": "scope",
+    "oversize": "limit",
+    "status reader asks for tools": "scope",
+    "same read twice": "stale",
+    "prior attachment at same sequence": "stale",
+    "arbitrary arguments": "format"
+  },
+  "qt": "6.12.1",
+  "weston": "weston 15.0.1",
+  "xcb": {
+    "atspi": {
+      "note": "check file mode",
+      "editable": true,
+      "focused": true,
+      "roles": [
+        "text",
+        "table",
+        "button"
+      ],
+      "tool_enabled": true,
+      "rows": [
+        [
+          "Process",
+          "ready"
+        ],
+        [
+          "Readiness",
+          "degraded"
+        ],
+        [
+          "Runnable agents",
+          "0"
+        ],
+        [
+          "Unavailable agents",
+          "1"
+        ],
+        [
+          "Executor queue",
+          "0"
+        ],
+        [
+          "Reconcile",
+          "idle"
+        ],
+        [
+          "Peer transport",
+          "none"
+        ],
+        [
+          "Database queries and context budget",
+          "Not set"
+        ],
+        [
+          "Standard Read-Only Tools",
+          "ReadOnly"
+        ]
+      ],
+      "selection": [
+        "Unavailable agents"
+      ]
+    },
+    "guest_width": [
+      504,
+      424
+    ],
+    "kill_to_stale_ms": 26.3,
+    "kill_to_echo_ms": 82.7,
+    "during_stall_echo_ms": 55.7,
+    "timeout_ms": 2017.7,
+    "same_shell": true,
+    "data_selection": "Maple Pass",
+    "stale_input": "space released after loss; no extra read",
+    "late": "finished after recovery; not applied",
+    "attach_by_atspi": true,
+    "parked_access": {
+      "found": true,
+      "showing": false,
+      "readable": false
+    },
+    "note_after_return": "check file mode",
+    "fresh_window": {
+      "note": "",
+      "editable": true,
+      "focused": false,
+      "roles": [
+        "text",
+        "table",
+        "button"
+      ],
+      "tool_enabled": false,
+      "rows": [],
+      "selection": []
+    },
+    "reads_ms": [
+      [
+        "attach",
+        101.1
+      ],
+      [
+        "tools",
+        151.4
+      ],
+      [
+        "attach",
+        102.9
+      ],
+      [
+        "tools",
+        151.4
+      ],
+      [
+        "attach",
+        176.8
+      ],
+      [
+        "tools",
+        126.3
+      ],
+      [
+        "attach",
+        126.4
+      ],
+      [
+        "tools",
+        176.7
+      ]
+    ]
+  },
+  "wayland": {
+    "atspi": {
+      "note": "check file mode",
+      "editable": true,
+      "focused": true,
+      "roles": [
+        "text",
+        "table",
+        "button"
+      ],
+      "tool_enabled": true,
+      "rows": [
+        [
+          "Process",
+          "ready"
+        ],
+        [
+          "Readiness",
+          "degraded"
+        ],
+        [
+          "Runnable agents",
+          "0"
+        ],
+        [
+          "Unavailable agents",
+          "1"
+        ],
+        [
+          "Executor queue",
+          "0"
+        ],
+        [
+          "Reconcile",
+          "idle"
+        ],
+        [
+          "Peer transport",
+          "none"
+        ],
+        [
+          "Database queries and context budget",
+          "Not set"
+        ],
+        [
+          "Standard Read-Only Tools",
+          "ReadOnly"
+        ]
+      ],
+      "selection": [
+        "Unavailable agents"
+      ]
+    },
+    "guest_width": [
+      504,
+      424
+    ],
+    "kill_to_stale_ms": 26.3,
+    "kill_to_echo_ms": 82.3,
+    "during_stall_echo_ms": 56.0,
+    "timeout_ms": 2018.4,
+    "same_shell": true,
+    "data_selection": "Maple Pass",
+    "stale_input": "space released after loss; no extra read",
+    "late": "finished after recovery; not applied",
+    "attach_by_atspi": true,
+    "parked_access": {
+      "found": true,
+      "showing": false,
+      "readable": false
+    },
+    "note_after_return": "check file mode",
+    "fresh_window": {
+      "note": "",
+      "editable": true,
+      "focused": false,
+      "roles": [
+        "text",
+        "table",
+        "button"
+      ],
+      "tool_enabled": false,
+      "rows": [],
+      "selection": []
+    },
+    "reads_ms": [
+      [
+        "attach",
+        101.1
+      ],
+      [
+        "tools",
+        151.4
+      ],
+      [
+        "attach",
+        101.9
+      ],
+      [
+        "tools",
+        151.5
+      ],
+      [
+        "attach",
+        202.4
+      ],
+      [
+        "tools",
+        151.5
+      ],
+      [
+        "attach",
+        101.3
+      ],
+      [
+        "tools",
+        151.6
+      ],
+      [
+        "attach",
+        102.7
+      ],
+      [
+        "tools",
+        151.5
+      ]
+    ]
+  },
+  "node_restart": "Same identity and rows after node kill, PTY echo and explicit reattach"
+}

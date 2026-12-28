@@ -1,0 +1,80 @@
+--- window.cpp
++++ window.cpp
+@@ -401,3 +401,4 @@
+ #include "row_tools.hpp"
++#include "guest.hpp"
+ 
+ class Workbench final : public QWidget {
+@@ -417,2 +418,3 @@
+     RowTools *dock = nullptr;
++    Guest *guest = new Guest;
+     QSplitter *deck = new QSplitter;
+@@ -469,3 +471,3 @@
+     void activity() {
+-        if (!active()) release();
++        if (!active()) { guest->withdraw(); release(); }
+         else writerUi();
+@@ -480,2 +482,2 @@
+-        if (!draft->text().isEmpty() && QMessageBox::question(this, "Unsent command",
+-            "Discard the local draft and close this window?", QMessageBox::Discard | QMessageBox::Cancel,
++        if ((!draft->text().isEmpty() || guest->hasNote()) && QMessageBox::question(this, "Unsent drafts",
++            "Discard local drafts and close this window?", QMessageBox::Discard | QMessageBox::Cancel,
+@@ -538,2 +540,3 @@
+         auto id = args.value("pane").toString();
++        if (guest->focused() && !id.isEmpty()) return;
+         Pane *pane = panes.value(id);
+@@ -564,1 +567,1 @@
+-        if (op == "park") release();
++        if (op == "park") { guest->withdraw(); release(); }
+@@ -705,2 +708,3 @@
+         parked = s["parked"].toBool();
++        guest->park(parked);
+         provider = s["provider"].toInteger();
+@@ -789,2 +793,3 @@
+             "Ctrl+P            Park or recover the tab\n\nArrow keys        Select a row or card\nEnter             Open the selection\n"
++            "Alt+G             Attach / detach node\nAlt+T             Read tool sets\nAlt+V / Alt+D     Browse readings / local note\n"
+             "Ctrl+G            Switch grid / table\nCtrl+F            Filter, then Enter to apply\nCtrl+R            Refresh the active pane\n"
+@@ -799,4 +804,8 @@
+         shortcut("F1", [this] { help(); });
++        shortcut("Alt+G", [this] { if (active()) { guest->browse(); guest->toggle(); } });
++        shortcut("Alt+D", [this] { if (active()) guest->edit(); });
++        shortcut("Alt+V", [this] { if (active()) guest->browse(); });
++        shortcut("Alt+T", [this] { if (active()) { guest->browse(); guest->inspectTools(); } });
+         shortcut("Ctrl+P", [this] { dispatch(parked ? "recover" : "park"); });
+-        shortcut("Ctrl+Shift+T", [this] { toggleControl(); });
++        shortcut("Ctrl+Shift+T", [this] { if (!guest->focused()) toggleControl(); });
+         shortcut("Ctrl+L", [this] { visit(order.value(0)); });
+@@ -809,1 +818,1 @@
+-        shortcut("Ctrl+F", [this] { if (auto *p = panes.value(focus)) p->focusFilter(); });
++        shortcut("Ctrl+F", [this] { if (!guest->focused()) if (auto *p = panes.value(focus)) p->focusFilter(); });
+@@ -812,2 +821,2 @@
+-        shortcut("Ctrl+I", [this] { if (auto *p = panes.value(focus); p && !parked) p->details(); });
+-        shortcut("Ctrl+Shift+E", [this] { toggleTools(); });
++        shortcut("Ctrl+I", [this] { if (auto *p = panes.value(focus); p && !parked && !guest->focused()) p->details(); });
++        shortcut("Ctrl+Shift+E", [this] { if (!guest->focused()) toggleTools(); });
+@@ -877,3 +886,9 @@
+         center->addWidget(pages, 1);
+-        pages->addWidget(workspace);
++        auto *pair = new QSplitter;
++        pair->setChildrenCollapsible(false);
++        pair->setHandleWidth(12);
++        pair->addWidget(workspace);
++        pair->addWidget(guest);
++        pair->setSizes({690, 510});
++        pages->addWidget(pair);
+         auto *paused = frame("panel");
+@@ -940,2 +955,10 @@
+             if (!now || applying || order.isEmpty() || now->window() != this) return;
++            flag(guest, "active", guest->isAncestorOf(now));
++            if (guest->isAncestorOf(now)) {
++                release();
++                flag(shell, "active", false);
++                note("Alt+G   Attach / detach      Alt+T   Tool sets      Alt+D   Local note      Ctrl+L   Command");
++                for (auto *p : panes) flag(p, "active", false);
++                return;
++            }
+             if (shell->isAncestorOf(now)) highlight(order.first());
+@@ -947,2 +970,3 @@
+         auto lost = [this] {
++            guest->withdraw();
+             poll.stop();

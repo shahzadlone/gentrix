@@ -1,0 +1,2077 @@
+{
+  "meta": {
+    "platform": "x86_64",
+    "python": "3.14.10",
+    "vim": [
+      "VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 02 2026 23:38:09)",
+      "Included patches: 1-1453"
+    ],
+    "less": "less 710 (PCRE2 regular expressions)",
+    "patch_sha256": "31e6dff35a056bbeafee5c400a6b3fb57ac786e361cf1f50734a21ce16943529"
+  },
+  "original": {
+    "version": "1.0.2",
+    "frontier": {
+      "cases": 48,
+      "primary_ok": 48,
+      "restored": 48,
+      "cursor_match": 16,
+      "appended": 16,
+      "widened": 16,
+      "failed_lengths": {
+        "23": [
+          23,
+          24,
+          32,
+          119
+        ],
+        "37": [
+          37,
+          38,
+          46,
+          119
+        ],
+        "57": [
+          57,
+          58,
+          66,
+          119
+        ],
+        "80": [
+          80,
+          81,
+          89,
+          119
+        ]
+      }
+    },
+    "challenges": {
+      "at_new_edge": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "AAAAAAAAAAAAAAAAAAAA!",
+          "actual": "AAAAAAAAAAAAAAAAAAA!"
+        }
+      },
+      "pending_ascii": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "pending_wide": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "wide_split": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "DDDDDDDDDDDDDDDDDDD界é𝕏文文",
+          "actual": "DDDDDDDDDDDDDDDDDDD文é𝕏文"
+        }
+      },
+      "cycle": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              37,
+              12
+            ],
+            [
+              133,
+              45
+            ],
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            16,
+            1
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "é界𝕏EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE!",
+          "actual": "é界𝕏EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE!EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+        }
+      },
+      "blank_gap": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "gap                                                                                 !",
+          "actual": "gap                !"
+        }
+      },
+      "decsc": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF!",
+          "actual": "FFFFFFFFFFFFFFFFFFF!FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+        }
+      },
+      "overwrite": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "bottom": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            13
+          ],
+          "history": 67,
+          "pending": false,
+          "expected": "78\nrow-0079\nHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH!",
+          "actual": "078\nrow-0079\nHHHHHHHHHHHHHHHHHHH!HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"
+        }
+      },
+      "region": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            7
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "left\nbottom\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII!",
+          "actual": "\nleft\nbottom\nIIIIIIIIIIIIIIIIIII!IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"
+        }
+      }
+    },
+    "boundaries": {
+      "primary_gap_text_mismatch": [
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "wrap_disabled": {
+        "cursor": [
+          22,
+          0
+        ],
+        "history": 0,
+        "pending": false,
+        "restored": false,
+        "touched_row": "XXXXXXXXXXXXXXXXXXXXXX!"
+      },
+      "outside_active": {
+        "cursor": [
+          0,
+          0
+        ],
+        "history": 22,
+        "pending": false,
+        "restored": true,
+        "touched_row": "!ow-0022"
+      }
+    },
+    "wrapped": {
+      "input_bytes": 255594,
+      "source_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "before": {
+        "cursor": [
+          26,
+          39
+        ],
+        "history": 2360,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          15,
+          35
+        ],
+        "history": 3564,
+        "pending": false
+      },
+      "input_lines": 1200,
+      "initial_bytes": 255594,
+      "restored_bytes": 255594,
+      "retained_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "same_text": true,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "00000:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 1200,
+      "appended": false,
+      "widened": false
+    },
+    "overflow": {
+      "input_bytes": 1301987,
+      "source_sha256": "b4cdf1f6a41d7df4f1dfa25bc9cf38f8138d5ca436a5c0f89d01acdea3ef02cb",
+      "before": {
+        "cursor": [
+          69,
+          39
+        ],
+        "history": 9980,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          36,
+          34
+        ],
+        "history": 9594,
+        "pending": false
+      },
+      "input_lines": 14000,
+      "initial_bytes": 931856,
+      "restored_bytes": 447782,
+      "retained_sha256": "8bc0132055813336832a51f1dba61c0ba5d98b0c8dffa941c9f80a565df9b74c",
+      "same_text": false,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "09185:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 4815,
+      "appended": false,
+      "widened": false
+    },
+    "apps": {
+      "vim": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "SIZE-120x40-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "SIZE-37x19-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "SIZE-80x24-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "SIZE-23x17-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          13,
+          15
+        ],
+        "history": 82,
+        "pending": false,
+        "text_restored": true,
+        "appended": false,
+        "widened": false,
+        "record": "run-2049:compile.assemble.package.verify.publish.complete",
+        "physical_before": [
+          "run-2049:compile.assemb",
+          "le.package.verify.publi",
+          "sh.complete"
+        ],
+        "physical_after": [
+          "run-2049:compile.assemb",
+          "le.package.ve!ify.publi",
+          "sh.complete"
+        ],
+        "tape_bytes": 3867,
+        "tape_sha256": "9ac10511f6994ba0957db1a6c7b9fb9181fda9e7ef93256f9b32896691a49b3d",
+        "initial_bytes": 1977,
+        "output_after_leave": "1b5b32333b303b30741b5b3f3235681b5b3e343b6d21"
+      },
+      "less": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "READ-39-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "READ-18-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "READ-23-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "READ-16-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          13,
+          14
+        ],
+        "history": 83,
+        "pending": false,
+        "text_restored": true,
+        "appended": false,
+        "widened": false,
+        "record": "stage:é界𝕏:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ready",
+        "physical_before": [
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready"
+        ],
+        "physical_after": [
+          "aaaaaaaaaaaaa!aaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready"
+        ],
+        "tape_bytes": 3250,
+        "tape_sha256": "05301bddff3a8ba665ba5d3823a67527288aab1ee02fe2bef8fb79154b266ff2",
+        "initial_bytes": 2007,
+        "output_after_leave": "1b5b32333b303b307421"
+      }
+    },
+    "library_sha256": "5c3350fcefdefe91ada058392221123dd9ed5d6e13f932df4a009497f41b1432"
+  },
+  "release": {
+    "version": "1.1.0",
+    "frontier": {
+      "cases": 48,
+      "primary_ok": 48,
+      "restored": 48,
+      "cursor_match": 16,
+      "appended": 16,
+      "widened": 16,
+      "failed_lengths": {
+        "23": [
+          23,
+          24,
+          32,
+          119
+        ],
+        "37": [
+          37,
+          38,
+          46,
+          119
+        ],
+        "57": [
+          57,
+          58,
+          66,
+          119
+        ],
+        "80": [
+          80,
+          81,
+          89,
+          119
+        ]
+      }
+    },
+    "challenges": {
+      "at_new_edge": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "AAAAAAAAAAAAAAAAAAAA!",
+          "actual": "AAAAAAAAAAAAAAAAAAA!"
+        }
+      },
+      "pending_ascii": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "pending_wide": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "wide_split": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "DDDDDDDDDDDDDDDDDDD界é𝕏文文",
+          "actual": "DDDDDDDDDDDDDDDDDDD文é𝕏文"
+        }
+      },
+      "cycle": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              37,
+              12
+            ],
+            [
+              133,
+              45
+            ],
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            16,
+            1
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "é界𝕏EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE!",
+          "actual": "é界𝕏EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE!EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+        }
+      },
+      "blank_gap": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "gap                                                                                 !",
+          "actual": "gap                !"
+        }
+      },
+      "decsc": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            0
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF!",
+          "actual": "FFFFFFFFFFFFFFFFFFF!FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+        }
+      },
+      "overwrite": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "bottom": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            13
+          ],
+          "history": 67,
+          "pending": false,
+          "expected": "78\nrow-0079\nHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH!",
+          "actual": "078\nrow-0079\nHHHHHHHHHHHHHHHHHHH!HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"
+        }
+      },
+      "region": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 0,
+        "next_ok": 0,
+        "wide_ok": 0,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            19,
+            7
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "left\nbottom\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII!",
+          "actual": "\nleft\nbottom\nIIIIIIIIIIIIIIIIIII!IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"
+        }
+      }
+    },
+    "boundaries": {
+      "primary_gap_text_mismatch": [
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "wrap_disabled": {
+        "cursor": [
+          22,
+          0
+        ],
+        "history": 0,
+        "pending": false,
+        "restored": false,
+        "touched_row": "XXXXXXXXXXXXXXXXXXXXXX!"
+      },
+      "outside_active": {
+        "cursor": [
+          0,
+          0
+        ],
+        "history": 22,
+        "pending": false,
+        "restored": true,
+        "touched_row": "!ow-0022"
+      }
+    },
+    "wrapped": {
+      "input_bytes": 255594,
+      "source_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "before": {
+        "cursor": [
+          26,
+          39
+        ],
+        "history": 2360,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          15,
+          35
+        ],
+        "history": 3564,
+        "pending": false
+      },
+      "input_lines": 1200,
+      "initial_bytes": 255594,
+      "restored_bytes": 255594,
+      "retained_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "same_text": true,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "00000:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 1200,
+      "appended": false,
+      "widened": false
+    },
+    "overflow": {
+      "input_bytes": 1301987,
+      "source_sha256": "b4cdf1f6a41d7df4f1dfa25bc9cf38f8138d5ca436a5c0f89d01acdea3ef02cb",
+      "before": {
+        "cursor": [
+          69,
+          39
+        ],
+        "history": 9980,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          36,
+          34
+        ],
+        "history": 9594,
+        "pending": false
+      },
+      "input_lines": 14000,
+      "initial_bytes": 931856,
+      "restored_bytes": 447782,
+      "retained_sha256": "8bc0132055813336832a51f1dba61c0ba5d98b0c8dffa941c9f80a565df9b74c",
+      "same_text": false,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "09185:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 4815,
+      "appended": false,
+      "widened": false
+    },
+    "apps": {
+      "vim": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "SIZE-120x40-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "SIZE-37x19-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "SIZE-80x24-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "SIZE-23x17-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          13,
+          15
+        ],
+        "history": 82,
+        "pending": false,
+        "text_restored": true,
+        "appended": false,
+        "widened": false,
+        "record": "run-2049:compile.assemble.package.verify.publish.complete",
+        "physical_before": [
+          "run-2049:compile.assemb",
+          "le.package.verify.publi",
+          "sh.complete"
+        ],
+        "physical_after": [
+          "run-2049:compile.assemb",
+          "le.package.ve!ify.publi",
+          "sh.complete"
+        ],
+        "tape_bytes": 3867,
+        "tape_sha256": "9ac10511f6994ba0957db1a6c7b9fb9181fda9e7ef93256f9b32896691a49b3d",
+        "initial_bytes": 1977,
+        "output_after_leave": "1b5b32333b303b30741b5b3f3235681b5b3e343b6d21"
+      },
+      "less": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "READ-39-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "READ-18-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "READ-23-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "READ-16-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          13,
+          14
+        ],
+        "history": 83,
+        "pending": false,
+        "text_restored": true,
+        "appended": false,
+        "widened": false,
+        "record": "stage:é界𝕏:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ready",
+        "physical_before": [
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready"
+        ],
+        "physical_after": [
+          "aaaaaaaaaaaaa!aaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready"
+        ],
+        "tape_bytes": 3250,
+        "tape_sha256": "05301bddff3a8ba665ba5d3823a67527288aab1ee02fe2bef8fb79154b266ff2",
+        "initial_bytes": 2007,
+        "output_after_leave": "1b5b32333b303b307421"
+      }
+    },
+    "library_sha256": "f22b775bb3e49ac34ff7f1b54be033c1e9aae01313072302c788bf9c8acdd5ec"
+  },
+  "fixed": {
+    "version": "1.1.0",
+    "frontier": {
+      "cases": 48,
+      "primary_ok": 48,
+      "restored": 48,
+      "cursor_match": 48,
+      "appended": 48,
+      "widened": 48,
+      "failed_lengths": {
+        "23": [],
+        "37": [],
+        "57": [],
+        "80": []
+      }
+    },
+    "challenges": {
+      "at_new_edge": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "pending_ascii": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "pending_wide": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 48,
+        "pending_end": 5,
+        "failed_widths": []
+      },
+      "wide_split": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "cycle": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "blank_gap": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 25,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": [
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42
+        ],
+        "example": {
+          "sizes": [
+            [
+              20,
+              18
+            ]
+          ],
+          "cursor": [
+            4,
+            4
+          ],
+          "history": 0,
+          "pending": false,
+          "expected": "gap                                                                                 !",
+          "actual": "gap\n\n\n                     !"
+        }
+      },
+      "decsc": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "overwrite": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "bottom": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      },
+      "region": {
+        "cases": 48,
+        "restored": 48,
+        "cell_ok": 48,
+        "next_ok": 48,
+        "wide_ok": 48,
+        "pending_start": 0,
+        "pending_end": 0,
+        "failed_widths": []
+      }
+    },
+    "boundaries": {
+      "primary_gap_text_mismatch": [
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "wrap_disabled": {
+        "cursor": [
+          22,
+          0
+        ],
+        "history": 0,
+        "pending": false,
+        "restored": false,
+        "touched_row": "XXXXXXXXXXXXXXXXXXXXXX!"
+      },
+      "outside_active": {
+        "cursor": [
+          0,
+          0
+        ],
+        "history": 22,
+        "pending": false,
+        "restored": true,
+        "touched_row": "!ow-0022"
+      }
+    },
+    "wrapped": {
+      "input_bytes": 255594,
+      "source_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "before": {
+        "cursor": [
+          26,
+          39
+        ],
+        "history": 2360,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          32,
+          35
+        ],
+        "history": 3564,
+        "pending": false
+      },
+      "input_lines": 1200,
+      "initial_bytes": 255594,
+      "restored_bytes": 255594,
+      "retained_sha256": "9b90f3740761a9a42f0279b6332c01d196fa040705da2ca757dbdd04e3947cab",
+      "same_text": true,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "00000:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 1200,
+      "appended": true,
+      "widened": true
+    },
+    "overflow": {
+      "input_bytes": 1301987,
+      "source_sha256": "b4cdf1f6a41d7df4f1dfa25bc9cf38f8138d5ca436a5c0f89d01acdea3ef02cb",
+      "before": {
+        "cursor": [
+          69,
+          39
+        ],
+        "history": 9980,
+        "pending": false
+      },
+      "restored": {
+        "cursor": [
+          12,
+          35
+        ],
+        "history": 9594,
+        "pending": false
+      },
+      "input_lines": 14000,
+      "initial_bytes": 931856,
+      "restored_bytes": 447782,
+      "retained_sha256": "8bc0132055813336832a51f1dba61c0ba5d98b0c8dffa941c9f80a565df9b74c",
+      "same_text": false,
+      "nonempty_suffix": true,
+      "whole_start": true,
+      "first_fragment": "09185:Café界𝕏·0123456789界é𝕏0123456",
+      "restored_lines": 4815,
+      "appended": true,
+      "widened": true
+    },
+    "apps": {
+      "vim": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "SIZE-120x40-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "SIZE-37x19-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "SIZE-80x24-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "SIZE-23x17-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          11,
+          16
+        ],
+        "history": 82,
+        "pending": false,
+        "text_restored": true,
+        "appended": true,
+        "widened": true,
+        "record": "run-2049:compile.assemble.package.verify.publish.complete",
+        "physical_before": [
+          "run-2049:compile.assemb",
+          "le.package.verify.publi",
+          "sh.complete"
+        ],
+        "physical_after": [
+          "run-2049:compile.assemb",
+          "le.package.verify.publi",
+          "sh.complete!"
+        ],
+        "tape_bytes": 3867,
+        "tape_sha256": "9ac10511f6994ba0957db1a6c7b9fb9181fda9e7ef93256f9b32896691a49b3d",
+        "initial_bytes": 1977,
+        "output_after_leave": "1b5b32333b303b30741b5b3f3235681b5b3e343b6d21"
+      },
+      "less": {
+        "frames": [
+          {
+            "size": [
+              120,
+              40
+            ],
+            "status": "READ-39-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              37,
+              19
+            ],
+            "status": "READ-18-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              80,
+              24
+            ],
+            "status": "READ-23-END",
+            "first": "LINE-001"
+          },
+          {
+            "size": [
+              23,
+              17
+            ],
+            "status": "READ-16-END",
+            "first": "LINE-001"
+          }
+        ],
+        "status": 0,
+        "cursor": [
+          12,
+          16
+        ],
+        "history": 83,
+        "pending": false,
+        "text_restored": true,
+        "appended": true,
+        "widened": true,
+        "record": "stage:é界𝕏:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ready",
+        "physical_before": [
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready"
+        ],
+        "physical_after": [
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaaaaaaaaaaaaaaaaaaa",
+          "aaaaaa:ready!"
+        ],
+        "tape_bytes": 3250,
+        "tape_sha256": "05301bddff3a8ba665ba5d3823a67527288aab1ee02fe2bef8fb79154b266ff2",
+        "initial_bytes": 2007,
+        "output_after_leave": "1b5b32333b303b307421"
+      }
+    },
+    "library_sha256": "0f62762e4216e746e0ffed5e7acfe00a15eb7a4c14b5065444a1e96199475005"
+  }
+}

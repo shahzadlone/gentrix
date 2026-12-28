@@ -15,6 +15,18 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Session continuity
+
+[Saved cursor](desktop-session.html#terminal) · [Gents reader](desktop-session.html#guest) · [Android journey](desktop-session.html#phone) · [Replay](desktop-trial.md#session-continuity)
+
+**Test the next character.** Both published libghostty-vt builds restored the text but appended correctly in only 16/48 original cases. The [candidate patch](../lab/desktop/engineering/continuity/terminal/saved-cursor.patch) reflows the blank insertion point saved while the alternate screen is active. It passed 48/48 and placed 480 additional writes in the expected cells. Real Vim and less handled three live resizes each. Correct placement does not certify copied text or prevent loss from bounded history. The application still uses its existing library.
+
+**Guest integration without window adoption.** The same Qt reader displayed real Gents status and tool settings on X11 and Wayland. Killing the adapter, stalling it across park, replacing the window and losing the Gents node had different outcomes. A local draft survived park but not a new window. Hiding it was insufficient: the accessibility bus could still read the field. The revised client moves its text out of the widget while parked. This is a two-backend Linux result for a cooperative reader, not the whole Gents GUI or a model session.
+
+**Do not reserve a shell while someone thinks.** A backgrounded Android browser said Reader while the first implementation still held the writer. A one-note approval now records the idle generation and checks it again when submitting. The final run recorded no `leave` request, yet drafting never held the writer. A different client taking and releasing control invalidated the old offer. Park reset the size generation, not the 120 × 40 grid.
+
+**Check instead of repeating.** After the host recorded the note, the reply was cut and the Rust coordinator replaced. Checking the receipt confirmed one record. At 360 ms injected RTT the relay’s first status read took 1,085.1 ms versus 360.9 ms warm median. Render edits locally and reuse healthy connections. These are transport measurements in a lab, not handset timings. The relay held the test certificate. Physical phone enrollment, iOS, mobile networks and crash-durable effects are still open.
+
 ### Workspace limits
 
 [Terminal load & reflow](desktop-frontier.html#terminal) · [Gents GUI](desktop-frontier.html#gents) · [Authenticated reader](desktop-frontier.html#phone) · [Accessibility, input & GPU](desktop-frontier.html#interaction) · [DefraDB](desktop-frontier.html#storage) · [Replay](desktop-trial.md#workspace-limits)

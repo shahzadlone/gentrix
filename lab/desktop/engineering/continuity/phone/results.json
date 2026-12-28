@@ -1,0 +1,378 @@
+{
+  "android": "9",
+  "webview": "com.android.chrome, 75.0.3770.101",
+  "ime": "com.android.inputmethod.latin/.LatinIME",
+  "timing": [
+    {
+      "added_ms": 2,
+      "cold_ms": 11.4,
+      "warm_ms": [
+        2.4,
+        2.4,
+        2.4,
+        2.4,
+        2.4
+      ],
+      "median": 2.4
+    },
+    {
+      "added_ms": 90,
+      "cold_ms": 275.1,
+      "warm_ms": [
+        90.9,
+        90.8,
+        90.8,
+        90.9,
+        90.8
+      ],
+      "median": 90.8
+    },
+    {
+      "added_ms": 220,
+      "cold_ms": 665.7,
+      "warm_ms": [
+        220.9,
+        220.8,
+        220.8,
+        220.8,
+        220.9
+      ],
+      "median": 220.8
+    },
+    {
+      "added_ms": 360,
+      "cold_ms": 1085.1,
+      "warm_ms": [
+        360.9,
+        360.9,
+        360.9,
+        360.8,
+        360.8
+      ],
+      "median": 360.9
+    }
+  ],
+  "typing": [
+    720,
+    1440
+  ],
+  "landscape": [
+    1440,
+    720
+  ],
+  "review": [
+    720,
+    1440
+  ],
+  "returned": [
+    720,
+    1440
+  ],
+  "changed": [
+    720,
+    1440
+  ],
+  "lost": [
+    720,
+    1440
+  ],
+  "confirmed": [
+    720,
+    1440
+  ],
+  "revoked": [
+    720,
+    1440
+  ],
+  "events": [
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 1,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 2,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 3,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 4,
+      "tls": "TLSv1.3",
+      "result": "ready",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "ready",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "denied",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "parked",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "reader",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "ready",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 5,
+      "tls": "TLSv1.3",
+      "result": "saved",
+      "reply": "cut"
+    },
+    {
+      "op": "receipt",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "saved",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "saved",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "denied",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "denied",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "denied",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "denied",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "saved",
+      "reply": "returned"
+    },
+    {
+      "op": "status",
+      "channel": 6,
+      "tls": "TLSv1.3",
+      "result": "ready",
+      "reply": "returned"
+    },
+    {
+      "op": "send",
+      "channel": 7,
+      "tls": "TLSv1.3",
+      "result": "removed",
+      "reply": "returned"
+    }
+  ],
+  "rows": 2,
+  "same_bash": true,
+  "grid": "120x40",
+  "size_generations": [
+    0,
+    1,
+    1,
+    1
+  ]
+}

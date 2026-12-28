@@ -1,0 +1,83 @@
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -2239,6 +2239,7 @@
+             .y = self.cursor.y,
+             .pin = self.cursor.page_pin,
+         },
++        .saved_cursor_pin = saved_cursor_pin,
+         .pull_scrollback = opts.pull_scrollback,
+         .blank = if (prompt_pin) |p| .{
+             .start = p,
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -1251,6 +1251,10 @@
+     /// resize/reflow behavior depends on the cursor position.
+     cursor: ?Cursor = null,
+ 
++    /// Another insertion point, but unlike the live cursor it must not
++    /// control how many rows we pull out of scrollback.
++    saved_cursor_pin: ?*Pin = null,
++
+     /// Whether the resize may pull rows out of scrollback back into the
+     /// active area. If false, growing rows always appends blank rows at the
+     /// bottom and a column reflow keeps the top of the active area on the
+@@ -1581,6 +1585,7 @@
+                 self,
+                 row,
+                 if (preserved_cursor) |c| c.tracked_pin else null,
++                opts.saved_cursor_pin,
+             );
+ 
+             // Once we're done reflowing a page, we're done with it, so
+@@ -1754,6 +1759,7 @@
+         list: *PageList,
+         row: Pin,
+         cursor_pin: ?*Pin,
++        saved_cursor_pin: ?*Pin,
+     ) Allocator.Error!void {
+         const src_page: *Page = row.node.page();
+         const src_row = row.rowAndCell().row;
+@@ -1793,7 +1799,7 @@
+                 // This row has pins
+                 row_has_pins = true;
+ 
+-                if (cursor_pin != null and p == cursor_pin.?) continue;
++                if (p == cursor_pin or p == saved_cursor_pin) continue;
+ 
+                 // If this pin is in the blanks on the right and past the end
+                 // of the dst col width then we move it to the end of the dst
+@@ -1811,9 +1817,10 @@
+         }
+ 
+-        // If the cursor is after blanks on the right, those cells are still
+-        // before the next write and must reflow with it.
+-        if (cursor_pin) |p| {
++        // Blanks before either insertion point must reflow with the next
++        // write, even when the saved cursor is on a different row.
++        for ([_]?*Pin{ cursor_pin, saved_cursor_pin }) |maybe_pin| {
++            const p = maybe_pin orelse continue;
+             if (p.node == row.node and p.y == src_y) {
+                 cols_len = @max(cols_len, p.x + 1);
+             }
+         }
+--- a/src/terminal/Terminal.zig
++++ b/src/terminal/Terminal.zig
+@@ -19230,3 +19230,18 @@
++test "Terminal: resize while 1049 is active reflows the saved insertion point" {
++    const alloc = testing.allocator;
++    var t = try init(testing.io, alloc, .{ .cols = 8, .rows = 5 });
++    defer t.deinit(alloc);
++
++    try t.printString("ABCD");
++    try t.switchScreenMode(.@"1049", true);
++    try t.resize(alloc, .{ .cols = 4, .rows = 5 });
++    try t.switchScreenMode(.@"1049", false);
++    try t.print('!');
++    const str = try t.plainString(alloc);
++    defer alloc.free(str);
++    try testing.expectEqualStrings("ABCD\n!", str);
++}
++
+ test "Terminal: resize with reflow and saved cursor" {
+     const alloc = testing.allocator;
+     const io_impl = testing.io;

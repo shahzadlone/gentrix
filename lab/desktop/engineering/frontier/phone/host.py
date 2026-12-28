@@ -147,12 +147,12 @@ class Reader(Handler):
 
 
 @contextmanager
-def gateway(t, address, certs, devices, mode):
+def gateway(t, address, certs, devices, mode, *, handler=Reader):
     ids = {
         name: identity(ssl.PEM_cert_to_DER_cert((certs / (name + ".pem")).read_text()))
         for name in devices
     }
-    with ThreadingHTTPServer((address, 0), Reader) as s:
+    with ThreadingHTTPServer((address, 0), handler) as s:
         s.guard = threading.Lock()
         s.mode = mode
         s.inspector = t.root / "inspect"

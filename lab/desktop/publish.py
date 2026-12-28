@@ -576,6 +576,7 @@ NOTES_REPORTS = {
     "desktop-specialization": ("evaluation", "workspace-specialization", "Workspace specialization"),
     "desktop-surface": ("evaluation", "native-terminal-surface", "One terminal, three windows"),
     "desktop-frontier": ("evaluation", "workspace-limits", "Workspace limits"),
+    "desktop-session": ("evaluation", "session-continuity", "Session continuity"),
     "desktop-joined": ("evaluation", "joined-workspace", "Joined workspace"),
     "desktop-advance": ("evaluation", "integration-trials", "Integration trials"),
     "desktop-workbench": ("evaluation", "native-workbench", "Native workbench"),
@@ -619,6 +620,7 @@ if __name__ == "__main__":
     from engineering.advance.report import advance
     from engineering.joined.report import joined
     from engineering.frontier.report import frontier
+    from engineering.continuity.report import session
     from engineering.guide import guide
     from integrated.bridge_report import report as boundaries
     from integrated.report import prototypes
@@ -680,6 +682,7 @@ if __name__ == "__main__":
         ("desktop-advance", advance(document, table, figure, bullets)),
         ("desktop-joined", joined(document, table, figure, bullets)),
         ("desktop-frontier", frontier(document, table, figure, bullets)),
+        ("desktop-session", session(document, table, figure, bullets)),
         ("desktop-guide", guide(document, table, figure, bullets, NOTES_REPORTS)),
     ):
         editions = [(RESEARCH / f"{name}.html", source)]
