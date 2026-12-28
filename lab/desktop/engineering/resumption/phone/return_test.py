@@ -60,7 +60,7 @@ class Receiver(Reader):
 
 
 @contextmanager
-def connected(owner, events, arm):
+def upstream(owner, events, arm):
     private = Path.cwd()
     with gateway(
         SimpleNamespace(root=private),
@@ -96,6 +96,13 @@ def connected(owner, events, arm):
             finally:
                 conn.close()
 
+        yield s, identities, post
+
+
+@contextmanager
+def connected(owner, events, arm):
+    private = Path.cwd()
+    with upstream(owner, events, arm) as (s, identities, post):
         address = "uplink"
         with Bridge(address, Relay) as bridge:
             bridge.page = (HERE / "review.html").read_bytes()
@@ -114,10 +121,16 @@ def connected(owner, events, arm):
 
 
 def page(*labels):
+    nodes = {}
     for _ in range(4):
+        # Android 9 can exit successfully without producing a tree during
+        # an activity or keyboard transition. Never tap stale coordinates.
         raw = android(
-            "uiautomator dump /sdcard/note.xml >/dev/null && cat /sdcard/note.xml"
+            "rm -f /sdcard/note.xml; uiautomator dump /sdcard/note.xml >/dev/null; "
+            "if [ -s /sdcard/note.xml ]; then cat /sdcard/note.xml; fi"
         )
+        if not raw:
+            continue
         nodes = {}
         for n in ElementTree.fromstring(raw).iter():
             if n.get("text"):

@@ -1032,6 +1032,46 @@ Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass.
 | [Mobile](desktop-resumption.html#phone) | Keep `IMAGE` and `Q` from the receipt build. Use [the prior VM kit](#session-continuity) and a new `V`. The Android runner clears **only the disposable test browser**. The isolated Chromium control uses the [joined reader](#joined-workspace) Playwright environment and no ADB. Inspect both event sequences and the independently audited counts. No physical handset was available. |
 | [Terminal](desktop-resumption.html#terminal) | `bash "$P/terminal/run.sh" "$W/history"` compares stock, cursor-only and both patches. Read `matrix` for exact UTF-8, destination and widening checks. Inspect `edges` separately for truncation, off-screen restore and disabled wrap. This run tests library output, not screen-reader or clipboard integration. |
 
+## Who can act?
+
+[Illustrated study](desktop-ownership.html) · [Source and measurements](../lab/desktop/engineering/ownership/) · [Try the local phone exercise](desktop-ownership.html#field). Set `P=lab/desktop/engineering/ownership` from this checkout. Chapters contain complete environment and replay commands. Keep outputs outside the working tree. No personal data, personal agent sessions, or production machines.
+
+### Native approval and receipt replay
+
+- [Gents](desktop-ownership.html#gents) — `bash "$P/gents/run.sh" "$GENTS" "$LLAMA_ARCHIVE" "$GGUF" "$W" "$W/tools"` with the pinned inputs from the previous chapter. Use an executable private scratch directory and the staged Tcl/Tk and X11 dependencies in the recipe. Verify native questions, running and final calls, policy denials, the filesystem witness and actual content. An acknowledged decision is not the proof.
+- [Concurrent writes](desktop-ownership.html#receipt) — build a **different** `IMAGE` from the note appliance. Run in a subshell: `(export IMAGE="$W/ledger-kit"; bash "$P/receipt/build.sh" "$IMAGE" && python3 -B "$P/receipt/trial.py" "$W/ledger-run")`. Keep `Q`, `GUEST_KERNEL` and `DEFRA_KIT` as above. The direct native races, paired cost, full-volume, admission, boundary and rollback cases each get private throwaway disks. Require OpenSSL 3 development headers and CLI. Never run the guest init on the host.
+
+- [Terminal](desktop-ownership.html#terminal) — `bash "$P/terminal/run.sh" "$W/retained"` on a short executable path. The recorded run set `VT_BUILDS` to the parent of the three trusted prefixes from the preceding experiment. To rebuild, unset it and supply a directory of pinned archives as the second argument or allow the downloads. Check `history`, `quota`, `edges`, `matrix`, `native` and both `images/` captures. The code patches a disposable copy of the keeper only. Keep clipboard and AT-SPI checks on the runner’s private display and session bus.
+
+### Mobile interruption tests
+
+Use the [previous isolated kit](#after-a-restart). `IMAGE` points at the directory built by `resumption/receipt/build.sh`, `Q` at the staged QEMU prefix, `V` at the dedicated Android kit. Set `PHONE_PYTHON` and `PLAYWRIGHT_BROWSERS_PATH` as in the [joined workspace](#joined-workspace); install the three Playwright 1.66.1 engines in the lab cache. Do not expose these services publicly. The Android driver resets its test browser. Never point it at a personal device.
+
+```bash
+# In order on the same disposable Android-x86 guest, while its isolated ADB socket is ready:
+bash "$P/phone/run.sh" android "$V/observed"
+bash "$P/phone/run.sh" cadence "$V/cadence"
+# Independent headless tests. No handset required:
+bash "$P/phone/run.sh" browsers "$IMAGE/observed"
+bash "$P/phone/run.sh" direct "$IMAGE/direct.json"
+```
+
+`android` captures the local draft, covered return, display off/on, refreshed permission, late response, relay outage, browser replacement and receipt. `cadence` times four additional sends across sleep. `browsers` tests six delayed replies, a withdrawn permission and a closed page on each engine. `direct` drives the physical-test operator from Chromium instead of using a phone. Inspect the events and independent counts. The first three use a private relay, the fourth uses a client certificate at the browser boundary. Linux WebKit is not an iPhone.
+
+### Physical write test
+
+**Not executed on physical hardware.** For a no-account first pass, open [the standalone field check](desktop-ownership.html#field), type disposable text and prepare observations. The exercise has no submit path. Next use an authorized lab handset with its own test identity and a private loopback tunnel, as in the [physical handset procedure](#physical-handset-procedure). The enrolled public certificate is `phone.pem`. Keep its private key on the handset. Use only synthetic notes. This operator has no relay, no host shell and no route to the project.
+
+```bash
+# W is private scratch. V is unused here; the shared Android helpers require a directory.
+V="$W" PYTHONPATH="$GHOSTTY_PREFIX/lib/python3.14/site-packages" \
+  python3 -B "$P/phone/handset.py" "$W" "$LAB_CERTS" "$W/observations.json"
+```
+
+Open the printed HTTPS origin using the trusted private transport. Type each command at the **host**. `grant` gives one 90-second offer. Refresh on the device, compose and review, then `withdraw` at the host. Try sending; keep the draft and verify `count` is zero. Repeat with `grant` and complete a normal send. Verify one record. `cut` grants another note and stops the receiving VM immediately after persistence, before acknowledgement. Refresh, review and send, then reopen the page. `boot` starts the same private disk read-only. Check the receipt, not a resend. Verify two records. `grant` again, review, `revoke`, try sending and confirm the count stays two. `quit` ends the trial and discards the private guest disk. Keep the log of commands’ outcomes and gateway events, not typed text. Remove the tunnel and disposable trust profile.
+
+Repeat on physical iOS and Android across app switching, screen lock, memory pressure, keyboard and accessibility changes, battery saver and Wi-Fi/cellular handoff. Include a true loss of site data. An unresolved outcome requires checking the recipient, not recreating authorization. Record device/OS, local presentation, return time, energy, announcements and effect count separately. Do not combine these observations with emulator or host results.
+
 ## Publish the reports
 
 From the Gentrix root, `python3 lab/desktop/publish.py` rebuilds the offline reports. Add `--notes ../notes` to also write standalone editions under `artifacts/gentrix/desktop/` in the Notes checkout. Each report goes in `evaluation/`, `interaction/` or `recovery/` as `gentrix-desktop-<topic>-<subject>.html`. The Notes editions use topic-specific page titles, headings and data download names. The local `research/desktop-*.html` files stay unchanged. Use `python3 lab/desktop/publish.py --check --notes ../notes` to compare both sets without writing. The publisher uses only the Python standard library. No web server or sibling assets are required to read any of these reports.

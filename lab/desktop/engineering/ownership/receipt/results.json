@@ -1,0 +1,840 @@
+{
+  "qemu": "QEMU emulator version 11.1.4",
+  "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "direct": [
+    {
+      "cases": {
+        "same": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": false,
+          "after_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          }
+        },
+        "restamped": {
+          "outcomes": [
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            },
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "changed": {
+          "outcomes": [
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            },
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "distinct": {
+          "outcomes": [
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            },
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 2,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        }
+      },
+      "boot_ms": [
+        2057.1,
+        818.3,
+        551.5
+      ]
+    },
+    {
+      "cases": {
+        "same": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": false,
+          "after_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          }
+        },
+        "restamped": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "changed": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "distinct": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 2,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        }
+      },
+      "boot_ms": [
+        549.8,
+        517.5,
+        508.2
+      ]
+    },
+    {
+      "cases": {
+        "same": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": false,
+          "after_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          }
+        },
+        "restamped": {
+          "outcomes": [
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            },
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "changed": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 1,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        },
+        "distinct": {
+          "outcomes": [
+            {
+              "error": "transaction conflict. Please retry",
+              "observed": 0,
+              "result": "commit error"
+            },
+            {
+              "error": null,
+              "observed": 0,
+              "result": "committed"
+            }
+          ],
+          "before_retry": {
+            "count": 1,
+            "references": 1,
+            "revisions": [
+              1
+            ]
+          },
+          "retry_committed": true,
+          "after_retry": {
+            "count": 2,
+            "references": 2,
+            "revisions": [
+              1,
+              1
+            ]
+          }
+        }
+      },
+      "boot_ms": [
+        540.4,
+        574.8,
+        529.0
+      ]
+    }
+  ],
+  "paired": {
+    "samples": [
+      {
+        "docs": 8824,
+        "docs_bytes": 852,
+        "list": 8824,
+        "list_bytes": 854
+      },
+      {
+        "docs": 4299,
+        "docs_bytes": 852,
+        "list": 4316,
+        "list_bytes": 1707
+      },
+      {
+        "docs": 4587,
+        "docs_bytes": 852,
+        "list": 4445,
+        "list_bytes": 2560
+      },
+      {
+        "docs": 4310,
+        "docs_bytes": 852,
+        "list": 4451,
+        "list_bytes": 3413
+      },
+      {
+        "docs": 5447,
+        "docs_bytes": 852,
+        "list": 5814,
+        "list_bytes": 4266
+      },
+      {
+        "docs": 6161,
+        "docs_bytes": 852,
+        "list": 5713,
+        "list_bytes": 5119
+      },
+      {
+        "docs": 4843,
+        "docs_bytes": 852,
+        "list": 5293,
+        "list_bytes": 5972
+      },
+      {
+        "docs": 4779,
+        "docs_bytes": 852,
+        "list": 5417,
+        "list_bytes": 6825
+      },
+      {
+        "docs": 4782,
+        "docs_bytes": 852,
+        "list": 4827,
+        "list_bytes": 7678
+      },
+      {
+        "docs": 5320,
+        "docs_bytes": 853,
+        "list": 4819,
+        "list_bytes": 8532
+      },
+      {
+        "docs": 5127,
+        "docs_bytes": 854,
+        "list": 5174,
+        "list_bytes": 9387
+      },
+      {
+        "docs": 5457,
+        "docs_bytes": 854,
+        "list": 4802,
+        "list_bytes": 10242
+      },
+      {
+        "docs": 4736,
+        "docs_bytes": 854,
+        "list": 5524,
+        "list_bytes": 11097
+      },
+      {
+        "docs": 4789,
+        "docs_bytes": 854,
+        "list": 5062,
+        "list_bytes": 11952
+      },
+      {
+        "docs": 5055,
+        "docs_bytes": 854,
+        "list": 5449,
+        "list_bytes": 12807
+      },
+      {
+        "docs": 4869,
+        "docs_bytes": 854,
+        "list": 5336,
+        "list_bytes": 13662
+      },
+      {
+        "docs": 5598,
+        "docs_bytes": 854,
+        "list": 6011,
+        "list_bytes": 14517
+      },
+      {
+        "docs": 5092,
+        "docs_bytes": 854,
+        "list": 5093,
+        "list_bytes": 15372
+      },
+      {
+        "docs": 5229,
+        "docs_bytes": 854,
+        "list": 5015,
+        "list_bytes": 16227
+      },
+      {
+        "docs": 5319,
+        "docs_bytes": 854,
+        "list": 5565,
+        "list_bytes": 17082
+      },
+      {
+        "docs": 5032,
+        "docs_bytes": 854,
+        "list": 6621,
+        "list_bytes": 17937
+      },
+      {
+        "docs": 5727,
+        "docs_bytes": 854,
+        "list": 6815,
+        "list_bytes": 18792
+      },
+      {
+        "docs": 3885,
+        "docs_bytes": 854,
+        "list": 4810,
+        "list_bytes": 19647
+      },
+      {
+        "docs": 5617,
+        "docs_bytes": 854,
+        "list": 5142,
+        "list_bytes": 20502
+      },
+      {
+        "docs": 4425,
+        "docs_bytes": 854,
+        "list": 4760,
+        "list_bytes": 21357
+      },
+      {
+        "docs": 4444,
+        "docs_bytes": 854,
+        "list": 4955,
+        "list_bytes": 22212
+      },
+      {
+        "docs": 5054,
+        "docs_bytes": 854,
+        "list": 4857,
+        "list_bytes": 23067
+      },
+      {
+        "docs": 5495,
+        "docs_bytes": 854,
+        "list": 4748,
+        "list_bytes": 23922
+      },
+      {
+        "docs": 4860,
+        "docs_bytes": 854,
+        "list": 5672,
+        "list_bytes": 24777
+      },
+      {
+        "docs": 4685,
+        "docs_bytes": 854,
+        "list": 5274,
+        "list_bytes": 25632
+      },
+      {
+        "docs": 4457,
+        "docs_bytes": 854,
+        "list": 5934,
+        "list_bytes": 26487
+      },
+      {
+        "docs": 4780,
+        "docs_bytes": 854,
+        "list": 5514,
+        "list_bytes": 27342
+      }
+    ],
+    "cold_list": 32,
+    "cold_docs": 32,
+    "boot_ms": [
+      507.1,
+      561.6
+    ]
+  },
+  "pressure": {
+    "preflight": "pressure",
+    "first_fill": {
+      "after": 0,
+      "allocated": 178654208,
+      "before": 168589312,
+      "block": 1024,
+      "errno": 28,
+      "free_including_reserved": 4026368
+    },
+    "raced": {
+      "native_enospc": true,
+      "result": "unknown",
+      "stage": "commit",
+      "volume": {
+        "after": 0,
+        "allocated": 178654208,
+        "before": 168589312,
+        "block": 1024,
+        "errno": 28,
+        "free_including_reserved": 4026368
+      }
+    },
+    "cold_rows": 1,
+    "recovered_rows": 2,
+    "boot_ms": [
+      590.2,
+      609.2,
+      658.2
+    ]
+  },
+  "admission": {
+    "races": [
+      {
+        "case": "same",
+        "counts": {
+          "duplicate": 7,
+          "inserted": 1
+        },
+        "revision": 1,
+        "winner": 7
+      },
+      {
+        "case": "changed",
+        "counts": {
+          "conflict": 4,
+          "duplicate": 3,
+          "inserted": 1
+        },
+        "revision": 2,
+        "winner": 7
+      },
+      {
+        "case": "distinct",
+        "counts": {
+          "stale": 7,
+          "inserted": 1
+        },
+        "revision": 3,
+        "winner": 7
+      },
+      {
+        "case": "devices",
+        "counts": {
+          "stale": 1,
+          "inserted": 1
+        },
+        "revision": 4,
+        "winner": 1
+      },
+      {
+        "case": "same",
+        "counts": {
+          "duplicate": 7,
+          "inserted": 1
+        },
+        "revision": 5,
+        "winner": 3
+      },
+      {
+        "case": "changed",
+        "counts": {
+          "conflict": 4,
+          "duplicate": 3,
+          "inserted": 1
+        },
+        "revision": 6,
+        "winner": 7
+      },
+      {
+        "case": "distinct",
+        "counts": {
+          "stale": 7,
+          "inserted": 1
+        },
+        "revision": 7,
+        "winner": 7
+      },
+      {
+        "case": "devices",
+        "counts": {
+          "inserted": 1,
+          "stale": 1
+        },
+        "revision": 8,
+        "winner": 0
+      },
+      {
+        "case": "same",
+        "counts": {
+          "duplicate": 7,
+          "inserted": 1
+        },
+        "revision": 9,
+        "winner": 1
+      },
+      {
+        "case": "changed",
+        "counts": {
+          "duplicate": 3,
+          "inserted": 1,
+          "conflict": 4
+        },
+        "revision": 10,
+        "winner": 3
+      },
+      {
+        "case": "distinct",
+        "counts": {
+          "stale": 7,
+          "inserted": 1
+        },
+        "revision": 11,
+        "winner": 7
+      },
+      {
+        "case": "devices",
+        "counts": {
+          "inserted": 1,
+          "stale": 1
+        },
+        "revision": 12,
+        "winner": 0
+      }
+    ],
+    "authority": {
+      "expired": "denied",
+      "withdrawn": "denied",
+      "other_target": "denied",
+      "other_key": "denied",
+      "wrong_proof": "denied",
+      "blank": "denied",
+      "too_large": "denied",
+      "other_reader": "unknown",
+      "different_base": "conflict",
+      "other_owner": "denied",
+      "revoked_pending": "denied",
+      "revoked_repeat": "denied",
+      "revoked_read": "denied",
+      "revoked_offer": "denied",
+      "sign_without_key_exit": 1,
+      "replacement_as_owner": "denied",
+      "replacement_read": "unknown",
+      "old_session": "denied",
+      "resigned_old_grant": "denied",
+      "revoked_after_boot": "denied",
+      "replacement_after_boot": "unknown"
+    },
+    "retention": {
+      "cold_rows": 64,
+      "oldest_ms": 12561,
+      "oldest": 1,
+      "newest": 64,
+      "repeat": "check_only",
+      "changed": "conflict",
+      "overflow": "capacity"
+    },
+    "limits": {
+      "capacity": 64,
+      "retry_ms": 2000,
+      "reserve": 4194304
+    },
+    "boot_ms": [
+      620.4,
+      1323.7,
+      863.0
+    ]
+  },
+  "cuts": {
+    "trials": [
+      {
+        "phase": "staged",
+        "gate": "ready",
+        "before": 1,
+        "cold": 1,
+        "result": "unknown"
+      },
+      {
+        "phase": "commit",
+        "gate": "ahead",
+        "before": 1,
+        "cold": 2,
+        "result": "saved"
+      },
+      {
+        "phase": "fence",
+        "gate": "ahead",
+        "before": 2,
+        "cold": 3,
+        "result": "saved"
+      },
+      {
+        "phase": "ack",
+        "gate": "ready",
+        "before": 3,
+        "cold": 4,
+        "result": "saved"
+      }
+    ],
+    "boot_ms": [
+      619.6,
+      657.5,
+      617.0,
+      585.7,
+      587.0,
+      572.4,
+      810.6
+    ]
+  },
+  "rollback": {
+    "prefix": 1,
+    "current": 2,
+    "old": "behind",
+    "both_old": "ready",
+    "divergent": "fork",
+    "missing": "missing",
+    "restored": "ready",
+    "boot_ms": [
+      742.4,
+      1580.7,
+      843.6,
+      706.3,
+      617.0,
+      622.2,
+      552.6
+    ]
+  }
+}

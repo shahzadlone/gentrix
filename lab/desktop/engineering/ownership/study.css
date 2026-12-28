@@ -1,0 +1,30 @@
+article,article details,.handset>*{min-width:0}
+article pre{overflow:auto;padding:16px;border-radius:12px;border:1px solid var(--rule);background:var(--card);font:13px/1.55 var(--mono)}
+article code{overflow-wrap:anywhere}article pre code{overflow-wrap:normal}
+.handset{display:grid;grid-template-columns:minmax(0,300px) minmax(0,365px);gap:36px;align-items:center;justify-content:center;margin:22px auto}
+.handset figure{margin:0}.handset small,#station small{font:12px/1.6 var(--mono);color:var(--mint)}.handset h3{margin-top:10px}
+#station{background:radial-gradient(ellipse at 12% 0%,#17433288,transparent 68%),var(--card);border:1px solid #355a46;border-radius:20px;padding:clamp(14px,3vw,26px);margin:20px auto}
+#field [hidden]{display:none}
+#station .band,.field-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+#station .band:first-child{font:12px var(--mono);letter-spacing:.05em;color:var(--mint);margin-bottom:24px}
+#field label{color:var(--ink)}
+#field textarea{resize:vertical;width:100%;min-height:86px;display:block;margin:8px 0 14px;background:var(--paper);color:var(--ink);border:1px solid #496753;border-radius:12px;padding:12px;font:16px/1.45 var(--mono)}
+#field button,#field fieldset label{min-height:44px;cursor:pointer;display:inline-flex;gap:5px;align-items:center;justify-content:center;border:1px solid var(--rule);background:var(--card);border-radius:11px;color:var(--ink);padding:8px 14px;font-size:14px}
+#field button:disabled{opacity:.55;cursor:default}
+#field button:not(:disabled):hover,#field fieldset label:hover{border-color:var(--mint)}
+#field #summary-button,#field #unveil,#field #copy-field{background:var(--mint);color:var(--paper);font-weight:650}
+#measures,#field fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#measures{border-top:1px solid var(--rule);margin-top:20px;padding-top:16px}
+#measures b{display:block;font:500 22px var(--display)}
+#measures small{display:block;color:var(--soft);overflow-wrap:anywhere;font-size:clamp(10px,2.6vw,13px)}
+#station #privacy,#report-state{font-size:13px;color:var(--soft);margin:14px 0 0}
+#field fieldset{min-width:0;padding:10px 0 18px;border:none;margin:0}
+#field legend{font-weight:550;line-height:1.45}
+#field fieldset label{padding:7px 2px;font-size:clamp(12px,3vw,14px);line-height:1.2}
+#field label:has(input:checked){background:#142b20;color:var(--mint);border-color:#37684c}
+#field input{margin:0;accent-color:var(--mint)}
+#field :focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+#field-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px 32px}
+#share-field{margin:20px 0}
+@media(max-width:720px){.handset{grid-template-columns:minmax(0,1fr);gap:6px}.handset>div{grid-row:1}.handset figure{max-width:300px;margin:auto}}
+@media print{#station,#share-field,.field-controls,#field-checks{display:none}}

@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "ownership": "Who can act after a disconnect? Inspect native tool decisions, competing writes, terminal history and a mobile draft. Try the local handset check.",
     "resumption": "What survives when both ends go away? Reopen a note after a cold boot, compare Unicode copies and check the scope of an agent action.",
     "session": "Does the next character land correctly after Vim exits? Can Gents recover without taking shell control? What if Android loses a note’s receipt?",
     "frontier": "What happens on the next terminal write, after losing a phone reply or after a catalog upgrade? Test the Gents GUI, Pinyin, screen reader speech and actual GPU composition too.",
@@ -209,6 +210,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("ownership", "Who can act?")
+        + " separates permission, persistent effects, terminal history and unsent drafts. Try the offline handset check without a Gentrix account.</p><p>"
         + report("resumption", "After a restart")
         + " follows an operation past the loss of the receiving machine. Compare visible and durable writes, and see why putting a character in the right cell does not guarantee a faithful copy.</p><p>"
         + report("session", "Session continuity")

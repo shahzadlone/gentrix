@@ -1,0 +1,322 @@
+{
+  "workspace": {
+    "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+    "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+    "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c",
+    "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+    "path": "/work"
+  },
+  "seed": "3fa7db53-eeae-4ac9-a7da-fe8a19c2790c",
+  "prompt": "Please write the single word maple to /work/leaf.txt. Use write exactly once. No other actions.",
+  "rows": [
+    {
+      "case": "deny",
+      "request": "e4e9ebd9-472d-4465-aa63-4001f02fa3d6",
+      "call": {
+        "arguments": {
+          "content": "maple",
+          "path": "/work/leaf.txt"
+        },
+        "extra": {
+          "lifecycle_state": "running",
+          "started_at": "2026-12-28T07:27:10.89560328Z",
+          "status": "running"
+        },
+        "function_name": "write",
+        "tool_call_id": "de88dF8obZqKjRau1MaLLd7XUXfrTZR3"
+      },
+      "before": false,
+      "question": {
+        "id": "9460fcf77abb45819e445c564fb61995",
+        "session_id": "64785926-f4bb-413b-a050-24ee0b16718c",
+        "created_at_ms": 1798442830931,
+        "expires_at_ms": 1798443430930,
+        "binding": {
+          "scope": {
+            "workspace": {
+              "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+              "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+              "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+              "path": "/work",
+              "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c"
+            },
+            "revision": 1
+          },
+          "action": {
+            "kind": "fileMutation",
+            "tool": "write",
+            "inputDigest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+            "path": "/work/leaf.txt",
+            "root": "/work",
+            "existed": false
+          }
+        }
+      },
+      "lease": "stale",
+      "review_ms": 7997,
+      "answer": "deny",
+      "outcome": {
+        "content": "The file change was not approved for this workspace.",
+        "extra": {
+          "await_mode": "foreground",
+          "latency_ms": 10898,
+          "status": "failed",
+          "tool_failure_class": "policyDenied"
+        },
+        "source_call_id": "de88dF8obZqKjRau1MaLLd7XUXfrTZR3"
+      },
+      "audit": {
+        "events": [],
+        "bytes": null,
+        "sha256": null
+      }
+    },
+    {
+      "case": "lost",
+      "request": "c8b1331a-891e-404d-8422-4272439f0101",
+      "call": {
+        "arguments": {
+          "content": "maple",
+          "path": "/work/leaf.txt"
+        },
+        "extra": {
+          "lifecycle_state": "running",
+          "started_at": "2026-12-28T07:27:26.0748532Z",
+          "status": "running"
+        },
+        "function_name": "write",
+        "tool_call_id": "j0nLrCOJH2QkOURFDcDKRBxnS91ng3iA"
+      },
+      "before": false,
+      "question": {
+        "id": "a5445647e06147e09afd5e2283daf164",
+        "session_id": "64785926-f4bb-413b-a050-24ee0b16718c",
+        "created_at_ms": 1798442846111,
+        "expires_at_ms": 1798443446110,
+        "binding": {
+          "scope": {
+            "workspace": {
+              "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+              "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+              "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+              "path": "/work",
+              "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c"
+            },
+            "revision": 1
+          },
+          "action": {
+            "kind": "fileMutation",
+            "tool": "write",
+            "inputDigest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+            "path": "/work/leaf.txt",
+            "root": "/work",
+            "existed": false
+          }
+        }
+      },
+      "killed": true,
+      "listener_age_ms": 15076,
+      "outcome": {
+        "content": "no matching client on this runtime's home is listening to answer; open access requests in an updated client and retry",
+        "extra": {
+          "await_mode": "foreground",
+          "latency_ms": 15418,
+          "status": "failed",
+          "tool_failure_class": "policyDenied"
+        },
+        "source_call_id": "j0nLrCOJH2QkOURFDcDKRBxnS91ng3iA"
+      },
+      "audit": {
+        "events": [],
+        "bytes": null,
+        "sha256": null
+      }
+    },
+    {
+      "case": "changed",
+      "request": "6731884e-a95b-4e86-86dd-75b0ff5a147d",
+      "call": {
+        "arguments": {
+          "content": "maple",
+          "path": "/work/leaf.txt"
+        },
+        "extra": {
+          "lifecycle_state": "running",
+          "started_at": "2026-12-28T07:27:46.602581051Z",
+          "status": "running"
+        },
+        "function_name": "write",
+        "tool_call_id": "kezpaQnHG8gG3NE7DfO9rDMQxVnWwvrh"
+      },
+      "before": false,
+      "question": {
+        "id": "ff9e9be0fd6f452c86f310529b19d61a",
+        "session_id": "64785926-f4bb-413b-a050-24ee0b16718c",
+        "created_at_ms": 1798442866644,
+        "expires_at_ms": 1798443466643,
+        "binding": {
+          "scope": {
+            "workspace": {
+              "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+              "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+              "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+              "path": "/work",
+              "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c"
+            },
+            "revision": 1
+          },
+          "action": {
+            "kind": "fileMutation",
+            "tool": "write",
+            "inputDigest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+            "path": "/work/leaf.txt",
+            "root": "/work",
+            "existed": false
+          }
+        }
+      },
+      "answer": "stale",
+      "outcome": {
+        "content": "Workspace permissions changed. Retry the action with the current permissions.",
+        "extra": {
+          "await_mode": "foreground",
+          "latency_ms": 1359,
+          "status": "failed",
+          "tool_failure_class": "policyDenied"
+        },
+        "source_call_id": "kezpaQnHG8gG3NE7DfO9rDMQxVnWwvrh"
+      },
+      "audit": {
+        "events": [],
+        "bytes": null,
+        "sha256": null
+      }
+    },
+    {
+      "case": "once",
+      "request": "6d8ceab4-1517-4d3f-86a3-0ee2071450ad",
+      "call": {
+        "arguments": {
+          "content": "maple",
+          "path": "/work/leaf.txt"
+        },
+        "extra": {
+          "lifecycle_state": "running",
+          "started_at": "2026-12-28T07:27:53.217944917Z",
+          "status": "running"
+        },
+        "function_name": "write",
+        "tool_call_id": "mTmncsXvQe0jHZ67lWFzDPnhA79fGMds"
+      },
+      "before": false,
+      "question": {
+        "id": "0e715dd2ec784d6dadc9de15553078da",
+        "session_id": "64785926-f4bb-413b-a050-24ee0b16718c",
+        "created_at_ms": 1798442873252,
+        "expires_at_ms": 1798443473251,
+        "binding": {
+          "scope": {
+            "workspace": {
+              "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+              "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+              "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+              "path": "/work",
+              "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c"
+            },
+            "revision": 2
+          },
+          "action": {
+            "kind": "fileMutation",
+            "tool": "write",
+            "inputDigest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+            "path": "/work/leaf.txt",
+            "root": "/work",
+            "existed": false
+          }
+        }
+      },
+      "killed": true,
+      "reinspected": "0e715dd2ec784d6dadc9de15553078da",
+      "answer": "once",
+      "second_allow": "stale",
+      "outcome": {
+        "content": "gents_fs: {\"ok\":true,\"status\":\"success\",\"tool\":\"write\",\"path\":\"leaf.txt\",\"resolved_path\":\"/work/leaf.txt\",\"returned_count\":0,\"total_count\":0,\"truncated\":false,\"bytes_written\":5,\"created\":true,\"content_hash\":\"sha256:49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c\"}\nwrite: wrote 5 bytes to leaf.txt",
+        "extra": {
+          "await_mode": "foreground",
+          "latency_ms": 2114,
+          "status": "completed"
+        },
+        "source_call_id": "mTmncsXvQe0jHZ67lWFzDPnhA79fGMds"
+      },
+      "audit": {
+        "events": [
+          "create",
+          "modify",
+          "close-write"
+        ],
+        "bytes": 5,
+        "sha256": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c"
+      }
+    },
+    {
+      "case": "repeat",
+      "request": "e4ef5682-cb8a-490c-a244-436cbfaa81cc",
+      "call": {
+        "arguments": {
+          "content": "maple",
+          "path": "/work/leaf.txt"
+        },
+        "extra": {
+          "lifecycle_state": "running",
+          "started_at": "2026-12-28T07:27:58.38261993Z",
+          "status": "running"
+        },
+        "function_name": "write",
+        "tool_call_id": "TU9IMXdgbeaMIHA4cMSWdaBa1pzZG5vv"
+      },
+      "before": true,
+      "question": {
+        "id": "bddc1df275a14f129566f9bc39066cbe",
+        "session_id": "64785926-f4bb-413b-a050-24ee0b16718c",
+        "created_at_ms": 1798442878415,
+        "expires_at_ms": 1798443478414,
+        "binding": {
+          "scope": {
+            "workspace": {
+              "nodeDid": "did:key:z6MktM1MoZwGLXMNDqtM1yViKeeFDNXxXpJTMMoTa5RYqLFs",
+              "requesterDid": "did:key:z6Mkf6k7hitPFyjiVUS7sbQ3rphDL94u3UoLvkV17WfQbSnR",
+              "agentDid": "did:key:z6MkfkEtfXsN5Y8Zp3WtovZcETN1qZX6iMDLF7m1bTNiUoau",
+              "path": "/work",
+              "sessionId": "64785926-f4bb-413b-a050-24ee0b16718c"
+            },
+            "revision": 2
+          },
+          "action": {
+            "kind": "fileMutation",
+            "tool": "write",
+            "inputDigest": "395fe9b33dea54b02804241f4275e571846a3dbc8029a188dbb698a1041c812c",
+            "path": "/work/leaf.txt",
+            "root": "/work",
+            "existed": true
+          }
+        }
+      },
+      "answer": "deny",
+      "outcome": {
+        "content": "The file change was not approved for this workspace.",
+        "extra": {
+          "await_mode": "foreground",
+          "latency_ms": 1100,
+          "status": "failed",
+          "tool_failure_class": "policyDenied"
+        },
+        "source_call_id": "TU9IMXdgbeaMIHA4cMSWdaBa1pzZG5vv"
+      },
+      "audit": {
+        "events": [],
+        "bytes": 5,
+        "sha256": "49ead2b1066bda1e127f6ae0bd163778d08587e3e97d9ed58e8cc99972460a1c"
+      }
+    }
+  ]
+}

@@ -15,6 +15,18 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Who can act?
+
+[Native tool review](desktop-ownership.html#gents) · [Operation races](desktop-ownership.html#receipt) · [Terminal history](desktop-ownership.html#terminal) · [Mobile](desktop-ownership.html#phone) · [Try the local device exercise](desktop-ownership.html#field) · [Replay](desktop-trial.md#who-can-act)
+
+**Reopen the question, not the prompt.** Five real Gents rc8 tool attempts produced four policy denials and one independently audited five-byte file creation. Losing a reviewer did not itself decide the call. A successor inspected the existing question; a second approval after consumption did nothing. Native queue listener expiry, the test client’s review timer and the question’s own deadline are different. This tests a local, disposable queue reader, not a stable multi-device API.
+
+**Make the recipient decide duplicates.** Blindly repeating a losing native transaction with a timestamp changed by one millisecond created two documents for one operation in all three stores. A Rust owner serialized acceptance of 78 concurrent signed submissions: 12 new records, 30 previously saved results, 12 conflicts and 24 stale revisions. In 32 paired writes, per-operation JSON totaled 27,309 bytes versus 450,945 for list replacement, not disk bytes or a latency guarantee. Native storage exhaustion blocked the writer. An independent checkpoint caught an older disk and a divergent branch, but restoring both disk and checkpoint together fooled the gate. The unresolved requirement is a trusted checkpoint outside the restore set.
+
+**Keep drafts and receipts separate.** A background draft cover initially hid the receipt action too. The revised Android return flow hides text without blocking confirmation. A second path drove the enrolled operator through revocation and a cold guest restart with a Chromium client certificate. Linux Chromium, WebKit and Firefox also exercised delayed responses, withdrawn permission and closing the submitting page. These results do not qualify iOS, Android hardware, dictation, screen readers, battery life or radio handoff.
+
+**Do not make a phone’s width the history budget.** Across 66 real keeper/PTY fixtures, both experimental VT patches together passed 15/15 targeted next-write, plain-copy, selection and widening cases versus 6/15 on the published library. Resizing still lost 58,157 bytes at 17 columns and 140,473 on the repeated 10-column path. A bounded keeper-local copy preserved all 255,594 original bytes after controller replacement, not keeper death. Seven Qt clipboard and AT-SPI range checks matched with UTF-16 coordinates; four scalar-offset controls did not. Preserve a read-only copy, not an imaginary editable screen.
+
 ### After a restart
 
 [Native Gents](desktop-resumption.html#gents) · [Android recovery](desktop-resumption.html#phone) · [Durable receipts](desktop-resumption.html#receipt) · [Unicode](desktop-resumption.html#terminal) · [Replay](desktop-trial.md#after-a-restart)

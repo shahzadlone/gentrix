@@ -1,0 +1,103 @@
+{
+  "runs": [
+    {
+      "condition": "before",
+      "added_ms": 0,
+      "reply": 55,
+      "review_ms": 1639,
+      "target_ms": 1693,
+      "frames": [
+        20,
+        18,
+        24
+      ],
+      "service_ms": 36.4
+    },
+    {
+      "condition": "before",
+      "added_ms": 320,
+      "reply": 357,
+      "review_ms": 1624,
+      "target_ms": 1981,
+      "frames": [
+        24,
+        21,
+        24
+      ],
+      "service_ms": 31.8
+    },
+    {
+      "condition": "wake",
+      "added_ms": 320,
+      "reply": 361,
+      "review_ms": 1654,
+      "target_ms": 2015,
+      "frames": [
+        22,
+        22,
+        23
+      ],
+      "service_ms": 34.3
+    },
+    {
+      "condition": "after",
+      "added_ms": 0,
+      "reply": 32,
+      "review_ms": 1663,
+      "target_ms": 1695,
+      "frames": [
+        29,
+        24,
+        22
+      ],
+      "service_ms": 24.4
+    }
+  ],
+  "events": [
+    {
+      "op": "status",
+      "result": "reader",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    }
+  ]
+}

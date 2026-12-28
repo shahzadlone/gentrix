@@ -1,0 +1,21 @@
+<div id="station">
+  <div class="band"><span>HOME / TRAIL REVIEW</span><span>Offline</span></div>
+  <div id="edit-area">
+    <label for="sample">Local draft</label>
+    <textarea rows="2" id="sample" placeholder="Try typing Maple…" maxlength="160" autocomplete="off" spellcheck="false" aria-describedby="privacy"></textarea>
+    <div class="band"><button id="shield" disabled>Hide draft</button><button id="reset">Clear test</button></div>
+  </div>
+  <div id="covered" hidden><b>Draft hidden</b><p>Reopen to inspect your original text.</p><button id="unveil">Show draft</button></div>
+  <div id="measures"><div><small>Next frames</small><b id="frames">—</b></div><div><small>Compositions</small><b id="preedit">0</b></div><div><small>Hides</small><b id="hides">0</b></div></div>
+  <p id="privacy">Use sample text only. No connection, storage or Send button. Reloading can lose your work. Your keyboard or dictation provider may use a network.</p>
+</div>
+<h3>What happened on your device?</h3>
+<p>Try a different keyboard, switch apps or lock the screen and return. A hidden page should cover a nonempty draft. Rotate, zoom and listen to the labels. Record only what you actually tried.</p>
+<div id="field-checks"></div>
+<div class="field-controls"><button id="summary-button">Prepare field notes</button><span role="status" id="report-state"></span></div>
+<div id="share-field" hidden>
+  <label for="observations">Your observations · draft text excluded</label>
+  <textarea id="observations" rows="8" readonly></textarea>
+  <button id="copy-field">Copy results</button>
+</div>
+<p><strong>Reading the numbers.</strong> Next frames is the median interval from a text input event to the second animation callback, using the last 64 foreground samples. Not glass-to-glass latency. Compositions counts composition starts, not words or quality. Hides includes manual tests. The page records no screen-reader identity or network details. No manual check is scored automatically.</p>

@@ -1,0 +1,84 @@
+{
+  "steps": [
+    "One note",
+    "Read only",
+    "Notes: 0",
+    "One note",
+    "Notes: 1",
+    "Interrupt after save",
+    "Home offline",
+    "Booted read-only",
+    "Notes: 2",
+    "One note",
+    "Access ended",
+    "Notes: 2",
+    "Access ended"
+  ],
+  "events": [
+    {
+      "op": "status",
+      "result": "reader",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "denied",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "interrupted",
+      "tls": "TLSv1.3",
+      "same_as_interruption": true
+    },
+    {
+      "op": "send",
+      "result": "offline",
+      "tls": "TLSv1.3",
+      "same_as_interruption": true
+    },
+    {
+      "op": "receipt",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "reader",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "removed",
+      "tls": "TLSv1.3",
+      "same_as_interruption": false
+    }
+  ],
+  "bindings": "loopback",
+  "boots": 2
+}

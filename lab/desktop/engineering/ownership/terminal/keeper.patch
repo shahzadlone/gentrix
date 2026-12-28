@@ -1,0 +1,65 @@
+--- a/src/pane.rs
++++ b/src/pane.rs
+@@ -1,3 +1,5 @@
++include!("history.rs");
++
+ use std::collections::VecDeque;
+ use std::ffi::c_void;
+ use std::fmt::Write as _;
+@@ -134,6 +136,7 @@
+     pidfd: Option<File>,
+     master: File,
+     term: Vt,
++    history: History,
+     replies: Box<Replies>,
+     exit: Option<ExitStatus>,
+     drained: bool,
+@@ -214,6 +217,7 @@
+             pidfd,
+             master: file,
+             term,
++            history: History::default(),
+             replies,
+             exit: None,
+             drained: false,
+@@ -290,6 +294,7 @@
+                     self.journal.drain(..discard);
+                     self.journal.extend(&buf[..n]);
+                     unsafe { ghostty_terminal_vt_write(self.term, buf.as_ptr(), n) };
++                    self.history.check();
+                     self.offset += n as u64;
+                 }
+                 Err(e) if e.raw_os_error() == Some(libc::EIO) => self.drained = true,
+@@ -487,6 +492,9 @@
+     }
+ 
+     pub fn command(&mut self, id: u64, parts: &[&str]) -> String {
++        if let ["study", args @ ..] = parts {
++            return self.history.command(self.term, self.offset, args);
++        }
+         if let ["tail", begin] = parts {
+             let Ok(from) = begin.parse::<u64>() else {
+                 return "invalid\n".into();
+@@ -572,10 +580,14 @@
+                 if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) } < 0 {
+                     return "closed\n".into();
+                 }
++                if cols < self.cols && !unsafe { study_wrap(self.term) } {
++                    self.history.alerts |= CLIP;
++                }
+                 assert_eq!(
+                     unsafe { ghostty_terminal_resize(self.term, cols, rows, 8, 16) },
+                     0
+                 );
++                self.history.check();
+                 (self.cols, self.rows) = (cols, rows);
+                 "resized\n".into()
+             }
+@@ -594,6 +606,7 @@
+         if self.pidfd.is_some() {
+             let _ = self.child.wait();
+         }
++        self.history.unpin();
+         unsafe { ghostty_terminal_free(self.term) }
+     }
+ }

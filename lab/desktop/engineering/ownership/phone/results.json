@@ -1,0 +1,86 @@
+{
+  "android": "9",
+  "webview": "Current WebView package (name, version): (com.android.chrome, 75.0.3770.101)",
+  "ime": "com.android.inputmethod.latin/.LatinIME",
+  "display": "mWakefulness=Asleep",
+  "display_state": "Display Power: state=OFF",
+  "covered_on_wake": true,
+  "added_ms": 320,
+  "sample": {
+    "frames": [
+      17,
+      23,
+      29
+    ],
+    "reply": 405,
+    "review_ms": 2792,
+    "target_ms": 3197
+  },
+  "pictures": {
+    "ready": [
+      720,
+      1440
+    ],
+    "private": [
+      720,
+      1440
+    ],
+    "wake": [
+      720,
+      1440
+    ],
+    "paused": [
+      720,
+      1440
+    ],
+    "saved": [
+      720,
+      1440
+    ],
+    "pending": [
+      720,
+      1440
+    ],
+    "gap": [
+      720,
+      1440
+    ],
+    "back": [
+      720,
+      1440
+    ]
+  },
+  "notes": 2,
+  "events": [
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "status",
+      "result": "ready",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "send",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    },
+    {
+      "op": "receipt",
+      "result": "saved",
+      "tls": "TLSv1.3"
+    }
+  ]
+}
