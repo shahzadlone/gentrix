@@ -10,6 +10,12 @@
 
 **Decisions before Stage 0** · [Rationale and alternatives](research/architecture.md)
 
+**Agreed direction: adopt a native framework, then specialize where the evidence warrants it (A → B).** Build one Rust multiplexer. A desktop window, terminal client, phone or authorized agent presents the same work; none owns the running job. A pane represents a resource and its operations. It may have a PTY, but Files, Changes, a page or a structured Gents view need not. Switching from a table to cards or from desktop to phone must not create a second job or grant access. Keep an ordinary shell useful with every optional integration absent.
+
+Gentrix owns stable identities, the pane protocol, layout, input rights, recovery, visual language, motion and interaction policy. Use libghostty-vt for the first terminal implementation, Qt Widgets as a replaceable desktop adapter and private DefraDB.rs for durable intent. Keep SDKs, native handles and database internals out of saved user contracts. These are **engineering defaults, not permanent production commitments**. Do not build a second multiplexer, browser engine or general-purpose GUI framework inside Gentrix.
+
+**When to specialize:** reproduce a user-visible failure or measured bottleneck in a representative build. Try the smallest public adapter fix first. Compare the replacement with the same workload, native input, accessibility, software fallback, packaging cost and rollback. Keep it only if the benefit survives those checks. A renderer that loses a composition or sends one action to the wrong target cannot win on timing. See [toolkit acceptance criteria](research/gui-toolkit.md).
+
 | Area | Status | Consequence |
 |---|---|---|
 | Runtime | **Selected: Rust, Gentrix-owned multiplexer** | Gentrix owns addressing, session lifecycle, placement, control and recovery semantics. Reuse proven components under those contracts; no other multiplexer is a required runtime. |
@@ -27,6 +33,18 @@
 Keep the [approved interaction baseline](design/decisions.md). Linux first; design the platform boundaries now. Desktop, TUI and CLI use one host runtime and one operation contract. With the network off and no providers, Gents, Bay, Git or project metadata installed, the ordinary shell, local layouts and recovery must still work. Gents and Bay are first-class integrations, not dependencies of shell startup. Correct terminal behavior, responsiveness and session continuity outrank presentation effects. Open the [architecture research and decision gates](research/architecture.md) before selecting a toolkit, transport, catalog or terminal library. The existing [runtime contract](design/architecture.md) is a proposal, not a mandate to ship any specific dependency.
 
 ### Engineering build · evidence before adoption
+
+The [native workbench](research/desktop-workbench.html#studio) is the starting point: one real PTY, native Files and Data views, a narrow reader and a private catalog. It establishes a local recovery boundary, not a finished terminal, public SDK, remote service or mobile release.
+
+#### Next integrated proofs
+
+| Track | Next evidence required before promotion |
+|---|---|
+| Pane SDK | Independently install, discover, negotiate, replace and withdraw a provider. Reject ambiguous handlers and unsupported versions. Bound stalls and permissions. A failed tool must not stop unrelated work or retain a grant. |
+| Terminal surface | Use one coordinate model for styled cells, cursor, copy, native range selection, speech and IME. Check actual pixels and range identity after incremental paint, alternate screen, reflow and display changes. |
+| Gents and browser | Exercise a real harness and isolated live page, then a cooperative GUI. Preserve separate identities, profiles, drafts and receipts across guest loss. A texture is not proof of input or accessibility. |
+| Remote and phone | Keep a reader independent of the desktop. Exercise delayed selection, interrupted transfer, revoked control and lost replies. Require authenticated separate hosts, real phone keyboards and a verified destination before claiming delivery or removing a source. |
+| DefraDB | Measure edit history, growth, compaction, backup and restore, interrupted writes, upgrade and policy changes. Verify native history and permissions independently of current visible values. Keep replication and writes off the PTY path. |
 
 The [Linux build](research/desktop-trial.md#run-a-real-workspace) is an executable experiment, not Stage 1 completion. A production decision requires more than seeing a plausible window.
 
@@ -81,7 +99,7 @@ Milestones are dependency and evidence gates, not calendar estimates. Every capa
 
 1. Freeze a protocol fixture for identities, incarnation, size ownership, snapshot cut, capture range, event cursor, disconnect, decisions and cancellation. Write the reference transition model first. Define exact terms for `running`, `unknown`, `exited`, `view closed`, `retained` and `resumed`.
 2. Implement a Linux PTY keeper and private endpoint. Child group supervision, exit/signal receipt, byte sequence, bounded journal, alternate screen and server query responses. Exercise plain shell, editors, pager, REPL, nested tmux, TUI agent, detached background writer and empty environment.
-3. Implement the node operation dispatcher and exercise the same catalog contract against a private embedded Defra candidate and a SQLite control. Select one authority after the K08 review, not two stores in production. Pin a mutually tested revision set; no Gents database sharing. Journal mutation intent before external effects. Snapshot authoritative inventory, attach with a cursor, project task lists and handle compaction. Gate destructive effects by current target generation.
+3. Extend the node dispatcher over one private DefraDB.rs catalog. Use SQLite WAL only in matched comparison runs. Review K08 evidence before production adoption. Pin a mutually tested revision set; no Gents database sharing. Journal mutation intent before external effects. Snapshot authoritative inventory, attach with a cursor, project task lists and handle compaction. Gate destructive effects by current target generation.
 4. Build CLI before wiring the GUI: create, list, attach, move, wait, capture, signal, close view, stop run, inspect receipts and explain target. Add the minimal desktop work surface and TUI fallback from the same schemas. A headless script must be able to recreate the user's split and inspect the real output.
 5. Load a built-in profile through the same validator as a portable file. Export, round-trip, migrate and restore. Separate private bindings. Exercise themes, key tables, keyboard layout and reduced-motion modes against actual rendering.
 6. Connect status, attention, Gents and arbitrary CLI tiers. Verify hidden decisions, replay, prompt arbitration and draft protection. Then integrate workspace/review and real Bay CLI. No use of the stopped-only batch interface for PTY attach.

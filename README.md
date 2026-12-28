@@ -19,7 +19,9 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 **Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Park a tab to keep all its panes running out of view. Recover it from any Space.
 
-> **Today: a browser design lab and a separate Linux engineering build.** The browser lab simulates the product. The [Linux build](research/desktop-trial.md#run-a-real-workspace) runs real shells, parks and recovers them, and lets you replace the desktop while a job continues. Cross-machine orchestration is still a design goal.
+> **Today: a browser design lab and Linux engineering prototypes.** The lab simulates the product. The [native workbench](research/desktop-trial.md#native-workbench) opens Files and a data viewer alongside a real shell. Closing its window does not end the job. Cross-machine orchestration is still a design goal.
+
+**[Engineering direction](PLAN.md#technical-planning-baseline):** one Rust multiplexer, independent clients. Start with libghostty-vt, Qt Widgets and a private DefraDB.rs catalog. Gentrix owns the pane model and interaction design. Replace framework components only where the [evidence](research/gui-toolkit.md) justifies it.
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/shahzadlone/gentrix/main/design/gentrix-teaser.mp4">
