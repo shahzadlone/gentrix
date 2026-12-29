@@ -1,11 +1,16 @@
 #include "search.h"
 
 #include "fetch.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -136,10 +141,33 @@ public:
         panel->addWidget(preview, 1);
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
-        actions->addWidget(new QLabel("Preview only · Jump never starts a job or requests input."));
-        actions->addStretch();
+        auto *guide = new QLabel("Down to browse · Enter to jump · No launch or input request");
+        guide->setWordWrap(true);
+        actions->addWidget(guide, 1);
+        copy->setObjectName("searchCopy");
+        copy->setAutoDefault(false);
+        copy->setEnabled(false);
+        auto *menu = new QMenu(copy);
+        copy->setMenu(menu);
+        auto address = [this, menu](const QString &text, auto value) {
+            auto *action = menu->addAction(text);
+            connect(action, &QAction::triggered, this, [this, value] {
+                const auto text = value(current);
+                if (copy->isEnabled() && !text.isEmpty())
+                    QApplication::clipboard()->setText(text);
+            });
+            return action;
+        };
+        taskAddress = address("Task address", [](const Ticket &t) { return "task:" + t.task; });
+        paneId = address("Pane ID", [](const Ticket &t) { return t.pane(); });
+        exactTarget = address("Exact target (JSON)", [](const Ticket &t) {
+            return QString::fromUtf8(QJsonDocument(t.target).toJson(QJsonDocument::Compact));
+        });
+        tabId = address("Tab ID", [](const Ticket &t) { return t.tab; });
+        address("Space ID", [](const Ticket &t) { return t.space; });
+        actions->addWidget(copy);
         auto *cancel = new QPushButton("Cancel");
-        cancel->setDefault(true);
+        cancel->setAutoDefault(false);
         actions->addWidget(cancel);
         go->setObjectName("searchJump");
         go->setAutoDefault(false);
@@ -147,6 +175,8 @@ public:
         actions->addWidget(go);
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
         connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
@@ -177,6 +207,40 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == query && event->type() == QEvent::InputMethod)
+            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (object == query && event->type() == QEvent::FocusOut)
+            composing = false;
+        if (event->type() != QEvent::KeyPress)
+            return false;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (composing)
+            return false;
+        if (object == rows && key->matches(QKeySequence::Copy)) {
+            if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled())
+                taskAddress->trigger();
+            return true;
+        }
+        if (key->modifiers() & ~Qt::KeypadModifier)
+            return false;
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+            if (!key->isAutoRepeat() && go->isEnabled())
+                go->click();
+            return true;
+        }
+        if (object == query && key->key() == Qt::Key_Down && rows->currentItem()) {
+            rows->setFocus();
+            return true;
+        }
+        if (object == rows && key->key() == Qt::Key_Up && rows->currentItem() == rows->topLevelItem(0)) {
+            query->setFocus();
+            return true;
+        }
+        return false;
+    }
+
     void filterRows()
     {
         if (!loaded)
@@ -194,6 +258,7 @@ private:
     void describe()
     {
         go->setEnabled(false);
+        copy->setEnabled(false);
         auto *item = rows->currentItem();
         if (!item || item->isHidden()) {
             preview->setPlainText("No matching local tasks or spaces.");
@@ -203,6 +268,11 @@ private:
         const auto *entry = static_cast<Destination *>(item);
         const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
+        taskAddress->setEnabled(!current.task.isEmpty());
+        paneId->setEnabled(!current.pane().isEmpty());
+        exactTarget->setEnabled(!current.pane().isEmpty());
+        tabId->setEnabled(!current.tab.isEmpty());
+        copy->setEnabled(!current.space.isEmpty());
         if (current.tab.isEmpty()) {
             diagram->clear();
             preview->setPlainText("Local · " + QSysInfo::machineHostName() + " / " + item->text(1) +
@@ -236,6 +306,9 @@ private:
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
     QPushButton *go = new QPushButton("Jump");
+    QPushButton *copy = new QPushButton("Copy address");
+    QAction *taskAddress, *paneId, *exactTarget, *tabId;
+    bool composing = false;
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map;

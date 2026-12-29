@@ -481,8 +481,9 @@ private slots:
         QVERIFY(preview->toPlainText().contains("window: Trail &X"));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".title-search.png", "PNG"));
-        auto *jump = dialog->findChild<QPushButton *>("searchJump");
-        QTest::mouseClick(jump, Qt::LeftButton);
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(results->hasFocus());
+        QTest::keyClick(results, Qt::Key_Return);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(b->hasFocus());
@@ -3507,14 +3508,18 @@ private slots:
         QTest::keyClick(origin, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QTest::keyClick(origin, Qt::Key_Left, Qt::ShiftModifier);
         QCOMPARE(origin->textCursor().selectedText(), "l");
-        QTest::mouseClick(search, Qt::LeftButton);
-        QTRY_VERIFY(QApplication::activeModalWidget());
+        search->click();
         auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
         auto *query = dialog->findChild<QLineEdit *>("searchQuery");
         auto *results = dialog->findChild<QTreeWidget *>("searchResults");
         auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         auto *jump = dialog->findChild<QPushButton *>("searchJump");
-        QVERIFY(query && results && preview && jump);
+        auto *copy = dialog->findChild<QPushButton *>("searchCopy");
+        QVERIFY(query && results && preview && jump && copy);
+        QVERIFY(!jump->isEnabled() && !copy->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());
         QTRY_COMPARE(results->topLevelItemCount(), 4);
         auto *last = desk->findChild<QPushButton *>("lastTask");
         QVERIFY(last && !last->isEnabled());
@@ -3523,8 +3528,49 @@ private slots:
         QCOMPARE(results->topLevelItem(1)->text(0), "Same");
         QCOMPARE(results->topLevelItem(2)->text(4), "Empty");
         QVERIFY(preview->toPlainText().contains(panes[1]));
-        results->setCurrentItem(results->topLevelItem(1));
+        query->selectAll();
+        QTest::keyClick(query, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "Same");
+        QTest::keyClick(query, Qt::Key_Right);
+        QVERIFY(query->hasFocus());
+        QInputMethodEvent composing("に", {});
+        QApplication::sendEvent(query, &composing);
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && query->hasFocus());
+        QInputMethodEvent reset;
+        QApplication::sendEvent(query, &reset);
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(results->hasFocus() && results->currentItem() == results->topLevelItem(0));
+        QTest::keyClick(results, Qt::Key_Up);
+        QVERIFY(query->hasFocus());
+        QTest::keyClick(query, Qt::Key_Down);
+        QTest::keyClick(results, Qt::Key_Down);
+        QVERIFY(results->currentItem() == results->topLevelItem(1));
         QVERIFY(preview->toPlainText().contains(rightId));
+        QTest::keyClick(results, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + task);
+        QVERIFY(copy->isEnabled() && copy->menu());
+        auto copyField = [](QPushButton *button, const QString &name) {
+            auto *menu = button->menu();
+            menu->popup(button->mapToGlobal(QPoint(0, button->height())));
+            QTRY_VERIFY(menu->isVisible());
+            for (auto *action : menu->actions()) {
+                if (action->text() == name) {
+                    QVERIFY(action->isEnabled());
+                    menu->setActiveAction(action);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    return;
+                }
+            }
+            QFAIL("Missing address type");
+        };
+        copyField(copy, "Pane ID");
+        QCOMPARE(QApplication::clipboard()->text(), rightId);
+        copyField(copy, "Tab ID");
+        const auto copiedTab = QApplication::clipboard()->text();
+        copyField(copy, "Exact target (JSON)");
+        const auto copied = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+        QCOMPARE(copied["pane"].toString(), rightId);
         QVERIFY(preview->toPlainText().contains("Other"));
         QVERIFY(!preview->toPlainText().contains("retained-on-right"));
         QVERIFY(origin->isVisible());
@@ -3532,11 +3578,17 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".search.png", "PNG"));
+        query->setFocus();
         query->setText("not in this desk");
-        QVERIFY(!jump->isEnabled());
+        QVERIFY(!jump->isEnabled() && !copy->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());
         query->setText("task:" + task);
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(rightId));
-        QTest::mouseClick(jump, Qt::LeftButton);
+        QKeyEvent held(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+        QApplication::sendEvent(query, &held);
+        QVERIFY(dialog->isVisible());
+        QTest::keyClick(query, Qt::Key_Enter, Qt::KeypadModifier);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(back->isEnabled());
@@ -3605,6 +3657,8 @@ private slots:
         client.start();
         QVERIFY(client.waitForFinished(3000));
         const auto dest = QJsonDocument::fromJson(client.readAllStandardOutput()).object();
+        QCOMPARE(copied, dest["target"].toObject());
+        QCOMPARE(copiedTab, dest["tab"].toString());
         client.setArguments({"park", dest["tab"].toString(), dest["tabRevision"].toString(), "unlimited"});
         client.start();
         QVERIFY(client.waitForFinished(3000));
@@ -3619,6 +3673,22 @@ private slots:
         QVERIFY(origin->isVisible());
         QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTest::mouseClick(search, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText("task:" + task);
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("Recover this tab"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && !dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        copyField(dialog->findChild<QPushButton *>("searchCopy"), "Task address");
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + task);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto emptyPreview = [&] {
             QTest::mouseClick(search, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget());
@@ -3629,6 +3699,11 @@ private slots:
             preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
             QVERIFY(preview->toPlainText().contains("No open or parked tabs"));
             QVERIFY(!preview->toPlainText().contains("task:"));
+            auto *addresses = dialog->findChild<QPushButton *>("searchCopy");
+            for (auto *action : addresses->menu()->actions())
+                QCOMPARE(action->isEnabled(), action->text() == "Space ID");
+            copyField(addresses, "Space ID");
+            QVERIFY(preview->toPlainText().contains("Space: " + QApplication::clipboard()->text()));
         };
         emptyPreview();
         QTest::mouseClick(jump, Qt::LeftButton);
