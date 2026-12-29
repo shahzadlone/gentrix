@@ -21,6 +21,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix split PANE left|right|above|below REV [same options as open]\n\
+  gentrix park-review TAB REV       (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
@@ -137,6 +138,7 @@ fn run() -> io::Result<()> {
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
+        ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("storage", []) => println!(
             "{}",

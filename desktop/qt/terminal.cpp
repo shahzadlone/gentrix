@@ -18,6 +18,7 @@
 #include <QTextBlock>
 #include <QTextLayout>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -84,9 +85,10 @@ QByteArray terminalKey(const QKeyEvent &event, bool applicationCursor)
 class Terminal final : public QPlainTextEdit {
 public:
     Terminal(QWidget *parent, const QString &id, bool readOnly, InputFence &fence,
-             QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton)
+             QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
+             QPushButton *resume)
         : QPlainTextEdit(parent), fence(fence), observer(readOnly), status(status),
-          reason(reason), review(review)
+          reason(reason), review(review), resume(resume)
     {
         setAccessibleName("Terminal " + id);
         setReadOnly(true); // Only keeper output may edit the accessible document.
@@ -96,6 +98,10 @@ public:
         setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         setCursorWidth(0);
+        connect(resume, &QPushButton::clicked, this, [this] {
+            requestWriter();
+            setFocus();
+        });
         connect(copyButton, &QPushButton::clicked, this, [this] {
             copy();
             setFocus();
@@ -136,8 +142,34 @@ public:
             gx_close(view);
     }
 
+    bool canDrain() const
+    {
+        return writable() || (frame.state == GX_RELEASED && !requesting) ||
+               (frame.state == GX_FINISHED && explanation.isEmpty());
+    }
+
+    void drain(std::function<void(bool)> done)
+    {
+        if (!writable() || !gx_drain(view)) {
+            done(!writable() && canDrain());
+            return;
+        }
+        draining = std::move(done);
+        resetInput();
+        updateMode();
+    }
+
+    void requestWriter()
+    {
+        if (!requesting && frame.state == GX_RELEASED && gx_resume(view)) {
+            requesting = true;
+            resetInput();
+            updateMode();
+        }
+    }
+
 private:
-    bool writable() const { return !observer && frame.state == GX_WRITER; }
+    bool writable() const { return !observer && !draining && frame.state == GX_WRITER; }
     bool acceptsInput() const
     {
         return writable() && !resetting && !review->isChecked() && hasFocus() && isVisible();
@@ -149,14 +181,21 @@ private:
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
-        const auto label = frame.state == GX_ERROR ? "Unavailable" :
+        resume->setVisible(frame.state == GX_RELEASED);
+        resume->setEnabled(frame.state == GX_RELEASED && !requesting);
+        const auto label = draining ? "Releasing" :
+                           frame.state == GX_ERROR ? "Unavailable" :
                            frame.state == GX_FINISHED ? "Finished" :
                            frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
         status->setText(label);
         status->setStyleSheet(writable() ? "color: #39e265" : "color: #ebebeb");
-        QString detail = explanation;
+        QString detail = requesting ? "Requesting input control…" : explanation;
         if (detail.isEmpty()) {
-            if (frame.state == GX_FINISHED)
+            if (draining)
+                detail = "Confirming queued input and writer release…";
+            else if (frame.state == GX_RELEASED)
+                detail = "Input control released";
+            else if (frame.state == GX_FINISHED)
                 detail = "Job ended · Final output";
             else if (observer)
                 detail = "Opened without requesting input control";
@@ -181,13 +220,21 @@ private:
         if (frame.state == GX_ERROR || frame.state == GX_FINISHED)
             notifier->setEnabled(false);
         const auto message = QString::fromUtf8(reinterpret_cast<const char *>(frame.reason), frame.reason_len);
-        if (state != frame.state || message != explanation) {
+        std::function<void(bool)> released;
+        if (draining && frame.state != GX_WRITER)
+            released = std::exchange(draining, {});
+        const bool answered = requesting && (frame.state != GX_RELEASED || !message.isEmpty());
+        if (answered)
+            requesting = false;
+        if (answered || state != frame.state || message != explanation) {
             if (state != frame.state)
                 resetInput();
             explanation = message;
             updateMode();
         }
         present();
+        if (released)
+            released(frame.state == GX_RELEASED);
     }
 
     QTextCharFormat format(const GxPaint &run) const
@@ -515,6 +562,9 @@ private:
     QLabel *status;
     QLabel *reason;
     QPushButton *review;
+    QPushButton *resume;
+    std::function<void(bool)> draining;
+    bool requesting = false;
     GxView *view = nullptr;
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
@@ -546,15 +596,34 @@ QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence 
     auto *copy = new QPushButton("Copy");
     copy->setToolTip("Copy selection · Ctrl + Shift + C");
     copy->setEnabled(false);
-    auto *terminal = new Terminal(page, id, readOnly, fence, status, reason, review, copy);
+    auto *resume = new QPushButton("Resume input");
+    resume->setObjectName("resumeInput");
+    resume->setToolTip("Request a new writer for this terminal · Nothing will be resent");
+    auto *terminal = new Terminal(page, id, readOnly, fence, status, reason, review, copy, resume);
     layout->addWidget(terminal, 1);
     auto *bar = new QHBoxLayout;
     bar->addWidget(status);
     bar->addSpacing(8);
     bar->addWidget(reason, 1);
+    bar->addWidget(resume);
     bar->addWidget(review);
     bar->addWidget(copy);
     layout->addLayout(bar);
     page->setFocusProxy(terminal);
     return page;
+}
+
+bool canDrainPane(QWidget *pane)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->canDrain();
+}
+
+void drainPane(QWidget *pane, std::function<void(bool)> done)
+{
+    static_cast<Terminal *>(pane->focusProxy())->drain(std::move(done));
+}
+
+void resumePane(QWidget *pane)
+{
+    static_cast<Terminal *>(pane->focusProxy())->requestWriter();
 }

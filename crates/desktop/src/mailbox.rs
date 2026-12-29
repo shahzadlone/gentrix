@@ -1,4 +1,4 @@
-use super::{GX_ERROR, GX_FINISHED, GX_VIEW, GX_WRITER};
+use super::{GX_ERROR, GX_FINISHED, GX_RELEASED, GX_VIEW, GX_WRITER};
 use gentrix_client::Grid;
 use std::{
     collections::VecDeque,
@@ -28,6 +28,7 @@ struct State {
     wake: Option<File>,
     pending: Option<Update>,
     mode: u32,
+    switching: bool, // draining GX_WRITER or requesting a grant from GX_RELEASED
     input: VecDeque<Gesture>,
     bytes: usize, // includes the in-flight write
 }
@@ -57,6 +58,7 @@ impl Mailbox {
                 wake: Some(wake),
                 pending: None,
                 mode: GX_VIEW,
+                switching: false,
                 input: VecDeque::new(),
                 bytes: 0,
             }),
@@ -88,6 +90,7 @@ impl Mailbox {
         let mut reason = None;
         if let Some((mode, message)) = status {
             s.mode = mode;
+            s.switching = false;
             reason = Some(message);
         }
         if screen.as_ref().is_some_and(|screen| screen.finished) {
@@ -127,15 +130,45 @@ impl Mailbox {
 
     pub fn take(&self) -> Option<(u32, Update)> {
         let mut s = self.state.lock().unwrap();
-        let update = s.pending.take()?;
+        let mut update = s.pending.take()?;
         s.wake.as_mut()?.read_exact(&mut [0; 8]).unwrap();
+        if s.mode == GX_RELEASED && s.switching {
+            // An intervening screen must not repeat the previous denial.
+            update.reason = Some(String::new());
+        }
         Some((s.mode, update))
+    }
+
+    pub fn request(&self, from: u32) -> bool {
+        let mut s = self.state.lock().unwrap();
+        // A status, unlike a screen-only update, must be seen before another
+        // request. In particular a refused grant leaves the mode unchanged.
+        if !s.active()
+            || s.mode != from
+            || s.switching
+            || s.pending.as_ref().is_some_and(|u| u.reason.is_some())
+        {
+            return false;
+        }
+        s.switching = true;
+        self.ready.notify_one();
+        true
+    }
+
+    pub fn wait_resume(&self) -> bool {
+        let s = self.state.lock().unwrap();
+        let s = self
+            .ready
+            .wait_while(s, |s| s.active() && s.mode == GX_RELEASED && !s.switching)
+            .unwrap();
+        s.active() && s.mode == GX_RELEASED
     }
 
     pub fn enqueue(&self, bytes: &[u8], paste: Option<bool>) -> bool {
         let mut s = self.state.lock().unwrap();
         if !s.active()
             || s.mode != GX_WRITER
+            || s.switching
             || s.input.len() == QUEUE_LIMIT
             || s.bytes + bytes.len() > PENDING_BYTES
         {
@@ -154,17 +187,35 @@ impl Mailbox {
         let s = self.state.lock().unwrap();
         let mut s = self
             .ready
-            .wait_while(s, |s| s.active() && s.input.is_empty())
+            .wait_while(s, |s| s.active() && !s.switching && s.input.is_empty())
             .unwrap();
         s.input.pop_front()
     }
 
-    pub fn written(&self, bytes: usize) {
+    pub fn written(&self, bytes: usize, receipt: io::Result<usize>) -> io::Result<()> {
+        let n = receipt
+            .map_err(|e| io::Error::other(format!("delivery not confirmed ({e}); not retried")))?;
+        if n != bytes {
+            return Err(io::Error::other(format!(
+                "{n} of {bytes} bytes written; not retried"
+            )));
+        }
         let mut s = self.state.lock().unwrap();
         // A concurrent view failure has already discarded all input credit.
         if s.active() {
             s.bytes -= bytes;
         }
+        Ok(())
+    }
+
+    pub fn writer_done(&self, result: io::Result<()>) {
+        // A failed receipt or detach permanently disqualifies this view from
+        // requesting another grant. The independent projection stays useful.
+        let status = match result {
+            Ok(()) => (GX_RELEASED, String::new()),
+            Err(e) => (GX_VIEW, format!("Input stopped: {e}")),
+        };
+        self.publish(None, Some(status));
     }
 
     pub fn close(&self) {

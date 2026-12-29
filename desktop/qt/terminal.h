@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <functional>
 
 // A platform commit can arrive at the new focus object after reset. Once an
 // unfinished composition is cancelled, require a fresh start in this window.
@@ -9,3 +10,9 @@ struct InputFence {
 };
 
 QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence &fence);
+
+// Only for widgets returned by makePane. Completion means the keeper
+// acknowledged every queued gesture and the writer's detach, not guest exit.
+bool canDrainPane(QWidget *pane);
+void drainPane(QWidget *pane, std::function<void(bool)> done);
+void resumePane(QWidget *pane);

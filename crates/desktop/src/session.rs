@@ -1,5 +1,5 @@
 //! Each worker owns its connection. The target is resolved once, never on a retry.
-use super::{GX_ERROR, GX_VIEW, GX_WRITER, Mailbox};
+use super::{GX_ERROR, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
 use gentrix_protocol::{PaneId, Right, Selector, Target};
 use std::{io, panic, sync::Arc, thread};
@@ -53,7 +53,7 @@ fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()>
     Ok(())
 }
 
-fn start_writer(mailbox: &Arc<Mailbox>, target: Target) -> io::Result<()> {
+fn acquire(mailbox: &Mailbox, target: Target) -> io::Result<View> {
     let mut view = Client::connect()?.attach(target)?;
     if !mailbox.active() {
         return Err(io::ErrorKind::Interrupted.into());
@@ -62,38 +62,56 @@ fn start_writer(mailbox: &Arc<Mailbox>, target: Target) -> io::Result<()> {
     if !mailbox.active() {
         return Err(io::ErrorKind::Interrupted.into());
     }
+    Ok(view)
+}
+
+fn start_writer(mailbox: &Arc<Mailbox>, target: Target) -> io::Result<()> {
+    let view = acquire(mailbox, target)?;
     let mailbox = Arc::clone(mailbox);
     thread::Builder::new()
         .name("gx-input".into())
         .spawn(move || {
-            let result = panic::catch_unwind(|| deliver(&mailbox, view));
-            let reason = match result {
-                Ok(Ok(())) => return,
-                Ok(Err(e)) => format!("Input stopped: {e}"),
-                Err(_) => "Input worker stopped; delivery uncertain".into(),
-            };
-            // The independent projection remains useful. Never acquire another
-            // generation or send any queued bytes after an uncertain receipt.
-            mailbox.publish(None, Some((GX_VIEW, reason)));
+            if panic::catch_unwind(|| write_loop(&mailbox, target, view)).is_err() {
+                let reason = "Input worker stopped; delivery uncertain".into();
+                mailbox.publish(None, Some((GX_VIEW, reason)));
+            }
         })?;
     Ok(())
+}
+
+fn write_loop(mailbox: &Mailbox, target: Target, mut view: View) {
+    loop {
+        mailbox.writer_done(deliver(mailbox, view));
+        // Keep only the exact resolved target while released, not a connection.
+        // Each attempt needs a new explicit request, including after a refusal.
+        loop {
+            if !mailbox.wait_resume() {
+                return;
+            }
+            match acquire(mailbox, target) {
+                Ok(fresh) => {
+                    view = fresh;
+                    mailbox.publish(None, Some((GX_WRITER, String::new())));
+                    break;
+                }
+                Err(e) => {
+                    let reason =
+                        format!("Input unavailable: {e}. Try Resume again when available.");
+                    mailbox.publish(None, Some((GX_RELEASED, reason)));
+                }
+            }
+        }
+    }
 }
 
 fn deliver(mailbox: &Mailbox, mut view: View) -> io::Result<()> {
     while let Some(gesture) = mailbox.next_input() {
         let bytes = gesture.bytes;
-        let n = match gesture.paste {
+        let receipt = match gesture.paste {
             Some(bracketed) => view.paste(&bytes, bracketed),
             None => view.send(&bytes),
-        }
-        .map_err(|e| io::Error::other(format!("delivery not confirmed ({e}); not retried")))?;
-        if n != bytes.len() {
-            return Err(io::Error::other(format!(
-                "{n} of {} bytes written; not retried",
-                bytes.len()
-            )));
-        }
-        mailbox.written(bytes.len());
+        };
+        mailbox.written(bytes.len(), receipt)?;
     }
     view.detach()
 }

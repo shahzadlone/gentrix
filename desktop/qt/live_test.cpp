@@ -1,14 +1,21 @@
 #include "desk.h"
+#include "terminal.h"
 
 #include <QAccessible>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QTreeWidget>
 #include <QPlainTextEdit>
+#include <QProcess>
+#include <QSpinBox>
 #include <QPushButton>
 #include <QMenu>
 #include <QSplitter>
@@ -323,6 +330,153 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void parkAndRecover()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        QVERIFY(park);
+        QTRY_VERIFY(park->isEnabled());
+        auto *left = desk->findChild<QWidget *>(panes.first())->findChild<QPlainTextEdit *>();
+        auto *right = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *split = desk->findChild<QSplitter *>();
+        QVERIFY(split);
+        split->setSizes({420, 580});
+        left->setFocus();
+        QTest::keyClicks(left, "echo $$ le");
+        QTRY_VERIFY(left->toPlainText().contains("$$ le"));
+        QTest::keyClick(left, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(left, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(left->textCursor().selectedText(), "e");
+        right->setFocus();
+        QTest::keyClicks(right, "echo $$ ri");
+        QTest::mouseClick(park, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), "parkDialog");
+        auto *cancel = dialog->findChild<QPushButton *>("parkCancel");
+        QVERIFY(cancel && cancel->isDefault());
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        right->setFocus();
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(right, "gh");
+        QTest::mouseClick(park, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *confirm = dialog->findChild<QPushButton *>("parkConfirm");
+        auto *duration = dialog->findChild<QSpinBox *>("parkDuration");
+        auto *unit = dialog->findChild<QComboBox *>("parkUnit");
+        auto *members = dialog->findChild<QTreeWidget *>("parkMembers");
+        QVERIFY(confirm && duration && unit && members);
+        QTRY_VERIFY(confirm->isEnabled());
+        QCOMPARE(members->topLevelItemCount(), 2);
+        QCOMPARE(unit->currentIndex(), 0);
+        QCOMPARE(duration->value(), 173);
+        unit->setCurrentIndex(1);
+        duration->setValue(3);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".park.png", "PNG"));
+        const auto sizes = split->sizes();
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        auto *shelf = [&]() -> QMenu * {
+            for (auto *button : desk->findChildren<QPushButton *>())
+                if (button->accessibleName() == "Parked")
+                    return button->menu();
+            return nullptr;
+        }();
+        QVERIFY(shelf);
+        QTRY_COMPARE(shelf->actions().size(), 1);
+        QVERIFY(!right->isVisible() && !left->isVisible());
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!park->isEnabled());
+        QVERIFY(!QFile::exists("left") && !QFile::exists("right"));
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        client.setArguments({"parked"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        const auto data = QJsonDocument::fromJson(client.readAllStandardOutput()).object();
+        const auto held = data["layout"].toObject()["tabs"].toArray();
+        QCOMPARE(held.size(), 1);
+        QCOMPARE(held.first().toObject()["hold"].toObject()["seconds"].toInt(), 180);
+        shelf->popup(desk->mapToGlobal(QPoint(40, 40)));
+        QVERIFY(shelf->actions().first()->text().contains("left"));
+        QTest::mouseClick(shelf, Qt::LeftButton, Qt::NoModifier, shelf->actionGeometry(shelf->actions().first()).center());
+        QTRY_VERIFY(park->isEnabled());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(right->hasFocus());
+        QCOMPARE(split->sizes(), sizes);
+        QCOMPARE(left->textCursor().selectedText(), "e");
+        QTest::keyClicks(right, "t >> right");
+        QTest::keyClick(right, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("right"));
+        left->setFocus();
+        QTest::keyClick(left, Qt::Key_Escape);
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(left, "ft >> left");
+        QTest::keyClick(left, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("left"));
+
+        // A new split after review invalidates the entire park. Released
+        // writers stay released until the user explicitly requests input.
+        QTest::mouseClick(park, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        confirm = dialog->findChild<QPushButton *>("parkConfirm");
+        QVERIFY(confirm);
+        QTRY_VERIFY(confirm->isEnabled());
+        unit = dialog->findChild<QComboBox *>("parkUnit");
+        unit->setCurrentIndex(3);
+        client.setArguments({"split", panes.first(), "below", "4", "--", "/bin/cat"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        const auto child = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        auto *resume = left->parentWidget()->findChild<QPushButton *>("resumeInput");
+        QVERIFY(resume);
+        QTRY_VERIFY(resume->isVisible() && resume->isEnabled());
+        QVERIFY(!left->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(shelf->actions().isEmpty());
+
+        auto other = makeDesk({panes.first()}, false);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        auto *owner = other->findChild<QPlainTextEdit *>();
+        QVERIFY(owner);
+        QTRY_VERIFY(owner->testAttribute(Qt::WA_InputMethodEnabled));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTest::mouseClick(resume, Qt::LeftButton);
+        QTRY_VERIFY(resume->isEnabled());
+        QVERIFY(!left->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(left->parentWidget()->findChild<QLabel *>("hint")->text().contains("Busy"));
+        bool released = false;
+        drainPane(owner->parentWidget(), [&released](bool ok) { released = ok; });
+        QTRY_VERIFY(released);
+        QVERIFY(!left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::mouseClick(resume, Qt::LeftButton);
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(left, "echo intact > after");
+        QTest::keyClick(left, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("after"));
+        for (auto *button : desk->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Refresh")
+                QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(desk->findChild<QWidget *>(child));
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
     void blockedStorage()
     {
         auto desk = makeDesk({}, false);
@@ -333,7 +487,7 @@ private slots:
         for (auto *button : desk->findChildren<QPushButton *>())
             if (!button->isEnabled())
                 disabled.append(button->accessibleName());
-        QVERIFY(disabled.contains("New tab") && disabled.contains("Split"));
+        QVERIFY(disabled.contains("New tab") && disabled.contains("Split") && disabled.contains("Park tab"));
         bool warning = false;
         for (auto *label : desk->findChildren<QLabel *>())
             warning |= label->isVisible() && label->text().contains("Private storage blocked (access)");
@@ -355,6 +509,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--park") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});
+    }
     if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReview"});
     if (test.panes.size() == 2 && test.panes.first() == "--storage") {

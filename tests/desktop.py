@@ -9,6 +9,25 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_park_and_recover_split_drafts(self):
+        left = self.cli('open', '--', '/bin/sh', '-i')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\npark_seconds=173\n')
+        before = {pane: self.status(pane) for pane in (left, right)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--park', left, right],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'after').read_text(), 'intact\n')
+        for pane, side in [(left, 'left'), (right, 'right')]:
+            current = self.status(pane)
+            self.assertEqual(current['target'], before[pane]['target'])
+            self.assertEqual(current['pid'], before[pane]['pid'])
+            self.assertEqual((self.root / side).read_text(), f"{current['pid']} {side}\n")
+
     def test_native_views(self):
         binary = runtime.BIN / 'gentrix-qt-test'
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(2)]

@@ -84,6 +84,92 @@ class Layout(LocalDesk):
         self.cli('send', right, data=b'writing\n')
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_park_review_preserves_writers_and_private_input(self):
+        left = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import os, subprocess
+os.environ['SECRET'] = 'private-env'
+with subprocess.Popen(['/bin/sleep', '60']) as child:
+    print('ready', flush=True)
+    child.wait()
+''', 'private-arg')
+        right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'exit 23')
+        self.cli('wait', right, '3')
+        tab, = self.tabs()
+        fd, _ = self.attach(left)
+        until(fd, b'ready')
+        os.write(fd, b'private-draft')
+        until(fd, b'private-draft')
+        before = self.status(left)
+        self.assertIsNotNone(before['grants']['writer']['owner'])
+        raw = self.cli('park-review', tab['id'], '2')
+        self.assertNotIn('private-', raw)
+        self.assertNotIn(before['grants']['writer']['owner'], raw)
+        review = json.loads(raw)
+        self.assertEqual((review['tab'], review['revision']), (tab['id'], '2'))
+        live, exited = review['members']
+        self.assertEqual((live['pane'], live['pid'], live['writer']), (left, before['pid'], True))
+        self.assertEqual(live['program'], os.path.basename(os.readlink(f"/proc/{before['pid']}/exe")))
+        self.assertFalse(live['incomplete'])
+        self.assertEqual(live['descendants'], 1)
+        child, = live['children']
+        self.assertEqual(child['program'], 'sleep')
+        self.assertEqual((exited['pane'], exited['exit']), (right, 23))
+        self.assertIsNone(exited['program'])
+        self.assertEqual(self.tabs(), [tab])
+        self.assertEqual(self.status(left)['grants'], before['grants'])
+        os.write(fd, b'-continued')
+        until(fd, b'private-draft-continued')
+
+    def test_park_review_requires_current_visible_tab_and_profile(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        tab = self.tabs()[0]['id']
+        self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        self.cli('park-review', tab, '1', failure='Stale')
+        self.cli('park-review', 'f' * 32, '2', failure='unknown tab')
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=2\n')
+        self.cli('park-review', tab, '2', failure='check the profile')
+        path.unlink()
+        source = b'schema=1\n[navigation]\npark_seconds=77\n'
+        plan = json.loads(self.cli('config', 'plan', '-', data=source))['plan']
+        self.cli('config', 'apply', '-', plan, data=source)
+        path.write_text('schema=2\n')
+        fallback = sp.run([BIN / 'gentrix', 'park-review', tab, '2'], capture_output=True,
+                          env=self.env, cwd=self.root, check=True, timeout=10)
+        self.assertIn(b'last approved', fallback.stderr)
+        self.assertEqual(json.loads(fallback.stdout)['seconds'], 77)
+        path.write_text('schema=1\n[navigation]\npark_seconds="unlimited"\n')
+        self.assertIsNone(json.loads(self.cli('park-review', tab, '2'))['seconds'])
+        self.cli('park', tab, '2', '2m')
+        self.cli('park-review', tab, '3', failure='already parked')
+
+    def test_park_review_does_not_release_size_or_clear_interrupted_paste(self):
+        from events import Events
+
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, signal, tty
+tty.setraw(0)
+os.write(1, b'\x1b[?2004h\x1b[6n')
+while os.read(0, 1) != b'R': pass
+print('ready', flush=True)
+signal.pause()
+''')
+        tab, = self.tabs()
+        fd, _ = self.attach(pane, '--read-only')
+        until(fd, b'ready')
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=tab['root']))['attached']['view']
+        rpc(grant=dict(view=view, right='size', expected='0'))
+        self.cli('park-review', tab['id'], '1', failure='size control')
+        self.assertEqual(self.status(pane)['grants']['size']['owner'], view)
+        rpc(detach=dict(view=view))
+        self.cli('paste', pane, '--bracketed', data=b'x' * 65536, failure='paste stopped after')
+        receipt = self.cli('paste-status', pane)
+        self.cli('park-review', tab['id'], '1', failure='interrupted paste')
+        self.assertEqual(self.cli('paste-status', pane), receipt)
+        self.assertEqual(self.tabs(), [tab])
+
     def test_custom_profile_and_cold_evidence(self):
         self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')
         pane = self.cli('open', '--', '/bin/cat')

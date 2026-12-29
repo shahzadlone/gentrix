@@ -75,8 +75,9 @@ public:
             active = nullptr;
         row->removeWidget(tab);
         delete tab;
+        // The workspace retains parked pages, including private selections and
+        // split proportions. Removing a strip entry is not a lifecycle event.
         pages->removeWidget(page);
-        delete page;
         if (selected && row->count())
             static_cast<QPushButton *>(row->itemAt(qMin(index, row->count() - 1))->widget())->click();
     }

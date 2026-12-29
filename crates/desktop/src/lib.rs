@@ -12,6 +12,7 @@ const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
 const GX_ERROR: u32 = 4;
+const GX_RELEASED: u32 = 5;
 
 #[repr(C)]
 pub struct GxRow {
@@ -216,6 +217,34 @@ pub unsafe extern "C" fn gx_paste(
         let bytes = unsafe { slice::from_raw_parts(data, len) };
         gentrix_protocol::validate_paste(bytes, bracketed).is_ok()
             && view.mailbox.enqueue(bytes, Some(bracketed))
+    })
+    .unwrap_or(false)
+}
+
+/// Fence input now; the worker confirms the FIFO and detaches asynchronously.
+///
+/// # Safety
+/// `view` must be null or live on the caller thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_drain(view: *mut GxView) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: the live handle and any borrowed frame remain on this thread.
+        unsafe { view.as_ref() }
+            .is_some_and(|v| v.mode == GX_WRITER && v.mailbox.request(GX_WRITER))
+    })
+    .unwrap_or(false)
+}
+
+/// Ask the released writer's worker for one new grant on the original target.
+///
+/// # Safety
+/// `view` must be null or live on the caller thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_resume(view: *mut GxView) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: the live handle and any borrowed frame remain on this thread.
+        unsafe { view.as_ref() }
+            .is_some_and(|v| v.mode == GX_RELEASED && v.mailbox.request(GX_RELEASED))
     })
     .unwrap_or(false)
 }

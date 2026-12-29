@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "park.h"
 #include "profile.h"
 #include "terminal.h"
 
@@ -18,7 +19,9 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <ctime>
 #include <utility>
 
 namespace {
@@ -26,6 +29,30 @@ namespace {
 QString paneId(const QJsonValue &target)
 {
     return target.toObject()["pane"].toString();
+}
+
+// Local Linux keeper deadlines use the boot clock, including suspend. This
+// display has no authority to perform an action when the countdown reaches zero.
+void updateDeadlines(QMenu *menu)
+{
+    timespec time{};
+    const bool known = clock_gettime(CLOCK_BOOTTIME, &time) == 0;
+    const quint64 now = quint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+    for (auto *action : menu->actions()) {
+        const auto deadline = action->data().toULongLong();
+        if (!deadline)
+            continue;
+        QString timer;
+        if (!known)
+            timer = "Time unavailable";
+        else if (deadline <= now)
+            timer = "Needs review";
+        else {
+            const auto seconds = (deadline - now + 999) / 1000;
+            timer = QString("%1:%2 left").arg(seconds / 60).arg(seconds % 60, 2, 10, QChar('0'));
+        }
+        action->setText("Recover · " + action->objectName().left(8) + " · " + timer);
+    }
 }
 
 // A branch only ever replaces its named leaf. Keep existing terminal widgets,
@@ -67,6 +94,37 @@ public:
             if (!task.isEmpty())
                 QApplication::clipboard()->setText("task:" + task);
         });
+    }
+
+    QStringList members() const { return leaves.keys(); }
+
+    bool canDrain() const
+    {
+        for (auto *leaf : leaves)
+            if (!canDrainPane(leaf))
+                return false;
+        return true;
+    }
+
+    void releaseWriters(std::function<void(bool)> done)
+    {
+        // Completions can be synchronous for a previously released pane.
+        outstanding = leaves.size();
+        failed = false;
+        setEnabled(false);
+        for (auto *leaf : std::as_const(leaves)) {
+            drainPane(leaf, [this, done](bool released) {
+                failed |= !released;
+                if (!--outstanding)
+                    done(!failed);
+            });
+        }
+    }
+
+    void requestWriters()
+    {
+        for (auto *leaf : std::as_const(leaves))
+            resumePane(leaf);
     }
 
     void setDetailed(bool enabled)
@@ -197,6 +255,8 @@ private:
     QHash<QString, QWidget *> leaves;
     QHash<QString, QString> tasks;
     QAction *copy = nullptr;
+    qsizetype outstanding = 0;
+    bool failed = false;
     bool detailed = false;
 };
 
@@ -223,8 +283,28 @@ public:
         create->setToolTip("Open a plain shell on this host");
         split = button("Split");
         split->setMenu(new QMenu(split));
+        park = button("Park tab");
+        park->setObjectName("parkTab");
+        park->setToolTip("Review all terminals before parking this tab");
+        park->setVisible(!readOnly);
+        connect(park, &QPushButton::clicked, this, [this] {
+            const auto *page = active();
+            if (!page || busy || this->readOnly || storageBlocked)
+                return;
+            reviewPark(page->window(), page->id, page->revision, page->members(),
+                       [this, id = page->id, rev = page->revision](QString duration) {
+                parkTab(id, rev, duration);
+            });
+        });
         parked = button("Parked");
         parked->setMenu(new QMenu(parked));
+        auto *clock = new QTimer(parked);
+        connect(clock, &QTimer::timeout, this, [this] { updateDeadlines(parked->menu()); });
+        connect(parked->menu(), &QMenu::aboutToShow, this, [this, clock] {
+            updateDeadlines(parked->menu());
+            clock->start(1000);
+        });
+        connect(parked->menu(), &QMenu::aboutToHide, clock, &QTimer::stop);
         reload = button("Refresh");
         if (!readOnly) {
             auto *settings = button("Settings");
@@ -286,16 +366,46 @@ private:
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         create->setEnabled(canEdit);
         split->setEnabled(canEdit && active());
+        park->setEnabled(canEdit && active());
         parked->setEnabled(canEdit);
     }
-    void error(const QString &message)
+    void parkTab(const QString &id, const QString &rev, const QString &duration)
+    {
+        auto *page = byId.value(id);
+        if (busy)
+            return;
+        if (storageBlocked || !page || page != active() || page->revision != rev || !page->canDrain()) {
+            error("Tab changed or input control unavailable. Check each terminal and refresh before parking.");
+            return;
+        }
+        busy = true;
+        releasing = page;
+        controls();
+        notice->setText("Confirming input delivery and releasing this tab’s writers…");
+        notice->show();
+        page->releaseWriters([this, id, rev, duration](bool confirmed) {
+            busy = false;
+            if (!confirmed) {
+                error("Writer release not confirmed. No park sent. Inspect each terminal before resuming.");
+                return;
+            }
+            run({"park", id, rev, duration});
+        });
+    }
+    void error(QString message)
     {
         busy = false;
+        if (releasing) {
+            releasing->setEnabled(true);
+            releasing = nullptr;
+            message += "\nRefresh to check the tab. Use Resume input for released terminals.";
+        }
         notice->setText(message);
         notice->show();
         controls();
     }
-    void run(const QStringList &args, const QString &select = {}, quint64 intent = 0)
+    void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
+             const QString &recovered = {})
     {
         if (busy)
             return;
@@ -309,7 +419,8 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
+        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered,
+                issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = false;
             const auto out = proc->readAllStandardOutput();
@@ -318,8 +429,12 @@ private:
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
                 return;
             }
-            if (args[0] == "open" || args[0] == "split" || args[0] == "recover") {
-                run({"tabs"}, args[0] == "recover" ? select : QString::fromUtf8(out.trimmed()), issued);
+            if (args[0] == "park" || args[0] == "recover") {
+                run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString());
+                return;
+            }
+            if (args[0] == "open" || args[0] == "split") {
+                run({"tabs"}, QString::fromUtf8(out.trimmed()), issued);
                 return;
             }
             const auto data = QJsonDocument::fromJson(out).object();
@@ -329,19 +444,22 @@ private:
             }
             if (style == styleRevision && data["tabStyle"].isString())
                 detailed = data["tabStyle"].toString() == "detailed_maps";
-            present(data, intent == visit ? select : QString());
+            if (releasing) {
+                releasing->setEnabled(true);
+                releasing = nullptr;
+            }
+            present(data, intent == visit ? select : QString(), recovered);
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
-    void present(const QJsonObject &data, const QString &select)
+    void present(const QJsonObject &data, const QString &select, const QString &recovered)
     {
         const bool first = !ready;
         ready = true;
         const auto layout = data["layout"].toObject();
-        const auto due = data["needsReview"].toArray();
         auto *menu = parked->menu();
         menu->clear();
-        QSet<QString> activeIds;
+        QSet<QString> activeIds, parkedIds;
         QHash<QString, QString> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
             const auto binding = v.toObject();
@@ -352,9 +470,15 @@ private:
             const auto id = tab["id"].toString();
             const auto hold = tab["hold"].toObject();
             if (!hold.isEmpty()) {
+                parkedIds.insert(id);
                 const QStringList args{"recover", id, tab["revision"].toString(), hold["operation"].toString()};
-                auto *action = menu->addAction("Recover · " + id.left(8) + (due.contains(id) ? " · Needs review" : ""));
-                connect(action, &QAction::triggered, this, [this, args, pane = paneId(tab["root"])] { run(args, pane); });
+                const auto name = "Recover · " + id.left(8) + " · ";
+                auto *action = menu->addAction(name + (hold["seconds"].isNull() ? "Unlimited" : "Timed"));
+                action->setObjectName(id);
+                action->setData(hold["deadlineMs"].toString());
+                const auto *prior = byId.value(id, cached.value(id));
+                const auto pane = prior ? prior->current : paneId(tab["root"]);
+                connect(action, &QAction::triggered, this, [this, args, pane] { run(args, pane); });
                 continue;
             }
             if (tab.contains("end"))
@@ -362,20 +486,31 @@ private:
             activeIds.insert(id);
             auto *page = byId.value(id);
             if (!page) {
-                page = new Page(pages, fence, readOnly, tab);
+                page = cached.take(id);
+                if (!page)
+                    page = new Page(pages, fence, readOnly, tab);
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
             }
             page->updateTree(tab, bindings, detailed);
+            if (id == recovered)
+                page->requestWriters();
             if (!select.isEmpty())
                 page->select(select);
         }
         for (const auto &id : byId.keys()) {
             if (!activeIds.contains(id)) {
                 auto *page = byId.take(id);
-                strip.remove(page->button, page);
+                strip.remove(std::exchange(page->button, nullptr), page);
+                if (parkedIds.contains(id))
+                    cached.insert(id, page);
+                else
+                    delete page;
             }
         }
+        for (const auto &id : cached.keys())
+            if (!parkedIds.contains(id))
+                delete cached.take(id);
         if (first && active())
             active()->setFocus();
         parked->setVisible(!menu->isEmpty());
@@ -398,9 +533,10 @@ private:
     InputFence &fence;
     bool readOnly, busy = false, ready = false, storageBlocked = false;
     Strip strip;
-    QHash<QString, Page *> byId;
+    QHash<QString, Page *> byId, cached;
+    Page *releasing = nullptr;
     QLabel *notice;
-    QPushButton *create, *split, *parked, *reload;
+    QPushButton *create, *split, *park, *parked, *reload;
     quint64 visit = 0, styleRevision = 0;
     bool detailed = false;
 };

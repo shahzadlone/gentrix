@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 2, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4 };
+enum { GX_ABI = 2, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -42,6 +42,12 @@ int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 bool gx_take(GxView *view, GxFrame *out); // nonblocking, consumes the latest state
 bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for delivery, not a receipt
 bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
+// Accepted drain fences input immediately. Only GX_RELEASED confirms all writes
+// and detach. Screen updates may still report GX_WRITER while draining.
+bool gx_drain(GxView *view);
+// Only from GX_RELEASED. While pending, screens stay released with no reason.
+// GX_WRITER confirms a fresh grant; GX_RELEASED with a reason allows retry.
+bool gx_resume(GxView *view);
 void gx_close(GxView *view); // disable notifier first; closes the view, never the job
 #ifdef __cplusplus
 }

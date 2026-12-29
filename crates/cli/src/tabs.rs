@@ -132,6 +132,112 @@ pub fn placement(
         side,
     })
 }
+#[derive(serde::Serialize)]
+struct Child {
+    pid: u32,
+    program: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct ParkMember {
+    pane: PaneId,
+    pid: u32,
+    program: Option<String>,
+    exit: Option<i32>,
+    writer: bool,
+    incomplete: bool,
+    descendants: usize,
+    children: Vec<Child>,
+}
+
+fn park_member(client: &mut Client, target: Target) -> io::Result<ParkMember> {
+    let Outcome::Processes(tree) = checked(client, Action::Processes { target })? else {
+        return Err(invalid());
+    };
+    let status = tree.status;
+    if status.target != target || target.instance != client.instance() {
+        return Err(io::Error::other("Stale terminal identity"));
+    }
+    if status.grants.size.owner.is_some() {
+        return Err(io::Error::other(
+            "Release terminal size control before parking",
+        ));
+    }
+    let Outcome::PasteState { interrupted, .. } = checked(client, Action::PasteStatus { target })?
+    else {
+        return Err(invalid());
+    };
+    if interrupted.is_some() {
+        return Err(io::Error::other(
+            "Resolve the interrupted paste before parking",
+        ));
+    }
+
+    // A writer (including an in-flight paste) can drain after confirmation.
+    // Never attach or take control here. Names come only from executable
+    // basenames, not argv, the terminal title, or the contents of the screen.
+    let mut member = ParkMember {
+        pane: target.pane,
+        pid: status.pid,
+        program: None,
+        exit: status.exit,
+        writer: status.grants.writer.owner.is_some(),
+        incomplete: tree.incomplete,
+        descendants: 0,
+        children: Vec::new(),
+    };
+    for process in tree.processes {
+        if process.pid == status.pid {
+            member.program = process.executable;
+        } else if !matches!(process.state.as_str(), "Z" | "X" | "x") {
+            member.descendants += 1;
+            // Keep the preview bounded even for 128 busy terminals.
+            if member.children.len() < 4 {
+                member.children.push(Child {
+                    pid: process.pid,
+                    program: process.executable,
+                });
+            }
+        }
+    }
+    Ok(member)
+}
+
+pub fn review_park(client: &mut Client, id: &str, revision: &str) -> io::Result<()> {
+    let id: TabId = id.parse().map_err(io::Error::other)?;
+    let expected = Revision(revision.parse().map_err(|_| invalid())?);
+    let current = |client: &mut Client| {
+        tabs(client)?
+            .0
+            .tabs
+            .into_iter()
+            .find(|tab| tab.id == id && tab.revision == expected)
+            .ok_or_else(|| io::Error::other("Stale or unknown tab; refresh and review again"))
+    };
+    let tab = current(client)?;
+    if tab.hold.is_some() || tab.end.is_some() {
+        return Err(io::Error::other("Tab is already parked or ended"));
+    }
+    if storage(client)?.is_some() {
+        return Err(io::Error::other("Storage blocked; cannot park this tab"));
+    }
+    let seconds = config::park_seconds()
+        .map_err(|_| io::Error::other("Cannot read the parking duration; check the profile"))?;
+    let members = tab
+        .targets()
+        .map(|target| park_member(client, target))
+        .collect::<io::Result<Vec<_>>>()?;
+    // A split or hold may have raced the per-terminal observations.
+    if current(client)? != tab {
+        return Err(io::Error::other("Stale tab; refresh and review again"));
+    }
+    println!(
+        "{}",
+        serde_json::json!({"tab":id,"revision":expected,"seconds":seconds,"members":members})
+    );
+    Ok(())
+}
+
 fn confirm(
     client: &mut Client,
     tab: TabId,

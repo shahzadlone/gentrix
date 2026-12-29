@@ -70,6 +70,21 @@ fn send(view: &mut GxView, data: &[u8]) -> bool {
     unsafe { gx_send(view, data.as_ptr(), data.len()) }
 }
 
+fn paste(view: &mut GxView, data: &[u8]) -> bool {
+    // SAFETY: both borrows cover the entire synchronous call.
+    unsafe { gx_paste(view, data.as_ptr(), data.len(), false) }
+}
+
+fn drain(view: &mut GxView) -> bool {
+    // SAFETY: the caller owns the live handle.
+    unsafe { gx_drain(view) }
+}
+
+fn resume(view: &mut GxView) -> bool {
+    // SAFETY: the caller owns the live handle.
+    unsafe { gx_resume(view) }
+}
+
 #[test]
 fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
     let pane = b"0123456789abcdef0123456789abcdef";
@@ -87,6 +102,8 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
             MaybeUninit::uninit().as_mut_ptr()
         ));
         assert!(!gx_send(ptr::null_mut(), pane.as_ptr(), pane.len()));
+        assert!(!gx_drain(ptr::null_mut()));
+        assert!(!gx_resume(ptr::null_mut()));
         gx_close(ptr::null_mut());
     }
 }
@@ -169,7 +186,7 @@ fn queued_input_is_owned_bounded_and_fenced_before_the_next_take() {
         assert!(send(&mut view, &bytes));
     }
     assert!(!send(&mut view, b"x"));
-    m.written(writing.len());
+    m.written(writing.len(), Ok(writing.len())).unwrap();
     assert!(send(&mut view, b"y"));
     m.publish(None, Some((GX_VIEW, "grant lost".into())));
     assert!(!send(&mut view, b"z"));
@@ -182,6 +199,174 @@ fn queued_input_is_owned_bounded_and_fenced_before_the_next_take() {
     m.publish(Some(final_screen), None);
     assert_eq!(take(&mut view).state, GX_FINISHED);
     assert!(m.next_input().is_none());
+}
+
+#[test]
+fn drain_fences_input_but_finishes_in_flight_and_queued_gestures_in_order() {
+    let mut view = GxView::new().unwrap();
+    let m = Arc::clone(&view.mailbox);
+    assert!(!drain(&mut view));
+    assert!(!resume(&mut view));
+    m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+    assert!(!drain(&mut view));
+    assert_eq!(take(&mut view).state, GX_WRITER);
+    assert!(send(&mut view, b"first"));
+    let first = m.next_input().unwrap();
+    assert!(paste(&mut view, b"second"));
+    assert!(send(&mut view, b"third"));
+    assert!(drain(&mut view));
+    assert!(!send(&mut view, b"late"));
+    assert!(!paste(&mut view, b"late"));
+    assert!(!drain(&mut view));
+    assert!(!resume(&mut view));
+    assert!(!readable(&view));
+    m.publish(Some(screen(2)), None);
+    assert_eq!(take(&mut view).state, GX_WRITER);
+    assert!(!send(&mut view, b"late"));
+    assert!(!paste(&mut view, b"late"));
+    assert_eq!(&*first.bytes, b"first");
+    m.written(5, Ok(5)).unwrap();
+    let second = m.next_input().unwrap();
+    assert_eq!(
+        (&*second.bytes, second.paste),
+        (&b"second"[..], Some(false))
+    );
+    m.written(6, Ok(6)).unwrap();
+    let third = m.next_input().unwrap();
+    assert_eq!((&*third.bytes, third.paste), (&b"third"[..], None));
+    m.written(5, Ok(5)).unwrap();
+    assert!(m.next_input().is_none());
+    assert!(!readable(&view));
+    m.writer_done(Ok(()));
+    assert!(readable(&view));
+    assert!(!send(&mut view, b"late"));
+    assert!(!drain(&mut view));
+    assert!(!resume(&mut view));
+    let released = take(&mut view);
+    assert_eq!((released.frame, released.state), (2, GX_RELEASED));
+}
+
+#[test]
+fn resume_requires_a_seen_release_and_one_request_per_grant_attempt() {
+    let mut view = GxView::new().unwrap();
+    let m = Arc::clone(&view.mailbox);
+    m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+    take(&mut view);
+    assert!(drain(&mut view));
+    assert!(m.next_input().is_none());
+    m.writer_done(Ok(()));
+    assert_eq!(take(&mut view).state, GX_RELEASED);
+    assert!(resume(&mut view));
+    assert!(!resume(&mut view));
+    assert!(m.wait_resume());
+    m.publish(None, Some((GX_RELEASED, "writer busy".into())));
+    assert!(readable(&view));
+    assert!(!resume(&mut view));
+    m.publish(Some(screen(2)), None);
+    let denied = take(&mut view);
+    assert_eq!((denied.state, denied.frame), (GX_RELEASED, 2));
+    assert_eq!(view.reason, "writer busy");
+    assert!(!send(&mut view, b"late"));
+    m.publish(Some(screen(3)), None);
+    assert!(resume(&mut view));
+    assert!(m.wait_resume());
+    let pending = take(&mut view);
+    assert_eq!((pending.state, pending.reason_len), (GX_RELEASED, 0));
+    assert!(!resume(&mut view));
+    assert!(!paste(&mut view, b"late"));
+    m.publish(None, Some((GX_WRITER, String::new())));
+    assert!(!send(&mut view, b"too early"));
+    assert!(!paste(&mut view, b"too early"));
+    assert!(!drain(&mut view));
+    assert!(!resume(&mut view));
+    let granted = take(&mut view);
+    assert_eq!(
+        (granted.state, granted.frame, granted.reason_len),
+        (GX_WRITER, 3, 0)
+    );
+    assert!(send(&mut view, b"fresh"));
+    assert!(drain(&mut view));
+    assert_eq!(&*m.next_input().unwrap().bytes, b"fresh");
+    m.written(5, Ok(5)).unwrap();
+    assert!(m.next_input().is_none());
+}
+
+#[test]
+fn failed_receipts_and_detach_never_offer_resume_or_replay() {
+    for receipt in [Ok(1), Err(io::ErrorKind::BrokenPipe.into()), Ok(2)] {
+        let mut view = GxView::new().unwrap();
+        let m = Arc::clone(&view.mailbox);
+        m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+        take(&mut view);
+        assert!(send(&mut view, b"ab"));
+        let first = m.next_input().unwrap();
+        if !matches!(receipt, Ok(2)) {
+            assert!(send(&mut view, b"discard"));
+        }
+        assert!(drain(&mut view));
+        let result = m.written(first.bytes.len(), receipt).and_then(|()| {
+            assert!(m.next_input().is_none());
+            Err(io::Error::other("detach refused"))
+        });
+        m.writer_done(result);
+        assert!(!send(&mut view, b"late"));
+        assert!(!drain(&mut view));
+        m.publish(Some(screen(2)), None);
+        assert_eq!(take(&mut view).state, GX_VIEW);
+        assert!(!view.reason.is_empty());
+        assert!(!resume(&mut view));
+        assert!(!m.wait_resume());
+    }
+}
+
+#[test]
+fn terminal_and_close_win_over_late_receipts_and_detach() {
+    for outcome in [GX_ERROR, GX_FINISHED, 0] {
+        let mut view = GxView::new().unwrap();
+        let m = Arc::clone(&view.mailbox);
+        m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+        take(&mut view);
+        assert!(send(&mut view, b"x"));
+        let first = m.next_input().unwrap();
+        assert!(send(&mut view, b"discard"));
+        assert!(drain(&mut view));
+        match outcome {
+            GX_ERROR => m.publish(None, Some((GX_ERROR, "offline".into()))),
+            GX_FINISHED => {
+                let mut last = screen(2);
+                Arc::get_mut(&mut last).unwrap().finished = true;
+                m.publish(Some(last), None);
+            }
+            _ => m.close(),
+        }
+        m.written(first.bytes.len(), Ok(1)).unwrap();
+        assert!(m.next_input().is_none());
+        m.writer_done(Ok(()));
+        assert!(!m.wait_resume());
+        if outcome == 0 {
+            assert!(view.take().is_none());
+        } else {
+            assert_eq!(take(&mut view).state, outcome);
+            assert!(view.reason.contains("unconfirmed"));
+            assert!(!resume(&mut view));
+        }
+    }
+}
+
+#[test]
+fn close_cancels_released_worker_waiting_for_a_manual_request() {
+    let mut view = GxView::new().unwrap();
+    let m = Arc::clone(&view.mailbox);
+    m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+    take(&mut view);
+    assert!(drain(&mut view));
+    m.writer_done(Ok(()));
+    assert_eq!(take(&mut view).state, GX_RELEASED);
+    let (tx, rx) = mpsc::channel();
+    let done = thread::spawn(move || tx.send(m.wait_resume()).unwrap());
+    drop(view);
+    assert!(!rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    done.join().unwrap();
 }
 
 #[test]

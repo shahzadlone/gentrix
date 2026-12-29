@@ -21,7 +21,7 @@ methods! {
     "run.open" => ("open [--operation ID] [-- /program args...]", "Launch a new tab; no implicit focus or undo", "Opened; opened event", true),
     "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),
     "pane.split" => ("split PANE left|right|above|below REV [-- /program args...]", "Launch beside an exact anchor at the tab revision", "Opened; opened event", true),
-    "tab.inspect" => ("tabs | parked", "Read live layout and holds", "Tabs", false),
+    "tab.inspect" => ("tabs | parked | park-review TAB REV", "Read live layout and holds; park-review also observes jobs and paste status", "Tabs", false),
     "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
