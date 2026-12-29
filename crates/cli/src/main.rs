@@ -49,7 +49,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
-  gentrix list | pending | inspect OPERATION | cancel OPERATION\n\
+  gentrix list | cancel OPERATION\n\
+  gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
@@ -226,6 +227,25 @@ fn run() -> io::Result<()> {
         Client::connect()
     }
     .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
+    // Guard the lookup on the same verified connection as the request.
+    // A desktop ticket must never use an operation ID on a replacement desk.
+    let rest = match (command.as_str(), rest) {
+        ("pending" | "inspect", [args @ .., flag, boot, keeper]) if flag == "--instance" => {
+            let expected = Instance {
+                boot: boot.parse().map_err(io::Error::other)?,
+                keeper: keeper.parse().map_err(io::Error::other)?,
+            };
+            if client.instance() != expected {
+                println!(
+                    "{}",
+                    serde_json::to_string(&Outcome::Refused(Refusal::Stale))?
+                );
+                return Err(io::Error::other("Stale: local keeper changed"));
+            }
+            args
+        }
+        _ => rest,
+    };
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk)?,

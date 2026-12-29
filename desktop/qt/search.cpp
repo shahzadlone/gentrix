@@ -1,52 +1,19 @@
 #include "search.h"
 
-#include <QCoreApplication>
-#include <QDialog>
-#include <QDir>
+#include "fetch.h"
 #include <QHeaderView>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
-#include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSysInfo>
-#include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <tuple>
 
 namespace {
-
-// Both operations are read-only. Cancelling the window must never wait for a
-// client or let a late answer act on a replacement window.
-void fetch(QDialog *dialog, const QStringList &args, std::function<void(QJsonObject)> done)
-{
-    auto *client = new QProcess(QCoreApplication::instance());
-    client->setWorkingDirectory(QDir::homePath());
-    client->setStandardInputFile(QProcess::nullDevice());
-    client->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(dialog, &QObject::destroyed, client, &QProcess::kill);
-    QObject::connect(client, &QProcess::readyReadStandardOutput, client, [client] {
-        if (client->bytesAvailable() > 2 * 1024 * 1024)
-            client->kill();
-    });
-    QObject::connect(client, &QProcess::finished, client, &QObject::deleteLater);
-    QObject::connect(client, &QProcess::finished, dialog, [client, done](int code, QProcess::ExitStatus state) {
-        done(!code && state == QProcess::NormalExit
-            ? QJsonDocument::fromJson(client->readAllStandardOutput()).object() : QJsonObject());
-    });
-    QObject::connect(client, &QProcess::errorOccurred, dialog, [client, done](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            client->deleteLater();
-            done({});
-        }
-    });
-    QTimer::singleShot(8000, client, &QProcess::kill);
-    client->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
-}
 
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {

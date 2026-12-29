@@ -8,6 +8,60 @@ import tempfile
 import unittest
 
 import runtime
+from storage import ReceiptDesk
+
+
+class OperationDesk(ReceiptDesk):
+    def exercise(self, mode):
+        first = self.cli('open', '--', '/bin/sh', '-i')
+        original = self.status(first)
+        space = self.cli('space-new', 'Other')
+        job = self.unreceipted(runtime.OP, '--space', space)
+        runtime.stop(self.node)
+        if mode == 'cold':
+            runtime.stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([runtime.BIN / 'gentrix-qt-test', '--operations', mode, first, runtime.OP,
+                       job['target']['pane'], job['target']['instance']['keeper']],
+                      env=env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'list-ready')
+        pending, = json.loads(self.cli('pending'))['pending']
+        self.assertEqual(pending['operation'], runtime.OP)
+        self.assertEqual(pending['sameKeeper'], mode != 'cold')
+        if mode == 'offline':
+            runtime.stop(self.node)
+        (self.root / 'inspect-ready').touch()
+        out, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, out.decode())
+        if mode == 'offline':
+            self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [] if mode == 'warm' else [pending])
+        self.assertEqual((self.root / 'launches').read_text(), f"{job['pid']}\n")
+        if mode == 'cold':
+            self.assertEqual(json.loads(self.cli('list')), [])
+        else:
+            self.assertEqual(self.status(job['target']['pane'])['grants'], job['grants'])
+            current = self.status(first)
+            self.assertEqual(current['target'], original['target'])
+            self.assertEqual(current['pid'], original['pid'])
+            self.assertEqual(current['grants']['writer']['generation'], '1')
+            self.assertEqual(current['grants']['size'], original['grants']['size'])
+            if mode == 'warm':
+                self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+
+    def test_receipt_does_not_take_another_tasks_input(self):
+        self.exercise('warm')
+
+    def test_cold_reservation_is_not_actionable(self):
+        self.exercise('cold')
+
+    def test_offline_lookup_never_retries(self):
+        self.exercise('offline')
 
 
 class Desktop(runtime.LocalDesk):

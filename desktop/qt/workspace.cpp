@@ -948,6 +948,14 @@ public:
                 });
             });
         }
+        operations = actions->add("Operations");
+        operations->setObjectName("operations");
+        operations->setToolTip("Inspect pending requests and look up lost replies without retrying");
+        operations->setFocusPolicy(Qt::TabFocus);
+        connect(operations, &QPushButton::clicked, this, [this] {
+            if (!this->fence.composing)
+                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject());
+        });
         connect(create, &QPushButton::clicked, this, [this] {
             run({"open", "--space", currentSpace});
         });
@@ -1187,6 +1195,7 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
+        operations->setEnabled(ready && !busy && !storageBlocked);
         create->setEnabled(canEdit);
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
@@ -1644,7 +1653,7 @@ private:
     Page *releasing = nullptr;
     QLabel *notice, *profileWarning;
     std::function<void()> reloadProfile;
-    QPushButton *projects, *create, *split, *park, *parked, *reload, *settings = nullptr;
+    QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;
     quint64 revision = 0;

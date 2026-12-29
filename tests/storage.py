@@ -28,7 +28,32 @@ def no_space(*calls):
     sec.seccomp_release(ctx)
 
 
-class Storage(LocalDesk):
+class ReceiptDesk(LocalDesk):
+    def restricted_node(self, *calls):
+        self.node = sp.Popen([BIN / 'gentrix-node'], stdin=sp.DEVNULL, stdout=sp.PIPE,
+                             cwd=self.root, env=self.env, preexec_fn=lambda: no_space(*calls))
+        self.addCleanup(stop, self.node)
+        until(self.node.stdout.fileno(), b'gentrix-node ready')
+
+    def unreceipted(self, operation, *placement):
+        prior = {job['target']['pane'] for job in json.loads(self.cli('list'))}
+        stop(self.node)
+        # Keep the previous sealed generation. The kernel rejects publishing
+        # the replacement seal, after the child has crossed exec.
+        self.restricted_node(b'rename')
+        self.cli('open', '--operation', operation, *placement, '--purpose', 'private purpose', '--',
+                 '/bin/sh', '-c', 'echo $$ >> launches; export PS1="recovery> "; exec /bin/sh -i',
+                 failure='Unknown')
+        self.assertEqual(json.loads(self.cli('storage')), {'storage': {'fault': 'full'}})
+        self.cli('pending', failure='StorageBlocked')
+        self.cli('inspect', operation, failure='StorageBlocked')
+        running = json.loads(self.cli('list'))
+        new, = (job for job in running if job['target']['pane'] not in prior)
+        self.cli('wait-output', new['target']['pane'], '3', '--screen', 'recovery>')
+        return new
+
+
+class Storage(ReceiptDesk):
     def setUp(self):
         super().setUp()
         self.state = self.root / 'state/gentrix'
@@ -210,35 +235,12 @@ class Storage(LocalDesk):
         self.blocked('damaged')
         self.assertEqual((self.catalog / 'format').read_text(), 'gentrix-catalog-v99\n')
 
-    def restricted_node(self, *calls):
-        self.node = sp.Popen([BIN / 'gentrix-node'], stdin=sp.DEVNULL, stdout=sp.PIPE,
-                             cwd=self.root, env=self.env, preexec_fn=lambda: no_space(*calls))
-        self.addCleanup(stop, self.node)
-        until(self.node.stdout.fileno(), b'gentrix-node ready')
-
     def test_no_space_on_first_open(self):
         stop(self.node)
         self.state.rename(self.root / 'held')
         self.restricted_node(b'mkdir', b'mkdirat')
         self.blocked('full')
         self.assertFalse(self.state.exists())
-
-    def unreceipted(self, operation):
-        prior = {job['target']['pane'] for job in json.loads(self.cli('list'))}
-        stop(self.node)
-        # Keep the previous sealed generation. The kernel rejects publishing
-        # the replacement seal, after the child has crossed exec.
-        self.restricted_node(b'rename')
-        self.cli('open', '--operation', operation, '--purpose', 'private purpose', '--',
-                 '/bin/sh', '-c', 'echo $$ >> launches; export PS1="recovery> "; exec /bin/sh -i',
-                 failure='Unknown')
-        self.assertEqual(json.loads(self.cli('storage')), {'storage': {'fault': 'full'}})
-        self.cli('pending', failure='StorageBlocked')
-        self.cli('inspect', operation, failure='StorageBlocked')
-        running = json.loads(self.cli('list'))
-        new, = (job for job in running if job['target']['pane'] not in prior)
-        self.cli('wait-output', new['target']['pane'], '3', '--screen', 'recovery>')
-        return new
 
     def test_inspect_repairs_receipt_only_on_the_original_keeper(self):
         first = self.cli('open', '--', '/bin/cat')
@@ -250,6 +252,12 @@ class Storage(LocalDesk):
         self.restart()
         initial = json.loads(self.cli('saved'))
         expected = {'pending': [dict(operation=OP, instance=target['instance'], sameKeeper=True)]}
+        boot, keeper = target['instance']['boot'], target['instance']['keeper']
+        for args in [('pending',), ('inspect', OP)]:
+            self.cli(*args, '--instance', '2' * 32, keeper, failure='Stale')
+            self.cli(*args, '--instance', boot, '2' * 32, failure='Stale')
+            self.cli(*args, '--instance', 'bad', keeper, failure='invalid BootId')
+            self.cli(*args, '--instance', boot, '0' * 32, failure='invalid KeeperId')
         for _ in range(2):
             self.assertEqual(json.loads(self.cli('pending')), expected)
         self.assertEqual(json.loads(self.cli('saved')), initial)

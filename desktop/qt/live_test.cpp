@@ -3751,6 +3751,89 @@ private slots:
         QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 
+    void inspectOperations()
+    {
+        const bool cold = panes[0] == "cold", offline = panes[0] == "offline";
+        auto desk = makeDesk({}, false);
+        desk->resize(1560, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *show = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(show && show->isEnabled() && show->isVisible());
+        QPlainTextEdit *terminal = nullptr;
+        if (!cold) {
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+            terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(terminal && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            terminal->setFocus();
+            QTest::keyClicks(terminal, "echo before");
+            QTRY_VERIFY(terminal->toPlainText().contains("echo before"));
+        }
+        QTest::mouseClick(show, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
+        auto *id = dialog->findChild<QLineEdit *>("operationId");
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+        auto *reload = dialog->findChild<QPushButton *>("refreshOperations");
+        QTRY_COMPARE(rows->count(), 1);
+        QCOMPARE(id->text(), panes[2]);
+        QVERIFY(details->toPlainText().contains(panes[4]));
+        QVERIFY(!details->toPlainText().contains("private purpose"));
+        QCOMPARE(inspect->isEnabled(), !cold);
+        QTest::mouseClick(dialog->findChild<QPushButton *>("copyOperation"), Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        puts("list-ready");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("inspect-ready"), 10000);
+        if (cold) {
+            QVERIFY(details->toPlainText().contains("Earlier keeper"));
+            QVERIFY(!inspect->isEnabled());
+        } else {
+            QTest::mouseClick(inspect, Qt::LeftButton);
+            QTRY_VERIFY(inspect->isEnabled());
+            if (offline) {
+                QVERIFY(details->toPlainText().contains("No confirmed result"));
+                QTest::mouseClick(reload, Qt::LeftButton);
+                QTRY_VERIFY(reload->isEnabled());
+                QCOMPARE(rows->count(), 1);
+                QVERIFY(dialog->findChild<QLabel *>("operationSummary")->text().contains("unavailable"));
+            } else {
+                QVERIFY(details->toPlainText().contains("Launch recorded"));
+                QVERIFY(details->toPlainText().contains(panes[3]));
+                QVERIFY(!details->toPlainText().contains("private purpose"));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".operations.png", "PNG"));
+                QTest::mouseClick(reload, Qt::LeftButton);
+                QTRY_COMPARE(rows->count(), 0);
+                QCOMPARE(id->text(), panes[2]);
+                id->selectAll();
+                QTest::keyClicks(id, QString(32, '0'));
+                QVERIFY(!inspect->isEnabled());
+                id->selectAll();
+                QTest::keyClicks(id, QString(32, 'a'));
+                QTest::mouseClick(inspect, Qt::LeftButton);
+                QTRY_VERIFY(details->toPlainText().contains("No reservation found"));
+                id->selectAll();
+                QTest::keyClicks(id, panes[2]);
+                QTest::mouseClick(inspect, Qt::LeftButton);
+                QTRY_VERIFY(details->toPlainText().contains(panes[3]));
+            }
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        if (!cold && !offline) {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(terminal->hasFocus());
+            QTest::keyClicks(terminal, "-after >> proof");
+            QTest::keyClick(terminal, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("proof"));
+        }
+    }
+
     void interruptedLayout()
     {
         const bool fallback = panes[0] == "fallback";
@@ -3834,6 +3917,7 @@ private slots:
             if (!button->isEnabled())
                 disabled.append(button->accessibleName());
         QVERIFY(disabled.contains("New tab") && disabled.contains("Split") && disabled.contains("Park tab"));
+        QVERIFY(disabled.contains("Operations"));
         bool warning = false;
         for (auto *label : desk->findChildren<QLabel *>())
             warning |= label->isVisible() && label->text().contains("Private storage blocked (access)");
@@ -3855,6 +3939,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 6 && test.panes.first() == "--operations") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "inspectOperations"});
+    }
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
