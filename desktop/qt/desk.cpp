@@ -208,6 +208,11 @@ private:
             const int index = row->indexOf(tab);
             int next = index;
             switch (key->key()) {
+            case Qt::Key_S:
+                if (!key->isAutoRepeat() && key->modifiers() == Qt::NoModifier && !pressed)
+                    if (auto *toggle = window()->findChild<QToolButton *>("toggleRail"))
+                        toggle->click();
+                return true;
             case Qt::Key_M:
                 if (!key->isAutoRepeat() && key->modifiers() == Qt::NoModifier && !pressed)
                     showList(tab);

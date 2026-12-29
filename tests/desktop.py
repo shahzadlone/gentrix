@@ -334,6 +334,20 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
                                     'leader z': 'pane.zoom', 'leader k': 'palette'})
 
+    def test_private_rail_resize_fold_and_narrow_actions(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--rail', pane], env=env,
+               cwd=self.root, timeout=25, check=True)
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (before['target'], before['pid']))
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(current['grants']['size'], before['grants']['size'])
+        self.assertEqual(self.cli('capture', pane), 'draftsafe')
+
     def test_moving_tabs_does_not_retarget_the_open_chooser(self):
         tabs = [self.cli('open', '--', '/bin/cat') for _ in range(5)]
         dest = self.cli('space-new', 'Studio')

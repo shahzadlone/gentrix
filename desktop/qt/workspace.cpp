@@ -5,12 +5,14 @@
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
+#include "rail_width.h"
 #include "rearrange.h"
 #include "recovery.h"
 #include "search.h"
 #include "shelf.h"
 #include "spaces.h"
 #include "terminal.h"
+#include "workspace_actions.h"
 
 #include <QAction>
 #include <QApplication>
@@ -634,19 +636,44 @@ public:
         profileWarning->setStyleSheet("color: #ffd080");
         profileWarning->hide();
         layout->insertWidget(2, profileWarning);
-        auto *rail = new QWidget;
-        rail->setFixedWidth(188);
-        auto *column = new QVBoxLayout(rail);
-        column->setContentsMargins(0, 0, 5, 0);
-        auto *host = new QLabel("Local · " + QSysInfo::machineHostName());
+        toggle = new QToolButton;
+        toggle->setObjectName("toggleRail");
+        toggle->setFocusPolicy(Qt::TabFocus);
+        toggle->setStyleSheet("QToolButton { padding: 5px; border: 1px solid #393939; border-radius: 5px; }"
+                             "QToolButton:hover, QToolButton:focus { border-color: #39e265; }");
+        header->insertWidget(0, toggle);
+        rail = new WorkspaceRail;
+        rail->setObjectName("workspaceRail");
+        auto *across = new QHBoxLayout(rail);
+        across->setContentsMargins(0, 0, 0, 0);
+        across->setSpacing(4);
+        auto *column = new QVBoxLayout;
+        across->addLayout(column, 1);
+        across->addWidget(new RailWidth(rail));
+        const auto machine = "Local · " + QSysInfo::machineHostName();
+        auto *host = new QLabel(machine);
         host->setTextFormat(Qt::PlainText);
         host->setWordWrap(true);
         column->addWidget(host);
+        auto *place = new QHBoxLayout;
+        compactPlace = new QLabel(machine);
+        compactPlace->setObjectName("compactPlace");
+        compactPlace->setTextFormat(Qt::PlainText);
+        compactPlace->setWordWrap(true);
+        place->addWidget(compactPlace, 1);
+        layout->insertLayout(3, place);
+        connect(toggle, &QToolButton::clicked, this, [this] {
+            if (this->fence.composing)
+                return;
+            folded = !rail->isHidden();
+            compact = false;
+            updateNavigation();
+        });
         search = new QPushButton("Search");
         search->setObjectName("searchTasks");
         search->setToolTip("Preview and jump to a task · Ctrl+Shift+P");
         column->addWidget(search);
-        auto *find = new QShortcut(QKeySequence("Ctrl+Shift+P"), search, search, &QPushButton::click);
+        auto *find = new QShortcut(QKeySequence("Ctrl+Shift+P"), pages->window(), search, &QPushButton::click);
         find->setAutoRepeat(false);
         auto *history = new QHBoxLayout;
         back = new QPushButton("Back");
@@ -668,7 +695,7 @@ public:
         recovery->setObjectName("interruptedLayout");
         recovery->setStyleSheet("color: #ffd080");
         recovery->hide();
-        column->addWidget(recovery);
+        place->addWidget(recovery);
         connect(recovery, &QPushButton::clicked, this, [this] {
             inspectRecovery(recovery->window(), prior, [](const QJsonObject &tab, const QString &pane) {
                 return Page::diagram(tab, true, nullptr, pane, {}, QSize(200, 112));
@@ -710,7 +737,8 @@ public:
         move->setVisible(!readOnly);
         column->addWidget(move);
         body->insertWidget(0, rail);
-        auto *shortcut = new QShortcut(QKeySequence("Alt+N"), addSpace, addSpace, &QPushButton::click);
+        updateNavigation();
+        auto *shortcut = new QShortcut(QKeySequence("Alt+N"), pages->window(), addSpace, &QPushButton::click);
         shortcut->setAutoRepeat(false);
         shortcut->setEnabled(!readOnly);
         connect(addSpace, &QPushButton::clicked, this, [this] {
@@ -734,28 +762,23 @@ public:
         }
         connect(list, &QListWidget::itemClicked, this, &Workspace::enter);
         connect(list, &QListWidget::itemActivated, this, &Workspace::enter);
-        auto button = [header](const QString &name) {
-            auto *b = new QPushButton(name);
-            b->setAccessibleName(name);
-            header->addWidget(b);
-            return b;
-        };
-        projects = button("Projects");
+        actions = new WorkspaceActions;
+        header->addWidget(actions);
+        projects = actions->add("Projects");
         projects->setObjectName("projects");
         connect(projects, &QPushButton::clicked, this, [this] {
             const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
             openProjects(projects->window(), currentSpace, name, !this->readOnly && !storageBlocked,
                 [this](const QString &pane) { run({"tabs"}, pane, visit); });
         });
-        create = button("New tab");
+        create = actions->add("New tab", !readOnly);
         create->setToolTip("Open a plain shell on this host");
-        split = button("Split");
+        split = actions->add("Split", !readOnly);
         split->setObjectName("splitPane");
         split->setToolTip("Preview a new pane beside the current terminal");
-        park = button("Park tab");
+        park = actions->add("Park tab", !readOnly);
         park->setObjectName("parkTab");
         park->setToolTip("Review all terminals before parking this tab");
-        park->setVisible(!readOnly);
         connect(park, &QPushButton::clicked, this, [this] {
             const auto *page = active();
             if (!page || busy || this->readOnly || storageBlocked)
@@ -765,7 +788,7 @@ public:
                 parkTab(id, rev, duration);
             });
         });
-        parked = button("Parked");
+        parked = actions->add("Parked", false);
         parked->setObjectName("parkedShelf");
         connect(parked, &QPushButton::clicked, this, [this] {
             const auto layout = snapshot["layout"].toObject();
@@ -785,13 +808,13 @@ public:
                 reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString());
             });
         });
-        reload = button("Refresh");
+        reload = actions->add("Refresh");
         reload->setObjectName("refreshDesk");
         if (!readOnly) {
-            settings = button("Settings");
+            settings = actions->add("Settings");
             settings->setObjectName("profileSettings");
             settings->setToolTip("Review or import a Gentrix profile · Ctrl+,");
-            auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), settings, settings, &QPushButton::click);
+            auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), pages->window(), settings, &QPushButton::click);
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
@@ -826,9 +849,6 @@ public:
         connect(split, &QPushButton::clicked, this, [this] { placement({}); });
         connect(pages, &QStackedWidget::currentChanged, this, [this] { controls(); });
         qApp->installEventFilter(this);
-        create->setVisible(!readOnly);
-        split->setVisible(!readOnly);
-        parked->hide();
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
@@ -894,6 +914,19 @@ private:
         run(args);
     }
 
+    void updateNavigation()
+    {
+        const bool hidden = folded || compact;
+        if (hidden && rail->isAncestorOf(QApplication::focusWidget()))
+            toggle->setFocus();
+        rail->setVisible(!hidden);
+        compactPlace->setVisible(hidden);
+        toggle->setText(hidden ? "›" : "‹");
+        const QString name = hidden ? "Show workspace navigation" : "Hide workspace navigation";
+        toggle->setAccessibleName(name);
+        toggle->setToolTip(name + " · F6 then S");
+    }
+
     bool dispatch(const QString &command)
     {
         if (!active() || !active()->isAncestorOf(QApplication::focusWidget()) || interacting())
@@ -909,6 +942,10 @@ private:
         }
         if (command.startsWith("tab."))
             return strip.navigate(command.mid(4));
+        if (command == "sidebar.toggle") {
+            toggle->click();
+            return true;
+        }
         auto *button = command == "palette" ? search : command == "settings.open" ? settings :
                        command == "navigation.back" ? back : command == "task.last" ? last : nullptr;
         if (!button)
@@ -975,6 +1012,14 @@ private:
     }
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::Resize && object == pages->window()) {
+            const int minimum = pages->minimumSizeHint().width() + rail->maximumWidth() + 60;
+            const bool next = pages->window()->width() < qMax(740, minimum);
+            if (next != narrow) {
+                narrow = compact = next;
+                updateNavigation();
+            }
+        }
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin ||
             event->type() == QEvent::WindowDeactivate) {
             auto *widget = qobject_cast<QWidget *>(object);
@@ -1073,8 +1118,10 @@ private:
             } else {
                 row->setIcon({});
             }
-            if (id == currentSpace)
+            if (id == currentSpace) {
                 list->setCurrentItem(row);
+                compactPlace->setText("Local · " + QSysInfo::machineHostName() + "   /   " + name);
+            }
         };
         display(home, "Home");
         for (const auto &value : layout["spaces"].toArray()) {
@@ -1433,8 +1480,8 @@ private:
         if (active())
             lastTab[currentSpace] = active()->id;
         updateRail();
-        parked->setVisible(held > 0);
         parked->setText(localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held));
+        actions->shelf(parked, held > 0);
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         notice->setVisible(storageBlocked || byId.isEmpty());
@@ -1448,6 +1495,11 @@ private:
                 : "No open tabs. Open a new host shell or recover a parked tab.");
         }
     }
+    QWidget *rail;
+    QToolButton *toggle;
+    QLabel *compactPlace;
+    WorkspaceActions *actions;
+    bool folded = false, compact = false, narrow = false;
     QPushButton *search, *back, *forward, *last, *recovery;
     QList<Ticket> recent;
     bool presenting = false;

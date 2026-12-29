@@ -87,7 +87,7 @@ Read the changes and replace `PLAN` with the returned `plan` value. This replace
 
 The fingerprint covers the resolved portable intent, not machine availability. Read `readiness` before relying on a setting. Saving does not install dependencies, bind routes, run a tool or change an active hold. Set `navigation.tabs` to `"mini_maps"` (default) or `"detailed_maps"` for larger live diagrams with pane counts. Unavailable tools and Bay defaults never authorize a host substitute. A broken external edit blocks new launches. After an approved save, `config show` can still display the last approved revision with a warning. Repair the original before writing again.
 
-The Linux workspace watches the profile and its managed file target. External saves update tab maps and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints only the file's presence, tab style and keyboard rules.
+The Linux workspace watches the profile and its managed file target. External saves update tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints only file presence, tab settings and keyboard rules.
 
 ### Use terminal shortcuts
 
@@ -253,6 +253,8 @@ Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach ju
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. Tabs that leave the space become unavailable instead of redirecting Enter to another job.
 
 In Settings, set `tab_wheel` under `[navigation]` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
+
+Hide or show the workspace rail with the arrow beside Gentrix, `F6` then `S`, or `leader s` (`sidebar.toggle`). Drag its divider or focus it and use Left/Right. Escape cancels a drag and double-click restores the default width. Width and visibility belong to this window. Narrow windows fold the rail and move excess commands into **Actions**. The machine and space stay visible, and `Ctrl+Shift+P` still opens Search.
 
 **Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Enter and Shift+Enter step through matches without sending input. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step through completed results, and Escape again resumes live output. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
 

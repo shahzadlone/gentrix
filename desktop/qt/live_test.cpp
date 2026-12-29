@@ -24,6 +24,7 @@
 #include <QProcess>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QPushButton>
@@ -140,6 +141,124 @@ private slots:
         QTRY_COMPARE(a->document()->findBlockByNumber(2).text(), QString("a"));
         QTest::keyClick(a, Qt::Key_W, chord);
         QVERIFY(!desk->isVisible());
+    }
+
+    void privateRail()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *screen = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        auto *rail = desk->findChild<QWidget *>("workspaceRail");
+        auto *size = desk->findChild<QSlider *>("railWidth");
+        auto *toggle = desk->findChild<QToolButton *>("toggleRail");
+        auto *place = desk->findChild<QLabel *>("compactPlace");
+        auto *more = desk->findChild<QToolButton *>("workspaceActions");
+        auto *list = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(rail && size && toggle && place && more && list);
+        QVERIFY(rail->isVisible() && !place->isVisible());
+        const auto initial = rail->width();
+        size->setFocus();
+        QTest::keyClick(size, Qt::Key_Right);
+        QCOMPARE(rail->width(), initial + 12);
+        screen->setFocus();
+        QTest::keyClicks(screen, "draft");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draft");
+        QTest::mousePress(size, Qt::LeftButton);
+        QTest::mouseMove(size, size->rect().center() + QPoint(36, 0));
+        QTRY_COMPARE(rail->width(), initial + 48);
+        QTest::keyClick(size, Qt::Key_Escape);
+        QTest::mouseRelease(size, Qt::LeftButton);
+        QCOMPARE(rail->width(), initial + 12);
+        QVERIFY(screen->hasFocus());
+        QTest::mousePress(size, Qt::LeftButton);
+        QTest::mouseRelease(size, Qt::LeftButton, {}, size->rect().center() + QPoint(30, 0));
+        const int customized = initial + 42;
+        QCOMPARE(rail->width(), customized);
+        QVERIFY(screen->hasFocus());
+        auto fold = [screen] {
+            QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(screen, Qt::Key_S);
+        };
+        fold();
+        QVERIFY(!rail->isVisible() && place->isVisible() && screen->hasFocus());
+        QVERIFY(place->text().startsWith("Local · ") && place->text().endsWith("Home"));
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "While hidden"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        QTRY_COMPARE(list->count(), 2);
+        QVERIFY(!rail->isVisible() && screen->hasFocus());
+        auto other = makeDesk({}, true);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        QTRY_VERIFY(other->findChild<QWidget *>(panes.last()));
+        auto *second = other->findChild<QWidget *>("workspaceRail");
+        QVERIFY(second->isVisible() && second->width() == initial);
+        other->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QVERIFY(rail->isVisible() && screen->hasFocus());
+        QCOMPARE(rail->width(), customized);
+        QVERIFY(list->item(1)->text().startsWith("While hidden"));
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_Home);
+        QTest::keyClick(screen, Qt::Key_Right, Qt::ShiftModifier);
+        const auto held = screen->textCursor().selectedText();
+        QCOMPARE(held, "d");
+        desk->resize(610, 640);
+        QTRY_VERIFY(!rail->isVisible() && more->isVisible() && place->isVisible());
+        QCOMPARE(desk->width(), 610);
+        QCOMPARE(screen->textCursor().selectedText(), held);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".narrow.png", "PNG"));
+        bool hasSplit = false, hasSettings = false;
+        QTimer::singleShot(0, more, [&] {
+            auto *menu = more->menu();
+            for (auto *action : menu->actions()) {
+                hasSplit |= action->text() == "Split" && action->isEnabled();
+                hasSettings |= action->text() == "Settings" && action->isEnabled();
+            }
+            menu->close();
+        });
+        more->showMenu();
+        QVERIFY(hasSplit && hasSettings);
+        desk->resize(1200, 680);
+        QTRY_VERIFY(rail->isVisible() && !more->isVisible());
+        QCOMPARE(rail->width(), customized);
+        QCOMPARE(screen->textCursor().selectedText(), held);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTRY_VERIFY(screen->hasFocus() && !QApplication::activePopupWidget());
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        fold();
+        QVERIFY(!rail->isVisible());
+        desk->resize(610, 640);
+        desk->resize(1200, 680);
+        QVERIFY(!rail->isVisible());
+        QTest::keyClick(screen, Qt::Key_P, chord);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_F6);
+        auto *tab = qobject_cast<QPushButton *>(QApplication::focusWidget());
+        QVERIFY(tab && tab->isChecked());
+        QTest::keyClick(tab, Qt::Key_S);
+        QVERIFY(rail->isVisible());
+        QTest::keyClick(tab, Qt::Key_Escape);
+        QVERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "safe");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
     }
 
     void moreTabs()
@@ -3211,6 +3330,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--rail")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});
