@@ -797,6 +797,17 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("all-keys"));
         QTest::keyClick(screen, Qt::Key_Return, Qt::ShiftModifier);
         QTest::keyClick(screen, Qt::Key_X);
+        const auto key = [screen](QEvent::Type type, int logical, Qt::KeyboardModifiers mods,
+                                  quint32 scan, const QString &text = {}) {
+            QKeyEvent event(type, logical, mods, scan, 0, 0, text);
+            QApplication::sendEvent(screen, &event);
+        };
+        key(QEvent::KeyPress, Qt::Key_E, Qt::NoModifier, 26, "𐐀");
+        key(QEvent::KeyRelease, Qt::Key_E, Qt::NoModifier, 26);
+        key(QEvent::KeyPress, Qt::Key_Exclam, Qt::ShiftModifier, 10, "!");
+        key(QEvent::KeyRelease, Qt::Key_Exclam, Qt::ShiftModifier, 11); // unrelated
+        key(QEvent::KeyRelease, Qt::Key_1, Qt::NoModifier, 10);
+        key(QEvent::KeyRelease, Qt::Key_Exclam, Qt::ShiftModifier, 10); // duplicate
         QTest::keyPress(screen, Qt::Key_B);
         // A stale release after crossing the Review fence cannot affect the guest.
         QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
@@ -809,6 +820,14 @@ private slots:
         QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(screen, Qt::Key_C, Qt::ControlModifier);
         QTest::keyClick(screen, Qt::Key_D, Qt::ControlModifier);
+        const auto shiftedCtrl = Qt::ControlModifier | Qt::ShiftModifier;
+        key(QEvent::KeyPress, Qt::Key_At, Qt::ControlModifier, 34, QChar(0));
+        key(QEvent::KeyRelease, Qt::Key_At, Qt::ControlModifier, 34);
+        key(QEvent::KeyPress, Qt::Key_At, shiftedCtrl, 11, QChar(0));
+        key(QEvent::KeyRelease, Qt::Key_2, Qt::NoModifier, 11);
+        key(QEvent::KeyPress, Qt::Key_Question, shiftedCtrl, 61, QChar(127));
+        key(QEvent::KeyRelease, Qt::Key_Slash, Qt::NoModifier, 61);
+        QTest::keyClick(screen, Qt::Key_2, Qt::ControlModifier);
         QTest::keyClick(screen, Qt::Key_Backspace);
         QTest::keyClick(screen, Qt::Key_Tab);
         QTest::keyClick(screen, Qt::Key_Up, Qt::ControlModifier);
@@ -2005,6 +2024,8 @@ private slots:
         QApplication::sendEvent(a, &commit);
         QKeyEvent altGr(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier, "€");
         QApplication::sendEvent(a, &altGr);
+        QKeyEvent extended(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier, "𐐀");
+        QApplication::sendEvent(a, &extended);
         QApplication::clipboard()->setText("paste");
         leader(a);
         QTest::keyClick(a, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);

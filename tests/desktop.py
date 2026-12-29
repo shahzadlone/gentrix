@@ -272,7 +272,10 @@ os.write(1, b'\r\nkeys-received')
                          b'\x1b[?3u\x1b[107;5u\x1b[107;5:2u\x1b[107;5:3u'
                          b'\x1b[13;2u\x1b[27u\x1b[27;1:3u' + '€日'.encode() +
                          b'\x1b[?11u\x1b[13;2u\x1b[13;2:3u\x1b[120u\x1b[120;1:3u'
-                         b'\x1b[98u' + '語'.encode() + b'\x1b[?0u\x01\x03\x04\x7f\t\x1b[1;5A!')
+                         + '𐐀'.encode() + b'\x1b[49;2u\x1b[49;1:3u'
+                         b'\x1b[98u' + '語'.encode() + b'\x1b[?0u\x01\x03\x04'
+                         # Legacy fixterms distinguishes shifted @ from direct Ctrl+@.
+                         b'\x00\x1b[64;5u\x7f\x00\x7f\t\x1b[1;5A!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_shortcut_import_reviews_only_selected_keys_and_keeps_pty(self):
@@ -336,6 +339,7 @@ with open('typed', 'wb', buffering=0) as f:
 "leader +" = "resize.down"
 "ctrl+shift+right" = "resize.right"
 "primary+k" = "palette"
+"ctrl+alt+e" = "files.open"
 "alt+shift+left" = "pane.zoom"
 "leader 2" = "tab.2"
 "leader 9" = "tab.9"
@@ -362,7 +366,7 @@ with open('typed', 'wb', buffering=0) as record:
         sp.run([runtime.BIN / 'gentrix-qt-test', '--bindings', origin, right, below, second],
                cwd=self.root, env=env, timeout=35, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(),
-                         bytes.fromhex('02 03 04 0b') + '日€pastezzz'.encode() + bytes.fromhex('02 00 21'))
+                         bytes.fromhex('02 03 04 0b') + '日€𐐀pastezzz'.encode() + bytes.fromhex('02 00 21'))
         self.assertEqual(self.cli('capture', right), 'r')
         self.assertEqual(self.cli('capture', below), 'b')
         self.assertEqual(self.cli('capture', second), 't')

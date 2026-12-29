@@ -7,6 +7,22 @@
 #include <QStringList>
 #include <utility>
 
+quint64 strokeId(const QKeyEvent &event)
+{
+    const auto scan = event.nativeScanCode();
+    return scan ? (quint64(1) << 32) | scan : quint32(event.key());
+}
+
+bool layoutCommit(const QKeyEvent &event)
+{
+    const auto text = event.text();
+    if (text.isEmpty() || text.front().category() == QChar::Other_Control)
+        return false;
+    const auto mods = event.modifiers();
+    return text.size() != 1 || text.front().unicode() > 126 || mods.testFlag(Qt::GroupSwitchModifier) ||
+           (mods.testFlag(Qt::ControlModifier) && mods.testFlag(Qt::AltModifier));
+}
+
 namespace {
 // Rust validates aliases and conflicts. Only canonical profile names cross
 // this boundary, with Primary expanded for a Linux terminal, not a text field.
@@ -62,8 +78,7 @@ bool composing(const QKeyEvent &event)
     return (event.key() >= Qt::Key_Dead_Grave && event.key() <= Qt::Key_Dead_Longsolidusoverlay)
         || event.key() == Qt::Key_AltGr || event.key() == Qt::Key_unknown
         || mods.testFlag(Qt::GroupSwitchModifier)
-        || (mods.testFlag(Qt::ControlModifier) && mods.testFlag(Qt::AltModifier)
-            && !event.text().isEmpty() && event.text().front().isPrint());
+        || layoutCommit(event);
 }
 
 bool protectedInput(const QKeyEvent &event)
@@ -202,7 +217,7 @@ bool KeyTable::claims(const QKeyEvent &event) const
 
 void KeyTable::release(QWidget *widget, const QKeyEvent &event)
 {
-    if (owner != widget || event.isAutoRepeat() || event.key() != heldKey)
+    if (owner != widget || event.isAutoRepeat() || strokeId(event) != heldKey)
         return;
     if (!repeat.isEmpty() || deadline.hasExpired()) {
         reset();
@@ -215,7 +230,7 @@ void KeyTable::release(QWidget *widget, const QKeyEvent &event)
 
 void KeyTable::repeatPress(QWidget *widget, const QKeyEvent &event)
 {
-    if (owner == widget && !repeat.isEmpty() && physical(event) == repeatCode)
+    if (owner == widget && !repeat.isEmpty() && strokeId(event) == heldKey && physical(event) == repeatCode)
         invoke(repeat);
 }
 
@@ -248,7 +263,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
     if (command == "leader") {
         owner = widget;
         released = false;
-        heldKey = key;
+        heldKey = strokeId(event);
         deadline = QDeadlineTimer(timeout, Qt::PreciseTimer);
         showGuide();
         return Leader;
@@ -263,7 +278,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
         message("Unavailable here · " + command + " · Nothing sent");
     else if (command.startsWith("resize.")) {
         owner = widget;
-        heldKey = key;
+        heldKey = strokeId(event);
         repeatCode = code;
         repeat = command;
         timer.stop();

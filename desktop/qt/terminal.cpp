@@ -107,17 +107,20 @@ QByteArray terminalKey(const QKeyEvent &event)
     const auto mods = event.modifiers();
     if (mods & (Qt::MetaModifier | Qt::GroupSwitchModifier))
         return {};
-    const auto text = event.text();
-    const bool printable = !text.isEmpty() && text.front().isPrint();
-    // AltGr and composed layout text are commits, not Ctrl+Alt shortcuts.
-    if (printable && ((mods & Qt::ControlModifier && mods & Qt::AltModifier)
-                      || text.size() != 1 || text.front().unicode() > 126))
-        return {};
     const quint16 code = symbol(event);
     if (!code)
         return {};
-    return keyRecord(code, event.isAutoRepeat() ? 2 : 1, modifiers(event),
-                     printable ? text.toUtf8() : QByteArray());
+    const auto text = event.text();
+    QByteArray layout;
+    if (!text.isEmpty() && text.front().isPrint())
+        layout = text.toUtf8();
+    else if ((mods & Qt::ControlModifier) && event.key() >= 32 && event.key() <= 126) {
+        // Qt can supply an already-transformed C0/DEL. The encoder needs
+        // the layout symbol before Ctrl, distinct from its underlying key.
+        const auto letter = event.key() >= Qt::Key_A && event.key() <= Qt::Key_Z;
+        layout.append(char(letter && !(mods & Qt::ShiftModifier) ? code : event.key()));
+    }
+    return keyRecord(code, event.isAutoRepeat() ? 2 : 1, modifiers(event), layout);
 }
 
 class Terminal final : public QPlainTextEdit {
@@ -704,10 +707,10 @@ private:
         }
     }
 
-    void sendPress(int key, const QByteArray &record)
+    void sendPress(quint64 stroke, const QByteArray &record)
     {
         if (!record.isEmpty() && acceptsInput()) {
-            down.insert(key, qFromBigEndian<quint16>(record.constData() + 2));
+            down.insert(stroke, qFromBigEndian<quint16>(record.constData() + 2));
             send(record, true);
         }
     }
@@ -782,7 +785,8 @@ private:
             stopSelection();
         if (event->type() == QEvent::ShortcutOverride && fence.keys && hasFocus()) {
             auto *key = static_cast<QKeyEvent *>(event);
-            if (!preedit.isEmpty() || (!review->isChecked() && fence.keys->claims(*key))) {
+            if (!preedit.isEmpty() || (acceptsInput() && layoutCommit(*key)) ||
+                (!review->isChecked() && fence.keys->claims(*key))) {
                 event->accept();
                 return true;
             }
@@ -804,7 +808,7 @@ private:
         if (fence.keys)
             fence.keys->release(this, *event);
         if (!event->isAutoRepeat()) {
-            const auto code = down.take(event->key());
+            const auto code = down.take(strokeId(*event));
             if (code && acceptsInput() && preedit.isEmpty())
                 send(keyRecord(code, 3, modifiers(*event)), true);
         }
@@ -817,19 +821,29 @@ private:
             return;
         // A repeat can continue its original gesture, never start a new one.
         // In particular a cancelled resize must not become a guest arrow.
-        if (event->isAutoRepeat() && !down.contains(key)) {
+        const auto stroke = strokeId(*event);
+        if (event->isAutoRepeat() && !down.contains(stroke)) {
             if (fence.keys)
                 fence.keys->repeatPress(this, *event);
             return;
         }
         if (!event->isAutoRepeat())
-            down.insert(key, 0);
+            down.insert(stroke, 0);
+        // The layout can commit multiple UTF-16 units using an ASCII Qt key.
+        // Never turn a surrogate pair or AltGr text into that key's shortcut.
+        if (acceptsInput() && preedit.isEmpty() && layoutCommit(*event)) {
+            if (fence.keys)
+                fence.keys->cancel(this);
+            if (!(event->modifiers() & Qt::MetaModifier))
+                send(event->text().toUtf8());
+            return;
+        }
         if (fence.keys && !review->isChecked() && preedit.isEmpty() && isVisible() && !resetting) {
             if (event->isAutoRepeat() && fence.keys->claims(*event))
                 return;
             const auto result = event->isAutoRepeat() ? KeyTable::Pass : fence.keys->press(this, *event);
             if (result != KeyTable::Pass) {
-                down.remove(key);
+                down.remove(stroke);
                 if (result == KeyTable::Find)
                     findOutput();
                 else if (result == KeyTable::Leader)
@@ -838,7 +852,7 @@ private:
                     if (literal.isEmpty() || !acceptsInput())
                         reason->setText("Literal leader unavailable · Nothing sent");
                     else
-                        sendPress(key, literal);
+                        sendPress(stroke, literal);
                     literal.clear();
                 }
                 return;
@@ -849,7 +863,7 @@ private:
         if ((review->isChecked() || !writable()) && event->matches(QKeySequence::SelectAll)) {
             if (!event->isAutoRepeat())
                 selectOutput();
-            down.remove(key);
+            down.remove(stroke);
             return;
         }
         if (allPending && key != Qt::Key_Control && key != Qt::Key_Shift && key != Qt::Key_Alt) {
@@ -874,7 +888,7 @@ private:
             if (key == Qt::Key_Escape) {
                 stopSelection();
                 clearRectangle();
-                down.remove(key);
+                down.remove(stroke);
             } else if (key == Qt::Key_P && mods == Qt::AltModifier) {
                 previewCopy();
             } else if ((chord && key == Qt::Key_C) || event->matches(QKeySequence::Copy)) {
@@ -891,7 +905,7 @@ private:
             }
         } else if (finder && !finder->isHidden() && key == Qt::Key_Escape) {
             finder->dismiss();
-            down.remove(key);
+            down.remove(stroke);
         } else if (review->isChecked() && mods == Qt::AltModifier &&
                    (key == Qt::Key_W || key == Qt::Key_L || key == Qt::Key_P)) {
             if (!event->isAutoRepeat()) {
@@ -909,7 +923,7 @@ private:
         } else if (key == Qt::Key_Escape && mods == Qt::NoModifier && preedit.isEmpty()
                    && dismiss && dismiss()) {
             // Holding the key that dismissed zoom must not send a later Esc.
-            down.remove(key);
+            down.remove(stroke);
         } else if (!acceptsInput()) {
             QPlainTextEdit::keyPressEvent(event);
         } else if (!preedit.isEmpty()) {
@@ -923,7 +937,7 @@ private:
         } else {
             const auto record = terminalKey(*event);
             if (!record.isEmpty())
-                sendPress(key, record);
+                sendPress(stroke, record);
             else if (!(mods & Qt::MetaModifier) && !event->text().isEmpty() &&
                      event->text().front().category() != QChar::Other_Control)
                 send(event->text().toUtf8());
@@ -1033,7 +1047,7 @@ private:
     bool allPending = false;
     bool alternate = false;
     QString explanation, preedit;
-    QHash<int, quint16> down; // zero for local gestures with no guest release
+    QHash<quint64, quint16> down; // zero for local gestures with no guest release
     int preeditCursor = 0;
     uint64_t epoch = 0;
     bool resetting = false;

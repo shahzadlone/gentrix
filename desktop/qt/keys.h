@@ -12,6 +12,11 @@
 class QKeyEvent;
 class QLabel;
 
+// Pair a release with its original physical stroke even when changing Shift
+// changes the Qt key symbol. Never expose platform scan codes to the keeper.
+quint64 strokeId(const QKeyEvent &event);
+bool layoutCommit(const QKeyEvent &event);
+
 // Only the focused terminal participates. Literal bytes stay in that terminal;
 // a table change, new owner, IME or pointer gesture cancels the pending chord.
 class KeyTable final : public QObject {
@@ -41,7 +46,8 @@ private:
     QLabel *hint, *panel;
     QString normal, guide, repeat;
     QStringList entries;
-    int timeout = 0, heldKey = 0, repeatCode = 0;
+    quint64 heldKey = 0;
+    int timeout = 0, repeatCode = 0;
     bool released = false;
     std::function<bool(const QString &)> invoke;
 };

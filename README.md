@@ -258,7 +258,7 @@ Double-click a word or path, or triple-click a logical line. Drag to extend by t
 
 For a rectangle, Alt-drag or enter **Review**, position the cursor and press `Alt+R`. Use arrows to extend. Copy includes every touched cluster in full, even if the edge crosses a wide character. Rows stay separate; short rows aren't padded. Escape clears the rectangle first. Older hosts without `viewport.cells` still support ordinary text selection.
 
-The desktop displays live palette and RGB colors, text styles and cursor shapes. The keeper encodes keys using the program's current modes, including application arrows and Kitty keyboard disambiguation, repeats and releases. Ordinary shell shortcuts still send control bytes. AltGr and IME commits send text, not synthetic key sequences. Modifier-only events and physical layout variants are not reported. Hosts without `terminal.key` can still be viewed, but the desktop won't take input control there.
+The desktop displays live palette and RGB colors, text styles and cursor shapes. The keeper encodes keys using the program's current modes, including application arrows and Kitty keyboard disambiguation, repeats and releases. Ordinary shell shortcuts still send control bytes. AltGr and IME commits send text, not synthetic key sequences. When a native scan code is available, releasing Shift first still pairs a key release with its original press. Modifier-only events and physical layout variants are not reported. Hosts without `terminal.key` can still be viewed, but the desktop won't take input control there.
 
 Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics are not yet supported.
 
