@@ -436,6 +436,22 @@ private slots:
         QTRY_VERIFY(observed->text().contains("App · new name"));
         QCOMPARE(observed->accessibleName(), id);
         QVERIFY(first->text().startsWith("Trail &&X"));
+        auto search = [](QWidget *window, const QString &term) {
+            window->findChild<QPushButton *>("searchTasks")->click();
+            auto *dialog = QApplication::activeModalWidget();
+            if (dialog)
+                dialog->findChild<QLineEdit *>("searchQuery")->setText(term);
+            return dialog;
+        };
+        reader->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *dialog = search(reader.get(), "Trail &X");
+        QVERIFY(dialog);
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("No matching"));
+        dialog->findChild<QLineEdit *>("searchQuery")->setText("NEW name");
+        QVERIFY(preview->toPlainText().contains(panes[0]) && !preview->toPlainText().contains("Trail &X"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         rename(second, "", "Trail &X", false);
@@ -452,7 +468,32 @@ private slots:
         QTest::keyClick(list, Qt::Key_Return);
         QTRY_VERIFY(c->hasFocus() && c->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(c, "target");
+        dialog = search(desk.get(), "trail &x");
+        QVERIFY(dialog);
+        auto *results = dialog->findChild<QTreeWidget *>("searchResults");
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_COMPARE(results->topLevelItemCount(), 3);
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(!results->topLevelItem(i)->isHidden() && results->topLevelItem(i)->text(5).contains("Trail &X"));
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText("OTHER");
+        QVERIFY(preview->toPlainText().contains(panes[1]) && preview->toPlainText().contains("opened: other"));
+        QVERIFY(preview->toPlainText().contains("window: Trail &X"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".title-search.png", "PNG"));
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        QTest::mouseClick(jump, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(b->hasFocus());
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        back->click();
+        QTRY_VERIFY(c->hasFocus());
+        QTest::keyClicks(c, "-draft");
+        QTRY_VERIFY(c->toPlainText().contains("target-draft"));
         QTest::mouseClick(first, Qt::LeftButton);
+        QTRY_VERIFY(b->hasFocus());
+        QTest::mouseClick(a->viewport(), Qt::LeftButton);
         QTRY_VERIFY(a->hasFocus());
         rename(a, "Trail &X", "no", true);
         QVERIFY(first->text().startsWith("Trail &&X"));
@@ -465,6 +506,33 @@ private slots:
         QTRY_VERIFY(first->text().contains("App · final"));
         QCOMPARE(first->accessibleName(), id);
         QVERIFY(first->toolTip().contains(id) && a->hasFocus());
+        dialog = search(desk.get(), "final");
+        QVERIFY(dialog);
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("opened: final"));
+        QFile signal("title-change");
+        QVERIFY(signal.open(QIODevice::ReadWrite));
+        QCOMPARE(signal.write(panes[2].toLatin1()), 32);
+        signal.close();
+        QTRY_COMPARE(a->windowTitle(), panes[2]);
+        QVERIFY(preview->toPlainText().contains("opened: final") && preview->toPlainText().contains(panes[0]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        dialog = search(desk.get(), panes[2]);
+        QVERIFY(dialog);
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("Pane: " + panes[2]));
+        results = dialog->findChild<QTreeWidget *>("searchResults");
+        results->setCurrentItem(results->topLevelItem(1));
+        QVERIFY(preview->toPlainText().contains("Pane: " + panes[0]) &&
+                preview->toPlainText().contains("opened: " + panes[2]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        a->setFocus();
+        QTest::keyClicks(a, "d");
+        QTRY_VERIFY(a->toPlainText().contains("done"));
     }
 
     void moreTabs()

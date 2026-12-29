@@ -513,6 +513,7 @@ os.write(1, b'\r\nkeys-received')
         config = self.root / '.config/gentrix/gentrix.toml'
         config.parent.mkdir(parents=True)
         config.write_text('schema=1\n[bindings]\n"leader r"="tab.rename"\n')
+        os.mkfifo(self.root / 'title-change')
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -521,6 +522,10 @@ with open('typed', 'wb', buffering=0) as log:
     for title in ['new name', 'hidden\u202ehost', 'final']:
         log.write(os.read(0, 64))
         os.write(1, ('\x1b]2;' + title + '\x07').encode())
+    with open('title-change', 'rb') as changed:
+        os.write(1, b'\x1b]2;' + changed.read(32) + b'\x07')
+    log.write(os.read(0, 64))
+    os.write(1, b'done')
     os.read(0, 1)
 ''')
         other = self.cli('split', pane, 'right', '1', '--', '/bin/sh', '-c',
@@ -532,8 +537,10 @@ with open('typed', 'wb', buffering=0) as log:
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([runtime.BIN / 'gentrix-qt-test', '--titles', pane, other, second],
                cwd=self.root, env=env, timeout=35, check=True)
-        self.assertEqual((self.root / 'typed').read_bytes(), b'abc')
-        self.assertEqual(self.cli('capture', second), 'target')
+        self.assertEqual((self.root / 'typed').read_bytes(), b'abcd')
+        self.assertEqual(self.cli('capture', second), 'target-draft')
+        for query in ('Trail &X', 'other', 'final'):
+            self.assertEqual(json.loads(self.cli('search', query))['results'], [])
         after = json.loads(self.cli('tabs'))
         self.assertGreaterEqual(int(after.pop('nowMs')), int(before.pop('nowMs')))
         self.assertEqual(after, before)

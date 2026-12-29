@@ -192,7 +192,9 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
-**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. Exact IDs rank above matching labels, then exact places, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
+**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
+
+Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
 **Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked or ended destination shows the original task’s read-only terminal snapshot when available, never a new run.
 

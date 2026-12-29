@@ -210,6 +210,23 @@ public:
         dialog->open();
     }
 
+    void collectNames(WindowNames &names) const
+    {
+        if (!fixedName.isEmpty())
+            names.tabs.insert(id, fixedName);
+        auto collect = [&](const QJsonValue &target) {
+            const auto pane = paneId(target);
+            if (auto *leaf = leaves.value(pane)) {
+                const auto title = leaf->focusProxy()->windowTitle();
+                if (!title.isEmpty())
+                    names.panes.insert(pane, {target.toObject(), title});
+            }
+        };
+        collect(tree["root"]);
+        for (const auto &branch : tree["splits"].toArray())
+            collect(branch.toObject()["target"]);
+    }
+
     QStringList members() const { return leaves.keys(); }
     void enableArrangement(bool enabled)
     {
@@ -917,7 +934,12 @@ public:
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
-            searchTasks(search->window(), keeper, filter, order, [this](const QJsonObject &tab, const QString &pane) {
+            WindowNames names;
+            for (auto *page : std::as_const(byId))
+                page->collectNames(names);
+            for (auto *page : std::as_const(cached))
+                page->collectNames(names);
+            searchTasks(search->window(), keeper, filter, order, std::move(names), [this](const QJsonObject &tab, const QString &pane) {
                 const auto id = tab["id"].toString();
                 return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
             }, [this](Ticket ticket, QString query) {

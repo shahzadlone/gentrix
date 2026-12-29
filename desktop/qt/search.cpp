@@ -19,7 +19,7 @@ namespace {
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {
 public:
-    Destination(QTreeWidget *tree, const QJsonObject &record, const QStringList &recent)
+    Destination(QTreeWidget *tree, const QJsonObject &record, const QStringList &recent, const WindowNames &names)
         : QTreeWidgetItem(tree), record(record), ordinal(tree->topLevelItemCount() - 1)
     {
         const auto target = record["target"].toObject();
@@ -40,6 +40,19 @@ public:
         if (!empty)
             ids.append(QStringList{task, "task:" + task, tab, pane, target["run"].toString(), record["project"].toString()});
         fields = {purpose, space, record["root"].toString(), "Local", QSysInfo::machineHostName()};
+        fixed = names.tabs.value(tab);
+        const auto report = names.panes.constFind(pane);
+        if (report != names.panes.cend() && report->target == target)
+            reported = report->title;
+        if (!fixed.isEmpty()) {
+            fields.append(fixed);
+            setText(5, "Tab · " + fixed);
+        }
+        if (!reported.isEmpty()) {
+            fields.append(reported);
+            if (fixed.isEmpty())
+                setText(5, "App · " + reported);
+        }
         const int index = recent.indexOf(task);
         recency = index < 0 ? recent.size() : index;
     }
@@ -49,9 +62,10 @@ public:
         score = 5;
         if (query.isEmpty() || ids.contains(query, Qt::CaseInsensitive))
             score = 0;
-        else if (!fields[0].compare(query, Qt::CaseInsensitive))
+        else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive))
             score = 1;
-        else if (!fields[1].compare(query, Qt::CaseInsensitive) || !fields[2].compare(query, Qt::CaseInsensitive))
+        else if (!fields[1].compare(query, Qt::CaseInsensitive) || !fields[2].compare(query, Qt::CaseInsensitive) ||
+                 !reported.compare(query, Qt::CaseInsensitive))
             score = 2;
         else {
             for (const auto *list : {&fields, &ids}) {
@@ -72,6 +86,7 @@ public:
     }
 
     const QJsonObject record;
+    QString fixed, reported;
 
 private:
     QStringList ids, fields;
@@ -80,7 +95,8 @@ private:
 
 class Search final : public QDialog {
 public:
-    Search(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent, PreviewMap map,
+    Search(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent, WindowNames names,
+           PreviewMap map,
            std::function<void(Ticket, QString)> jump) : QDialog(parent), map(std::move(map))
     {
         setObjectName("taskSearch");
@@ -97,13 +113,14 @@ public:
         auto *box = new QVBoxLayout(this);
         query->setObjectName("searchQuery");
         query->setAccessibleName("Search local tasks and spaces");
-        query->setPlaceholderText("Purpose, space, project path, task or pane ID");
+        query->setPlaceholderText("Purpose, tab name, reported title, space, project path or ID");
         query->setText(filter);
         query->selectAll();
         box->addWidget(query);
         rows->setObjectName("searchResults");
         rows->setAccessibleName("Task destinations");
-        rows->setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State"});
+        rows->setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name"});
+        rows->setColumnHidden(5, names.tabs.isEmpty() && names.panes.isEmpty());
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
@@ -140,7 +157,7 @@ public:
         });
         query->setFocus();
         open();
-        fetch(this, {"search"}, [this, keeper, recent](const QJsonObject &data) {
+        fetch(this, {"search"}, [this, keeper, recent, names = std::move(names)](const QJsonObject &data) {
             const auto layout = data["layout"].toObject();
             if (layout["instance"].toObject()["keeper"].toString() != keeper || !data["results"].isArray()) {
                 preview->setPlainText("Local desk unavailable or replaced. No task was opened.");
@@ -151,9 +168,9 @@ public:
                 tabs.insert(tab["id"].toString(), tab);
             }
             for (const auto &v : data["results"].toArray())
-                new Destination(rows, v.toObject(), recent);
+                new Destination(rows, v.toObject(), recent, names);
             for (const auto &v : data["emptySpaces"].toArray())
-                new Destination(rows, v.toObject(), recent);
+                new Destination(rows, v.toObject(), recent, names);
             loaded = true;
             filterRows();
         });
@@ -183,7 +200,8 @@ private:
             diagram->clear();
             return;
         }
-        const auto &r = static_cast<Destination *>(item)->record;
+        const auto *entry = static_cast<Destination *>(item);
+        const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
         if (current.tab.isEmpty()) {
             diagram->clear();
@@ -198,6 +216,10 @@ private:
         diagram->setPixmap(icon.pixmap(144, 88));
         QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + item->text(0)
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        if (!entry->fixed.isEmpty())
+            text += "\nTab name in this window: " + entry->fixed;
+        if (!entry->reported.isEmpty())
+            text += "\nLast reported by this pane when Search opened: " + entry->reported;
         if (r["project"].isString())
             text += "\nProject: " + r["root"].toString("Root unavailable") + " · " + r["project"].toString();
         if (r["ended"].toBool())
@@ -222,9 +244,9 @@ private:
 } // namespace
 
 void searchTasks(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent,
-                 PreviewMap map, std::function<void(Ticket, QString)> jump)
+                 WindowNames names, PreviewMap map, std::function<void(Ticket, QString)> jump)
 {
-    new Search(parent, keeper, filter, recent, std::move(map), std::move(jump));
+    new Search(parent, keeper, filter, recent, std::move(names), std::move(map), std::move(jump));
 }
 
 void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason)
