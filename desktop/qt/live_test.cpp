@@ -3278,6 +3278,91 @@ private slots:
         QVERIFY(right->toPlainText().contains("echo separate"));
     }
 
+    void gentsQuestions()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        auto *open = work->findChild<QPushButton *>("gentsOpenQuestions");
+        QVERIFY(open && open->isEnabled());
+        open->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsQuestions");
+        auto *list = modal();
+        auto *rows = list->findChild<QTreeWidget *>("gentsQuestionRows");
+        auto *refresh = list->findChild<QPushButton *>("gentsQuestionRefresh");
+        auto *read = list->findChild<QPushButton *>("gentsReadQuestion");
+        auto *status = list->findChild<QLabel *>("gentsQuestionStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY2(rows->topLevelItemCount() == 1, qPrintable(status->text()));
+        QVERIFY(rows->selectedItems().isEmpty() && !read->isEnabled());
+        auto *row = rows->topLevelItem(0);
+        QCOMPARE(row->text(0), panes[5]);
+        const auto stamp = row->text(1), request = row->text(3);
+        QVERIFY(!stamp.isEmpty() && !request.isEmpty());
+        for (int i = 0; i < rows->columnCount(); ++i) {
+            QVERIFY(!row->text(i).contains("Local review"));
+            QVERIFY(!row->text(i).contains("Which file?"));
+        }
+        rows->setCurrentItem(row);
+        QVERIFY(read->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(modal(), list);
+        refresh->click();
+        QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(read->isEnabled() && rows->currentItem());
+        QCOMPARE(rows->currentItem()->text(0), panes[5]);
+        QCOMPARE(rows->currentItem()->text(1), stamp);
+        QVERIFY(!list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+        if (!capture.isEmpty())
+            QVERIFY(list->grab().save(capture + ".questions.png", "PNG"));
+
+        const auto before = QApplication::clipboard()->text();
+        QTest::keyClick(read, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
+        QVERIFY2(modal() && modal()->objectName() == "gentsQuestion", qPrintable(status->text()));
+        auto *body = modal()->findChild<QPlainTextEdit *>("gentsQuestionBody");
+        QVERIFY(body && body->isReadOnly());
+        auto *accessible = QAccessible::queryAccessibleInterface(body);
+        QVERIFY(accessible && accessible->textInterface());
+        const auto text = body->toPlainText();
+        QVERIFY(text.contains("Local review") && text.contains("Which file?"));
+        QVERIFY(text.contains("[one] Notes") && text.contains("[two] Index"));
+        auto *source = modal()->findChild<QPlainTextEdit *>("gentsQuestionSource");
+        QVERIFY(source && source->isReadOnly());
+        const auto route = source->toPlainText();
+        QVERIFY(route.contains(panes[5]) && route.contains(stamp) && route.contains(request) && route.contains("sha256:"));
+        for (const auto *key : {"sessionId", "nodeDid", "agentDid", "requesterDid"})
+            QVERIFY(route.contains(scope[key].toString()));
+        QCOMPARE(QApplication::clipboard()->text(), before);
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".question.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+
+        // Only the external issuer changes the mailbox.
+        QProcess issuer;
+        issuer.start(panes[3], {"automation", "mailbox", "dismiss", panes[5], "--graphql", panes[4], "--output", "json"});
+        QVERIFY(issuer.waitForFinished(8000));
+        QCOMPARE(issuer.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(issuer.exitCode(), 0);
+        refresh->click();
+        QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY2(status->text().contains("No open questions"), qPrintable(status->text()));
+        QVERIFY(status->text().contains("changed or closed"));
+        QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0 && rows->selectedItems().isEmpty());
+        list->close();
+        work->close();
+    }
+
     void gentsQueue()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -3474,7 +3559,8 @@ private slots:
         auto *copy = work->findChild<QPushButton *>("gentsCopy");
         auto *history = work->findChild<QPushButton *>("gentsHistory");
         auto *pending = work->findChild<QPushButton *>("gentsPending");
-        QVERIFY(!history->isEnabled() && !pending->isEnabled());
+        auto *questions = work->findChild<QPushButton *>("gentsOpenQuestions");
+        QVERIFY(!history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
         auto *rows = work->findChild<QTreeWidget *>("gentsRows");
         auto *status = work->findChild<QLabel *>("gentsStatus");
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
@@ -3490,14 +3576,23 @@ private slots:
             const auto matches = rows->findItems(scope["sessionId"].toString(), Qt::MatchExactly);
             QCOMPARE(matches.size(), 1);
             rows->setCurrentItem(matches.first());
-            QVERIFY(!copy->isEnabled());
+            QVERIFY(!copy->isEnabled() && !questions->isEnabled());
             QTest::keyClick(rows, Qt::Key_Return);
             QTRY_VERIFY(list->isEnabled());
             QVERIFY2(copy->isEnabled(), qPrintable(status->text()));
             QCOMPARE(rows->topLevelItemCount(), 1);
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(scope["requesterDid"].toString()));
             QCOMPARE(rows->currentItem()->text(2), "unavailable");
-            QVERIFY(history->isEnabled());
+            QVERIFY(history->isEnabled() && questions->isEnabled());
+            questions->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsQuestions");
+            auto *mailbox = QApplication::activeModalWidget();
+            QTRY_VERIFY_WITH_TIMEOUT(mailbox->findChild<QPushButton *>("gentsQuestionRefresh")->isEnabled(), 9000);
+            auto *evidence = mailbox->findChild<QLabel *>("gentsQuestionStatus");
+            QVERIFY2(evidence->text().contains("No open questions"), qPrintable(evidence->text()));
+            QVERIFY(!mailbox->findChild<QPushButton *>("gentsReadQuestion")->isEnabled());
+            QTest::keyClick(mailbox, Qt::Key_Escape);
+            QTRY_VERIFY(QApplication::activeModalWidget() == work);
             history->click();
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsRequests");
             auto *requests = QApplication::activeModalWidget();
@@ -3549,7 +3644,7 @@ private slots:
                 QVERIFY(work->grab().save(capture + ".gents.png", "PNG"));
             list->click();
             QTRY_COMPARE(rows->topLevelItemCount(), 2);
-            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled() && !pending->isEnabled());
+            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
             QCOMPARE(rows->currentItem()->text(0), scope["sessionId"].toString());
         }
         QTest::keyClick(work, Qt::Key_Escape);
@@ -10141,6 +10236,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
     if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map")
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
+    if (test.panes.size() == 6 && test.panes.first() == "--gents-questions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if (test.panes.size() == 3 && test.panes.first() == "--gents-move")

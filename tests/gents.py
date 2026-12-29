@@ -1,4 +1,4 @@
-"""Opt-in test of the real published CLI, on private loopback without inference."""
+"""Opt-in tests of the real published CLI on private loopback, optionally with pinned inference."""
 import hashlib
 import json
 import os
@@ -316,6 +316,107 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.server)
         self.start_server(1)
         return model
+
+    def mailbox(self, *args):
+        return self.query('automation', 'mailbox', *args, '--output', 'json')
+
+    def await_request(self, request_id, expected):
+        deadline = time.monotonic() + 35
+        while True:
+            rows = self.query('utils', 'data', 'query', 'find', '--collection', 'AgentRequest',
+                              '--allow-collection', 'AgentRequest', '--filter', json.dumps({'request_id': {'_eq': request_id}}),
+                              '--field', 'terminalized_at', '--field', 'lifecycle_state', '--field', 'failure_reason')['results']
+            if rows:
+                row, = rows
+                if row['terminalized_at']:
+                    self.assertEqual(row['lifecycle_state'], expected, row)
+                    return row
+            self.assertLess(time.monotonic(), deadline, rows)
+            time.sleep(.25)
+
+    def ask(self, question):
+        import gents_mailbox
+        self.configure(CLI)
+        gents_mailbox.start(self, CLI, ENDPOINT, question)
+        request = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'focus', '--no-wait',
+                             '--content', 'Please ask using mailbox which file I want to review.')
+        self.await_request(request['request_id'], 'completed')
+        item, = self.mailbox('list')
+        self.assertEqual([item[k] for k in ('source_kind', 'status', 'kind', 'action', 'session_id', 'request_id')],
+                         ['agent', 'open', 'ask', 'start_request', 'focus', request['request_id']])
+        doc = item['_docID']
+        self.assertEqual(self.mailbox('show', doc), item)
+        self.assertEqual(item['title'], 'Local review')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        pin = json.dumps(scope)
+        key = dict(documentId=doc, requestId=item['request_id'], createdAt=item['created_at'],
+                   updatedAt=item['updated_at'], deadlineAt=item['deadline_at'])
+        listing = self.cli('gents', 'questions', pin)
+        self.assertNotIn(item['title'], listing)
+        self.assertNotIn(question['prompt'], listing)
+        self.assertEqual(json.loads(listing), dict(scope=scope, questions=[key]))
+        read = ['gents', 'question', pin, doc, item['updated_at']]
+        source = json.dumps([item[k] for k in ('title', 'summary', 'payload', 'request_id')],
+                            ensure_ascii=False, separators=(',', ':'))
+        expected = dict(version=question['version'], prompt=question['prompt'], multiSelect=False,
+                        allowFreeText=question.get('allow_free_text', False), optional=False, recommendedOrder=None,
+                        options=[dict(option, description=None, prompt=None) for option in question['options']])
+        self.assertEqual(json.loads(self.cli(*read)), dict(scope=scope, item=key, title=item['title'],
+                         summary=item['summary'], sourceHash='sha256:' + hashlib.sha256(source.encode()).hexdigest(),
+                         question=expected))
+        return item, read
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_mailbox_questions_and_external_dismissal(self):
+        item, read = self.ask(dict(version=1, prompt='Which file?',
+                                   options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        pin, doc, stamp = read[2:]
+        other = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'other', '--no-wait',
+                           '--content', 'Say hello.')
+        self.await_request(other['request_id'], 'completed')
+        other_scope, = [s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']
+                        if s['scope']['sessionId'] == 'other']
+        self.assertEqual(json.loads(self.cli('gents', 'questions', json.dumps(other_scope))),
+                         dict(scope=other_scope, questions=[]))
+        for scope, updated in [(json.dumps(other_scope), stamp), (pin, stamp + 'x')]:
+            self.assertEqual(json.loads(self.cli('gents', 'question', scope, doc, updated, failure='Gents:')),
+                             {'refused': 'question_changed'})
+        wrong = json.dumps(dict(json.loads(pin), agentDid=item['target_agent_did'] + 'x'))
+        self.assertEqual(json.loads(self.cli('gents', 'questions', wrong, failure='IdentityChanged')),
+                         {'refused': 'identity_changed'})
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.assertEqual(len(json.loads(self.cli('gents', 'questions', pin, *guard))['questions']), 1)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-questions', json.dumps(owner),
+                self.cli('gents', 'show', pin, *guard), CLI, ENDPOINT, doc], cwd=self.root, env=env,
+               timeout=30, check=True)
+        self.assertEqual(self.mailbox('show', doc)['status'], 'dismissed')
+        self.assertEqual(self.mailbox('list'), [])
+        self.assertEqual(json.loads(self.cli('gents', 'questions', pin, *guard)), dict(scope=json.loads(pin), questions=[]))
+        self.assertEqual(json.loads(self.cli(*read, *guard, failure='Gents:')), {'refused': 'question_changed'})
+        self.assertEqual(self.query('sessions', 'show', 'focus')['request_count'], 1)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_mailbox_failed_text_reply_keeps_question_open(self):
+        item, read = self.ask(dict(version=3, prompt='Which file?', allow_free_text=True, options=[]))
+        before = json.loads(self.cli(*read))
+        receipt = self.mailbox('reply', item['_docID'], 'notes.txt')
+        self.assertEqual(receipt['mailbox_item_id'], item['_docID'])
+        self.assertEqual(receipt['session_id'], 'focus')
+        self.assertTrue(receipt['request_doc_id'])
+        failed = self.await_request(receipt['request_id'], 'failed')
+        self.assertIn('source-bound answer', failed['failure_reason'])
+        self.assertEqual(self.mailbox('show', item['_docID']), item)
+        self.assertEqual(self.mailbox('list'), [item])
+        self.assertEqual(json.loads(self.cli(*read)), before)
+        runtime.stop(self.server)
+        for command in (read, ['gents', 'questions', read[2]]):
+            self.assertEqual(json.loads(self.cli(*command, failure='RuntimeUnavailable')),
+                             {'refused': 'runtime_unavailable'})
 
     def busy_session(self, *, edits=False):
         if edits:

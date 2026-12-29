@@ -2,6 +2,7 @@
 //! a time outside the catalog and terminal owner. Reads never require edits.
 mod history;
 mod message;
+mod questions;
 mod queue;
 mod reader;
 mod reorder;
@@ -81,7 +82,14 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
     let run = || {
         let scope = match &action {
             Action::GentsList {} => None,
-            Action::GentsShow(s) | Action::GentsQueue(s) => Some(s.as_ref()),
+            Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
+                Some(s.as_ref())
+            }
+            Action::GentsQuestion(key)
+                if identifier(&key.document_id) && identifier(&key.updated_at) =>
+            {
+                Some(&key.scope)
+            }
             Action::GentsRequests {
                 scope,
                 limit: 1..=GENTS_REQUEST_LIMIT,
@@ -99,6 +107,14 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         let reader = Reader::open(client, &mut cache)?;
         let mut view = read(&reader, scope)?;
         match action {
+            Action::GentsQuestions(scope) => {
+                let page = questions::list(&reader, *scope)?;
+                Ok(Outcome::GentsQuestions(Box::new(page)))
+            }
+            Action::GentsQuestion(key) => {
+                let question = questions::read(&reader, *key)?;
+                Ok(Outcome::GentsQuestion(Box::new(question)))
+            }
             Action::GentsQueue(_) => {
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
                 let page = queue::read(&reader, session)?;

@@ -355,6 +355,12 @@ Set `GENTRIX_GENTS_RC8` and `GENTRIX_GENTS_HOME` **before starting gentrix-node*
 
 `gentrix gents list` returns existing session metadata. Pass one row’s complete `scope` object as a single JSON argument to `gentrix gents show SCOPE_JSON`. Both accept `--instance BOOT KEEPER`. A changed installation, node, agent, requester, creation time or missing ID requires a fresh review. There is no match by title, working directory or recency. One read at a time, six seconds for the CLI queries together, at most 2 MiB per reply and 256 sessions. A refusal is not an empty result.
 
+**Open questions** (`gentrix gents questions SCOPE_JSON`) lists up to 64 open questions from this session’s agent, oldest first. It requests IDs and timestamps, not titles, prompts or answers. These are mailbox questions, not plugin permissions or a count of pending turns. A turn can finish while its question stays open.
+
+Select a row and choose **Read private question**, or run `gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT` with its `documentId` and `updatedAt`. Both commands accept `--instance BOOT KEEPER`. This separate read shows the private title, summary, prompt, choices and any suggested order (32 KiB total for title, summary and original question payload). A changed or closed item needs a refresh. No other item is opened automatically.
+
+Reading never answers or dismisses a question. Use a Gents client that binds the answer to the original question. The source hash identifies the question text and originating request; it is not a receipt. In rc8, even a signed text reply can receive a request ID and then fail because the question requires a source-bound answer.
+
 After **Inspect exact session**, choose **Request history** or use `gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]`. This is a separate read of physical request IDs, timestamps, admission, origin, lifecycle and retries through the rc8 CLI. It does not request message bodies or tool arguments. Closing the view cancels the reader, not the work.
 
 Rows are newest by creation time, with request ID breaking ties, **not** execution or queue order. The default window holds 64 matches. `limited: true` means more records were observed. The session’s own request count is read separately and can differ. Pending is not a request for human approval. An unavailable reader never counts as an empty history.

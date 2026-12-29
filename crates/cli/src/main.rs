@@ -69,6 +69,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
+  gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
+  gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT [--instance BOOT KEEPER]  (one private question)\n\
   gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]  (physical pending order, no text)\n\
   gentrix gents queue-review QUEUE_JSON SOURCE_DOC DEST_DOC --instance BOOT KEEPER\n\
   gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
@@ -271,8 +273,8 @@ fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
 }
 
 // Preserve JSON round trips without writing terminal or direction controls.
-fn print_message(message: &GentsMessage) -> io::Result<()> {
-    let text = serde_json::to_string(message)?;
+fn print_private(value: &impl serde::Serialize) -> io::Result<()> {
+    let text = serde_json::to_string(value)?;
     let mut out = io::stdout().lock();
     let mut start = 0;
     for (i, c) in text.char_indices() {
@@ -451,6 +453,16 @@ fn run() -> io::Result<()> {
             let action = match args {
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
+                [verb, value] if verb == "questions" => {
+                    Action::GentsQuestions(serde_json::from_str(value)?)
+                }
+                [verb, value, doc, stamp] if verb == "question" => {
+                    Action::GentsQuestion(Box::new(GentsQuestionKey {
+                        scope: serde_json::from_str(value)?,
+                        document_id: doc.clone(),
+                        updated_at: stamp.clone(),
+                    }))
+                }
                 [verb, value] if verb == "queue" => {
                     Action::GentsQueue(serde_json::from_str(value)?)
                 }
@@ -487,6 +499,21 @@ fn run() -> io::Result<()> {
             };
             let verb = args[0].as_str();
             match client.request(action)? {
+                Outcome::GentsQuestions(page) if verb == "questions" => {
+                    if page.scope != serde_json::from_str::<GentsScope>(&args[1])? {
+                        return Err(invalid());
+                    }
+                    println!("{}", serde_json::to_string(&page)?);
+                }
+                Outcome::GentsQuestion(body) if verb == "question" => {
+                    if body.item.document_id != args[2]
+                        || body.item.updated_at != args[3]
+                        || body.scope != serde_json::from_str::<GentsScope>(&args[1])?
+                    {
+                        return Err(invalid());
+                    }
+                    print_private(&body)?;
+                }
                 Outcome::GentsQueue(queue) if verb == "queue" => {
                     if queue.scope != serde_json::from_str::<GentsScope>(&args[1])? {
                         return Err(invalid());
@@ -501,7 +528,7 @@ fn run() -> io::Result<()> {
                     {
                         return Err(invalid());
                     }
-                    print_message(&body)?;
+                    print_private(&body)?;
                 }
                 Outcome::GentsHistory(page) if verb == "requests" => {
                     println!("{}", serde_json::to_string(&page)?)

@@ -361,6 +361,8 @@ fn node_only(name: &str) -> bool {
             | "storage.footprint"
             | "gents.read"
             | "gents.requests"
+            | "gents.questions"
+            | "gents.question"
             | "gents.queue"
             | "gents.reorder"
             | "gents.message"
@@ -372,6 +374,8 @@ fn method(action: &Action) -> &'static str {
         Action::Describe {} => "describe",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsRequests { .. } => "gents.requests",
+        Action::GentsQuestions(_) => "gents.questions",
+        Action::GentsQuestion(_) => "gents.question",
         Action::GentsQueue(_) => "gents.queue",
         Action::GentsReorder { .. } => "gents.reorder",
         Action::GentsMessage(_) => "gents.message",

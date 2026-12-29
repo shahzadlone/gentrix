@@ -526,6 +526,8 @@ pub enum Action {
     Describe {},
     GentsList {},
     GentsShow(Box<GentsScope>),
+    GentsQuestions(Box<GentsScope>),
+    GentsQuestion(Box<GentsQuestionKey>),
     GentsQueue(Box<GentsScope>),
     GentsReorder {
         request: Box<GentsReorder>,
@@ -744,6 +746,8 @@ pub enum Outcome {
     Description(Box<Description>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
+    GentsQuestions(Box<GentsQuestions>),
+    GentsQuestion(Box<GentsQuestion>),
     GentsQueue(Box<GentsQueue>),
     GentsReordered(Box<GentsReordered>),
     GentsMessage(Box<GentsMessage>),

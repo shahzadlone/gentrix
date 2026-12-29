@@ -28,6 +28,8 @@ QString repair(const QString &issue)
         return "The queue changed during inspection. Refresh to see the current order. No old position was reused.";
     if (issue == "request_unavailable")
         return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
+    if (issue == "question_changed")
+        return "The question changed or closed. Refresh and select an open question again.";
     if (issue == "identity_changed" || issue == "session_unavailable")
         return "Cannot verify this exact session. Check the runtime, agent and requester, then read sessions again. No replacement was opened.";
     if (issue == "busy" || issue == "timed_out")
@@ -425,6 +427,203 @@ private:
     QLabel *status = new QLabel;
 };
 
+class Questions final : public QDialog {
+public:
+    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin)
+        : QDialog(parent), scope(scope), pin(pin),
+          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    {
+        setWindowTitle("Work · Open Gents questions");
+        setObjectName("gentsQuestions");
+        setAttribute(Qt::WA_DeleteOnClose);
+        resize(960, 420);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel;
+        note->setTextFormat(Qt::PlainText);
+        note->setWordWrap(true);
+        note->setText(visibleMessage("Session: " + scope["sessionId"].toString() +
+            "\nFrom agent: " + scope["agentDid"].toString() + "\nTo requester: " + scope["requesterDid"].toString()) +
+            "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
+        box->addWidget(note);
+        rows->setObjectName("gentsQuestionRows");
+        rows->setAccessibleName("Open agent questions for this session, metadata only");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        box->addWidget(rows, 1);
+        status->setObjectName("gentsQuestionStatus");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        auto *close = new QPushButton("Close");
+        read->setObjectName("gentsReadQuestion");
+        refresh->setObjectName("gentsQuestionRefresh");
+        bar->addStretch();
+        for (auto *button : {read, refresh, close}) {
+            button->setAutoDefault(false);
+            bar->addWidget(button);
+        }
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Questions::load);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::controls);
+        connect(read, &QPushButton::clicked, this, &Questions::readSelected);
+        open();
+        load();
+    }
+
+private:
+    QJsonObject selected() const
+    {
+        const auto *row = rows->currentItem();
+        return row && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+    }
+
+    void controls()
+    {
+        read->setEnabled(rows->isEnabled() && !selected().isEmpty());
+    }
+
+    void busy(bool active)
+    {
+        rows->setEnabled(!active);
+        refresh->setEnabled(!active);
+        controls();
+    }
+
+    void failed(const QJsonObject &data)
+    {
+        rows->clear();
+        busy(false);
+        status->setText(repair(data["refused"].toString()));
+        refresh->setFocus();
+    }
+
+    void load()
+    {
+        const auto original = selected();
+        rows->clear();
+        busy(true);
+        status->setText("Checking the session and open question metadata…");
+        fetch(this, QStringList{"gents", "questions", pin} + guard, [this, original](const QJsonObject &data) {
+            if (data["scope"] != scope || !data["questions"].isArray())
+                return failed(data);
+            QTreeWidgetItem *match = nullptr;
+            const auto questions = data["questions"].toArray();
+            for (const auto &value : questions) {
+                const auto item = value.toObject();
+                if (item["documentId"].toString().isEmpty() || item["updatedAt"].toString().isEmpty())
+                    return failed(data);
+                auto *row = new QTreeWidgetItem(rows, {
+                    visibleMessage(item["documentId"].toString()), visibleMessage(item["updatedAt"].toString()),
+                    visibleMessage(item["deadlineAt"].toString("None")), visibleMessage(item["requestId"].toString()),
+                    visibleMessage(item["createdAt"].toString())});
+                row->setData(0, Qt::UserRole, item);
+                if (item == original)
+                    match = row;
+            }
+            rows->setCurrentItem(match);
+            busy(false);
+            QString summary = questions.isEmpty() ? QString("No open questions.") : QString("Open questions: %1.").arg(questions.size());
+            if (!original.isEmpty() && !match)
+                summary += " The selected question changed or closed.";
+            status->setText(summary);
+            if (questions.isEmpty() || (!original.isEmpty() && !match)) refresh->setFocus();
+            else rows->setFocus();
+        });
+    }
+
+    void readSelected()
+    {
+        const auto item = selected();
+        if (item.isEmpty())
+            return;
+        busy(true);
+        status->setText("Rechecking the exact question and reading its private text…");
+        fetch(this, QStringList{"gents", "question", pin, item["documentId"].toString(), item["updatedAt"].toString()} + guard,
+              [this, item](const QJsonObject &data) {
+            const auto question = data["question"].toObject();
+            if (data["scope"] != scope || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
+                !data["title"].isString() || !question["version"].isDouble() || !question["prompt"].isString() ||
+                !question["options"].isArray() || !question["multiSelect"].isBool() ||
+                !question["allowFreeText"].isBool() || !question["optional"].isBool())
+                return failed(data);
+            busy(false);
+            status->setText("Read-only snapshot. Refresh to check which questions are still open.");
+            showQuestion(data, item, question);
+        });
+    }
+
+    void showQuestion(const QJsonObject &data, const QJsonObject &item, const QJsonObject &question)
+    {
+        auto *dialog = new QDialog(this);
+        dialog->setWindowTitle("Work · Private Gents question");
+        dialog->setObjectName("gentsQuestion");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->resize(880, 640);
+        auto *box = new QVBoxLayout(dialog);
+        auto *note = new QLabel("Read-only snapshot. To respond, use a Gents client that binds answers to the original question source. "
+                                "Reading grants no access and does not confirm delivery.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *body = new QPlainTextEdit;
+        body->setObjectName("gentsQuestionBody");
+        body->setAccessibleName("Private question and choices, read only");
+        body->setReadOnly(true);
+        body->setTabChangesFocus(true);
+        QString text = "Title: " + data["title"].toString();
+        if (data["summary"].isString())
+            text += "\nSummary: " + data["summary"].toString();
+        text += "\n\nQuestion (v" + QString::number(question["version"].toInt()) + "): " + question["prompt"].toString();
+        const auto options = question["options"].toArray();
+        for (const auto &value : options) {
+            const auto option = value.toObject();
+            text += "\n\n[" + option["id"].toString() + "] " + option["label"].toString();
+            if (option["description"].isString())
+                text += "\nDescription: " + option["description"].toString();
+            if (option["prompt"].isString())
+                text += "\nPrompt: " + option["prompt"].toString();
+        }
+        const auto yesNo = [](bool value) { return value ? QString("Yes") : QString("No"); };
+        text += "\n\nMultiple choices: " + yesNo(question["multiSelect"].toBool()) +
+            " · Free text: " + yesNo(question["allowFreeText"].toBool()) + " · Optional: " + yesNo(question["optional"].toBool());
+        if (question["recommendedOrder"].isArray()) {
+            text += "\nRecommended order:";
+            const auto order = question["recommendedOrder"].toArray();
+            for (const auto &id : order)
+                text += " [" + id.toString() + "]";
+        }
+        body->setPlainText(visibleMessage(text));
+        box->addWidget(body, 1);
+        // Keep the verified route outside the agent-controlled text.
+        auto *source = new QPlainTextEdit;
+        source->setObjectName("gentsQuestionSource");
+        source->setAccessibleName("Exact Gents question source and route, read only");
+        source->setReadOnly(true);
+        source->setTabChangesFocus(true);
+        source->setPlainText("Document: " + item["documentId"].toString() + "\nRequest: " + item["requestId"].toString() +
+            "\nAsked: " + item["createdAt"].toString() + " · Updated: " + item["updatedAt"].toString() +
+            "\nDeadline: " + item["deadlineAt"].toString("None") + "\nSource: " + data["sourceHash"].toString() +
+            "\n\n" + identity(scope));
+        box->addWidget(new QLabel("Verified session and question source"));
+        box->addWidget(source, 1);
+        auto *close = new QPushButton("Close");
+        box->addWidget(close, 0, Qt::AlignRight);
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        dialog->open();
+    }
+
+    const QJsonObject scope;
+    const QString pin;
+    const QStringList guard;
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *read = new QPushButton("Read private question");
+    QPushButton *refresh = new QPushButton("Refresh");
+    QLabel *status = new QLabel;
+};
+
 class Work final : public QDialog {
 public:
     Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable) : QDialog(parent), instance(owner)
@@ -462,17 +661,26 @@ public:
         auto *close = new QPushButton("Close");
         history->setObjectName("gentsHistory");
         queue->setObjectName("gentsPending");
-        for (auto *button : {list, inspect, history, queue, copy, close}) {
+        questions->setObjectName("gentsOpenQuestions");
+        for (auto *button : {list, inspect, copy}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
-        bar->insertStretch(5);
+        bar->addStretch();
         layout->addLayout(bar);
+        auto *actions = new QHBoxLayout;
+        for (auto *button : {history, queue, questions, close}) {
+            button->setAutoDefault(false);
+            actions->addWidget(button);
+        }
+        actions->insertStretch(3);
+        layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
         connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History, false); });
         connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
+        connect(questions, &QPushButton::clicked, this, [this] { new Questions(this, instance, scope, encoded()); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
@@ -498,6 +706,7 @@ private:
         copy->setEnabled(false);
         history->setEnabled(false);
         queue->setEnabled(false);
+        questions->setEnabled(false);
         details->clear();
         if (!row)
             return;
@@ -550,6 +759,7 @@ private:
             copy->setEnabled(true);
             history->setEnabled(true);
             queue->setEnabled(true);
+            questions->setEnabled(true);
             inspect->setFocus();
         } else {
             status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
@@ -569,6 +779,7 @@ private:
     QPushButton *inspect = new QPushButton("Inspect exact session");
     QPushButton *history = new QPushButton("Request history…");
     QPushButton *queue = new QPushButton("Pending queue…");
+    QPushButton *questions = new QPushButton("Open questions…");
     QPushButton *copy = new QPushButton("Copy scope JSON");
 };
 } // namespace

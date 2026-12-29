@@ -1,0 +1,260 @@
+//! Human questions are not workspace approvals. Query just the open route
+//! metadata first, even when a caller supplies a mailbox document directly.
+use super::*;
+use sha2::{Digest, Sha256};
+
+const LIMIT: usize = 64;
+const PRIVATE_BYTES: usize = 32 * 1024;
+
+#[derive(Deserialize)]
+struct Page {
+    collection: String,
+    returned_count: usize,
+    truncated: bool,
+    results: Vec<Row>,
+}
+
+#[derive(Deserialize)]
+struct Row {
+    #[serde(rename = "_docID")]
+    document_id: String,
+    node_did: String,
+    requester_did: String,
+    target_node_did: String,
+    target_agent_did: String,
+    session_id: String,
+    source_kind: String,
+    kind: String,
+    action: String,
+    status: String,
+    request_id: String,
+    created_at: String,
+    updated_at: String,
+    deadline_at: Option<String>,
+}
+
+impl Row {
+    fn verified(self, scope: &GentsScope) -> Result<GentsQuestionItem, GentsIssue> {
+        if self.node_did != scope.node_did
+            || self.target_node_did != scope.node_did
+            || self.target_agent_did != scope.agent_did
+            || self.requester_did != scope.requester_did
+            || self.session_id != scope.session_id
+            || self.source_kind != "agent"
+            || self.kind != "ask"
+            || self.action != "start_request"
+            || self.status != "open"
+        {
+            return Err(QuestionChanged);
+        }
+        if !identifier(&self.document_id)
+            || !identifier(&self.request_id)
+            || !identifier(&self.created_at)
+            || !identifier(&self.updated_at)
+            || self.deadline_at.as_deref().is_some_and(|s| !identifier(s))
+        {
+            return Err(InvalidResponse);
+        }
+        Ok(GentsQuestionItem {
+            document_id: self.document_id,
+            request_id: self.request_id,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            deadline_at: self.deadline_at,
+        })
+    }
+}
+
+fn project(page: Page, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, GentsIssue> {
+    if page.collection != "MailboxItem" || page.returned_count != page.results.len() {
+        return Err(InvalidResponse);
+    }
+    if page.truncated || page.returned_count > LIMIT {
+        return Err(Limit);
+    }
+    let mut seen = HashSet::with_capacity(page.results.len());
+    if page.results.iter().any(|r| !seen.insert(&r.document_id)) {
+        return Err(InvalidResponse);
+    }
+    page.results
+        .into_iter()
+        .map(|r| r.verified(scope))
+        .collect()
+}
+
+fn open(reader: &Reader, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, GentsIssue> {
+    // rc8's automation mailbox list would fetch all private payloads on
+    // this node. Restrict both the route and the columns at the issuer.
+    let filter = serde_json::json!({
+        "node_did":{"_eq":scope.node_did}, "target_node_did":{"_eq":scope.node_did},
+        "target_agent_did":{"_eq":scope.agent_did}, "requester_did":{"_eq":scope.requester_did},
+        "session_id":{"_eq":scope.session_id}, "source_kind":{"_eq":"agent"},
+        "kind":{"_eq":"ask"}, "action":{"_eq":"start_request"}, "status":{"_eq":"open"},
+    })
+    .to_string();
+    let page = reader.query(
+        &[
+            "utils",
+            "data",
+            "query",
+            "find",
+            "--collection",
+            "MailboxItem",
+            "--allow-collection",
+            "MailboxItem",
+            "--filter",
+            &filter,
+            "--limit",
+            &(LIMIT + 1).to_string(),
+            "--order",
+            r#"[{"created_at":"ASC"}]"#,
+            "--field",
+            "_docID",
+            "--field",
+            "node_did",
+            "--field",
+            "requester_did",
+            "--field",
+            "target_node_did",
+            "--field",
+            "target_agent_did",
+            "--field",
+            "session_id",
+            "--field",
+            "source_kind",
+            "--field",
+            "kind",
+            "--field",
+            "action",
+            "--field",
+            "status",
+            "--field",
+            "request_id",
+            "--field",
+            "created_at",
+            "--field",
+            "updated_at",
+            "--field",
+            "deadline_at",
+        ],
+        RuntimeUnavailable,
+    )?;
+    project(page, scope)
+}
+
+pub(super) fn list(reader: &Reader, scope: GentsScope) -> Result<GentsQuestions, GentsIssue> {
+    let questions = open(reader, &scope)?;
+    exact(reader, &scope)?;
+    reader.recheck()?;
+    Ok(GentsQuestions { scope, questions })
+}
+
+#[derive(Deserialize)]
+struct Private {
+    #[serde(flatten)]
+    row: Row,
+    title: String,
+    summary: Option<String>,
+    payload: String,
+}
+
+// rc8 mailbox_question: versions 1 (choices), 2 (optional or free-text
+// only), 3 (editable option prompts or a suggested multi-select order).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Payload {
+    version: u8,
+    prompt: String,
+    options: Vec<GentsOption>,
+    #[serde(default)]
+    multi_select: bool,
+    #[serde(default)]
+    allow_free_text: bool,
+    optional: Option<bool>,
+    recommended_order: Option<Vec<String>>,
+}
+
+fn decode(payload: &str) -> Result<GentsQuestionBody, GentsIssue> {
+    let q: Payload = serde_json::from_str(payload).map_err(|_| InvalidResponse)?;
+    let optional = q.optional.unwrap_or(false);
+    if !(1..=3).contains(&q.version)
+        || (q.version == 1 && optional)
+        || q.prompt.trim().is_empty()
+        || !((2..=4).contains(&q.options.len())
+            || (q.version >= 2 && q.options.is_empty() && q.allow_free_text))
+    {
+        return Err(InvalidResponse);
+    }
+    let mut ids = HashSet::with_capacity(q.options.len());
+    for choice in &q.options {
+        if choice.id.trim().is_empty()
+            || choice.label.trim().is_empty()
+            || !ids.insert(choice.id.trim())
+            || choice.prompt.as_deref().is_some_and(|text| {
+                q.version != 3 || !q.allow_free_text || q.multi_select || text.trim().is_empty()
+            })
+        {
+            return Err(InvalidResponse);
+        }
+    }
+    if let Some(order) = &q.recommended_order
+        && (q.version != 3
+            || !q.multi_select
+            || ids.is_empty()
+            || order.len() != ids.len()
+            || !order.iter().all(|id| ids.remove(id.trim())))
+    {
+        return Err(InvalidResponse);
+    }
+    Ok(GentsQuestionBody {
+        version: q.version,
+        prompt: q.prompt,
+        options: q.options,
+        multi_select: q.multi_select,
+        allow_free_text: q.allow_free_text,
+        optional,
+        recommended_order: q.recommended_order,
+    })
+}
+
+pub(super) fn read(reader: &Reader, key: GentsQuestionKey) -> Result<GentsQuestion, GentsIssue> {
+    let scope = key.scope;
+    let item = open(reader, &scope)?
+        .into_iter()
+        .find(|r| r.document_id == key.document_id && r.updated_at == key.updated_at)
+        .ok_or(QuestionChanged)?;
+    let Private {
+        row,
+        title,
+        summary,
+        payload,
+    } = reader.query(
+        &["automation", "mailbox", "show", &item.document_id],
+        QuestionChanged,
+    )?;
+    if row.verified(&scope)? != item {
+        return Err(QuestionChanged);
+    }
+    if title.len() + summary.as_ref().map_or(0, String::len) + payload.len() > PRIVATE_BYTES {
+        return Err(Limit);
+    }
+    let question = decode(&payload)?;
+    // Match rc8 question_source_hash exactly. The *original* payload string,
+    // including formatting, is signed context. A hash is not a reply receipt.
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &(&title, &summary, &payload, &item.request_id))
+        .map_err(|_| InvalidResponse)?;
+    exact(reader, &scope)?;
+    reader.recheck()?;
+    Ok(GentsQuestion {
+        scope,
+        item,
+        title,
+        summary,
+        question,
+        source_hash: format!("sha256:{:x}", hash.finalize()),
+    })
+}
+
+#[cfg(test)]
+mod tests;

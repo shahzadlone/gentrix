@@ -66,6 +66,64 @@ pub struct GentsHistory {
 
 pub const GENTS_REQUEST_LIMIT: u8 = 64;
 
+/// Issuer-owned open questions. No content in the metadata capability.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestions {
+    pub scope: GentsScope,
+    pub questions: Vec<GentsQuestionItem>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestionItem {
+    pub document_id: String,
+    pub request_id: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub deadline_at: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestionKey {
+    pub scope: GentsScope,
+    pub document_id: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestion {
+    pub scope: GentsScope,
+    pub item: GentsQuestionItem,
+    pub source_hash: String,
+    pub title: String,
+    pub summary: Option<String>,
+    pub question: GentsQuestionBody,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestionBody {
+    pub version: u8,
+    pub prompt: String,
+    pub options: Vec<GentsOption>,
+    pub multi_select: bool,
+    pub allow_free_text: bool,
+    pub optional: bool,
+    pub recommended_order: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsOption {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub prompt: Option<String>,
+}
+
 /// Physical order from the issuer. Groups are contiguous and snapshot-local;
 /// they are neither edit authorizations nor stable identities.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -209,6 +267,7 @@ pub enum GentsIssue {
     SessionUnavailable,
     RequestUnavailable,
     QueueChanged,
+    QuestionChanged,
     IdentityChanged,
     InvalidResponse,
     TimedOut,
