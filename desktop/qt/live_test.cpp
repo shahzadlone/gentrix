@@ -8393,6 +8393,49 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void coldRemoval()
+    {
+        auto desk = makeDesk({}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open->isVisible());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
+        auto *details = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
+        auto *map = dialog->findChild<QLabel *>("recoveryMap");
+        auto *copy = dialog->findChild<QPushButton *>("copySavedTask");
+        QCOMPARE(rows->topLevelItemCount(), 3);
+        auto *space = rows->topLevelItem(0);
+        QCOMPARE(space->childCount(), 1);
+        QCOMPARE(space->child(0)->childCount(), 2);
+        QVERIFY(details->toPlainText().contains("final output: unknown") && !map->pixmap().isNull());
+        auto *removed = rows->topLevelItem(1), *retired = rows->topLevelItem(2);
+        QCOMPARE(removed->childCount(), 1);
+        QCOMPARE(retired->childCount(), 1);
+        rows->setCurrentItem(removed->child(0));
+        QVERIFY(copy->isEnabled() && map->pixmap().isNull() && map->text().contains("Removed"));
+        const auto evidence = details->toPlainText();
+        QVERIFY(evidence.contains("exit: 18") && evidence.contains("Output drained"));
+        QVERIFY(!evidence.contains("Same name") && !evidence.contains("retained"));
+        for (int i = 1; i <= 4; ++i)
+            QVERIFY(evidence.contains(panes[i]));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[3]);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".cold-removal.png", "PNG"));
+        rows->setCurrentItem(retired->child(0));
+        QVERIFY(!copy->isEnabled() && map->pixmap().isNull());
+        QVERIFY(details->toPlainText().contains(panes[1]) && details->toPlainText().contains("Final revision 4"));
+        QVERIFY(!details->toPlainText().contains(panes[3]));
+        QTest::keyClick(rows, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(!desk->findChild<QWidget *>(panes[2]));
+    }
+
     void interruptedLayout()
     {
         const bool fallback = panes[0] == "fallback";
@@ -8614,6 +8657,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});

@@ -1764,6 +1764,21 @@ with open("release") as gate:
             closed = json.loads(self.cli('wait-close', '--pane', job, '0'))
             self.assertEqual(json.loads(self.cli('inspect', closed['closed']))['changed']['closed'], job)
             self.assertEqual(self.cli('capture', job), 'retained')
+            from layout import transfer_args
+            location = json.loads(self.cli('address', job))
+            dest = self.cli('open', '--', '/bin/cat')
+            other = json.loads(self.cli('address', dest))['tab']
+            move = json.loads(self.cli('move-pane-review', tab['id'], '3', first, 'beside', other, '1', dest, 'left'))
+            self.cli(*transfer_args(move['request']))
+            checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        sp.run([self.bin / 'gentrix-qt-test', '--cold-removal', tab['id'], job, location['task'], closed['closed']],
+               cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('saved')), dict(checkpoint=checkpoint, evidence='interrupted', readOnly=True))
+        self.cli('address', 'task:' + location['task'], failure='Missing')
 
     def review_stop(self, mode):
         first = self.cli('open', '--', '/bin/sh', '-i')

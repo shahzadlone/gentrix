@@ -357,6 +357,8 @@ A `signal` event and the operation receipt report the request, not exit. If the 
 
 On a cold return, `gentrix tabs` and `gentrix desk` report the previous checkpoint under `interrupted`, separate from the empty live layout. **Interrupted layout** opens a read-only tree of saved spaces, tabs and splits, including parked tabs. Select a pane to see its placement and copy its task reference. The timestamp is UTC. A fallback means a newer generation was incomplete; even a complete checkpoint cannot prove that later work survived. The window keeps this snapshot when new work replaces the saved layout. Check process and external results separately before repeating any action.
 
+**Removed panes** shows the recorded leader exit, output drain, original placement and removal operation separately from the saved tree. The terminal text does not survive a keeper restart. **Retired tabs** identifies tabs emptied by moving their last pane. Neither retiring a tab nor requesting End proves a job exited.
+
 ### Native Linux client
 
 With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets, Concurrent and Test development packages, PCRE2-16 (`libpcre2-dev` on Ubuntu), pkg-config, CMake 3.22+ and a C++20 compiler:

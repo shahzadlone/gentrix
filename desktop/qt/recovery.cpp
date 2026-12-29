@@ -29,7 +29,18 @@ namespace {
 struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
-    QString pane, task, detail;
+    QString pane, task, detail, boundary;
+
+    void identify(const QJsonObject &target, const QJsonObject &binding)
+    {
+        pane = target["pane"].toString();
+        task = binding["task"].toString();
+        detail += "\nPane: " + pane + " · Occupant " + target["occupant"].toString()
+            + "\nRun: " + target["run"].toString() + "\nAttempt: " + target["attempt"].toString()
+            + (task.isEmpty() ? "\nTask: not recorded" : "\ntask:" + task);
+        if (binding.contains("project"))
+            detail += "\nProject reference: " + binding["project"].toString();
+    }
 };
 
 class Recovery final : public QDialog {
@@ -55,13 +66,13 @@ public:
         time->setObjectName("recoveryTime");
         time->setWordWrap(true);
         box->addWidget(time);
-        auto *boundary = new QLabel("Different keeper · No jobs restarted. Process state and exit results are unknown. "
+        auto *boundary = new QLabel("Different keeper · No jobs restarted. Only removed panes have recorded exit results. "
                                     "Check external actions with their issuer before repeating them.");
         boundary->setWordWrap(true);
         box->addWidget(boundary);
         auto *body = new QHBoxLayout;
         rows->setObjectName("recoveryTree");
-        rows->setAccessibleName("Saved spaces, tabs and panes");
+        rows->setAccessibleName("Saved spaces, tabs, panes and removal records");
         rows->setHeaderHidden(true);
         rows->setUniformRowHeights(true);
         body->addWidget(rows, 2);
@@ -108,7 +119,9 @@ public:
                 return;
             copy->setEnabled(!item->task.isEmpty());
             preview->setPlainText(item->detail);
-            if (item->tab.isEmpty())
+            if (!item->boundary.isEmpty())
+                diagram->setText(item->boundary);
+            else if (item->tab.isEmpty())
                 diagram->setText(item->childCount() ? "Choose a tab to see its splits" : "Empty space at save time");
             else
                 diagram->setPixmap(this->map(item->tab, item->pane).pixmap(200, 112));
@@ -116,7 +129,7 @@ public:
         rows->expandAll();
         auto *initial = rows->topLevelItem(0);
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-            if (auto *tab = rows->topLevelItem(i)->child(0)) {
+            if (auto *tab = rows->topLevelItem(i)->child(0); tab && tab->childCount()) {
                 initial = tab->child(0);
                 break;
             }
@@ -164,18 +177,10 @@ private:
             if (tab.contains("end"))
                 group->detail += "\nEnd operation: " + tab["end"].toString() + " (not proof of exit)";
             auto addPane = [&](const QJsonObject &target, const QString &position) {
-                const auto pane = target["pane"].toString();
-                const auto run = target["run"].toString();
-                const auto binding = bindings.value(run);
-                auto *item = new Evidence(group, {"Pane " + pane.left(8) + " · " + position});
+                auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · " + position});
                 item->tab = tab;
-                item->pane = pane;
-                item->task = binding["task"].toString();
-                item->detail = group->detail + "\nPane: " + pane + " · Occupant " + target["occupant"].toString()
-                    + "\nRun: " + run + "\nAttempt: " + target["attempt"].toString()
-                    + (item->task.isEmpty() ? "\nTask: not recorded" : "\ntask:" + item->task);
-                if (binding.contains("project"))
-                    item->detail += "\nProject reference: " + binding["project"].toString();
+                item->detail = group->detail + "\nLeader exit and final output: unknown.";
+                item->identify(target, bindings.value(target["run"].toString()));
                 return item;
             };
             addPane(tab["root"].toObject(), "Root");
@@ -183,6 +188,38 @@ private:
                 const auto split = branch.toObject();
                 auto *item = addPane(split["target"].toObject(), split["side"].toString());
                 item->detail += "\nSplit: " + split["side"].toString() + " · Anchor: " + split["anchor"].toString();
+            }
+        }
+        // These are historical placements, not children of the current tab.
+        // The source may have moved spaces or disappeared into another tab.
+        const auto closed = layout["closed"].toArray();
+        if (!closed.isEmpty()) {
+            auto *group = new Evidence(rows, {QString("Removed panes · %1").arg(closed.size())});
+            group->boundary = "Outside the saved split tree";
+            group->detail = "These panes were removed after leader exit and output drain. "
+                            "Their text was not saved. An exit result does not verify files or external actions.";
+            for (const auto &v : closed) {
+                const auto record = v.toObject();
+                const auto target = record["target"].toObject();
+                auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · Removed"});
+                item->boundary = "Removed · No saved screen";
+                item->detail = QString("Recorded leader exit: %1 · Output drained before removal").arg(record["exit"].toInt())
+                    + "\nRemoval operation: " + record["operation"].toString()
+                    + "\nOriginal space: " + spaces.value(record["space"].toString())->text(0) + " · " + record["space"].toString()
+                    + "\nTab at removal: " + record["tab"].toString() + " · Revision " + record["revision"].toString();
+                item->identify(target, bindings.value(target["run"].toString()));
+            }
+        }
+        const auto retired = layout["retired"].toArray();
+        if (!retired.isEmpty()) {
+            auto *group = new Evidence(rows, {QString("Retired tabs · %1").arg(retired.size())});
+            group->boundary = "No remaining split tree";
+            group->detail = "The last pane moved to another tab. Retiring a tab is not evidence that any job exited.";
+            for (const auto &v : retired) {
+                const auto record = v.toObject();
+                auto *item = new Evidence(group, {"Tab " + record["tab"].toString().left(8) + " · Retired"});
+                item->boundary = group->boundary;
+                item->detail = group->detail + "\nTab: " + record["tab"].toString() + " · Final revision " + record["revision"].toString();
             }
         }
     }
