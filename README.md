@@ -250,7 +250,9 @@ Tabs and splits opened elsewhere appear automatically. They start as views in th
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 
-When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. In Settings, set `tab_wheel` under `[navigation]` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
+When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. Tabs that leave the space become unavailable instead of redirecting Enter to another job.
+
+In Settings, set `tab_wheel` under `[navigation]` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
 
 **Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Enter and Shift+Enter step through matches without sending input. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step through completed results, and Escape again resumes live output. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
 

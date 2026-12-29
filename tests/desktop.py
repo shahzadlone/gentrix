@@ -334,6 +334,20 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
                                     'leader z': 'pane.zoom', 'leader k': 'palette'})
 
+    def test_moving_tabs_does_not_retarget_the_open_chooser(self):
+        tabs = [self.cli('open', '--', '/bin/cat') for _ in range(5)]
+        dest = self.cli('space-new', 'Studio')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--more', tabs[0], dest],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.cli('capture', tabs[0]), 'leftright')
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual([t['root']['pane'] for t in layout['tabs'] if t.get('space') == dest], tabs[1:3])
+        for pane in tabs[1:]:
+            self.assertEqual(self.cli('capture', pane), '')
+
     def test_tab_overflow_reveals_without_switching_or_writing(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

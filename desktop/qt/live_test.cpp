@@ -142,6 +142,66 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void moreTabs()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *more = desk->findChild<QToolButton *>("moreTabs");
+        QTRY_VERIFY(more && more->isVisible());
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 5);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *screen = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "left");
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(first, Qt::Key_M);
+        QPointer<QListWidget> list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->hasFocus() && list->accessibleDescription().contains("tabs hidden"));
+        QTest::keyClick(list, Qt::Key_Down);
+        QTest::keyClick(list, Qt::Key_Down);
+        auto *neighbor = list->item(1), *chosen = list->item(2);
+        QCOMPARE(list->currentItem(), chosen);
+        const auto id = chosen->data(Qt::UserRole).toString();
+        auto move = [&](QListWidgetItem *item) {
+            QProcess proc;
+            const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
+            const auto tab = item->data(Qt::UserRole).toString();
+            proc.start(tool, {"move-review", tab, "1", panes[1]});
+            QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
+            const auto review = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
+            proc.start(tool, {"move", tab, "1", review["source"].toString(), panes[1], review["layout"].toString()});
+            QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
+            QTRY_VERIFY(list && !(item->flags() & Qt::ItemIsEnabled));
+        };
+        move(neighbor);
+        QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), id);
+        QVERIFY(chosen->flags() & Qt::ItemIsEnabled);
+        move(chosen);
+        QVERIFY(list->hasFocus() && first->isChecked());
+        QTest::keyClick(list, Qt::Key_Return);
+        QVERIFY(list && list->hasFocus() && first->isChecked());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".more.png", "PNG"));
+        QTest::keyClick(list, Qt::Key_Escape);
+        QTRY_VERIFY(!list);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_F6);
+        QVERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "right");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "leftright");
+        QTest::mouseClick(more, Qt::LeftButton);
+        list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->count() == 3);
+        QTest::keyClick(list, Qt::Key_End);
+        const auto last = list->currentItem()->data(Qt::UserRole).toString();
+        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_VERIFY(!list && !screen->isVisible());
+        QVERIFY(desk->windowTitle().contains(last));
+    }
+
     void tabOverflow()
     {
         auto desk = makeDesk({}, false);
@@ -3150,6 +3210,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if (test.panes.size() == 3 && test.panes.first() == "--more") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});
     }
     if (test.panes.size() == 2 && test.panes.first() == "--overflow") {
         test.panes.removeFirst();

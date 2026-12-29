@@ -1,5 +1,6 @@
 #include "desk.h"
 #include "spaces.h"
+#include "tab_list.h"
 #include "terminal.h"
 #include "workspace.h"
 
@@ -59,6 +60,15 @@ public:
             edge->hide();
             connect(edge, &QToolButton::clicked, this, [this, left] { reveal(left); });
         }
+        more->setObjectName("moreTabs");
+        more->setText("▾");
+        more->setFocusPolicy(Qt::NoFocus);
+        more->setAccessibleName("More tabs");
+        more->setToolTip("More tabs · F6 then M");
+        more->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 6px; }"
+                            "QToolButton:hover { border-color: #39e265; }");
+        more->hide();
+        connect(more, &QToolButton::clicked, this, [this] { showList(active); });
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Tabs::counts);
         connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, &Tabs::counts);
         connect(&scroll, &QTimer::timeout, this, [this] {
@@ -82,7 +92,7 @@ public:
     {
         auto *tab = new QPushButton(id.left(10) + "…" + id.right(6), widget());
         tab->setAccessibleName(id);
-        tab->setAccessibleDescription("Arrows to explore, Enter to open, Ctrl+Left or Ctrl+Right to move");
+        tab->setAccessibleDescription("Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
         tab->setToolTip(id.toHtmlEscaped());
         tab->setCheckable(true);
         tab->setAutoExclusive(true);
@@ -198,6 +208,10 @@ private:
             const int index = row->indexOf(tab);
             int next = index;
             switch (key->key()) {
+            case Qt::Key_M:
+                if (!key->isAutoRepeat() && key->modifiers() == Qt::NoModifier && !pressed)
+                    showList(tab);
+                return true;
             case Qt::Key_Home: next = 0; break;
             case Qt::Key_End: next = row->count() - 1; break;
             case Qt::Key_Left: case Qt::Key_Up: --next; break;
@@ -283,6 +297,14 @@ private:
         return QScrollArea::eventFilter(object, event);
     }
 
+    void showList(QPushButton *highlight)
+    {
+        if (choices && choices->isVisible())
+            return choices->setFocus();
+        if (highlight)
+            choices = new TabList(this, row, highlight);
+    }
+
     void keyPressEvent(QKeyEvent *event) override
     {
         if (event->key() == Qt::Key_Escape && pages->currentWidget())
@@ -301,19 +323,23 @@ private:
 
     void layoutEdges()
     {
-        constexpr int lane = 48;
+        constexpr int lane = 48, menu = 32;
         const bool overflow = row->minimumSize().width() > width();
         if (overflow == before->isHidden()) {
             const int margin = overflow ? lane : 0;
-            setViewportMargins(margin, 0, margin, 0);
+            setViewportMargins(margin, 0, overflow ? lane + menu : 0, 0);
+            more->setVisible(overflow);
             before->setVisible(overflow);
             after->setVisible(overflow);
             remainder = 0;
         }
         if (overflow) {
             before->setGeometry(0, 3, lane - 4, height() - 6);
-            after->setGeometry(width() - lane + 4, 3, lane - 4, height() - 6);
+            after->setGeometry(width() - lane - menu + 4, 3, lane - 4, height() - 6);
+            more->setGeometry(width() - menu + 4, 3, menu - 4, height() - 6);
         }
+        if (choices && choices->isVisible())
+            choices->place();
         counts();
     }
 
@@ -341,6 +367,7 @@ private:
         describe(before, left, true);
         describe(after, right, false);
         setAccessibleDescription(QString("%1 tabs hidden left, %2 right · Home and End reveal the first and last").arg(left).arg(right));
+        more->setAccessibleDescription(accessibleDescription());
     }
 
     void reveal(bool left)
@@ -421,6 +448,8 @@ private:
     QStackedWidget *pages;
     QHBoxLayout *row;
     QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
+    QToolButton *more = new QToolButton(this);
+    QPointer<TabList> choices;
     QTimer relayout, scroll;
     QElapsedTimer lastWheel;
     int distance = 48, remainder = 0;
