@@ -690,6 +690,9 @@ impl Channel {
             if !self.methods.iter().any(|m| m == "viewport.title") {
                 cut.title = None;
             }
+            if !self.methods.iter().any(|m| m == "viewport.echo") {
+                cut.canonical_echo = false;
+            }
         }
         if !self.methods.iter().any(|m| m == "viewport.cells") {
             match &mut outcome {
@@ -761,6 +764,7 @@ impl Peer {
                         | "pane.marked"
                         | "pane.styled"
                         | "viewport.title"
+                        | "viewport.echo"
                         | "run.resources"
                 ),
                 Service::Node => s == "run.inspect",

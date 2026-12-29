@@ -9,6 +9,8 @@ font = "bundled-mono-1"
 size = 14
 density = "Roomy"
 motion = "Expressive"
+# pointer_shadow = true # active terminal only, independent of caret_echo
+# caret_echo = true # Expressive only; reduced motion takes precedence
 
 [workspace]
 auto_start = false # true opens the startup tool in a new space; review a new Bay first

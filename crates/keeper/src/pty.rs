@@ -60,6 +60,22 @@ impl Pty {
         self.child.id()
     }
 
+    pub(crate) fn canonical_echo(&self) -> bool {
+        let Some(master) = &self.master else {
+            return false;
+        };
+        let mut attrs = std::mem::MaybeUninit::uninit();
+        // SAFETY: TCGETS on the Linux master reads the slave's termios.
+        // Inspect the initialized structure only on success.
+        unsafe {
+            if libc::tcgetattr(master.as_raw_fd(), attrs.as_mut_ptr()) != 0 {
+                return false;
+            }
+            let required = libc::ECHO | libc::ICANON;
+            attrs.assume_init().c_lflag & required == required
+        }
+    }
+
     pub(crate) fn foreground(&self) -> io::Result<i32> {
         let fd = self.master()?.as_raw_fd();
         // SAFETY: Linux accepts the master for TIOCGPGRP. Zero means there

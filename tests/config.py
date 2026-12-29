@@ -564,7 +564,8 @@ layout="PrivateLayout"
         applied = self.apply(FIRST + b'[bindings]\n"ctrl+b"="leader"\n')
         self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None, tabDisplay={},
                                                       appearance=dict(theme='Source', background='Matrix',
-                                                                      motion='Expressive', speed=100, intensity=100),
+                                                                      motion='Expressive', speed=100, intensity=100,
+                                                                      pointer_shadow=True, caret_echo=True),
                                                       keyboard=applied['keyboard']))
         for setting in ('standard', 'deliberate', 'fast', 'off'):
             self.path.write_text(f'schema=1\n[navigation]\ntab_wheel="{setting}"\n')
@@ -741,6 +742,23 @@ layout="PrivateLayout"
         self.config('appearance', 'theme=Source', data=b'schema=2\n', failure='schema')
         self.config('appearance', 'theme=Clay', data=b'schema=1\n#'.ljust(262144, b'a'), failure='256 KiB')
 
+    def test_cursor_choices_survive_palette_changes_and_still_motion(self):
+        raw = b'schema=1\r\n[appearance]\r\npointer_shadow=true # pointer\r\nmotion="Still"'
+        draft = self.config('appearance', 'pointer_shadow=false', data=raw)
+        self.assertEqual(draft['source'].encode(), raw.replace(b'true', b'false'))
+        self.assertTrue(draft['appearance']['caret_echo'])
+        self.apply(draft['source'].encode())
+        frozen = self.config('desktop')['appearance']
+        self.assertFalse(frozen['pointer_shadow'])
+        changed = self.config('appearance', 'theme=Iris', 'motion=Expressive', 'caret_echo=false',
+                              data=draft['source'].encode())
+        self.assertEqual(self.config('desktop')['appearance'], frozen)
+        self.apply(changed['source'].encode())
+        self.assertEqual(self.config('desktop')['appearance'],
+                         dict(frozen, theme='Iris', motion='Expressive', caret_echo=False))
+        for bad in ('1', 'yes', 'True', '"false"', 'false #'):
+            self.config('appearance', 'caret_echo=' + bad, data=raw, failure='true or false')
+
     def test_appearance_projection_hides_unused_colors_and_private_fonts(self):
         source = b'''schema=1
 [appearance]
@@ -773,7 +791,7 @@ layout="test"
         look = self.config('desktop')
         self.assertNotIn('Unshared', str(look))
         self.assertEqual(look['appearance'], dict(theme='Delft', background='Contours', intensity=10,
-                                                  speed=200, motion='Subtle'))
+                                                  speed=200, motion='Subtle', pointer_shadow=True, caret_echo=True))
         self.path.write_bytes(source.replace(b'Delft', b'Custom'))
         custom = self.config('desktop')['appearance']
         self.assertEqual(custom.pop('custom'), dict(base='#004400', panel='#116611', accent='#ffee11',

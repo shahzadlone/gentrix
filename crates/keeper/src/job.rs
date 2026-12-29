@@ -648,10 +648,13 @@ impl Owner {
                 styled,
                 ..
             } => self.history(frame, start, count, styled),
-            Action::Viewport { after, .. } => {
-                self.projection
-                    .render(&self.terminal, self.status(), after, self.mouse_route())
-            }
+            Action::Viewport { after, .. } => self.projection.render(
+                &self.terminal,
+                self.status(),
+                after,
+                self.mouse_route(),
+                self.pty.canonical_echo(),
+            ),
             Action::Capture { .. } | Action::Watch { .. } => {
                 let (text, cursor, cursor_utf16) =
                     self.terminal.projection().map_err(|_| Refusal::Offline)?;

@@ -46,10 +46,12 @@ class Viewport(LocalDesk):
             return reply['outcome']
         return rpc, reader
 
-    def connect_view(self, target, mapped=False, mouse=False, title=False):
+    def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False):
         methods = ['viewport.v1', 'pane.history']
         if title:
             methods.append('viewport.title')
+        if echo:
+            methods.append('viewport.echo')
         if mapped:
             methods.append('viewport.cells')
         if mouse:
@@ -141,6 +143,22 @@ for mode in %r:
         self.cli('send', self.pane, data=b'!')
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_canonical_echo_is_live_optional_and_never_inferred_from_output(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'echo ready; read a; stty -echo; echo hidden; read b; '
+                        'stty echo; echo restored; read c; stty -icanon; echo raw; read d')
+        target = self.status(pane)['target']
+        legacy = self.connect_view(target)
+        live = self.connect_view(target, echo=True)
+        for prompt, expected in [('ready', True), ('hidden', False), ('restored', True), ('raw', False)]:
+            self.cli('wait-output', pane, '3', '--screen', prompt)
+            self.assertNotIn('canonicalEcho', legacy()[0])
+            self.assertIs(live()[0].get('canonicalEcho', False), expected)
+            self.cli('send', pane, data=b'next\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertNotIn('canonicalEcho', live()[0])
+        self.assertNotIn('canonicalEcho', self.cli('saved'))
 
     def test_titles_are_negotiated_ephemeral_plain_text(self):
         self._mouse_guest(b'\x1b]2;  build & test  \x07', '\x1b]0;東京\x1b\\'.encode(),

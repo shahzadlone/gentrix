@@ -235,6 +235,13 @@ void DeskScene::configure(const QJsonObject &appearance)
         if (background != "Matrix")
             strips = {};
     }
+    const bool nextShadow = appearance.value("pointer_shadow").toBool(true);
+    const bool nextEcho = appearance.value("caret_echo").toBool(true);
+    if (shadow != nextShadow || echo != nextEcho) {
+        shadow = nextShadow;
+        echo = nextEcho;
+        emit tracePolicyChanged();
+    }
     preferred = appearance.value("motion").toString(QStringLiteral("Expressive"));
     intensity = strength;
     speed = qBound(10, appearance.value("speed").toInt(100), 200) / 100.;
@@ -247,6 +254,7 @@ void DeskScene::syncClock()
     if (motion != next) {
         motion = next;
         emit motionChanged();
+        emit tracePolicyChanged();
     }
     const bool animate = shown && !window()->isMinimized() && !size().isEmpty()
                          && background != "Off" && motion != "Still";

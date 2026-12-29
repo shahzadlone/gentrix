@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 12, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+enum { GX_ABI = 13, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
        GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
@@ -48,6 +48,7 @@ typedef struct {
     uint8_t mouse_tracking; // 0 off, 1 X10, 2 normal, 3 drag, 4 all motion
     bool mouse_pixels;
     uint8_t maintenance; // one-shot: 1 applied, 2 stale, 3 busy, 4 unsupported, 5 refused
+    bool canonical_echo;
 } GxFrame;
 
 // Owned one-shot socket: one byte invalidates the displayed layout. EOF means

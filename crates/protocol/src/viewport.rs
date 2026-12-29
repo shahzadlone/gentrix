@@ -97,6 +97,9 @@ pub struct Viewport {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mouse: Option<MouseRoute>,
+    /// Positive observation of canonical PTY echo at this cut, not an input grant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub canonical_echo: bool,
     pub cursor: Option<Caret>,
     pub finished: bool,
     /// `viewport.cells` appends packed sparse spans after each row's paints.

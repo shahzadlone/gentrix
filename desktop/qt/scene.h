@@ -19,9 +19,12 @@ public:
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }
     const QString &effectiveMotion() const { return motion; }
+    bool pointerShadow() const { return shadow && motion == "Expressive"; }
+    bool caretEcho() const { return echo && motion == "Expressive"; }
 
 signals:
     void motionChanged();
+    void tracePolicyChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -43,6 +46,7 @@ private:
     QTimer timer;
     QElapsedTimer elapsed;
     bool shown = false;
+    bool shadow = true, echo = true;
 
     bool dirty = true;
     QColor accent, secondary;

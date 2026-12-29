@@ -171,6 +171,7 @@ fn viewport_limits_and_utf16_boundaries() {
         },
         title: None,
         mouse: None,
+        canonical_echo: false,
         cursor: None,
         finished: false,
         mapped: false,

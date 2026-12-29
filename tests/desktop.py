@@ -837,6 +837,30 @@ with open('typed', 'wb', buffering=0) as f:
             sp.run([self.bin / 'gentrix-qt-test', '--scenes'], env=dict(env, GENTRIX_REDUCE_MOTION=reduced),
                    cwd=self.root, timeout=12, check=True)
 
+    def _cursor_motion(self, reduced):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[appearance]\nbackground="Off"\n')
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'printf "ready>"; read a; test "$a" = abc || exit 1; '
+                        'stty -echo; printf "hidden>"; read b; test "$b" = private || exit 2; '
+                        'stty echo; printf "restored>"; read c; test "$c" = de')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_REDUCE_MOTION=str(int(reduced)))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--cursor-motion', pane], env=env,
+               cwd=self.root, timeout=35, check=True)
+        self.assertNotIn('private', self.cli('capture', pane))
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.cli('send', pane, data=b'\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+
+    def test_cursor_traces_respect_private_input_and_lifecycle(self):
+        self._cursor_motion(False)
+
+    def test_reduced_motion_prevents_live_cursor_traces(self):
+        self._cursor_motion(True)
+
     def test_customize_uses_draft_without_touching_pty_or_publishing_on_preview(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
@@ -850,6 +874,7 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
                          dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,
+                              pointer_shadow=False, caret_echo=True,
                               custom=dict(base='#e8edf5', panel='#fafbff', accent='#344aae', secondary='#fafbff')))
         raw = profile.read_bytes()
         self.assertIn(b'font = "My Mono" # unchanged', raw)

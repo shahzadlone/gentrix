@@ -1,6 +1,8 @@
 #include "colors.h"
 #include "terminal.h"
 #include "copy_mode.h"
+#include "cursor_trace.h"
+#include "scene.h"
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
@@ -25,6 +27,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QHash>
@@ -145,6 +148,8 @@ public:
         setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         setCursorWidth(0);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
+        connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(resume, &QPushButton::clicked, this, [this] {
             if (frame.state == GX_ERROR)
                 reconnect();
@@ -540,6 +545,8 @@ private:
 
     void updateMode()
     {
+        if (!traceAllowed())
+            clearTraces();
         const bool held = review->isChecked();
         sizing->project(view, frame, held || bool(draining) || requesting);
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
@@ -611,6 +618,9 @@ private:
         if (!gx_take(view, &frame))
             return;
         pointer.project(view, frame);
+        if (!frame.canonical_echo || frame.cursor_y < 0 || frame.mouse_tracking || frame.alternate ||
+            shownColumns != frame.cols || shownRows != int(frame.count))
+            clearTraces();
         // Only the child widget carries the reported title. The outer
         // window keeps its own trusted name and tab address.
         const QByteArrayView title(reinterpret_cast<const char *>(frame.title), frame.title_len);
@@ -668,7 +678,8 @@ private:
     {
         if (!isVisible() || selecting || review->isChecked() || !frame.count)
             return;
-        if (shown != frame.frame) {
+        const bool advanced = shown != frame.frame;
+        if (advanced) {
             const bool reset = !shown || size_t(document()->blockCount()) != frame.count;
             if (reset)
                 setPlainText(QString(qsizetype(frame.count - 1), '\n'));
@@ -713,7 +724,19 @@ private:
             setTextCursor(cursor);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
-        viewport()->update(cursorRect().adjusted(-1, 0, 3, 0));
+        const auto rect = cursorRect();
+        viewport()->update(rect.adjusted(-1, 0, 3, 0));
+        if (advanced) {
+            // Never animate passive program output. Consume at most one fresh
+            // caret move per local press; no key or row contents are retained.
+            if (pendingEcho.isValid() && !pendingEcho.hasExpired(echo.duration()) && traceAllowed() &&
+                scene->caretEcho() && beforeEcho.y() == rect.bottom() && beforeEcho.x() != rect.left() &&
+                qAbs(beforeEcho.x() - rect.left()) <= 2 * fontMetrics().horizontalAdvance('M'))
+                echo.follow(beforeEcho + QPoint(0, 2), rect.bottomLeft() + QPoint(0, 2));
+            else
+                echo.stop();
+            pendingEcho.invalidate();
+        }
     }
 
     void changeEvent(QEvent *event) override
@@ -745,7 +768,66 @@ private:
     void showEvent(QShowEvent *event) override
     {
         QPlainTextEdit::showEvent(event);
+        auto *owner = window()->findChild<DeskScene *>("deskScene");
+        if (scene != owner) {
+            if (scene)
+                disconnect(scene, nullptr, this, nullptr);
+            scene = owner;
+            if (scene)
+                connect(scene, &DeskScene::tracePolicyChanged, this, &Terminal::syncTraces);
+        }
+        syncTraces();
         present();
+    }
+
+    bool traceAllowed() const
+    {
+        return scene && frame.canonical_echo && !frame.alternate && !frame.mouse_tracking && frame.cursor_y >= 0 &&
+               livePointer() && !textCursor().hasSelection() && !rectangle.active() && isActiveWindow() &&
+               !QWidget::mouseGrabber() && !(inputMethodHints() & (Qt::ImhHiddenText | Qt::ImhSensitiveData));
+    }
+
+    void clearTraces()
+    {
+        echo.stop();
+        shadow.stop();
+        pendingEcho.invalidate();
+        lastPointer.reset();
+    }
+
+    void syncTraces()
+    {
+        clearTraces();
+        pointer.setShadowTracking(scene && scene->pointerShadow() && !observer);
+    }
+
+    void paintTraces(QPainter &painter, const QRect &caret)
+    {
+        if ((shadow.damage().isEmpty() && echo.damage().isEmpty()) || !traceAllowed())
+            return;
+        // Clip the decorations out of every occupied line, including ANSI
+        // backgrounds. Examine only rows intersecting the two small marks.
+        QRegion clear;
+        for (auto rect : {shadow.damage(), echo.damage()}) {
+            rect &= viewport()->rect();
+            if (rect.isEmpty())
+                continue;
+            QRegion allowed(rect);
+            for (auto block = cursorForPosition(rect.topLeft()).block(); block.isValid(); block = block.next()) {
+                const auto origin = blockBoundingGeometry(block).translated(contentOffset()).topLeft();
+                if (origin.y() > rect.bottom())
+                    break;
+                auto *line = block.layout();
+                if (line->lineCount())
+                    allowed -= line->lineAt(0).naturalTextRect().translated(origin).toAlignedRect().adjusted(-1, 0, 1, 0);
+            }
+            clear += allowed;
+        }
+        painter.save();
+        painter.setClipRegion(clear - caret);
+        shadow.paint(painter, palette().brightText().color());
+        echo.paint(painter, palette().link().color());
+        painter.restore();
     }
 
     void previewCopy()
@@ -836,6 +918,7 @@ private:
 
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
+        clearTraces();
         if (pointer.press(event, livePointer()))
             return;
         if (event->button() != Qt::LeftButton || !shown || !preedit.isEmpty())
@@ -848,6 +931,7 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        clearTraces();
         if (event->button() == Qt::LeftButton)
             leaveMotions();
         cancelSelectAll();
@@ -884,6 +968,16 @@ private:
     {
         if (pointer.move(event, livePointer()))
             return;
+        if (!event->buttons() && event->source() == Qt::MouseEventNotSynthesized && scene &&
+            scene->pointerShadow() && traceAllowed()) {
+            const auto point = event->position().toPoint();
+            if (lastPointer)
+                shadow.follow(*lastPointer, point);
+            lastPointer = point;
+        } else {
+            shadow.stop();
+            lastPointer.reset();
+        }
         if (!unit && !(selecting && rectangle.active()))
             return QPlainTextEdit::mouseMoveEvent(event);
         dragPoint = event->position().toPoint();
@@ -932,6 +1026,7 @@ private:
     void resetInput()
     {
         pointer.cancel();
+        clearTraces();
         ++epoch;
         down.clear();
         if (fence.keys)
@@ -986,6 +1081,7 @@ private:
     void pasteText()
     {
         pointer.cancel();
+        clearTraces();
         const auto started = epoch;
         auto text = QGuiApplication::clipboard()->text();
         if (started != epoch || !acceptsInput() || text.isEmpty())
@@ -1049,6 +1145,10 @@ private:
 
     bool viewportEvent(QEvent *event) override
     {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::GrabMouse ||
+            event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchBegin ||
+            event->type() == QEvent::TouchCancel || event->type() == QEvent::Leave)
+            clearTraces();
         if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel)
             pointer.cancel();
         return QPlainTextEdit::viewportEvent(event);
@@ -1056,6 +1156,14 @@ private:
 
     bool event(QEvent *event) override
     {
+        if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange ||
+            event->type() == QEvent::GrabMouse || event->type() == QEvent::WindowDeactivate ||
+            event->type() == QEvent::Hide
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+            || event->type() == QEvent::DevicePixelRatioChange
+#endif
+        )
+            clearTraces();
         if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide
             || event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel) {
             pointer.cancel();
@@ -1098,6 +1206,7 @@ private:
         const int key = event->key();
         if (!hasFocus())
             return;
+        clearTraces();
         // A repeat can continue its original gesture, never start a new one.
         // In particular a cancelled resize must not become a guest arrow.
         const auto stroke = strokeId(*event);
@@ -1233,6 +1342,11 @@ private:
                 pasteText();
         } else {
             const auto record = terminalKey(*event);
+            if (scene && scene->caretEcho() && traceAllowed() && !(mods & ~Qt::ShiftModifier) &&
+                (key == Qt::Key_Backspace || (!event->text().isEmpty() && event->text().front().isPrint()))) {
+                beforeEcho = cursorRect().bottomLeft();
+                pendingEcho.start();
+            }
             if (!record.isEmpty())
                 sendPress(stroke, record);
             else if (!(mods & Qt::MetaModifier) && !event->text().isEmpty() &&
@@ -1243,6 +1357,7 @@ private:
 
     void inputMethodEvent(QInputMethodEvent *event) override
     {
+        clearTraces();
         if (fence.keys)
             fence.keys->cancel(this);
         if (!acceptsInput()) {
@@ -1326,6 +1441,7 @@ private:
             else
                 color.setAlpha(145);
         }
+        paintTraces(painter, caret);
         painter.fillRect(caret, color);
     }
 
@@ -1350,6 +1466,11 @@ private:
     GxView *view = nullptr;
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
+    QPointer<DeskScene> scene;
+    CursorTrace shadow{viewport(), CursorTrace::Pointer}, echo{viewport(), CursorTrace::Caret};
+    std::optional<QPoint> lastPointer;
+    QElapsedTimer pendingEcho;
+    QPoint beforeEcho;
     std::optional<uint64_t> shown;
     int shownColumns = 0;
     Pointer pointer{this, [this] {

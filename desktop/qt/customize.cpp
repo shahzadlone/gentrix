@@ -1,4 +1,5 @@
 #include "customize.h"
+#include "cursor_trace.h"
 #include "colors.h"
 #include "draft_request.h"
 #include "profile.h"
@@ -6,6 +7,7 @@
 #include "theme_gallery.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -29,6 +31,68 @@ using Staged = std::function<void(const QByteArray &)>;
 constexpr const char *channels[] = {"base", "panel", "accent", "secondary"};
 constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Ripples", "Contours", "Off"};
 
+class CursorSample final : public QWidget {
+public:
+    CursorSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
+    {
+        DeskScene::decorate(this);
+        setFixedSize(266, 82);
+        connect(scene, &DeskScene::tracePolicyChanged, this, &CursorSample::settle);
+    }
+
+    void showExample(const QPixmap &example, const QPalette &colors, int first)
+    {
+        settle();
+        image = example;
+        ink = colors.link().color();
+        start = first;
+        update();
+    }
+
+    void advance(int delta)
+    {
+        const auto old = position();
+        step = (step + delta + 6) % 6;
+        update();
+        if (scene->caretEcho())
+            echo.follow(old, position());
+        if (scene->pointerShadow())
+            shadow.follow(pointer(old), pointer(position()));
+    }
+
+    void settle()
+    {
+        shadow.stop();
+        echo.stop();
+    }
+
+private:
+    QPoint position() const { return {start + step * 18, 63}; }
+    static QPoint pointer(QPoint point) { return point + QPoint(8, -27); }
+    void hideEvent(QHideEvent *) override { settle(); }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.drawPixmap(0, 0, image);
+        if (parentWidget()->hasFocus()) {
+            p.setPen(ink);
+            p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+        }
+        shadow.paint(p, ink);
+        echo.paint(p, ink);
+        const auto tip = pointer(position());
+        p.setPen(Qt::NoPen);
+        p.setBrush(ink);
+        p.drawPolygon(QPolygon{tip, tip + QPoint(3, 12), tip + QPoint(6, 7), tip + QPoint(11, 6)});
+        p.fillRect(QRect(position() - QPoint(0, 14), QSize(2, 15)), ink);
+    }
+    DeskScene *scene;
+    QPixmap image;
+    QColor ink;
+    int start = 0, step = 0;
+    CursorTrace shadow{this, CursorTrace::Pointer}, echo{this, CursorTrace::Caret};
+};
+
 // Draw an isolated example, never a view of a user's shell. The scene and
 // sample don't share a palette or clock with the live terminal.
 class Sample final : public QWidget {
@@ -36,13 +100,13 @@ public:
     Sample()
     {
         setObjectName("appearanceSample");
-        setMinimumHeight(138);
+        setMinimumHeight(108);
         setAccessibleName("Example terminal · No input or commands");
         scene = new DeskScene(this);
         scene->setObjectName("sampleScene");
-        panel = new QLabel(this);
-        panel->setAlignment(Qt::AlignCenter);
-        panel->setAttribute(Qt::WA_TransparentForMouseEvents);
+        panel = new CursorSample(this, scene);
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleDescription("Use Left and Right to move the sample caret and pointer. No commands run.");
     }
 
     void display(const QJsonObject &look, const QPalette &colors)
@@ -71,19 +135,30 @@ public:
         p.drawText(17, 61, "~");
         p.setPen(colors.text().color());
         p.drawText(34, 61, "$ git status");
-        p.fillRect(36 + p.fontMetrics().horizontalAdvance("$ git status"), 49, 2, 15, colors.link());
+        const int first = qMin(152, 36 + p.fontMetrics().horizontalAdvance("$ git status"));
         p.end();
-        panel->setPixmap(example);
+        panel->showExample(example, colors, first);
     }
+    void advance(int delta) { panel->advance(delta); }
     DeskScene *scene;
 private:
+    void focusInEvent(QFocusEvent *) override { panel->update(); }
+    void focusOutEvent(QFocusEvent *) override { panel->update(); }
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (!key->modifiers() && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right))
+            advance(key->key() == Qt::Key_Right ? 1 : -1);
+        else
+            QWidget::keyPressEvent(key);
+    }
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
-        panel->setGeometry(rect());
+        panel->settle();
+        panel->move(rect().center() - panel->rect().center());
     }
     QPalette last;
-    QLabel *panel;
+    CursorSample *panel;
 };
 
 class Customize final : public QDialog {
@@ -165,9 +240,32 @@ public:
         heading->setObjectName("sampleHeading");
         right->addWidget(heading);
         right->addWidget(sample, 1);
+        auto *actions = new QHBoxLayout;
+        const auto action = [this, actions](const QString &name, const QString &text, const QString &label, auto run) {
+            auto *button = new QPushButton(text);
+            button->setObjectName(name);
+            button->setAccessibleName(label);
+            button->setAutoDefault(false);
+            connect(button, &QPushButton::clicked, this, run);
+            actions->addWidget(button);
+        };
+        actions->addWidget(new QLabel("Move sample"));
+        action("sampleLeft", "←", "Move sample left", [this] { sample->advance(-1); });
+        action("sampleRight", "→", "Move sample right", [this] { sample->advance(1); });
+        actions->addStretch();
+        action("sampleReplay", "Replay", "Replay cursor sample", [this] {
+            frozen = false;
+            display();
+            sample->advance(3);
+        });
+        action("sampleStill", "Still", "Freeze sample only", [this] {
+            frozen = true;
+            display();
+        });
+        right->addLayout(actions);
         contrast->setObjectName("contrastDetails");
         contrast->setWordWrap(true);
-        contrast->setMinimumHeight(contrast->fontMetrics().lineSpacing() * 3 + 4);
+        contrast->setMinimumHeight(contrast->fontMetrics().lineSpacing() * 2 + 4);
         right->addWidget(contrast);
         right->addWidget(new QLabel("Background"));
         auto *cards = new QGridLayout;
@@ -222,9 +320,23 @@ public:
         motion->addItems({"Expressive", "Subtle", "Still"});
         controls->addWidget(new QLabel("Motion"), 2, 0);
         controls->addWidget(motion, 2, 1, 1, 2);
+        auto *choices = new QHBoxLayout;
+        for (auto *box : {shadow, echo}) {
+            const QString key = box == shadow ? "pointer_shadow" : "caret_echo";
+            box->setObjectName(key);
+            choices->addWidget(box);
+            connect(box, &QCheckBox::toggled, this, [this, key](bool enabled) {
+                if (!loading) {
+                    look.insert(key, enabled);
+                    display();
+                }
+            });
+        }
+        controls->addLayout(choices, 3, 1, 1, 2);
         connect(motion, &QComboBox::currentTextChanged, this, [this](const QString &value) {
             if (!loading) {
                 look.insert("motion", value);
+                frozen = false;
                 display();
             }
         });
@@ -328,9 +440,16 @@ private:
                 info += "\nCustom colors adjusted for contrast in this preview. Saved swatches stay exact.";
             contrast->setText(info);
         }
+        const bool expressive = shown["motion"] == "Expressive";
+        shadow->setEnabled(expressive);
+        echo->setEnabled(expressive);
+        if (frozen)
+            shown.insert("motion", "Still");
         sample->display(shown, palette);
         auto title = (preview.isEmpty() ? "Sample · " : "Preview · ") + name;
-        if (sample->scene->effectiveMotion() != shown["motion"].toString())
+        if (frozen)
+            title += " · Still preview";
+        else if (sample->scene->effectiveMotion() != shown["motion"].toString())
             title += " · Reduced motion";
         heading->setText(title);
         status->setText(invalid.isEmpty() ? "Preview only. Review changes updates your Settings draft, not the file."
@@ -341,7 +460,7 @@ private:
     QStringList changes() const
     {
         QStringList changes;
-        for (auto key : {"theme", "background", "speed", "intensity", "motion"})
+        for (auto key : {"theme", "background", "speed", "intensity", "motion", "pointer_shadow", "caret_echo"})
             if (look[key] != original[key])
                 changes << QString(key) + '=' + look[key].toVariant().toString();
         const auto custom = look["custom"].toObject();
@@ -383,6 +502,8 @@ private:
             for (const auto &key : {"intensity", "speed"})
                 percentages[key]->setValue(look[key].toInt());
             motion->setCurrentText(look["motion"].toString());
+            shadow->setChecked(look["pointer_shadow"].toBool());
+            echo->setChecked(look["caret_echo"].toBool());
             body->setEnabled(true);
             loading = false;
             display();
@@ -401,6 +522,8 @@ private:
     Sample *sample = new Sample;
     QLabel *heading = new QLabel, *contrast = new QLabel, *status = new QLabel;
     QComboBox *motion = new QComboBox;
+    QCheckBox *shadow = new QCheckBox("Pointer shadow"), *echo = new QCheckBox("Caret echo");
+    bool frozen = false;
     QPushButton *stage = new QPushButton("Review changes");
     QHash<QString, QToolButton *> scenes, pickers;
     QHash<QString, QLineEdit *> edits;

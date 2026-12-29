@@ -11,7 +11,7 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 12;
+const GX_ABI: u32 = 13;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -54,6 +54,7 @@ pub struct GxFrame {
     mouse_tracking: u8,
     mouse_pixels: bool,
     maintenance: u8,
+    canonical_echo: bool,
 }
 
 pub struct GxView {
@@ -124,6 +125,7 @@ impl GxView {
             mouse_tracking: mouse.map_or(0, |m| m.tracking),
             mouse_pixels: mouse.is_some_and(|m| m.pixels),
             maintenance: update.maintenance,
+            canonical_echo: screen.is_some_and(|s| s.canonical_echo),
         })
     }
 }

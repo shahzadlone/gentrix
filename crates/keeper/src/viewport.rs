@@ -42,6 +42,7 @@ impl Projection {
         status: Status,
         after: Option<Revision>,
         mouse: Option<MouseRoute>,
+        canonical_echo: bool,
     ) -> Result<Outcome, Refusal> {
         if after.is_some_and(|base| base > status.frame) {
             return Err(Refusal::Gap);
@@ -126,6 +127,7 @@ impl Projection {
             modes: cut.modes,
             title: vt.title().filter(|s| valid_title(s)).map(str::to_owned),
             mouse,
+            canonical_echo,
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),
             mapped: true,

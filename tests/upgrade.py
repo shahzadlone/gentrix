@@ -79,6 +79,7 @@ class Upgrade(runtime.LocalDesk):
         self.cli('temporary-open', original['boot'], original['keeper'], 'damaged',
                  runtime.OP, 'Not available', failure='Unsupported')
         self.assertNotIn('viewport.title', names)
+        self.assertNotIn('viewport.echo', names)
         self.assertNotIn('run.resources', names)
         self.cli('jobs', pane, '--resources', failure='Unsupported')
         legacy = json.loads(self.cli('jobs', pane))

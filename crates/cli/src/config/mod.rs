@@ -90,6 +90,7 @@ fn desktop(resolved: &Resolved) -> Value {
     let mut appearance = serde_json::json!({
         "theme":look["theme"], "background":look["background"], "motion":look["motion"],
         "intensity":look["intensity"], "speed":look["speed"],
+        "pointer_shadow":look["pointer_shadow"], "caret_echo":look["caret_echo"],
     });
     if look["theme"] == "Custom" {
         appearance["custom"] = look["custom"].clone();

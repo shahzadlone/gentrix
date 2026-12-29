@@ -87,6 +87,10 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
             Ok(raw.to_ascii_lowercase().into())
         }
         (Editor::Appearance, "theme" | "background" | "motion") => choice(raw),
+        (Editor::Appearance, "pointer_shadow" | "caret_echo") => raw
+            .parse::<bool>()
+            .map(Value::from)
+            .map_err(|_| invalid("true or false")),
         (Editor::Tabs, _) if tab_key(key) => choice(raw),
         _ => Err(error(format!("assignment {index}: unknown {section} key"))),
     }

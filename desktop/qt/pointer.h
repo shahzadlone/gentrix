@@ -17,6 +17,7 @@ public:
     void project(GxView *source, const GxFrame &frame);
     void cancel();
     void setEnabled(bool value);
+    void setShadowTracking(bool value);
     bool enabled() const { return follow; }
     bool active() const { return follow && tracking; }
     bool suppressMenu() const { return appMenu; }
@@ -35,6 +36,7 @@ private:
     int cols = 0, rows = 0;
     quint8 tracking = 0, button = 0;
     bool pixels = false, follow = true, appMenu = false, cancelled = false;
+    bool shadowTracking = false;
     QPoint last{-1, -1}; // fixed point, 8 fractional bits per cell
     QPoint remainder;
 };

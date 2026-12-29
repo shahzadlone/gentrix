@@ -40,7 +40,7 @@ void Pointer::project(GxView *source, const GxFrame &frame)
     }
     remainder = {};
     last = {-1, -1};
-    screen->viewport()->setMouseTracking(tracking == 4 && follow);
+    setShadowTracking(shadowTracking);
 }
 
 void Pointer::cancel()
@@ -57,7 +57,13 @@ void Pointer::setEnabled(bool value)
 {
     cancel();
     follow = value;
-    screen->viewport()->setMouseTracking(tracking == 4 && follow);
+    setShadowTracking(shadowTracking);
+}
+
+void Pointer::setShadowTracking(bool value)
+{
+    shadowTracking = value;
+    screen->viewport()->setMouseTracking(tracking ? tracking == 4 && follow : shadowTracking);
 }
 
 std::optional<QPoint> Pointer::position(QPoint pixel) const

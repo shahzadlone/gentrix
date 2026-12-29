@@ -3133,6 +3133,114 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("left日right"));
     }
 
+    void cursorMotion()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const bool reduced = qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 640);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *scene = desk->findChild<DeskScene *>("deskScene");
+        auto *echo = terminal->findChild<QAbstractAnimation *>("caretEcho");
+        auto *shadow = terminal->findChild<QAbstractAnimation *>("pointerShadow");
+        QVERIFY(scene && echo && shadow);
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(terminal->toPlainText().contains("ready"));
+        for (auto *effect : {echo, shadow})
+            connect(effect, &QAbstractAnimation::stateChanged, effect, [effect](auto state) {
+                if (state == QAbstractAnimation::Running)
+                    effect->pause();
+            });
+        const auto stopped = QAbstractAnimation::Stopped;
+        const auto paused = QAbstractAnimation::Paused;
+        auto *surface = terminal->viewport();
+        const auto move = [surface, &desk](int x) {
+            QTest::mouseMove(desk->windowHandle(), surface->mapTo(desk.get(), QPoint(x, 92)));
+        };
+        QCOMPARE(echo->state(), stopped);
+        QTest::keyClicks(terminal, "a");
+        QTRY_VERIFY(terminal->toPlainText().contains("ready>a"));
+        QCOMPARE(echo->state(), reduced ? stopped : paused);
+        move(40);
+        move(105);
+        QCOMPARE(shadow->state(), reduced ? stopped : paused);
+        if (!reduced) {
+            QCOMPARE(echo->duration(), 245);
+            echo->setCurrentTime(60);
+            shadow->setCurrentTime(40);
+            const auto marked = surface->grab().toImage();
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".cursor.png", "PNG"));
+            scene->configure({{"background", "Off"}, {"caret_echo", false}});
+            QCOMPARE(echo->state(), stopped);
+            QCOMPARE(shadow->state(), stopped);
+            const auto clear = surface->grab().toImage();
+            QVERIFY(marked != clear);
+            const auto row = terminal->cursorRect();
+            QCOMPARE(marked.copy(0, row.top(), row.left(), row.height()), clear.copy(0, row.top(), row.left(), row.height()));
+            const QRect mark(row.x() - 12, row.bottom() + 1, 28, 3);
+            QVERIFY(marked.copy(mark) != clear.copy(mark));
+        }
+        scene->configure({{"background", "Off"}, {"caret_echo", false}});
+        QTest::keyClicks(terminal, "b");
+        QTRY_VERIFY(terminal->toPlainText().contains("ready>ab"));
+        QCOMPARE(echo->state(), stopped);
+        move(70);
+        move(155);
+        QCOMPARE(shadow->state(), reduced ? stopped : paused);
+        QInputMethodEvent composition("preedit", {});
+        QApplication::sendEvent(terminal, &composition);
+        QCOMPARE(shadow->state(), stopped);
+        move(120);
+        move(180);
+        QCOMPARE(shadow->state(), stopped);
+        QInputMethodEvent cancel;
+        QApplication::sendEvent(terminal, &cancel);
+        scene->configure({{"background", "Off"}, {"pointer_shadow", false}});
+        QTest::keyClicks(terminal, "c");
+        QTRY_VERIFY(terminal->toPlainText().contains("ready>abc"));
+        QCOMPARE(echo->state(), reduced ? stopped : paused);
+        move(130);
+        move(200);
+        QCOMPARE(shadow->state(), stopped);
+        QTest::mousePress(surface, Qt::LeftButton, {}, QPoint(11, 8));
+        QCOMPARE(echo->state(), stopped);
+        QTest::mouseRelease(surface, Qt::LeftButton, {}, QPoint(11, 8));
+        scene->configure({{"background", "Off"}});
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(terminal->toPlainText().contains("hidden>"));
+        QCOMPARE(echo->state(), stopped);
+        move(42);
+        move(148);
+        QCOMPARE(shadow->state(), stopped);
+        QTest::keyClicks(terminal, "private");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(terminal->toPlainText().contains("restored>"));
+        QVERIFY(!terminal->toPlainText().contains("private"));
+        QCOMPARE(echo->state(), stopped);
+        QTest::keyClicks(terminal, "d");
+        QTRY_VERIFY(terminal->toPlainText().contains("restored>d"));
+        QCOMPARE(echo->state(), reduced ? stopped : paused);
+        desk->findChild<QPushButton *>("parkTab")->setFocus();
+        QCOMPARE(echo->state(), stopped);
+        terminal->setFocus();
+        move(145);
+        move(200);
+        QCOMPARE(shadow->state(), reduced ? stopped : paused);
+        desk->resize(1310, 620);
+        QCOMPARE(shadow->state(), stopped);
+        scene->configure({{"background", "Off"}, {"motion", "Subtle"}});
+        QTest::keyClicks(terminal, "e");
+        QTRY_VERIFY(terminal->toPlainText().contains("restored>de"));
+        move(88);
+        move(130);
+        QCOMPARE(echo->state(), stopped);
+        QCOMPARE(shadow->state(), stopped);
+    }
+
     void customize()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -3249,9 +3357,34 @@ private slots:
         QVERIFY(!apply->isEnabled());
         open();
         auto *motion = dialog->findChild<QComboBox *>("motionChoice");
+        auto *shadow = dialog->findChild<QCheckBox *>("pointer_shadow");
+        auto *echo = dialog->findChild<QCheckBox *>("caret_echo");
+        auto *example = dialog->findChild<QWidget *>("appearanceSample");
+        auto *glow = example->findChild<QAbstractAnimation *>("pointerShadow");
+        auto *trace = example->findChild<QAbstractAnimation *>("caretEcho");
+        QVERIFY(shadow && echo && glow && trace && shadow->isChecked() && echo->isChecked());
+        example->setFocus();
+        QTest::keyClick(example, Qt::Key_Right);
+        QCOMPARE(glow->state(), QAbstractAnimation::Running);
+        QCOMPARE(trace->state(), QAbstractAnimation::Running);
+        dialog->findChild<QPushButton *>("sampleStill")->click();
+        QCOMPARE(motion->currentText(), "Expressive");
+        QCOMPARE(scene->effectiveMotion(), "Still");
+        QCOMPARE(glow->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(trace->state(), QAbstractAnimation::Stopped);
+        QVERIFY(!stage->isEnabled());
+        QTest::keyClick(example, Qt::Key_Left);
+        QCOMPARE(trace->state(), QAbstractAnimation::Stopped);
+        shadow->click();
+        dialog->findChild<QPushButton *>("sampleReplay")->click();
+        QCOMPARE(glow->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(trace->state(), QAbstractAnimation::Running);
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".cursor-preview.png", "PNG"));
         auto *speed = dialog->findChild<QSpinBox *>("speedPercent");
         auto *intensity = dialog->findChild<QSlider *>("intensitySlider");
         motion->setCurrentText("Still");
+        QVERIFY(!shadow->isEnabled() && !echo->isEnabled() && !shadow->isChecked() && echo->isChecked());
         intensity->setValue(154);
         speed->setValue(72);
         dialog->findChild<QToolButton *>("scene_Contours")->click();
@@ -6836,6 +6969,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundPark"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-edges")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
+    if (test.panes.size() == 2 && test.panes.first() == "--cursor-motion")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "cursorMotion"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")

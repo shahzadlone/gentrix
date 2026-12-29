@@ -135,6 +135,8 @@ const APPEARANCE: Fields = &[
     ),
     ("density", Choice(&["Roomy", "Compact"])),
     ("motion", Choice(&["Expressive", "Subtle", "Still"])),
+    ("pointer_shadow", Flag(true)),
+    ("caret_echo", Flag(true)),
     ("finish", Choice(&["Outline", "Glass", "Flush"])),
     ("leading", Choice(&["Work", "Shell"])),
     ("intensity", PERCENT),
