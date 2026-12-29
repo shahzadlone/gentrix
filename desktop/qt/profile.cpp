@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "shortcuts.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -27,9 +28,61 @@
 #include <QVBoxLayout>
 #include <utility>
 
+// Keep exact bytes for whole-document imports. A plain text editor
+// normalizes CRLF; an untouched source must not be re-encoded on Apply.
+void ProfileDraft::insertFromMimeData(const QMimeData *data)
+{
+    const auto text = data->text();
+    if (text.isEmpty())
+        return;
+    const auto bytes = text.size() <= maxBytes ? text.toUtf8() : QByteArray();
+    if (bytes.isEmpty() || bytes.size() > maxBytes) {
+        emit failed("Paste exceeds 256 KiB. Draft unchanged.");
+        return;
+    }
+    const auto cursor = textCursor();
+    const bool whole = cursor.selectionStart() == 0 && cursor.selectionEnd() == document()->characterCount() - 1;
+    insertPlainText(text);
+    if (whole)
+        emit wholePaste(bytes);
+}
+
+void ProfileDraft::chooseFile(const QString &title, const QString &filter)
+{
+    auto *picker = new QFileDialog(window(), title);
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setFileMode(QFileDialog::ExistingFile);
+    picker->setNameFilter(filter);
+    connect(picker, &QFileDialog::fileSelected, this, [this](const QString &name) {
+        QFile file(name);
+        if (!QFileInfo(name).isFile() || !file.open(QIODevice::ReadOnly)) {
+            emit failed("Cannot open this file. Choose a readable, regular file.");
+            return;
+        }
+        const auto bytes = file.read(maxBytes + 1);
+        if (file.error() != QFileDevice::NoError) {
+            emit failed("Import failed · " + file.errorString());
+            return;
+        }
+        if (bytes.size() > maxBytes) {
+            emit failed("File exceeds 256 KiB. Draft unchanged.");
+            return;
+        }
+        using Flag = QStringConverter::Flag;
+        QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
+        const QString text = decode(bytes);
+        if (decode.hasError()) {
+            emit failed("File is not valid UTF-8. Draft unchanged.");
+            return;
+        }
+        emit fileReady(text, bytes);
+    });
+    picker->open();
+}
+
 namespace {
 
-constexpr int maxBytes = 256 * 1024;
+constexpr int maxBytes = ProfileDraft::maxBytes;
 
 QPushButton *button(const QString &id, const QString &text)
 {
@@ -87,37 +140,6 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
             new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
     }
 }
-
-// Bound clipboard imports before laying them out. A whole-document paste is
-// another source import: retain its line endings just like a selected file.
-class Draft final : public QPlainTextEdit {
-    Q_OBJECT
-signals:
-    void tooLarge();
-    void wholePaste(const QByteArray &bytes);
-
-private:
-    void insertFromMimeData(const QMimeData *data) override
-    {
-        const auto text = data->text();
-        if (text.isEmpty())
-            return;
-        if (text.size() > maxBytes) {
-            emit tooLarge();
-            return;
-        }
-        const auto bytes = text.toUtf8();
-        if (bytes.size() > maxBytes) {
-            emit tooLarge();
-            return;
-        }
-        const auto cursor = textCursor();
-        const bool whole = cursor.selectionStart() == 0 && cursor.selectionEnd() == document()->characterCount() - 1;
-        insertPlainText(text);
-        if (whole)
-            emit wholePaste(bytes);
-    }
-};
 
 class Profile final : public QDialog {
 public:
@@ -198,7 +220,20 @@ public:
         shortcutSearch->setAccessibleName("Search shortcuts, actions and conflicts");
         shortcutSearch->setPlaceholderText(shortcutSearch->accessibleName());
         shortcutSearch->setClearButtonEnabled(true);
-        keyBox->addWidget(shortcutSearch);
+        auto *tools = new QHBoxLayout;
+        tools->addWidget(shortcutSearch, 1);
+        tools->addWidget(editKeys);
+        keyBox->addLayout(tools);
+        connect(editKeys, &QPushButton::clicked, this, [this] {
+            const auto bytes = draftBytes();
+            if (!bytes.isNull()) {
+                editShortcuts(this, bytes, [this](const QByteArray &updated) {
+                    discardPlan();
+                    setDraft(QString::fromUtf8(updated), updated);
+                    review();
+                });
+            }
+        });
         keyBox->addWidget(shortcuts, 1);
         keyBox->addWidget(shortcutInfo);
         tabs->addTab(keyboard, "Shortcuts");
@@ -225,15 +260,22 @@ public:
             discardPlan();
             status->setText("Draft changed · Review again before applying.");
         });
-        connect(source, &Draft::tooLarge, this, [this] {
+        connect(source, &ProfileDraft::failed, this, [this](const QString &message) {
             discardPlan();
-            status->setText("Paste exceeds 256 KiB. Draft unchanged.");
+            status->setText(message);
         });
-        connect(source, &Draft::wholePaste, this, [this](const QByteArray &bytes) {
+        connect(source, &ProfileDraft::wholePaste, this, [this](const QByteArray &bytes) {
             original = bytes;
             edits = 0;
         });
-        connect(importFile, &QPushButton::clicked, this, &Profile::chooseFile);
+        connect(importFile, &QPushButton::clicked, this, [this] {
+            source->chooseFile("Import a profile into the draft", "TOML profiles (*.toml);;All files (*)");
+        });
+        connect(source, &ProfileDraft::fileReady, this, [this](const QString &text, const QByteArray &bytes) {
+            discardPlan();
+            setDraft(text, bytes);
+            status->setText("Imported into draft only · Review before applying.");
+        });
         connect(plan, &QPushButton::clicked, this, &Profile::review);
         connect(rollback, &QPushButton::clicked, this, [this] {
             if (isRollback()) {
@@ -269,6 +311,7 @@ private:
         const bool ready = !busy && !current.isEmpty();
         source->setReadOnly(!ready || isRollback());
         importFile->setEnabled(ready && !isRollback());
+        editKeys->setEnabled(ready && !isRollback());
         plan->setEnabled(ready && !isRollback());
         rollback->setEnabled(ready && current["canRollback"].toBool());
         rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
@@ -404,42 +447,7 @@ private:
         edits = 0;
     }
 
-    void chooseFile()
-    {
-        auto *picker = new QFileDialog(this, "Import a profile into the draft");
-        picker->setAttribute(Qt::WA_DeleteOnClose);
-        picker->setFileMode(QFileDialog::ExistingFile);
-        picker->setNameFilter("TOML profiles (*.toml);;All files (*)");
-        connect(picker, &QFileDialog::fileSelected, this, [this](const QString &name) {
-            discardPlan();
-            QFile file(name);
-            if (!QFileInfo(name).isFile() || !file.open(QIODevice::ReadOnly)) {
-                status->setText("Cannot open this file. Choose a readable, regular file.");
-                return;
-            }
-            const auto bytes = file.read(maxBytes + 1);
-            if (file.error() != QFileDevice::NoError) {
-                status->setText("Import failed · " + file.errorString());
-                return;
-            }
-            if (bytes.size() > maxBytes) {
-                status->setText("File exceeds 256 KiB. Draft unchanged.");
-                return;
-            }
-            using Flag = QStringConverter::Flag;
-            QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
-            const QString text = decode(bytes);
-            if (decode.hasError()) {
-                status->setText("File is not valid UTF-8. Draft unchanged.");
-                return;
-            }
-            setDraft(text, bytes);
-            status->setText("Imported into draft only · Review before applying.");
-        });
-        picker->open();
-    }
-
-    void review()
+    QByteArray draftBytes()
     {
         // QTextDocument normalizes line endings. Keep the untouched input, and
         // keep CRLF for edits to a CRLF profile. Never re-encode on Apply.
@@ -447,7 +455,7 @@ private:
         if (edits) {
             if (source->document()->characterCount() - 1 > maxBytes) {
                 status->setText("Draft exceeds 256 KiB.");
-                return;
+                return {};
             }
             auto text = source->document()->toRawText();
             text.replace(QChar::ParagraphSeparator, '\n');
@@ -457,9 +465,16 @@ private:
         }
         if (bytes.size() > maxBytes) {
             status->setText("Draft exceeds 256 KiB.");
-            return;
+            return {};
         }
-        run({"plan", "-"}, bytes);
+        return bytes;
+    }
+
+    void review()
+    {
+        const auto bytes = draftBytes();
+        if (!bytes.isNull())
+            run({"plan", "-"}, bytes);
     }
 
     void fail(const QString &message)
@@ -505,9 +520,14 @@ private:
             if (!data["source"].isString() || bytes.size() > maxBytes || !data["intent"].isObject() ||
                 !data["origins"].isObject() || !data["readiness"].isArray() || data["path"].toString().isEmpty() ||
                 !data["keyboard"].toObject()["rules"].isArray() ||
-                data["fingerprint"].toString().isEmpty() || (planning && (data["plan"].toString().isEmpty() ||
+                data["base"].toString().isEmpty() || data["fingerprint"].toString().isEmpty() ||
+                (planning && (data["plan"].toString().isEmpty() ||
                 !data["changes"].isArray() || (!restore && input != bytes)))) {
                 fail("Incomplete profile response. Reopen Settings to check the profile.");
+                return;
+            }
+            if (planning && data["base"] != current["base"]) {
+                fail("Profile changed outside Settings. Copy your draft and reopen Settings before reviewing.");
                 return;
             }
             if (planning && edits != revision) {
@@ -550,12 +570,13 @@ private:
     QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");
     QPushButton *closeButton = button("profileClose", "Close");
     QStackedWidget *editors = new QStackedWidget;
-    Draft *source = new Draft;
+    ProfileDraft *source = new ProfileDraft;
     QPlainTextEdit *previous = new QPlainTextEdit, *readiness = new QPlainTextEdit;
     QTabWidget *tabs = new QTabWidget;
     QLineEdit *search = new QLineEdit;
     QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
+    QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QLabel *shortcutInfo = label("shortcutInfo");
     QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
@@ -573,5 +594,3 @@ void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> appli
 {
     (new Profile(parent, std::move(applied)))->open();
 }
-
-#include "profile.moc"

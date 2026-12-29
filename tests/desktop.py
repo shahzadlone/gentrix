@@ -275,6 +275,39 @@ os.write(1, b'\r\nkeys-received')
                          b'\x1b[98u' + '語'.encode() + b'\x1b[?0u\x01\x03\x04\x7f\t\x1b[1;5A!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_shortcut_import_reviews_only_selected_keys_and_keeps_pty(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        managed = self.root / 'managed.toml'
+        prefix = b'schema=1\r\n[navigation]\r\npark_seconds=99 # retain\r\n[bindings]\r\n'
+        managed.write_bytes(prefix + b'"alt+l" = "pane.right"\r\n')
+        path.symlink_to(managed)
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'READY')
+with open('typed', 'wb', buffering=0) as f:
+    while True:
+        data = os.read(0, 1024)
+        if not data: break
+        f.write(data)
+        os.write(1, data.hex().encode())
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--shortcuts', pane], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertTrue(path.is_symlink())
+        text = managed.read_bytes()
+        self.assertTrue(text.startswith(prefix))
+        self.assertNotIn(b'\n', text.replace(b'\r\n', b''))
+        self.assertFalse((self.root / 'forbidden').exists())
+        self.assertEqual((self.root / 'typed').read_bytes(), b'a\x02!')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        bindings = json.loads(self.cli('config', 'explain', 'bindings'))['value']
+        self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
+                                    'leader z': 'pane.zoom', 'leader k': 'palette'})
+
     def test_profile_reload_is_atomic_private_and_keeps_the_original_writer(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

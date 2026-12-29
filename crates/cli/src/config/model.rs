@@ -1,6 +1,6 @@
 //! Resolve only portable data here. Machine capabilities never participate in identity.
 
-mod bindings;
+pub(super) mod bindings;
 mod routes;
 
 use serde_json::{Map, Value};

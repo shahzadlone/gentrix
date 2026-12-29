@@ -109,6 +109,21 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 
+### Bring your shortcuts
+
+Open **Settings → Shortcuts → Edit or import…**. Edit the current draft or choose a format, paste a small excerpt, open a UTF-8 file or load a starter, then **Read mappings**. Supported subsets: tmux prefix and bind/unbind directives, literal Rex `rex.bind` / `rex.unbind`, T3 key rules, Orca v1, Herdr `[keys]` or desktop JSON, and Gentrix TOML. No shell, Lua, includes or program arguments are executed. A dynamic Lua expression can make the rest of the file ambiguous; supply isolated literal calls instead. Limit: 256 KiB per source, 512 review rows and 512 effective profile bindings including the leader and literal leader.
+
+Check the leader and each split direction. Scoped rules start unchecked: selecting one makes it global in the focused-terminal key table. Choose a safe replacement for unsupported lines or leave them unchecked. **Merge** updates selected chords and retains other custom keys; selecting a new leader replaces the previous one. `remove` releases a custom chord. **Replace** keeps only selected custom keys; **Reset shortcuts** clears all custom keys. Built-ins remain underneath. **Review changes** stages the draft, including other unsaved edits. Check the proposed shortcuts, warnings and source before **Apply replacement**. External changes require a fresh review.
+
+For offline review, `gentrix config shortcuts read tmux FILE` returns suggestions, source locations and supported actions. Other formats: `rex`, `t3`, `orca`, `herdr`, `gentrix`. Supply only the selected `chord` and `action` values as a JSON array:
+
+```sh
+printf '%s' '[{"chord":"ctrl+b","action":"leader"},{"chord":"leader %","action":"split.right"}]' |
+  gentrix config shortcuts plan merge -
+```
+
+`plan replace ROWS.json` and `plan reset` use the same review flow. Nothing is written until `gentrix config apply - PLAN` receives the returned `source` bytes exactly (no extra newline) with the matching `plan`. The desktop uses `config shortcuts stage MODE -` to edit an unsaved JSON draft `{source,rows}` without reading the active file.
+
 ### Rearrange existing panes
 
 Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.

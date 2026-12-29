@@ -136,6 +136,164 @@ class Config(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), FIRST)
         self.config('rollback', undo['plan'], failure='review again')
 
+    def test_literal_shortcuts_are_data_not_programs(self):
+        def read(fmt, source):
+            report = self.config('shortcuts', 'read', fmt, '-', data=source.encode())
+            self.assertNotIn('sensitive-token', json.dumps(report))
+            return report['rows']
+        rows = read('tmux', '''set -g prefix C-b
+bind % split-window -h
+bind '"' split-window -v
+bind -r H resize-pane -L 5
+bind -n M-Left select-pane -L
+bind C-b send-prefix
+unbind-key p
+source-file sensitive-token
+bind x run-shell "touch sensitive-token"
+bind q split-window -h sh -c 'touch sensitive-token'
+bind a select-pane -L ; run-shell "touch sensitive-token"
+%if 1
+bind i select-pane -U
+%endif
+''')
+        selected = lambda rules: [(r['chord'], r['action']) for r in rules if r['selected']]
+        self.assertEqual(selected(rows), [('ctrl+b', 'leader'), ('leader shift+5', 'split.right'),
+                         ("leader shift+'", 'split.down'), ('leader shift+h', 'resize.left'),
+                         ('alt+left', 'pane.left'), ('leader leader', 'leader.send'), ('leader p', 'remove')])
+        self.assertTrue(all(row['note'] for row in rows if not row['selected']))
+        rows = read('rex', '''rex.bind("ctrl+b>d", "pane.split", { direction = "right" })
+rex.bind("ctrl+b>z", "pane.zoom")
+rex.bind('alt+h', 'pane.focus.left')
+rex.unbind("alt+j")
+rex.bind('alt+x', 'client.tab.goto', {index=2})
+rex.bind('alt+w', function() os.execute('touch sensitive-token') end)
+if false then
+rex.bind("alt+u", "pane.zoom")
+end
+''')
+        self.assertEqual(selected(rows), [('ctrl+b', 'leader'), ('leader d', 'split.right'),
+                         ('leader z', 'pane.zoom'), ('alt+h', 'pane.left'), ('alt+j', 'remove'),
+                         ('alt+x', 'tab.2')])
+        self.assertFalse((self.home / 'sensitive-token').exists())
+        self.assertFalse(self.path.exists())
+
+    def test_structured_shortcuts_hold_scoped_rules_and_refuse_duplicates(self):
+        def read(fmt, text):
+            return self.config('shortcuts', 'read', fmt, '-', data=text.encode())['rows']
+        def held(row, chord, action):
+            self.assertEqual((row['chord'], row['action']), (chord, action))
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('global', row['note'])
+        t3 = read('t3', '''[{"key":"mod+alt+d","command":"terminal.splitVertical"},
+                            {"key":"mod+g","command":"terminal.toggle","when":"sensitive-token"},
+                            {"key":"ctrl+c","command":"terminal.next"}]''')
+        self.assertEqual((t3[0]['chord'], t3[0]['action']), ('primary+alt+d', 'split.down'))
+        held(t3[1], 'primary+g', 'terminal.open')
+        self.assertNotIn('sensitive-token', str(t3))
+        self.assertFalse(t3[2]['selected'])
+        self.assertIn('protected', t3[2]['note'])
+        orca = read('orca', '''{"version":1, "keybindings":{"terminal.focusNextPane":["Alt+J","Alt+L"]},
+                             "platforms":{"linux":{"terminal.equalizePaneSizes":"Alt+="}}}''')
+        self.assertEqual([r['chord'] for r in orca if r['selected']], ['alt+j', 'alt+l'])
+        held(orca[-1], 'alt+=', 'pane.equalize')
+        desktop = read('herdr', '{"global":{"alt+g":"pane.go:left"},"terminal":{"alt+3":"tab.select:3"}}')
+        self.assertEqual(desktop[0]['action'], 'pane.left')
+        held(desktop[1], 'alt+3', 'tab.3')
+        tui = read('herdr', '''[keys]
+prefix = "ctrl+b"
+switch_tab = "prefix+1..9"
+focus_pane_left = ["prefix+h","alt+h"]
+''')
+        self.assertEqual(len(tui), 12)
+        self.assertIn(('leader 9', 'tab.9'), [(r['chord'], r['action']) for r in tui])
+        for fmt, text, reason in [
+            ('t3', b'[{"key":"ctrl+p","key":"ctrl+h","command":"terminal.new"}]', 'duplicate'),
+            ('orca', b'{"version":2}', 'version 1'),
+            ('orca', b'{"platforms":{"linux":{"unknown":1,"unknown":2}}}', 'duplicate'),
+            ('herdr', b'[keys]\nzoom="ctrl+b"\nzoom="alt+z"', 'duplicate'),
+            ('gentrix', b'schema=2', 'unsupported schema'),
+        ]:
+            self.config('shortcuts', 'read', fmt, '-', data=text, failure=reason)
+
+    def test_shortcut_revision_preserves_comments_crlf_and_symlink(self):
+        self.path.parent.mkdir(parents=True)
+        managed = self.home / 'dotfile'
+        old = FIRST + b'[bindings] # my shortcuts\r\n"Control-B" = "leader" # old\r\n"Alt+z" = "pane.next" # zoom\r\n'
+        managed.write_bytes(old)
+        self.path.symlink_to(managed)
+        def plan(mode, *pairs):
+            data = json.dumps([dict(chord=k, action=a) for k, a in pairs]).encode()
+            return self.config('shortcuts', 'plan', mode, '-', data=data)
+        proposed = plan('merge', ('alt+z', 'pane.zoom'), ('leader %', 'split.right'))
+        self.assertEqual(managed.read_bytes(), old)
+        text = proposed['source'].encode()
+        self.assertIn(b'"Alt+z" = "pane.zoom" # zoom\r\n', text)
+        self.assertIn(b'"leader shift+5" = "split.right"\r\n', text)
+        self.assertTrue(text.startswith(FIRST))
+        self.assertNotIn(b'\n', text.replace(b'\r\n', b''))
+        self.assertEqual(proposed['keyboard']['leader'], 'ctrl+b')
+        managed.write_bytes(old + b'# concurrent\r\n')
+        self.config('apply', '-', proposed['plan'], data=text, failure='review again')
+        managed.write_bytes(old)
+        applied = self.config('apply', '-', proposed['plan'], data=text)
+        self.assertTrue(self.path.is_symlink())
+        self.assertEqual(managed.read_bytes(), text)
+        self.assertEqual(applied['base'], self.config('show')['base'])
+        self.assertNotEqual(proposed['base'], applied['base'])
+        self.assertEqual(self.config('plan', '--previous')['source'].encode(), old)
+        removal = plan('merge', ('ctrl+b', 'remove'))
+        self.assertEqual(removal['keyboard']['leader'], 'ctrl+space')
+        self.assertIn('alt+z', removal['intent']['bindings'])
+        replacement = plan('replace', ('alt+h', 'pane.left'))
+        self.assertEqual(replacement['intent']['bindings'],
+                         {'alt+h': 'pane.left', 'ctrl+space': 'leader', 'leader leader': 'leader.send'})
+        self.assertIn('# zoom', replacement['source'])
+        self.assertEqual(replacement['intent']['navigation']['park_seconds'], 77)
+        reset = self.config('shortcuts', 'plan', 'reset')
+        self.assertTrue(reset['source'].encode().startswith(FIRST))
+        self.assertFalse(any(r['origin'] == 'profile' for r in reset['keyboard']['rules']))
+        self.assertEqual(managed.read_bytes(), text)
+
+    def test_shortcut_staging_forms_and_boundaries(self):
+        def stage(source, mode, pairs, failure=None):
+            request = dict(source=source, rows=[dict(chord=k, action=a) for k, a in pairs])
+            return self.config('shortcuts', 'stage', mode, '-', data=json.dumps(request).encode(), failure=failure)
+        inputs = [
+            'schema=1\n[bindings]\n"alt+h"="pane.left"\n"alt+j"="pane.down"',
+            'schema=1\nbindings."alt+h"="pane.left"\nbindings."alt+j"="pane.down" # here',
+            'schema=1\nbindings = { "alt+h" = "pane.left", "alt+j" = "pane.down" }',
+            'schema=1\n[bindings] # no newline',
+            'schema=1 # [bindings]',
+        ]
+        for source in inputs:
+            with self.subTest(source=source):
+                proposal = stage(source, 'merge', [('alt+j', 'remove'), ('leader %', 'pane.zoom')])
+                read = self.config('shortcuts', 'read', 'gentrix', '-', data=proposal['source'].encode())
+                pairs = {r['chord']: r['action'] for r in read['rows']}
+                self.assertEqual(pairs.get('leader shift+5'), 'pane.zoom')
+                self.assertNotIn('alt+j', pairs)
+                self.assertEqual('alt+h' in pairs, 'alt+h' in source)
+                reset = stage(proposal['source'], 'reset', [])
+                self.assertEqual(self.config('shortcuts', 'read', 'gentrix', '-', data=reset['source'].encode())['rows'], [])
+        for rows, reason in [
+            ([], 'select shortcuts'),
+            ([('leader %', 'pane.zoom'), ('leader shift+5', 'pane.left')], 'duplicate'),
+            ([('ctrl+shift+k', 'pane.next'), ('primary+k', 'palette')], 'conflict'),
+            ([('ctrl+c', 'palette')], 'protected'),
+            ([('ctrl+b', 'leader'), ('leader ctrl+b', 'split.right')], 'conflict'),
+            ([('alt+k', 'run-shell')], 'supported action'),
+            ([('alt+k', 'pane.left')] * 513, '512'),
+        ]:
+            stage('schema=1', 'replace', rows, failure=reason)
+        many = b'bind h select-pane -L\n' * 512
+        self.assertEqual(len(self.config('shortcuts', 'read', 'tmux', '-', data=many)['rows']), 512)
+        self.config('shortcuts', 'read', 'tmux', '-', data=many * 2, failure='512')
+        full = b'bind h select-pane -L\n#'.ljust(256 * 1024, b'x')
+        self.assertEqual(len(self.config('shortcuts', 'read', 'tmux', '-', data=full)['rows']), 1)
+        self.config('shortcuts', 'read', 'tmux', '-', data=full + b'x', failure='256 KiB')
+        self.config('shortcuts', 'read', 'tmux', '-', data=b'\xff', failure='UTF-8')
+        self.assertFalse(self.path.exists())
+
     def test_desktop_reload_reports_only_current_presentation(self):
         self.assertFalse(self.config('desktop')['present'])
         self.assertFalse(self.path.exists())

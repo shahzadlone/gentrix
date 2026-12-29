@@ -1099,6 +1099,113 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void shortcutImport()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *terminal = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled) && terminal->toPlainText().contains("READY"));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "a");
+        QTRY_VERIFY(terminal->toPlainText().contains("61"));
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto *settings = desk->findChild<QPushButton *>("profileSettings");
+        QTest::mouseClick(settings, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *profile = QApplication::activeModalWidget();
+        auto *source = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *tabs = profile->findChild<QTabWidget *>();
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *edit = profile->findChild<QPushButton *>("profileEditKeys");
+        QTRY_VERIFY(edit && edit->isEnabled());
+        tabs->setCurrentIndex(2);
+        const auto original = source->toPlainText();
+        QVERIFY(original.contains("# retain"));
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() != profile);
+        auto *dialog = QApplication::activeModalWidget();
+        auto *format = dialog->findChild<QComboBox *>("shortcutFormat");
+        auto *rules = dialog->findChild<QTreeWidget *>("shortcutRows");
+        auto *stage = dialog->findChild<QPushButton *>("shortcutStage");
+        auto *status = dialog->findChild<QLabel *>("shortcutStatus");
+        auto *input = dialog->findChild<QPlainTextEdit *>("shortcutSource");
+        auto *read = dialog->findChild<QPushButton *>("shortcutRead");
+        auto *mode = dialog->findChild<QComboBox *>("shortcutMode");
+        QVERIFY(format && rules && stage && status && input && read && mode);
+        QTRY_VERIFY(format->isEnabled() && rules->topLevelItemCount() == 1);
+        QCOMPARE(mode->currentData().toString(), "replace");
+        format->setCurrentText("T3");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutStarter"), Qt::LeftButton);
+        QTest::mouseClick(read, Qt::LeftButton);
+        QTRY_VERIFY(read->isEnabled() && rules->topLevelItemCount() == 2);
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutNone"), Qt::LeftButton);
+        QVERIFY(!stage->isEnabled());
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutMapped"), Qt::LeftButton);
+        QCOMPARE(rules->topLevelItem(0)->checkState(0), Qt::Checked);
+        QCOMPARE(rules->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        QVERIFY(rules->topLevelItem(1)->text(3).contains("global"));
+        format->setCurrentText("tmux");
+        QVERIFY(!stage->isEnabled());
+        QCOMPARE(mode->currentData().toString(), "merge");
+        QApplication::clipboard()->setText("set -g prefix C-b\nbind z resize-pane -Z\nbind x run-shell 'touch forbidden'\n");
+        input->setFocus();
+        QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+        QTest::mouseClick(read, Qt::LeftButton);
+        QTRY_VERIFY(read->isEnabled() && rules->topLevelItemCount() == 3);
+        QCOMPARE(rules->topLevelItem(2)->checkState(0), Qt::Unchecked);
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutAdd"), Qt::LeftButton);
+        auto *chord = dialog->findChild<QLineEdit *>("shortcutChord");
+        auto *action = dialog->findChild<QComboBox *>("shortcutAction");
+        QTest::keyClicks(chord, "prefix+z");
+        action->setCurrentText("palette");
+        QTest::mouseClick(stage, Qt::LeftButton);
+        QTRY_VERIFY(stage->isEnabled() && status->text().contains("duplicate"));
+        QCOMPARE(source->toPlainText(), original);
+        chord->setFocus();
+        chord->selectAll();
+        QTest::keyClicks(chord, "leader k");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".migration.png", "PNG"));
+        QTest::mouseClick(stage, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() == profile && apply->isEnabled());
+        QVERIFY(source->toPlainText().contains("leader k") && source->toPlainText().contains("# retain"));
+        QVERIFY(!source->toPlainText().contains("forbidden"));
+        QVERIFY(hint->toolTip().contains("Ctrl+Space"));
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QTRY_VERIFY(edit->isEnabled() && hint->toolTip().contains("Ctrl+B"));
+        tabs->setCurrentIndex(2);
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() != profile);
+        dialog = QApplication::activeModalWidget();
+        mode = dialog->findChild<QComboBox *>("shortcutMode");
+        QTRY_VERIFY(mode->isEnabled());
+        mode->setCurrentText("Reset shortcuts");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutStage"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() == profile && apply->isEnabled());
+        QVERIFY(!source->toPlainText().contains("leader k"));
+        QVERIFY(source->toPlainText().contains("# retain"));
+        QTest::keyClick(profile, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(terminal, Qt::Key_K);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QCOMPARE(QApplication::activeModalWidget()->objectName(), "taskSearch");
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClicks(terminal, "!");
+        QTRY_VERIFY(terminal->toPlainText().contains("610221"));
+    }
+
     void profileReload()
     {
         auto desk = makeDesk({}, false);
@@ -2728,6 +2835,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")

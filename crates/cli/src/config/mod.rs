@@ -1,6 +1,7 @@
 //! All profile operations run locally, before connecting to any service.
 mod keyboard;
 mod model;
+mod shortcuts;
 mod store;
 
 use super::*;
@@ -150,6 +151,7 @@ struct Report<'a> {
     resolved: &'a Resolved,
     keyboard: keyboard::Keyboard<'a>,
     fingerprint: String,
+    base: String,
     warning: Option<&'a str>,
     can_rollback: bool,
     plan: Option<String>,
@@ -181,6 +183,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         resolved: &active.value,
         keyboard: keyboard::desktop(&active.value),
         fingerprint,
+        base: file.plan("", false),
         warning: active.warning.as_deref(),
         can_rollback,
         plan,
@@ -190,7 +193,12 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
     Ok(())
 }
 
-fn review(requested: &Path, file: &Source, source: &str, proof: Option<&str>) -> io::Result<()> {
+fn review(
+    requested: &Path,
+    file: &mut Source,
+    source: &str,
+    proof: Option<&str>,
+) -> io::Result<()> {
     let prior = Active::read(file)?;
     prior.valid()?;
     let rollback = source == "--previous";
@@ -210,6 +218,7 @@ fn review(requested: &Path, file: &Source, source: &str, proof: Option<&str>) ->
             return Err(error("profile or proposal changed; review again"));
         }
         file.publish(requested, &candidate.source)?;
+        file.current = Some(candidate.source.clone());
         report(file, &candidate, None)
     } else {
         report(file, &candidate, Some((&prior.value, rollback)))
@@ -224,7 +233,10 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let [command, args @ ..] = args else {
         return Err(invalid());
     };
-    let file = Source::load(&path)?;
+    if command == "shortcuts" {
+        return shortcuts::run(&path, args);
+    }
+    let mut file = Source::load(&path)?;
     match (command.as_str(), args) {
         ("show", []) => report(&file, &Active::read(&file)?, None),
         ("desktop", []) => {
@@ -247,6 +259,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
             }
             let initial = Active::read(&file)?;
             file.publish(&path, MINIMAL)?;
+            file.current = Some(MINIMAL.to_owned());
             report(&file, &initial, None)
         }
         ("check", args) => {
@@ -298,11 +311,11 @@ pub fn run(args: &[String]) -> io::Result<()> {
             println!("{explanation}");
             Ok(())
         }
-        ("plan", [source]) => review(&path, &file, source, None),
+        ("plan", [source]) => review(&path, &mut file, source, None),
         ("apply", [source, proof]) if source != "--previous" => {
-            review(&path, &file, source, Some(proof))
+            review(&path, &mut file, source, Some(proof))
         }
-        ("rollback", [proof]) => review(&path, &file, "--previous", Some(proof)),
+        ("rollback", [proof]) => review(&path, &mut file, "--previous", Some(proof)),
         _ => Err(invalid()),
     }
 }

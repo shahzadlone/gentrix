@@ -138,30 +138,54 @@ impl Chord {
     }
 }
 
-fn action(name: &str) -> bool {
-    match name.split_once('.') {
-        None => matches!(name, "leader" | "palette"),
-        Some(("split", "left" | "right" | "up" | "down" | "window"))
-        | Some(("resize", "left" | "right" | "up" | "down"))
-        | Some((
-            "pane",
-            "left" | "right" | "up" | "down" | "zoom" | "close" | "float" | "rotate" | "equalize",
-        ))
-        | Some(("tab", "picker" | "list" | "close" | "rename"))
-        | Some(("task" | "tab", "new"))
-        | Some(("task", "last"))
-        | Some(("terminal", "find"))
-        | Some(("task" | "tab" | "pane", "next" | "previous"))
-        | Some(("review" | "terminal" | "preview" | "files" | "settings", "open"))
-        | Some(
-            ("leader", "send")
-            | ("sidebar", "toggle")
-            | ("attention", "next")
-            | ("navigation", "back"),
-        ) => true,
-        Some(("tab" | "task", digit)) => matches!(digit.as_bytes(), [b'1'..=b'9']),
-        _ => false,
+#[rustfmt::skip]
+pub(in crate::config) const ACTIONS: &[&str] = &[
+    "leader", "leader.send", "palette",
+    "split.left", "split.right", "split.up", "split.down", "split.window",
+    "resize.left", "resize.right", "resize.up", "resize.down",
+    "pane.left", "pane.right", "pane.up", "pane.down", "pane.zoom", "pane.close",
+    "pane.float", "pane.rotate", "pane.equalize", "pane.next", "pane.previous",
+    "tab.picker", "tab.list", "tab.close", "tab.rename", "tab.new", "tab.next", "tab.previous",
+    "tab.1", "tab.2", "tab.3", "tab.4", "tab.5", "tab.6", "tab.7", "tab.8", "tab.9",
+    "task.new", "task.last", "task.next", "task.previous",
+    "task.1", "task.2", "task.3", "task.4", "task.5", "task.6", "task.7", "task.8", "task.9",
+    "terminal.find", "review.open", "terminal.open", "preview.open", "files.open", "settings.open",
+    "sidebar.toggle", "attention.next", "navigation.back",
+];
+
+fn parse(raw: &str) -> Result<(bool, Option<Chord>), &'static str> {
+    if raw.len() > 96 || raw.chars().any(char::is_control) {
+        return Err("invalid binding chord");
     }
+    let normalized = raw.trim().to_ascii_lowercase();
+    let prefix = normalized
+        .strip_prefix("leader ")
+        .or_else(|| normalized.strip_prefix("prefix+"));
+    let leaf = prefix.is_some();
+    let text = prefix.unwrap_or(&normalized).trim();
+    if leaf && text == "leader" {
+        return Ok((true, None));
+    }
+    let chord = Chord::parse(text, leaf).ok_or(
+        "invalid binding; protect typing and Escape with a modifier, function key or leader",
+    )?;
+    if chord.protected() {
+        return Err("binding conflicts with protected terminal input, copy or paste");
+    }
+    Ok((leaf, Some(chord)))
+}
+
+fn name(leaf: bool, chord: Option<&Chord>) -> String {
+    match chord {
+        None => "leader leader".into(),
+        Some(c) if leaf => format!("leader {}", c.name()),
+        Some(c) => c.name(),
+    }
+}
+
+pub(in crate::config) fn canonical(raw: &str) -> Result<String, &'static str> {
+    let (leaf, chord) = parse(raw)?;
+    Ok(name(leaf, chord.as_ref()))
 }
 
 pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<Value> {
@@ -175,23 +199,14 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
         }
         rules.reserve(fields.len());
         for (key, value) in fields.iter() {
-            let Some(command) = value.get_ref().as_str().filter(|s| action(s)) else {
+            let Some(command) = value.get_ref().as_str().filter(|s| ACTIONS.contains(s)) else {
                 return Err(at(
                     value,
                     "unknown binding action; use a built-in action, not a command",
                 ));
             };
-            let raw = key.get_ref();
-            if raw.len() > 96 || raw.chars().any(char::is_control) {
-                return Err(at(key, "invalid binding chord"));
-            }
-            let normalized = raw.trim().to_ascii_lowercase();
-            let prefix = normalized
-                .strip_prefix("leader ")
-                .or_else(|| normalized.strip_prefix("prefix+"));
-            let leaf = prefix.is_some();
-            let text = prefix.unwrap_or(&normalized).trim();
-            let repeated = leaf && text == "leader";
+            let (leaf, chord) = parse(key.get_ref()).map_err(|reason| at(key, reason))?;
+            let repeated = chord.is_none();
             if repeated && command != "leader.send" || !leaf && command == "leader.send" {
                 return Err(at(
                     key,
@@ -201,24 +216,7 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
             if command == "leader" && (leaf || leader.replace(rules.len()).is_some()) {
                 return Err(at(key, "use only one direct chord as the leader"));
             }
-            let chord = if repeated {
-                literal = true;
-                None
-            } else {
-                let Some(chord) = Chord::parse(text, leaf) else {
-                    return Err(at(
-                        key,
-                        "invalid binding; protect typing and Escape with a modifier, function key or leader",
-                    ));
-                };
-                if chord.protected() {
-                    return Err(at(
-                        key,
-                        "binding conflicts with protected terminal input, copy or paste",
-                    ));
-                }
-                Some(chord)
-            };
+            literal |= repeated;
             rules.push((key, leaf, chord, command));
         }
     }
@@ -254,12 +252,7 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
                 ));
             }
         }
-        let name = match chord {
-            None => "leader leader".into(),
-            Some(c) if leaf => format!("leader {}", c.name()),
-            Some(c) => c.name(),
-        };
-        add(name, command, "profile");
+        add(name(leaf, chord.as_ref()), command, "profile");
     }
     if let Some(node) = node
         && output.len() > 512

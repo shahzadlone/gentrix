@@ -18,6 +18,9 @@ use std::{
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
+  gentrix config shortcuts read tmux|rex|t3|orca|herdr|gentrix SOURCE\n\
+  gentrix config [--file PATH] shortcuts plan merge|replace ROWS.json|reset\n\
+  gentrix config shortcuts stage merge|replace|reset -\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
