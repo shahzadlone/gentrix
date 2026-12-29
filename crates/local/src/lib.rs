@@ -1,0 +1,384 @@
+//! Linux user-local endpoints and bounded synchronous exchanges.
+use gentrix_protocol::*;
+use serde::{Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::{self, Read, Write},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
+            net::{UnixListener, UnixStream},
+        },
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+pub fn nonce() -> io::Result<u128> {
+    let mut bytes = [0; 16];
+    let mut random = File::open("/dev/urandom")?;
+    loop {
+        random.read_exact(&mut bytes)?;
+        let n = u128::from_ne_bytes(bytes);
+        if n != 0 {
+            return Ok(n);
+        }
+    }
+}
+pub fn digest(launch: &Launch) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"gentrix.v1.open\0");
+    h.update(serde_json::to_vec(launch).expect("launch has only scalar values and lists"));
+    h.finalize().into()
+}
+fn uid() -> u32 {
+    // SAFETY: geteuid has no arguments or failure case on Linux.
+    unsafe { libc::geteuid() }
+}
+pub fn private_dir(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() {
+        return Err(io::Error::other("expected absolute path"));
+    }
+    DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+    let meta = path.symlink_metadata()?;
+    if !meta.is_dir() || meta.uid() != uid() || meta.mode() & 0o077 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "expected private directory owned by this user",
+        ));
+    }
+    Ok(())
+}
+#[derive(Clone, Copy)]
+pub enum Service {
+    Node,
+    Keeper,
+}
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Keeper => "gentrix-keeper",
+            Self::Node => "gentrix-node",
+        }
+    }
+    pub fn exe(self) -> io::Result<PathBuf> {
+        Ok(env::current_exe()?.with_file_name(self.name()))
+    }
+    fn socket(self) -> io::Result<PathBuf> {
+        let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
+            io::Error::other("set XDG_RUNTIME_DIR to a private runtime directory")
+        })?);
+        private_dir(&runtime)?;
+        let root = runtime.join("gentrix");
+        private_dir(&root)?;
+        Ok(root.join(self.name()).with_extension("sock"))
+    }
+    fn role(self) -> Role {
+        match self {
+            Self::Node => Role::Client,
+            Self::Keeper => Role::Node,
+        }
+    }
+}
+
+fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: SO_PEERCRED writes at most len bytes to a live, aligned ucred.
+    if unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast(),
+            &mut len,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if len as usize != size_of::<libc::ucred>() || cred.uid != uid() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if let Some(service) = expected {
+        let peer = fs::metadata(format!("/proc/{}/exe", cred.pid))?;
+        let expected = fs::metadata(service.exe()?)?;
+        if (peer.dev(), peer.ino()) != (expected.dev(), expected.ino()) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unexpected service binary; inspect installed versions",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub struct Listener {
+    socket: UnixListener,
+    _lock: File,
+    service: Service,
+}
+impl Listener {
+    pub fn bind(service: Service) -> io::Result<Self> {
+        let path = service.socket()?;
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "service is already starting or running",
+            )
+        })?;
+        match path.symlink_metadata() {
+            Ok(m) if m.file_type().is_socket() && m.uid() == uid() => {
+                match UnixStream::connect(&path) {
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                        fs::remove_file(&path)?
+                    }
+                    Err(e) => return Err(e),
+                    Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
+                }
+            }
+            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        Ok(Self {
+            socket: UnixListener::bind(path)?,
+            _lock: lock,
+            service,
+        })
+    }
+    pub fn serve(
+        self,
+        handler: impl Fn(Channel) -> io::Result<()> + Send + Sync + 'static,
+    ) -> io::Result<()> {
+        let handler = Arc::new(handler);
+        let count = Arc::new(AtomicUsize::new(0));
+        for stream in self.socket.incoming() {
+            let stream = stream?;
+            let expected = matches!(self.service, Service::Keeper).then_some(Service::Node);
+            if count.load(Ordering::Relaxed) >= 64 || verify(&stream, expected).is_err() {
+                continue;
+            }
+            let handler = handler.clone();
+            let live = count.clone();
+            count.fetch_add(1, Ordering::Relaxed);
+            struct Slot(Arc<AtomicUsize>);
+            impl Drop for Slot {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
+            let slot = Slot(live);
+            let _ = thread::Builder::new()
+                .name("connection".into())
+                .spawn(move || {
+                    let _slot = slot;
+                    if let Ok(c) = Channel::new(stream) {
+                        let _ = handler(c);
+                    }
+                });
+        }
+        Ok(())
+    }
+}
+
+pub const METHODS: &[&str] = &[
+    "run.open",
+    "run.inspect",
+    "view.attach",
+    "terminal.input",
+    "terminal.resize",
+    "pane.capture",
+    "program.wait",
+    "operation.cancel",
+];
+fn method(action: &Action) -> &'static str {
+    match action {
+        Action::Open(_) => "run.open",
+        Action::Inspect { .. } | Action::List {} => "run.inspect",
+        Action::Attach { .. } | Action::Detach { .. } => "view.attach",
+        Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
+        Action::Input(_)
+        | Action::Grant {
+            right: Right::Write,
+            ..
+        }
+        | Action::Release {
+            right: Right::Write,
+            ..
+        } => "terminal.input",
+        Action::Resize { .. }
+        | Action::Grant {
+            right: Right::Size, ..
+        }
+        | Action::Release {
+            right: Right::Size, ..
+        } => "terminal.resize",
+        Action::Wait { .. } => "program.wait",
+        Action::Cancel { .. } => "operation.cancel",
+    }
+}
+fn invalid(_: Refusal) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid protocol frame")
+}
+pub struct Channel {
+    stream: UnixStream,
+    limits: Limits,
+    methods: Vec<String>,
+}
+impl Channel {
+    fn new(stream: UnixStream) -> io::Result<Self> {
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+        Ok(Self {
+            stream,
+            limits: Limits::LOCAL,
+            methods: Vec::new(),
+        })
+    }
+    fn send(&mut self, record: &impl Serialize) -> io::Result<()> {
+        let data = serde_json::to_vec(record)?;
+        if data.len() > self.limits.control as usize {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.stream.write_all(&(data.len() as u32).to_be_bytes())?;
+        self.stream.write_all(&data)
+    }
+    fn receive<T: DeserializeOwned>(&mut self) -> io::Result<T> {
+        let mut head = [0; 4];
+        self.stream.read_exact(&mut head)?;
+        let mut data = vec![0; length(head, self.limits.control as usize).map_err(invalid)?];
+        self.stream.read_exact(&mut data)?;
+        decode(&data).map_err(invalid)
+    }
+    pub fn accept(&mut self, role: Role, instance: Instance) -> io::Result<()> {
+        let hello: Hello = self.receive()?;
+        let welcome = match hello.negotiate(
+            role,
+            METHODS,
+            instance,
+            ConnectionId::new(nonce()?).unwrap(),
+        ) {
+            Ok(w) => w,
+            Err(reason) => {
+                self.send(&Greeting::Refused(reason))?;
+                return Err(invalid(reason));
+            }
+        };
+        self.limits = welcome.limits;
+        self.methods = welcome.capabilities.clone();
+        self.send(&Greeting::Welcome(welcome))?;
+        self.stream.set_read_timeout(None)
+    }
+    pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
+        // No timeout while a reader is idle. Once a frame starts, bound partial reads.
+        let mut byte = [0; 1];
+        self.stream.read_exact(&mut byte)?;
+        self.stream
+            .set_read_timeout(Some(Duration::from_secs(10)))?;
+        let mut head = [byte[0]; 4];
+        self.stream.read_exact(&mut head[1..])?;
+        let mut data = vec![0; length(head, self.limits.control as usize).map_err(invalid)?];
+        self.stream.read_exact(&mut data)?;
+        let req: Request = decode(&data).map_err(invalid)?;
+        if !self.methods.iter().any(|cap| cap == method(&req.action)) {
+            return Err(invalid(Refusal::Unsupported));
+        }
+        let mut bytes = Vec::new();
+        if let Action::Input(input) = &req.action {
+            if input.length == 0 || input.length > self.limits.input {
+                return Err(invalid(Refusal::Invalid));
+            }
+            bytes.resize(input.length as usize, 0);
+            self.stream.read_exact(&mut bytes)?;
+        }
+        self.stream.set_read_timeout(None)?;
+        Ok((req, bytes))
+    }
+    pub fn respond(&mut self, call_id: Revision, outcome: Outcome) -> io::Result<()> {
+        match self.send(&Response { call_id, outcome }) {
+            Err(e) if e.kind() == io::ErrorKind::FileTooLarge => self.send(&Response {
+                call_id,
+                outcome: Outcome::Refused(Refusal::Exhausted),
+            }),
+            r => r,
+        }
+    }
+}
+
+pub struct Peer {
+    channel: Channel,
+    pub instance: Instance,
+    call: Revision,
+}
+impl Peer {
+    pub fn connect(service: Service) -> io::Result<Self> {
+        let stream = UnixStream::connect(service.socket()?)?;
+        verify(&stream, Some(service))?;
+        let mut channel = Channel::new(stream)?;
+        let required: Vec<_> = METHODS.iter().map(|s| s.to_string()).collect();
+        let hello = Hello {
+            min: VERSION,
+            max: VERSION,
+            platform: "linux".into(),
+            role: service.role(),
+            required,
+            optional: Vec::new(),
+            limits: Limits::LOCAL,
+        };
+        channel.send(&hello)?;
+        let Greeting::Welcome(w) = channel.receive()? else {
+            return Err(io::Error::other("service refused handshake"));
+        };
+        if w.version != VERSION
+            || w.limits != Limits::LOCAL
+            || !hello.required.iter().all(|c| w.capabilities.contains(c))
+        {
+            return Err(invalid(Refusal::Unsupported));
+        }
+        Ok(Self {
+            channel,
+            instance: w.instance,
+            call: Revision(0),
+        })
+    }
+    pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
+        let expected = match action {
+            Action::Input(i) => i.length as usize,
+            _ => 0,
+        };
+        if bytes.len() != expected || expected > INPUT_MAX {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.call = self.call.next().map_err(invalid)?;
+        self.channel.send(&Request {
+            call_id: self.call,
+            action,
+        })?;
+        self.channel.stream.write_all(bytes)?;
+        let response: Response = self.channel.receive()?;
+        if response.call_id != self.call {
+            return Err(invalid(Refusal::Stale));
+        }
+        Ok(response.outcome)
+    }
+}

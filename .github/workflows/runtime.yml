@@ -1,0 +1,31 @@
+name: Linux runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/**
+      - tools/bootstrap-*.sh
+      - tests/runtime.py
+      - .github/workflows/runtime.yml
+permissions:
+  contents: read
+jobs:
+  local-runtime:
+    if: github.repository == 'shahzadlone/gentrix' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: bash tools/bootstrap-defra.sh
+      - run: bash tools/bootstrap-vt.sh
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --tests
+      - run: cargo build --locked
+      - run: python3 -B tests/runtime.py

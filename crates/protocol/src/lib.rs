@@ -1,0 +1,279 @@
+//! The v1 control vocabulary. No implicit targets and no authority from a label.
+#![forbid(unsafe_code)]
+
+mod wire;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use std::{fmt, str::FromStr};
+pub use wire::*;
+
+macro_rules! identity {
+    ($($name:ident),+) => {$(
+        #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+        pub struct $name(u128);
+        impl $name {
+            pub fn new(value: u128) -> Option<Self> { (value != 0).then_some(Self(value)) }
+        }
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{:032x}", self.0) }
+        }
+        impl FromStr for $name {
+            type Err = &'static str;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                if s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || matches!(b,b'a'..=b'f'))
+                    && let Some(id) = Self::new(u128::from_str_radix(s,16).unwrap()) { return Ok(id); }
+                Err(concat!("invalid ",stringify!($name)))
+            }
+        }
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok,S::Error> { s.collect_str(self) }
+        }
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self,D::Error> {
+                <&str>::deserialize(d)?.parse().map_err(de::Error::custom)
+            }
+        }
+    )+};
+}
+identity!(
+    KeeperId,
+    BootId,
+    PaneId,
+    RunId,
+    AttemptId,
+    ViewId,
+    OperationId,
+    ConnectionId
+);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Revision(pub u64);
+impl Revision {
+    pub fn next(self) -> Result<Self, Refusal> {
+        self.0.checked_add(1).map(Self).ok_or(Refusal::Exhausted)
+    }
+}
+impl Serialize for Revision {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(&self.0)
+    }
+}
+impl<'de> Deserialize<'de> for Revision {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = <&str>::deserialize(d)?;
+        if text.starts_with('+') || (text.len() > 1 && text.starts_with('0')) {
+            return Err(de::Error::custom("noncanonical counter"));
+        }
+        text.parse().map(Self).map_err(de::Error::custom)
+    }
+}
+
+macro_rules! record {
+    ($name:ident { $($field:ident: $ty:ty),+ $(,)? }) => {
+        #[derive(Serialize, Deserialize, Debug, Clone, Copy, Eq, PartialEq)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        pub struct $name { $(pub $field: $ty),+ }
+    };
+}
+record!(Instance {
+    boot: BootId,
+    keeper: KeeperId
+});
+record!(Target {
+    instance: Instance,
+    pane: PaneId,
+    occupant: Revision,
+    run: RunId,
+    attempt: AttemptId
+});
+record!(Size {
+    cols: u16,
+    rows: u16
+});
+impl Size {
+    pub fn validate(self) -> Result<Self, Refusal> {
+        if self.cols == 0
+            || self.rows == 0
+            || self.cols > 512
+            || self.rows > 256
+            || u32::from(self.cols) * u32::from(self.rows) > 48_000
+        {
+            Err(Refusal::Invalid)
+        } else {
+            Ok(self)
+        }
+    }
+}
+record!(Grant { owner: Option<ViewId>, generation: Revision });
+record!(Grants {
+    writer: Grant,
+    size: Grant
+});
+record!(Input {
+    target: Target,
+    view: ViewId,
+    generation: Revision,
+    sequence: Revision,
+    kind: InputKind,
+    length: u32
+});
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    Invalid,
+    Unsupported,
+    Denied,
+    Missing,
+    Stale,
+    Busy,
+    Conflict,
+    Gap,
+    Offline,
+    Unknown,
+    Exhausted,
+    Cancelled,
+    LaunchFailed,
+    Exited,
+}
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InputKind {
+    Bytes,
+    PasteStart,
+    PasteMore,
+    PasteEnd,
+}
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Right {
+    Write,
+    Size,
+}
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Resource {
+    Terminal,
+    Document,
+}
+impl Resource {
+    pub fn supports(self, method: &str) -> bool {
+        match method {
+            "view.focus" | "view.selection" | "view.location" | "view.read" => true,
+            "terminal.input" | "terminal.resize" | "run.signal" => self == Self::Terminal,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Launch {
+    pub operation: OperationId,
+    pub instance: Instance,
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: String,
+    pub size: Size,
+}
+impl Launch {
+    pub fn validate(&self) -> Result<(), Refusal> {
+        self.size.validate()?;
+        if !self.program.starts_with('/')
+            || !self.cwd.starts_with('/')
+            || self.args.len() > 256
+            || self
+                .args
+                .iter()
+                .chain([&self.program, &self.cwd])
+                .any(|s| s.contains('\0') || s.len() > 65536)
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum Action {
+    Open(Launch),
+    List {},
+    Inspect {
+        operation: OperationId,
+    },
+    Cancel {
+        operation: OperationId,
+    },
+    Attach {
+        target: Target,
+    },
+    Detach {
+        view: ViewId,
+    },
+    Grant {
+        view: ViewId,
+        right: Right,
+        expected: Revision,
+    },
+    Release {
+        view: ViewId,
+        right: Right,
+        expected: Revision,
+    },
+    Resize {
+        view: ViewId,
+        generation: Revision,
+        size: Size,
+    },
+    Input(Input),
+    Capture {
+        target: Target,
+    },
+    Watch {
+        target: Target,
+        after: Revision,
+    },
+    Wait {
+        target: Target,
+        millis: u32,
+    },
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Request {
+    pub call_id: Revision,
+    pub action: Action,
+}
+
+record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foreground: Option<i32>, exit: Option<i32>, eof: bool, frame: Revision, reply_gap: bool });
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum Outcome {
+    Refused(Refusal),
+    Opened(Target),
+    Attached {
+        view: ViewId,
+        grants: Grants,
+    },
+    Granted(Grant),
+    Accepted {},
+    Written {
+        bytes: u32,
+    },
+    Status(Status),
+    Inventory(Vec<Status>),
+    Snapshot {
+        frame: Revision,
+        text: String,
+        cursor: Option<(u16, u16)>,
+        cursor_utf16: Option<u32>,
+        finished: bool,
+    },
+    Unchanged {},
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Response {
+    pub call_id: Revision,
+    pub outcome: Outcome,
+}

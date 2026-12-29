@@ -1,0 +1,193 @@
+"""Linux end-to-end tests through public binaries. Run after cargo build --locked."""
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import subprocess as sp
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+BIN = Path(os.environ.get('GENTRIX_BIN', Path(__file__).resolve().parents[1] / 'target/debug')).resolve()
+OP = '1' * 32
+
+
+def stop(child):
+    if child.poll() is None:
+        child.kill()
+    child.wait(timeout=5)
+    if child.stdout:
+        child.stdout.close()
+
+
+def until(fd, expected):
+    end = time.monotonic() + 5
+    output = b''
+    while expected not in output:
+        if not select.select([fd], [], [], max(0, end - time.monotonic()))[0]:
+            raise AssertionError((expected, output[-400:]))
+        part = os.read(fd, 8192)
+        if not part:
+            raise AssertionError(('EOF', output))
+        output += part
+    return output
+
+
+class Runtime(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory(prefix='gx-', dir='/tmp')
+        self.addCleanup(home.cleanup)
+        self.root = Path(home.name)
+        self.env = dict(HOME=home.name, XDG_RUNTIME_DIR=home.name, XDG_STATE_HOME=home.name + '/state',
+                        PATH='/usr/bin:/bin', SHELL='/bin/sh', LANG='C.UTF-8', PS1='gx-ready> ')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+
+    def service(self, name):
+        service = sp.Popen([BIN / name], stdin=sp.DEVNULL, stdout=sp.PIPE, env=self.env,
+                           cwd=self.root, start_new_session=True)
+        self.addCleanup(stop, service)
+        until(service.stdout.fileno(), f'{name} ready'.encode())
+        return service
+
+    def cli(self, *args, data=b'', failure=None):
+        result = sp.run([BIN / 'gentrix', *args], input=data, capture_output=True, env=self.env,
+                        cwd=self.root, timeout=10)
+        if failure:
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn(failure, result.stderr.decode())
+        else:
+            self.assertEqual(result.returncode, 0, (args, result.stderr))
+        return result.stdout.decode().rstrip()
+
+    def status(self, pane):
+        return next(s for s in json.loads(self.cli('list')) if s['target']['pane'] == pane)
+
+    def attach(self, pane, *flags):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        process = sp.Popen([BIN / 'gentrix', 'attach', pane, *flags], cwd=self.root, env=self.env,
+                           stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        self.addCleanup(stop, process)
+        return master, process
+
+    def test_real_shell_handoff(self):
+        pane = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')
+        before = self.status(pane)
+        writer, ui = self.attach(pane)
+        until(writer, b'gx-ready>')
+        os.write(writer, b'printf "%s %s\\n" "$$" mid')
+        until(writer, b'mid')
+        reader, mirror = self.attach(pane, '--read-only')
+        until(reader, b'mid')
+        os.write(reader, b'should-not-appear\x1d')
+        self.assertEqual(mirror.wait(timeout=4), 0)
+        self.cli('send', pane, data=b'wrong', failure='Busy')
+        os.write(writer, b'\x1d')
+        self.assertEqual(ui.wait(timeout=4), 0)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], before['target'])
+        self.assertEqual(self.status(pane)['pid'], before['pid'])
+        self.assertEqual(self.cli('open', '--operation', OP, '--', '/bin/sh', '-i'), pane)
+        self.cli('open', '--operation', OP, '--', '/bin/false', failure='Conflict')
+        suffix = b'point >> receipt; stty size; exit 17\n'
+        self.cli('resize', pane, '92', '25')
+        self.assertEqual(int(self.cli('send', pane, data=suffix)), len(suffix))
+        final = json.loads(self.cli('wait', pane, '3'))
+        self.assertEqual((final['exit'], final['eof']), (17, True))
+        self.assertIn('25 92', self.cli('capture', pane))
+        self.assertEqual((self.root / 'receipt').read_text(), f"{before['pid']} midpoint\n")
+        print(f"\nPTY {pane}: shell {before['pid']} completed one interrupted line; 25×92; exit 17")
+
+    def test_concurrent_retry_and_cold_keeper(self):
+        args = ('open', '--operation', OP, '--', '/bin/sh', '-c', 'echo private-cmd-73 >> count; exec cat')
+        with ThreadPoolExecutor(4) as workers:
+            procs = list(workers.map(lambda _: sp.run([BIN / 'gentrix', *args], env=self.env,
+                cwd=self.root, capture_output=True, timeout=10), range(4)))
+        for p in procs:
+            if p.returncode:
+                self.assertIn(b'Busy', p.stderr)
+        receipts = {p.stdout.strip().decode() for p in procs if not p.returncode}
+        self.assertEqual(len(receipts), 1)
+        pane, = receipts
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.cli('send', pane, data=b'keep\n')
+        fd, reader = self.attach(pane, '--read-only')
+        until(fd, b'keep')
+        os.write(fd, b'\x1d')
+        self.assertEqual(reader.wait(timeout=4), 0)
+        self.assertEqual((self.root / 'count').read_text(), 'private-cmd-73\n')
+        self.cli('cancel', OP, failure='Conflict')
+        self.cli('wait', pane, '0', failure='timed out')
+        stop(self.node)
+        stop(self.keeper)
+        for path in (self.root / 'state').rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'private-cmd-73', path.read_bytes(), str(path))
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('inspect', OP, failure='Stale')
+        self.cli(*args, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_distinct_jobs_and_independent_window_size(self):
+        a = self.cli('open', '--', '/bin/cat')
+        b = self.cli('open', '--', '/bin/cat')
+        left, writer = self.attach(a)
+        until(left, b'\x1b[?1049h')
+        self.cli('resize', b, '121', '40')
+        self.cli('resize', a, '96', '30')
+        self.assertEqual(self.status(b)['size'], {'cols': 121, 'rows': 40})
+        self.assertEqual(self.status(a)['size'], {'cols': 96, 'rows': 30})
+        os.write(left, b'only-left\n')
+        until(left, b'only-left')
+        right, reader = self.attach(b, '--read-only')
+        until(right, b'\x1b[?1049h')
+        self.cli('send', b, data=b'only-right\n')
+        until(right, b'only-right')
+        self.assertNotIn('only-left', self.cli('capture', b))
+        self.assertNotIn('only-right', self.cli('capture', a))
+        for fd, client in [(left, writer), (right, reader)]:
+            os.write(fd, b'\x1d')
+            self.assertEqual(client.wait(timeout=4), 0)
+
+    def test_early_exit_and_exec_error_are_different(self):
+        self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
+        self.cli('inspect', OP, failure='LaunchFailed')
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'printf hello; exit 127')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 127)
+        self.assertEqual(self.cli('capture', pane), 'hello')
+        self.cli('send', pane, data=b'x', failure='Exited')
+
+    def test_one_terminal_responder_no_echo_and_detached_output(self):
+        # The child sees the actual raw reply, not a keeper-side acknowledgement.
+        code = """import os, tty, select
+tty.setraw(0)
+os.write(1,b'\\x1b[6n')
+assert select.select([0],[],[],2)[0]
+reply=os.read(0,64)
+assert reply==b'\\x1b[1;1R', reply
+assert not select.select([0],[],[],0.05)[0]
+os.write(1,b'probe-ready')
+message=os.read(0,32)
+assert message==b'silent'
+os.write(1,b'\\r\\nqueried-once')
+"""
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', code)
+        fd, reader = self.attach(pane, '--read-only')
+        until(fd, b'probe-ready')
+        os.write(fd, b'\x1d')
+        self.assertEqual(reader.wait(timeout=4), 0)
+        self.cli('send', pane, data=b'silent')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        result = self.cli('capture', pane)
+        self.assertIn('queried-once', result)
+        self.assertNotIn('silent', result)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

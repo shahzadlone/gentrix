@@ -1,0 +1,259 @@
+use super::{Cursor, MAX_CAPTURE_BYTES};
+use std::{
+    ffi::{c_int, c_void},
+    io, mem,
+    ptr::{self, NonNull},
+    slice,
+};
+
+type Handle = *mut c_void;
+type Reply = unsafe extern "C" fn(Handle, *mut c_void, *const u8, usize);
+
+unsafe extern "C" {
+    fn gentrix_vt_new(cols: u16, rows: u16, reply: Reply, out: *mut Handle) -> c_int;
+    fn ghostty_terminal_free(vt: Handle);
+    fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
+    fn gentrix_vt_resize(vt: Handle, ctx: *mut c_void, cols: u16, rows: u16) -> c_int;
+    fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
+    fn gentrix_vt_cursor(
+        vt: Handle,
+        x: *mut u16,
+        y: *mut u16,
+        visible: *mut bool,
+        pending_wrap: *mut bool,
+    ) -> c_int;
+    fn gentrix_vt_cell(
+        vt: Handle,
+        x: u16,
+        y: u16,
+        wrapped: *mut bool,
+        width: *mut u8,
+        scalars: *mut u32,
+        capacity: usize,
+        count: *mut usize,
+    ) -> c_int;
+}
+
+// GhosttyResult from ghostty/vt/types.h.
+const OUT_OF_SPACE: c_int = -3;
+
+fn check(result: c_int) -> io::Result<()> {
+    match result {
+        0 => Ok(()),
+        -1 => Err(io::ErrorKind::OutOfMemory.into()),
+        -2 => Err(io::ErrorKind::InvalidInput.into()),
+        -8 => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "expected libghostty-vt 1.1.0 with grid introspection",
+        )),
+        code => Err(io::Error::other(format!("libghostty-vt error {code}"))),
+    }
+}
+
+#[derive(Default)]
+struct Replies {
+    bytes: Vec<u8>,
+    error: Option<io::ErrorKind>,
+}
+
+impl Replies {
+    fn context(&mut self) -> *mut c_void {
+        ptr::from_mut(self).cast()
+    }
+
+    fn status(&self) -> io::Result<()> {
+        self.error.map_or(Ok(()), |kind| Err(kind.into()))
+    }
+}
+
+unsafe extern "C" fn reply(_: Handle, context: *mut c_void, data: *const u8, len: usize) {
+    // SAFETY: the bridge borrows the outbox exclusively and synchronously for
+    // feed/resize. No callback calls back into the VT or retains its slice.
+    let replies = unsafe { &mut *context.cast::<Replies>() };
+    if len == 0 || replies.error.is_some() {
+        return;
+    }
+    if len > 64 * 1024 - replies.bytes.len() {
+        replies.error = Some(io::ErrorKind::StorageFull);
+    } else if replies.bytes.try_reserve(len).is_err() {
+        replies.error = Some(io::ErrorKind::OutOfMemory);
+    } else {
+        // SAFETY: Ghostty supplies len initialized bytes during this call.
+        replies
+            .bytes
+            .extend_from_slice(unsafe { slice::from_raw_parts(data, len) });
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Cluster {
+    inline: [u32; 8],
+    spill: Vec<u32>,
+}
+
+// NonNull keeps the native owner thread-local. Only Drop releases the handle.
+pub(super) struct Terminal {
+    handle: NonNull<c_void>,
+    replies: Replies,
+}
+
+impl Terminal {
+    pub(super) fn new(cols: u16, rows: u16) -> io::Result<Self> {
+        let mut handle = ptr::null_mut();
+        // SAFETY: the bridge initializes the handle only on success, freeing
+        // the terminal itself if configuring its callbacks fails.
+        check(unsafe { gentrix_vt_new(cols, rows, reply, &mut handle) })?;
+        Ok(Self {
+            handle: NonNull::new(handle).ok_or(io::ErrorKind::InvalidData)?,
+            replies: Replies::default(),
+        })
+    }
+
+    pub(super) fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // SAFETY: the byte slice and exclusive outbox borrow outlive this call.
+        check(unsafe {
+            gentrix_vt_feed(
+                self.handle.as_ptr(),
+                self.replies.context(),
+                bytes.as_ptr(),
+                bytes.len(),
+            )
+        })?;
+        self.replies.status()
+    }
+
+    pub(super) fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+        // SAFETY: same synchronous outbox borrow as feed.
+        check(unsafe {
+            gentrix_vt_resize(self.handle.as_ptr(), self.replies.context(), cols, rows)
+        })?;
+        self.replies.status()
+    }
+
+    pub(super) fn take_replies(&mut self) -> Vec<u8> {
+        mem::take(&mut self.replies).bytes
+    }
+
+    pub(super) fn size(&self) -> io::Result<(u16, u16)> {
+        let (mut cols, mut rows) = (0, 0);
+        // SAFETY: live handle with two distinct, writable u16s.
+        check(unsafe { gentrix_vt_size(self.handle.as_ptr(), &mut cols, &mut rows) })?;
+        Ok((cols, rows))
+    }
+
+    pub(super) fn cursor(&self) -> io::Result<Cursor> {
+        let mut cursor = Cursor::default();
+        // SAFETY: outputs borrow distinct fields of a local cursor.
+        check(unsafe {
+            gentrix_vt_cursor(
+                self.handle.as_ptr(),
+                &mut cursor.x,
+                &mut cursor.y,
+                &mut cursor.visible,
+                &mut cursor.pending_wrap,
+            )
+        })?;
+        Ok(cursor)
+    }
+
+    pub(super) fn cell<'a>(
+        &self,
+        x: u16,
+        y: u16,
+        wrapped: &mut bool,
+        scratch: &'a mut Cluster,
+    ) -> io::Result<(u8, &'a [u32])> {
+        let mut width = 0;
+        let mut read = |buf: &mut [u32], count: &mut usize| {
+            // SAFETY: all outputs are separate writable values, capacity is in
+            // scalars, and the native grid reference never escapes the call.
+            unsafe {
+                gentrix_vt_cell(
+                    self.handle.as_ptr(),
+                    x,
+                    y,
+                    wrapped,
+                    &mut width,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    count,
+                )
+            }
+        };
+        let mut count = 0;
+        let result = read(&mut scratch.inline, &mut count);
+        if result != OUT_OF_SPACE {
+            check(result)?;
+            return Ok((width, &scratch.inline[..count]));
+        }
+        if count > MAX_CAPTURE_BYTES {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        scratch.spill.resize(count, 0);
+        check(read(&mut scratch.spill, &mut count))?;
+        Ok((width, &scratch.spill[..count]))
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        // SAFETY: sole owner, no outstanding references or callbacks.
+        unsafe { ghostty_terminal_free(self.handle.as_ptr()) };
+    }
+}
+
+// Characterize the stock formatter separately. It is not used for projection:
+// this blank run should be 81 spaces, not hard breaks followed by 21 spaces.
+#[test]
+fn stock_unwrapped_copy_inserts_breaks_inside_a_gap() -> io::Result<()> {
+    unsafe extern "C" {
+        fn ghostty_formatter_terminal_new(
+            allocator: *const c_void,
+            out: *mut Handle,
+            vt: Handle,
+        ) -> c_int;
+        fn ghostty_formatter_set(fmt: Handle, option: c_int, value: *const c_void) -> c_int;
+        fn ghostty_formatter_format_buf(
+            fmt: Handle,
+            buf: *mut u8,
+            capacity: usize,
+            written: *mut usize,
+        ) -> c_int;
+        fn ghostty_formatter_free(fmt: Handle);
+    }
+    const UNWRAP: c_int = 2; // GHOSTTY_FORMATTER_OPT_UNWRAP
+
+    let mut vt = Terminal::new(120, 18)?;
+    vt.feed(b"gap\x1b[85G")?;
+    vt.resize(20, 18)?;
+    vt.feed(b"!")?;
+    let mut fmt = ptr::null_mut();
+    let mut buf = [0; 128];
+    let mut written = 0;
+    // SAFETY: formatter borrows vt for this block. Output storage is valid
+    // throughout, and the formatter is released on either format outcome.
+    unsafe {
+        check(ghostty_formatter_terminal_new(
+            ptr::null(),
+            &mut fmt,
+            vt.handle.as_ptr(),
+        ))?;
+        let result = check(ghostty_formatter_set(
+            fmt,
+            UNWRAP,
+            ptr::from_ref(&true).cast(),
+        ))
+        .and_then(|()| {
+            check(ghostty_formatter_format_buf(
+                fmt,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+            ))
+        });
+        ghostty_formatter_free(fmt);
+        result?;
+    }
+    assert_eq!(&buf[..written], b"gap\n\n\n                     !");
+    Ok(())
+}

@@ -1,0 +1,16 @@
+[package]
+name = "gentrix-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gentrix-client.workspace = true
+gentrix-protocol.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+
+[[bin]]
+name = "gentrix"
+path = "src/main.rs"

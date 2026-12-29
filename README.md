@@ -19,7 +19,7 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 
 **Gentrix is a multiplexer designed around the task.** Ask one agent to bring in a team, follow their work across machines and return to the same layout. Park a tab to keep all its panes running out of view. Recover it from any Space.
 
-> **Today: a browser design lab and Linux engineering prototypes.** The lab simulates the product. The [native workbench](research/desktop-trial.md#native-workbench) opens Files and a data viewer alongside a real shell. Closing its window does not end the job. Cross-machine orchestration is still a design goal.
+> **Today: [an early Linux runtime](#run-the-linux-runtime) and a [browser design lab](#try-the-design-lab).** The Rust runtime runs real programs. The design lab simulates the wider product. The [native workbench](research/desktop-trial.md#native-workbench) is a separate experiment. Cross-machine orchestration is still a design goal.
 
 **[Engineering direction](PLAN.md#technical-planning-baseline):** one Rust multiplexer, independent clients. Start with libghostty-vt, Qt Widgets and a private DefraDB.rs catalog. Gentrix owns the pane model and interaction design. Replace framework components only where the [evidence](research/gui-toolkit.md) justifies it.
 
@@ -39,6 +39,34 @@ Imagine starting a build on your workstation, asking four agents to review a cha
 </p>
 
 One Gents prompt opens four harnesses. Compare their reviews, park a layout, follow a message between machines, then see how a **Bay cold handoff** could restore files and conversation history on another host. Both films are silent, captioned recordings of the design study. The sandbox, agents and connections are simulated. If your browser downloads an MP4, open it in your video player.
+
+## Run the Linux runtime
+
+Developer build for x86-64 Linux (5.11+). Use a **disposable, trusted account** with a private `XDG_RUNTIME_DIR`. This is not a sandbox: programs running as your user can control that user's local sessions. Don't use it for important work yet. The keeper owns the real terminals; stopping it interrupts jobs. Stopping the node disconnects views but leaves the keeper running.
+
+From the repository root, with Rust 1.100.0, a C compiler, Bash, curl, tar, xz and sha256sum:
+
+```sh
+bash tools/bootstrap-vt.sh
+bash tools/bootstrap-defra.sh
+cargo build --locked
+python3 tests/runtime.py
+```
+
+The bootstrap steps verify and install libghostty-vt 1.1.0 and the DefraDB.rs 0.20.0 lean kit under `target/native`. Keep the build tree in place. No runtime downloads or remote database are needed. Start `target/debug/gentrix-keeper` in one terminal, then `target/debug/gentrix-node` in another. Wait for each to print `ready`. In a third:
+
+```sh
+gx=target/debug/gentrix
+pane=$("$gx" open -- /bin/sh -i)
+"$gx" attach "$pane"
+```
+
+Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. Restart **only the node**. Run `"$gx" attach "$pane"` again, type `point` and press Enter. The original shell prints `midpoint`. Run `exit` when done. Use `"$gx" list` to see process identities, grants, exit status and whether terminal output finished draining.
+
+- `attach PANE --read-only` watches without taking input. `capture PANE` prints the visible text grid. This rescue client does not yet reproduce colors, scrollback or every terminal input mode.
+- `resize PANE 100 30` changes the actual PTY size independently of typing. `send PANE` reads one exact fragment from stdin (1–16,384 bytes) and reports bytes written. It does not append Enter or replay partial writes.
+- `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
+- This first build uses explicit services and one local domain. It retains up to 128 terminal records per keeper and 1,024 allocation intents in the private catalog. No automatic relaunch, permanent session recovery, parking timer or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
 ## Try the design lab
 

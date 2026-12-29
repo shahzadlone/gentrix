@@ -1,0 +1,16 @@
+[package]
+name = "gentrix-keeper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gentrix-core.workspace = true
+gentrix-protocol.workspace = true
+gentrix-local.workspace = true
+gentrix-terminal.workspace = true
+sha2.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
