@@ -69,7 +69,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix retention PANE [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal\n\
-  gentrix describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]\n\
+  gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\

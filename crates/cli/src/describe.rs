@@ -3,8 +3,20 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum Scope {
+    Host,
+    Space {
+        space: SpaceId,
+        layout_revision: Revision,
+        empty: bool,
+    },
+    Task(TaskScope),
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Scope {
+struct TaskScope {
     task: TaskId,
     target: Target,
     space: SpaceId,
@@ -15,20 +27,35 @@ struct Scope {
     split: bool,
 }
 
-fn scope(client: &mut Client, args: &[String]) -> io::Result<Option<Scope>> {
-    let [task, flag, pin] = args else {
-        return if args.is_empty() {
-            Ok(None)
-        } else {
-            Err(invalid())
-        };
+fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
+    let (task, pin) = match args {
+        [] => return Ok(Scope::Host),
+        [value] => {
+            let id = value.strip_prefix("space:").ok_or_else(invalid)?;
+            let space = id.parse().map_err(io::Error::other)?;
+            let (layout, _) = tabs::tabs(client)?;
+            if layout.instance != client.instance()
+                || !gentrix_core::layout::has_space(&layout, space)
+            {
+                return Err(io::Error::other(
+                    "Stale or unknown space; refresh and review again",
+                ));
+            }
+            let empty = !layout.tabs.iter().any(|t| {
+                t.space.unwrap_or(layout.space) == space && t.hold.is_none() && t.end.is_none()
+            });
+            return Ok(Scope::Space {
+                space,
+                layout_revision: layout.revision,
+                empty,
+            });
+        }
+        [value, flag, pin] if flag == "--target" => {
+            let id = value.strip_prefix("task:").ok_or_else(invalid)?;
+            (id.parse().map_err(io::Error::other)?, pin)
+        }
+        _ => return Err(invalid()),
     };
-    let Selector::Task(task) = selector(task, false)? else {
-        return Err(invalid());
-    };
-    if flag != "--target" {
-        return Err(invalid());
-    }
     let target: Target = serde_json::from_str(pin)?;
     let (layout, _) = tabs::tabs(client)?;
     let stale = || io::Error::other("Stale operation scope; inspect the original task again");
@@ -46,7 +73,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Option<Scope>> {
         .iter()
         .find(|t| t.targets().any(|t| t == target))
         .ok_or_else(stale)?;
-    Ok(Some(Scope {
+    Ok(Scope::Task(TaskScope {
         task,
         target,
         space: tab.space.unwrap_or(layout.space),
@@ -67,7 +94,7 @@ struct Example {
 // Do not expand a server-supplied usage string. Only emit observation or
 // preview commands with typed hexadecimal IDs, counters and canonical Target
 // JSON. No executable, path, purpose, input, or free text enters shell syntax.
-fn example(method: &str, owner: &str, scope: Option<&Scope>, pin: &str) -> Option<Example> {
+fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> Option<Example> {
     let (args, boundary) = match method {
         "describe" => (
             format!("describe {owner}"),
@@ -188,14 +215,18 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     }
     let scope = scope(client, rest)?;
     let owner = format!("--instance {} {}", info.instance.boot, info.instance.keeper);
-    let pin = match &scope {
+    let task = match &scope {
+        Scope::Task(s) => Some(s),
+        Scope::Host | Scope::Space { .. } => None,
+    };
+    let pin = match task {
         Some(s) => format!("--target '{}'", serde_json::to_string(&s.target)?),
         None => String::new(),
     };
     let mut examples = BTreeMap::new();
     for m in &info.methods {
         if !m.blocked
-            && let Some(sample) = example(&m.capability, &owner, scope.as_ref(), &pin)
+            && let Some(sample) = example(&m.capability, &owner, task, &pin)
         {
             examples.insert(&m.capability, sample);
         }

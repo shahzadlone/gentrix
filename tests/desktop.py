@@ -1649,6 +1649,36 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual((self.root / 'proof').read_text(), 'unsubmitted-intact\n')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def explain_action(self, mode, pane, scope):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', mode, pane, scope], env=env, cwd=self.root, check=True, timeout=35)
+
+    def test_explain_action_pins_preview_and_fences_unrelated_layout_edits(self):
+        pane = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        preview = json.loads(self.cli('describe', '--examples', 'task:' + address['task'], '--target', json.dumps(target)))
+        self.explain_action('--explain-action', pane, preview['examples']['tab.inspect']['command'])
+        self.assertEqual(self.cli('capture', pane), 'kept-draft-returned')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('address', pane))['target'], target)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['revision'], '1')
+        self.assertIsNone(tab.get('hold'))
+
+    def test_explain_disabled_action_never_picks_a_task_in_an_empty_space(self):
+        pane = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        space = self.cli('space-new', 'Empty')
+        before = self.status(pane)
+        self.explain_action('--explain-empty', pane, space)
+        self.assertEqual(self.status(pane), before)
+        home, named = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual(home['tabs'], [json.loads(self.cli('address', pane))['tab']])
+        self.assertEqual(len(named['tabs']), 1)
+
     def test_show_operation_copies_only_scoped_observations_and_fences_changed_tab(self):
         pane = self.cli('open', '--purpose', 'my-private-purpose', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))

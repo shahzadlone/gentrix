@@ -1,6 +1,6 @@
 #include "palette.h"
 #include "fetch.h"
-#include "search.h"
+#include "method_scope.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -13,6 +13,27 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+void discoverMethods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket,
+                     std::function<void(QJsonObject)> done)
+{
+    QStringList args{"describe", "--examples"};
+    if (!ticket.task.isEmpty())
+        args << "task:" + ticket.task << "--target" << QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+    else if (!ticket.space.isEmpty())
+        args << "space:" + ticket.space;
+    args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+    fetch(parent, args, [instance, ticket, done = std::move(done)](const QJsonObject &data) {
+        const auto info = data["description"].toObject();
+        const auto placement = data["scope"].toObject();
+        if (info["instance"] != instance || info["version"] != 1 || !info["methods"].isArray() ||
+            (!ticket.space.isEmpty() && placement["space"] != ticket.space) ||
+            (!ticket.task.isEmpty() && (placement["task"] != ticket.task || placement["target"] != ticket.target ||
+             placement["tab"] != ticket.tab || placement["tabRevision"] != ticket.revision)))
+            return done({});
+        done(data);
+    });
+}
 
 namespace {
 class Methods final : public QDialog {
@@ -92,17 +113,10 @@ private:
         authority->setText("Checking the original keeper and layout…");
         refresh->setEnabled(false);
         query->setEnabled(false);
-        QStringList args{"describe", "--examples"};
-        if (!ticket.task.isEmpty())
-            args << "task:" + ticket.task << "--target" << QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
-        args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
-        fetch(this, args, [this](const QJsonObject &data) {
-            const auto info = data["description"].toObject();
-            const auto placement = data["scope"].toObject();
+        discoverMethods(this, instance, ticket, [this](const QJsonObject &data) {
             refresh->setEnabled(true);
-            if (info["instance"] != instance || info["version"] != 1 || !info["methods"].isArray() ||
-                (!ticket.task.isEmpty() && (placement["task"] != ticket.task || placement["target"] != ticket.target ||
-                 placement["tab"] != ticket.tab || placement["space"] != ticket.space || placement["tabRevision"] != ticket.revision))) {
+            const auto info = data["description"].toObject();
+            if (data.isEmpty()) {
                 authority->setText("Operation scope unavailable. The target or host may have changed, or discovery is unsupported. "
                                    "Close and refresh the desk before selecting a new scope.");
                 return;

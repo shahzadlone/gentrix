@@ -6,6 +6,7 @@
 #include "gentrix.h"
 #include "guide.h"
 #include "keys.h"
+#include "method_scope.h"
 #include "palette.h"
 #include "pane_float.h"
 #include "pane_transfer.h"
@@ -2057,7 +2058,42 @@ private:
             route = [this](QWidget *parent, const QString &key, const QString &action) { profile(parent, key, action); };
         const auto context = "Local · " + rows.value(space)->data(Qt::UserRole + 1).toString() +
             (ticket.tab.isEmpty() ? QString(" · No active pane") : "\nTab " + ticket.tab + " · Pane " + ticket.pane());
-        openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands, std::move(route));
+        // Pin history destinations when opening the palette. A later desk
+        // refresh must not substitute another task while Explain is visible.
+        const auto *previous = previousTask();
+        auto explain = [layout, ticket, space, observer = readOnly, last = previous ? *previous : Ticket{},
+                        back = past.isEmpty() ? Ticket{} : past.last().ticket,
+                        forward = future.isEmpty() ? Ticket{} : future.last().ticket]
+                       (QWidget *parent, const DeskCommand &command, bool setting) {
+            auto target = ticket;
+            target.space = space;
+            QString project;
+            if (!setting) {
+                const auto &id = command.id;
+                const Ticket *destination = id == "task.last" ? &last : id == "navigation.back" ? &back :
+                                            id == "navigation.forward" ? &forward : nullptr;
+                if (destination) {
+                    target = *destination;
+                    if (!target.task.isEmpty()) {
+                        const auto now = locate(layout, target.pane());
+                        if (now.target == target.target && now.task == target.task)
+                            target = now;
+                    }
+                } else if (id.startsWith("split.") && !target.task.isEmpty()) {
+                    for (const auto &v : layout["tasks"].toArray()) {
+                        const auto binding = v.toObject();
+                        if (binding["task"] == target.task) {
+                            project = binding["project"].toString();
+                            break;
+                        }
+                    }
+                }
+            }
+            explainCommand(parent, command, setting, {layout["instance"].toObject(), layout["revision"].toString(),
+                                                       target, project, observer});
+        };
+        openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands,
+                    std::move(route), std::move(explain));
     }
 
     void allowHost(bool allowed)

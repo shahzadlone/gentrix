@@ -1,0 +1,238 @@
+#include "method_scope.h"
+#include "palette.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QJsonArray>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace {
+// Describe the route, not an invented receipt. Several commands open a
+// chooser; a later choice can have a different operation and event.
+struct Effect {
+    QString target;
+    QStringList methods;
+    QString event, undo;
+    QString example = {};
+};
+
+Effect effect(const QString &id, bool setting, const ActionScope &scope)
+{
+    const auto &t = scope.ticket;
+    const auto pane = t.task.isEmpty() ? QString("No active pane") : "Pane " + t.pane();
+    const auto tab = t.tab.isEmpty() ? QString("No active tab") : "Tab " + t.tab;
+    const auto space = "Space " + t.space;
+    const QString none = "None. Opening this view creates no shared operation.";
+    const QString close = "Close the view. Any later action has its own checks.";
+    const QString launch = "No launch undo. Closing a window only detaches. Stopping a job requires a separate review.";
+    if (setting || id == "settings.open")
+        return {"Local profile", {}, "None. Opening Settings does not write the file.",
+                "Discard the draft before applying. Restoring a saved value needs another reviewed change."};
+    if (id == "keyboard.recover")
+        return {"This window’s shortcuts", {}, "None. No profile write.", "Switch back in this window; profile shortcuts need a valid mapping."};
+    if (id == "guide")
+        return {"Local practice desk", {}, none, "Leave the guide. Practice never moves a live job."};
+    if (id == "tab.rename")
+        return {tab + " · This window", {}, "None. A label is not an address.", "Rename again, or clear the label to follow the program title."};
+    if (id == "activity")
+        return {"All local tabs and programs", {"events.subscribe"}, none, close};
+    if (id == "operations")
+        return {"Local reservations and reminders", {"operation.pending"}, none, close, "operation.pending"};
+    if (id == "describe")
+        return {"Negotiated methods · Local", {"describe"}, none, close, "describe"};
+    if (id == "gents.read")
+        return {"Configured local Gents client · No session chosen", {"gents.read"}, none, close};
+    if (id == "projects")
+        return {"Local catalog · Launch destination: " + space, {"project.inspect"}, none, close, "project.inspect"};
+    if (id == "map")
+        return {"Local Session Map · No bookmark chosen", {"tab.inspect"}, none, "Close the preview. A successful jump has window navigation history."};
+    if (id == "parked")
+        return {"Held tabs across local spaces", {"tab.inspect"}, none, close};
+    if (id == "refresh")
+        return {"This desk and its profile", {"tab.inspect"}, "No shared layout edit. A refresh may reconnect views.",
+                "No automatic rollback. Refresh does not replay requests."};
+    if (id == "task.last" || id.startsWith("navigation."))
+        return {t.space.isEmpty() ? "No saved destination" : t.task.isEmpty() ? "Empty " + space : "Destination: " + pane,
+                {"tab.inspect"}, "No shared layout edit. The destination is checked again before jumping.",
+                id == "navigation.back" ? "Use Forward if still available." : "Use Back if still available."};
+    if (id == "space.new")
+        return {"Local keeper · New name pending", {"space.create", "space.open"},
+                "space_created after creation. An optional shell has a separate opened event and operation.",
+                "No automatic undo. Creating the space does not prove a shell started."};
+    if (id == "tab.folder")
+        return {space + " · Host folder pending", {"shell.directory", "space.open", "operation.finish"},
+                "opened after the reviewed launch. The current pane can supply a folder; it is not replaced.", launch};
+    if (id == "tab.move")
+        return {tab + " · Destination space pending", {"tab.move"}, "moved after review. All panes stay on this keeper.",
+                "Moving back needs a new review against current revisions."};
+    if (id == "tab.close")
+        return {tab + " · All panes", {"tab.edit", "tab.inspect"}, "changed with a hold after parking. A review deadline never sends a signal.",
+                "Recover this exact tab from Parked with its original hold and current revision. Recovery does not restart jobs.", "tab.inspect"};
+    if (id == "run.stop")
+        return {pane + " · One verified leader", {"run.stop"}, "signal records a stop result, not proof of exit or output drain.",
+                "A delivered signal cannot be recalled. Never repeat an uncertain request."};
+    if (id == "pane.close")
+        return {pane + " · All windows", {"pane.close"}, "closed on removal. Requires exit and drained output; no signal.",
+                "No undo. Retained output remains read-only for the life of the keeper."};
+    if (id == "pane.rotate")
+        return {tab + " · Shared layout", {"pane.arrange", "pane.arrange_history"}, "rearranged on commit. The event does not contain the previous layout.",
+                "Review shared Undo or Redo on this tab if available. A later edit may replace that history."};
+    if (id == "pane.transfer")
+        return {pane + " · Destination tab pending", {"pane.transfer"}, "transferred for each tab under one operation. The same job continues.",
+                "Reposition with a new review. A retired tab ID cannot be reused.", "pane.transfer"};
+    if (id.startsWith("split.")) {
+        QStringList choices{"pane.transfer"};
+        if (scope.project.isEmpty())
+            choices << "pane.split" << "shell.split_directory";
+        else
+            choices << "project.open";
+        return {"Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project), choices,
+                "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
+                launch + " Moving back needs another review; retired tabs cannot be restored."};
+    }
+    if (id.startsWith("pane.")) {
+        const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll" || id == "pane.equalize" || id == "pane.undoSizes";
+        QString undo;
+        if (id == "pane.equalize" || id == "pane.emphasize")
+            undo = "Use Undo sizes in this window while available.";
+        else if (id == "pane.restoreAll" || id == "pane.undoSizes" || id == "pane.moveFloat")
+            undo = "Adjust the view again. There is no shared layout history for this change.";
+        else if (id.startsWith("pane.minimize"))
+            undo = "Restore panes from this window’s tray.";
+        else
+            undo = "Toggle the view again in this window.";
+        return {(all ? tab : pane) + " · This window", {},
+                "No shared layout event. A separate size change can produce a program observation.", undo};
+    }
+    return {"Not described", {}, "Unknown", "Check the action before continuing."};
+}
+
+class Explanation final : public QDialog {
+public:
+    Explanation(QWidget *parent, const DeskCommand &command, bool setting, ActionScope scope)
+        : QDialog(parent), scope(std::move(scope)), route(effect(command.id, setting, this->scope))
+    {
+        setObjectName("actionExplanation");
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setWindowTitle("Explain · " + command.title);
+        resize(730, 550);
+        auto *layout = new QVBoxLayout(this);
+        auto *heading = new QLabel;
+        heading->setTextFormat(Qt::PlainText);
+        heading->setWordWrap(true);
+        heading->setObjectName("explainHeading");
+        heading->setText(command.title + (command.shortcut.isEmpty() ? QString() : " · " + command.shortcut) +
+                         (command.available ? "" : " · Unavailable here") + (this->scope.readOnly ? " · Read-only window" : "") +
+                         "\n" + command.detail);
+        layout->addWidget(heading);
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        details->setObjectName("explainDetails");
+        details->setAccessibleName("Target, event, undo and operation limits");
+        layout->addWidget(details, 1);
+        status->setObjectName("explainStatus");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        layout->addWidget(status);
+        auto *footer = new QHBoxLayout;
+        layout->addLayout(footer);
+        footer->addStretch();
+        refresh->setObjectName("explainRefresh");
+        copy->setObjectName("explainCopy");
+        auto *close = new QPushButton("Close");
+        for (auto *button : {refresh, copy, close}) {
+            button->setAutoDefault(false);
+            footer->addWidget(button);
+        }
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Explanation::load);
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(example);
+            status->setText("Read or preview command copied, not run. It includes private identifiers.");
+        });
+        open();
+        details->setFocus();
+        load();
+    }
+
+private:
+    void load()
+    {
+        example.clear();
+        copy->setEnabled(false);
+        refresh->setEnabled(false);
+        details->clear();
+        status->setText("Checking the original keeper and layout…");
+        discoverMethods(this, scope.instance, scope.ticket, [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto cut = data["scope"].toObject();
+            const auto &ticket = scope.ticket;
+            if (data.isEmpty() || (!ticket.space.isEmpty() && (cut["layoutRevision"] != scope.layoutRevision ||
+                !(ticket.task.isEmpty() ? cut["empty"] : cut["active"]).toBool()))) {
+                status->setText("Scope unavailable. The host, layout or destination may have changed. Close and reopen Actions to select a fresh target.");
+                return;
+            }
+            const auto info = data["description"].toObject();
+            const auto methods = info["methods"].toArray();
+            QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
+            if (!route.methods.isEmpty()) {
+                text += "\n\nRelated operations · Checked separately for each choice";
+                for (const auto &name : route.methods) {
+                    QJsonObject entry;
+                    for (const auto &v : methods) {
+                        if (v.toObject()["capability"] == name) {
+                            entry = v.toObject();
+                            break;
+                        }
+                    }
+                    text += "\n" + name + " · ";
+                    if (entry.isEmpty()) {
+                        text += "Not negotiated";
+                        continue;
+                    }
+                    if (entry["blocked"].toBool())
+                        text += "Blocked by storage · ";
+                    text += entry["effect"].toString() + "\n    " + entry["usage"].toString();
+                }
+            }
+            text += "\n\nLocal keeper " + scope.instance["keeper"].toString();
+            if (!ticket.space.isEmpty())
+                text += "\nSpace " + ticket.space + " · Layout revision " + scope.layoutRevision;
+            if (!ticket.task.isEmpty())
+                text += "\nTab " + ticket.tab + " · Revision " + ticket.revision + "\ntask:" + ticket.task +
+                        "\nPane " + ticket.pane() + " · Occupant " + ticket.target["occupant"].toString() +
+                        "\nRun " + ticket.target["run"].toString() + " · Attempt " + ticket.target["attempt"].toString();
+            const auto limits = info["limits"].toObject();
+            text += QString("\nControl %1 bytes · Input %2 bytes · %3 outstanding")
+                    .arg(limits["control"].toInt()).arg(limits["input"].toInt()).arg(limits["outstanding"].toInt());
+            if (!route.example.isEmpty()) {
+                const auto sample = data["examples"].toObject()[route.example].toObject();
+                example = sample["command"].toString();
+                if (!example.isEmpty()) {
+                    text += "\n\nRead or preview only · " + sample["boundary"].toString() + "\n" + example;
+                    copy->setEnabled(true);
+                }
+            }
+            details->setPlainText(text);
+            status->setText("Nothing run. This check grants no control. For actual events and operation IDs, use Activity → Watch.");
+        });
+    }
+
+    const ActionScope scope;
+    const Effect route;
+    QString example;
+    QLabel *status = new QLabel;
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Refresh"), *copy = new QPushButton("Copy preview command");
+};
+} // namespace
+
+void explainCommand(QWidget *parent, const DeskCommand &command, bool setting, ActionScope scope)
+{
+    new Explanation(parent, command, setting, std::move(scope));
+}

@@ -17,7 +17,7 @@ macro_rules! methods {
 }
 
 methods! {
-    "describe" => ("describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
+    "describe" => ("describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
     "gents.read" => ("gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]", "Ask the configured local rc8 CLI for existing session metadata. No launch, send or approval. Availability requires an explicit read", "Gents or GentsUnavailable", false),
     "gents.requests" => ("gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]", "Check exact native scope and inspect recent physical request metadata. No content, approvals or queue changes", "GentsHistory or GentsUnavailable", false),
     "gents.questions" => ("gents questions SCOPE_JSON [--instance BOOT KEEPER]", "List up to 64 open agent questions in this session. No private question text, acknowledgements or plugin approvals", "GentsQuestions or GentsUnavailable", false),

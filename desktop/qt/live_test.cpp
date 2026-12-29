@@ -4006,6 +4006,152 @@ private slots:
         QTRY_VERIFY(QFileInfo::exists("proof"));
     }
 
+    void explainAction()
+    {
+        const bool observer = panes.first() == "--explain-empty";
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto desk = makeDesk({}, observer);
+        desk->resize(1190, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        if (observer) {
+            auto *rail = desk->findChild<QListWidget *>("spaceList");
+            QTRY_COMPARE(rail->count(), 2);
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+            QTRY_VERIFY(desk->findChild<QPushButton *>("launcherSearch"));
+            desk->findChild<QPushButton *>("launcherSearch")->click();
+        } else {
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            screen->setFocus();
+            QTest::keyClicks(screen, "kept-draft");
+            QTRY_VERIFY(screen->toPlainText().contains("kept-draft"));
+            QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        }
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = modal();
+        QVERIFY(palette && palette->objectName() == "commandPalette");
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        auto *rows = palette->findChild<QTreeWidget *>("paletteRows");
+        auto *explain = palette->findChild<QPushButton *>("paletteExplain");
+        auto *go = palette->findChild<QPushButton *>("paletteOpen");
+        QApplication::clipboard()->setText("original");
+        field->setText("no such action");
+        QVERIFY(!explain->isEnabled());
+        QTest::keyClick(field, Qt::Key_F1);
+        QCOMPARE(modal(), palette);
+        const auto context = [rows](QPoint point) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, point, rows->viewport()->mapToGlobal(point));
+            QApplication::sendEvent(rows->viewport(), &event);
+        };
+        context(rows->viewport()->rect().center());
+        QVERIFY(!QApplication::activePopupWidget());
+        field->setText("split ri");
+        QTRY_VERIFY(explain->isEnabled());
+        QInputMethodEvent compose("に", {}), end;
+        QApplication::sendEvent(field, &compose);
+        QTest::keyClick(field, Qt::Key_F1);
+        QCOMPARE(modal(), palette);
+        QApplication::sendEvent(field, &end);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_F1, Qt::NoModifier, {}, true);
+        QApplication::sendEvent(field, &repeat);
+        QCOMPARE(modal(), palette);
+        QWidget *dialog = nullptr;
+        QPlainTextEdit *details = nullptr;
+        QPushButton *copy = nullptr;
+        const auto inspect = [&](const QString &expected) {
+            QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+            dialog = modal();
+            details = dialog->findChild<QPlainTextEdit *>("explainDetails");
+            copy = dialog->findChild<QPushButton *>("explainCopy");
+            QTRY_VERIFY(dialog->findChild<QPushButton *>("explainRefresh")->isEnabled());
+            const auto text = details->toPlainText();
+            QVERIFY2(text.contains(expected), qPrintable(text + dialog->findChild<QLabel *>("explainStatus")->text()));
+            QVERIFY(text.contains("Undo:") && text.contains("Control ") && text.contains("outstanding"));
+            QVERIFY(!text.contains("private-purpose") && !text.contains("kept-draft") && !text.contains("writer"));
+            QVERIFY(details->isReadOnly());
+        };
+        const auto close = [&] {
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), palette);
+        };
+        if (observer) {
+            QVERIFY(!go->isEnabled());
+            explain->click();
+            inspect("No active pane");
+            QVERIFY(!copy->isEnabled() && details->toPlainText().contains(panes[2]) && !details->toPlainText().contains(panes[1]));
+            const auto heading = dialog->findChild<QLabel *>("explainHeading")->text();
+            QVERIFY(heading.contains("Read-only window") && heading.contains("Unavailable here"));
+        } else {
+            QTest::keyClick(field, Qt::Key_F1);
+            inspect("Anchor: Pane " + panes[1]);
+            QVERIFY(!copy->isEnabled() && details->toPlainText().contains("pane.transfer"));
+            QVERIFY(details->toPlainText().contains("pane.split") && details->toPlainText().contains("shell.split_directory"));
+            close();
+            QCOMPARE(field->text(), "split ri");
+            QCOMPARE(rows->currentItem()->text(0), "Split right");
+            field->setText("nav park sec");
+            QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+            explain->click();
+            inspect("Local profile");
+            QVERIFY(!copy->isEnabled() && !details->toPlainText().contains("tab.edit"));
+            close();
+            field->setText("rename tab");
+            QTest::keyClick(rows, Qt::Key_F1);
+            inspect("A label is not an address");
+            QVERIFY(!copy->isEnabled());
+            close();
+            field->setText("tab");
+            auto *park = rows->findItems("Park tab", Qt::MatchExactly).value(0);
+            auto *rename = rows->findItems("Rename tab", Qt::MatchExactly).value(0);
+            QVERIFY(park && rename && !park->isHidden());
+            rows->setCurrentItem(rename);
+            rows->scrollToItem(park);
+            context(rows->visualItemRect(park).center());
+            QTRY_VERIFY(QApplication::activePopupWidget());
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu && menu->objectName() == "paletteContextMenu");
+            auto *action = menu->findChild<QAction *>("paletteContextExplain");
+            QVERIFY(action && action->isEnabled());
+            QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(action).center());
+            inspect("changed with a hold");
+            QVERIFY(details->toPlainText().contains("tab.edit") && details->toPlainText().contains("original hold"));
+            QVERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains(panes[1]));
+            QCOMPARE(QApplication::clipboard()->text(), "original");
+            dialog->resize(520, 460);
+            QTRY_VERIFY(copy->isEnabled() && copy->isVisibleTo(dialog));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".explain.png", "PNG"));
+            copy->click();
+            QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        }
+        QProcess change;
+        change.start(QCoreApplication::applicationDirPath() + "/gentrix", observer ?
+                     QStringList{"open", "--space", panes[2], "--", "/bin/cat"} : QStringList{"space-new", "Elsewhere"});
+        QTRY_COMPARE(change.state(), QProcess::NotRunning);
+        QCOMPARE(change.exitCode(), 0);
+        dialog->findChild<QPushButton *>("explainRefresh")->click();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("explainStatus")->text().contains("unavailable"));
+        QVERIFY(!copy->isEnabled() && details->toPlainText().isEmpty());
+        QCOMPARE(QApplication::clipboard()->text(), observer ? QString("original") : panes[2]);
+        close();
+        QCOMPARE(field->text(), observer ? QString("split ri") : QString("tab"));
+        QTest::keyClick(palette, Qt::Key_Escape);
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        if (!observer) {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+            QTest::keyClicks(screen, "-returned");
+            QTRY_VERIFY(screen->toPlainText().contains("kept-draft-returned"));
+        }
+    }
+
     void showMethods()
     {
         auto desk = makeDesk({}, false);
@@ -10986,6 +11132,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
+    if (test.panes.size() == 3 && (test.panes.first() == "--explain-action" || test.panes.first() == "--explain-empty"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "explainAction"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")

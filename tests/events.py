@@ -153,6 +153,54 @@ class Events(LocalDesk):
         self.assertIn('events.subscribe', blocked['examples'])
         self.assertEqual(self.status(pane)['grants'], before['grants'])
 
+    def test_space_examples_observe_only_open_tabs_without_selecting_a_member(self):
+        other = self.cli('open', '--', '/bin/cat')
+        home = json.loads(self.cli('address', other))['space']
+        named = self.cli('space-new', 'Private destination')
+        desk = json.loads(self.cli('describe', '--examples'))
+        owner = desk['description']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        args = ('describe', '--examples')
+        selector = 'space:' + named
+
+        def check(space, empty, *instance):
+            layout = json.loads(self.cli('tabs'))['layout']
+            sample = json.loads(self.cli(*args, 'space:' + space, *instance))
+            expected = dict(space=space, layoutRevision=layout['revision'], empty=empty)
+            self.assertEqual(sample, dict(desk, scope=expected))
+            for example in sample['examples'].values():
+                program, command, *options = shlex.split(example['command'])
+                self.assertEqual(program, 'gentrix')
+                self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
+                                        'projects', 'temporary', 'events'])
+                self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)
+
+        check(home, False)
+        check(named, True, *guard)
+        pane = self.cli('open', '--space', named, '--purpose', "secret ' ; echo unexpected", '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        before = self.events()
+        journal = self.cli('journal')
+        status = self.status(pane)
+        check(named, False, *guard)
+        self.cli(*args, selector, '--instance', owner['boot'], '7' * 32, failure='Stale')
+        self.cli(*args, 'space:' + 'f' * 32, failure='Stale')
+        for invalid in ('space:', 'space:Home', 'space:' + named[:-1], 'space:' + '0' * 32):
+            self.cli(*args, invalid, failure='invalid SpaceId')
+        pin = ('--target', json.dumps(address['target']))
+        for mixed in ((named,), (selector, selector), (selector, *pin),
+                      (selector, 'task:' + address['task'], *pin)):
+            self.cli(*args, *mixed, failure='Gentrix · local runtime')
+        self.assertEqual(self.events('--after', before['resume'])['events'], [])
+        self.assertEqual(self.events()['snapshot']['layout'], before['snapshot']['layout'])
+        self.assertEqual(self.status(pane), status)
+        self.assertEqual(self.cli('journal'), journal)
+        self.cli('park', address['tab'], '1', 'unlimited')
+        check(named, True)
+        check(home, False, *guard)
+        stop(self.node)
+        self.cli(*args, selector, failure='cannot connect')
+
     def test_output_cursor_ignores_resize_and_survives_node_replacement(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

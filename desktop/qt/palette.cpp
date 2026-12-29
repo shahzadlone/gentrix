@@ -2,6 +2,7 @@
 #include "fetch.h"
 #include "keys.h"
 
+#include <QAction>
 #include <QDialog>
 #include <QHeaderView>
 #include <QInputMethodEvent>
@@ -9,6 +10,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTreeWidget>
@@ -73,9 +75,9 @@ private:
 
 class Palette final : public QDialog {
 public:
-    Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
-            QStringList &recent, SettingsRoute settings)
-        : QDialog(search), recent(recent), settings(std::move(settings))
+   Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+            QStringList &recent, SettingsRoute settings, ExplainRoute explain)
+        : QDialog(search), recent(recent), settings(std::move(settings)), explain(std::move(explain))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -113,9 +115,12 @@ public:
         note->setObjectName("paletteStatus");
         footer->addWidget(note, 1);
         auto *back = new QPushButton("Back to Search");
+        inspect->setObjectName("paletteExplain");
+        inspect->setToolTip("Explain the selected action or setting (F1)");
+        inspect->setFocusPolicy(Qt::TabFocus);
         edit->setObjectName("paletteEdit");
         go->setObjectName("paletteOpen");
-        for (auto *button : {edit, back, go}) {
+        for (auto *button : {inspect, edit, back, go}) {
             button->setAutoDefault(false);
             footer->addWidget(button);
         }
@@ -123,6 +128,25 @@ public:
         connect(back, &QPushButton::clicked, this, &QDialog::reject);
         connect(query, &QLineEdit::textChanged, this, [this] { filter(nullptr); });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Palette::describe);
+        connect(inspect, &QPushButton::clicked, this, [this] {
+            if (const auto *row = current())
+                this->explain(this, row->command, row->setting);
+        });
+        rows->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint &point) {
+            const auto *row = static_cast<Choice *>(rows->itemAt(point));
+            if (!row || row->isHidden())
+                return;
+            auto *menu = new QMenu(rows);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->setObjectName("paletteContextMenu");
+            // Filtering and the late settings catalog only hide or reorder rows.
+            // Keep the clicked choice, not its position or the current selection.
+            menu->addAction(inspect->text(), this, [this, row] {
+                this->explain(this, row->command, row->setting);
+            })->setObjectName("paletteContextExplain");
+            menu->popup(rows->viewport()->mapToGlobal(point));
+        });
         connect(edit, &QPushButton::clicked, this, [this] {
             if (auto *row = current(); row && row->command.bindable && this->settings)
                 this->settings(this, {}, row->command.id);
@@ -147,9 +171,9 @@ public:
             search->accept();
             run();
         });
+        installListKeys(query, rows, keys);
         query->installEventFilter(this);
         rows->installEventFilter(this);
-        installListKeys(query, rows, keys);
         filter(nullptr);
         query->setFocus();
         open();
@@ -175,19 +199,22 @@ public:
     }
 
 private:
-    bool eventFilter(QObject *object, QEvent *event) override
+    bool eventFilter(QObject *, QEvent *event) override
     {
-        if (object == query && event->type() == QEvent::InputMethod)
+        if (event->type() == QEvent::InputMethod)
             preedit = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
-        if (object == query && event->type() == QEvent::FocusOut)
+        if (event->type() == QEvent::FocusOut)
             preedit = false;
-        if (event->type() != QEvent::KeyPress || preedit)
+        if (preedit || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
             return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
-        if ((key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter) || (key.modifiers() & ~Qt::KeypadModifier))
+        const bool help = key.key() == Qt::Key_F1 && key.modifiers() == Qt::NoModifier;
+        const bool enter = (key.key() == Qt::Key_Return || key.key() == Qt::Key_Enter) && !(key.modifiers() & ~Qt::KeypadModifier);
+        if (!help && !enter)
             return false;
-        if (!key.isAutoRepeat())
-            go->click();
+        event->accept();
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat())
+            (help ? inspect : go)->click();
         return true;
     }
 
@@ -215,6 +242,7 @@ private:
     void describe()
     {
         const auto *row = current();
+        inspect->setEnabled(row != nullptr);
         go->setEnabled(row && row->command.available);
         edit->setEnabled(settings && row && row->command.bindable);
         detail->setText(!row ? "No matching action or setting" :
@@ -223,16 +251,18 @@ private:
 
     QStringList &recent;
     SettingsRoute settings;
+    ExplainRoute explain;
     QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *detail = new QLabel;
+    QPushButton *inspect = new QPushButton("Explain…");
     QPushButton *edit = new QPushButton("Edit shortcut…"), *go = new QPushButton("Open");
     bool preedit = false;
 };
 } // namespace
 
 void openPalette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
-                 QStringList &recent, SettingsRoute settings)
+                 QStringList &recent, SettingsRoute settings, ExplainRoute explain)
 {
-    new Palette(search, keys, context, std::move(commands), recent, std::move(settings));
+    new Palette(search, keys, context, std::move(commands), recent, std::move(settings), std::move(explain));
 }

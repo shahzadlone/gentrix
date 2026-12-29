@@ -18,5 +18,6 @@ struct DeskCommand {
 };
 
 using SettingsRoute = std::function<void(QWidget *, const QString &setting, const QString &action)>;
+using ExplainRoute = std::function<void(QWidget *, const DeskCommand &, bool setting)>;
 void openPalette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
-                 QStringList &recent, SettingsRoute settings);
+                 QStringList &recent, SettingsRoute settings, ExplainRoute explain);
