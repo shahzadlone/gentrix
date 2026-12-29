@@ -16,8 +16,8 @@ fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Res
         return Ok(());
     }
     let mut cursor = None;
-    // The UI never sends bytes. A closed peer cancels an idle watch within
-    // one server wait without the GUI having to join a worker thread.
+    // The UI never sends bytes. While waiting, watch the other end for
+    // cancellation without asking the GUI to join a worker thread.
     loop {
         match wake.read(&mut [0]) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
@@ -40,10 +40,7 @@ fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Res
             cursor = Some(cut.cursor);
             continue;
         };
-        match client.request(Action::Events {
-            after,
-            millis: 5000,
-        })? {
+        match client.wait_events(after, &wake)? {
             Outcome::Refused(Refusal::Gap) => cursor = None,
             Outcome::Events {
                 cursor: next,

@@ -157,7 +157,7 @@ private:
 
     void read()
     {
-        fetch(subscription, QStringList{"events", "--after", cursor, "--wait", "5000", "--explain"} + pin(),
+        fetch(subscription, QStringList{"events", "--after", cursor, "--wait-change", "--explain"} + pin(),
               [this](const QJsonObject &data) {
             const auto events = data["events"].toArray();
             const auto explanations = data["explanations"].toArray();
@@ -176,7 +176,7 @@ private:
             status->setText(baseline + "Watching after " + sequence() +
                             (trimmed ? " · Latest 256 shown. Earlier rows left this window." : " · Up to 256 rows."));
             QTimer::singleShot(0, subscription, [this] { read(); });
-        });
+        }, {}, FetchLifetime::Subscription);
     }
 
     void append(const QJsonObject &event, const QJsonObject &explanation)

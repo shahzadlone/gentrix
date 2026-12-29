@@ -14,6 +14,7 @@ struct Journal {
     history: VecDeque<Event>,
     compacted: BTreeMap<TabId, Revision>,
     programs: BTreeMap<PaneId, (TabId, Program)>,
+    subscribers: edge::Edge,
 }
 
 impl Journal {
@@ -30,6 +31,7 @@ impl Journal {
             tab,
             activity,
         });
+        self.subscribers.notify();
     }
 
     fn lost(&self, cursor: EventCursor) -> bool {
@@ -138,6 +140,11 @@ impl Feed {
     }
 }
 
+enum Wait<'a> {
+    Bounded(Duration),
+    Change(&'a Channel),
+}
+
 impl Keeper {
     pub fn observe(&self, tab: Option<TabId>) -> Result<Outcome, Refusal> {
         let state = self.state.lock().unwrap();
@@ -203,10 +210,18 @@ impl Keeper {
         })))
     }
 
-    pub fn events(&self, mut after: EventCursor, millis: u32) -> Result<Outcome, Refusal> {
+    pub fn events(&self, after: EventCursor, millis: u32) -> Result<Outcome, Refusal> {
         if millis > 5000 {
             return Err(Refusal::Invalid);
         }
+        self.event_page(after, Wait::Bounded(Duration::from_millis(millis.into())))
+    }
+
+    pub fn follow_events(&self, after: EventCursor, channel: &Channel) -> Result<Outcome, Refusal> {
+        self.event_page(after, Wait::Change(channel))
+    }
+
+    fn event_page(&self, mut after: EventCursor, wait: Wait<'_>) -> Result<Outcome, Refusal> {
         if after.keeper != self.instance.keeper {
             return Err(Refusal::Stale);
         }
@@ -223,19 +238,38 @@ impl Keeper {
         let matches = |event: &Event| {
             event.sequence > after.sequence && (after.tab.is_none() || after.tab == event.tab)
         };
-        let (journal, _) = self
-            .feed
-            .changed
-            .wait_timeout_while(journal, Duration::from_millis(millis.into()), |j| {
-                !j.lost(after)
-                    && !j
-                        .history
-                        .iter()
-                        .rev()
-                        .take_while(|e| e.sequence > after.sequence)
-                        .any(matches)
-            })
-            .unwrap();
+        let pending = |j: &Journal| {
+            !j.lost(after)
+                && !j
+                    .history
+                    .iter()
+                    .rev()
+                    .take_while(|e| e.sequence > after.sequence)
+                    .any(matches)
+        };
+        let journal = match wait {
+            Wait::Bounded(duration) => {
+                self.feed
+                    .changed
+                    .wait_timeout_while(journal, duration, |j| pending(j))
+                    .unwrap()
+                    .0
+            }
+            Wait::Change(channel) => {
+                let mut journal = journal;
+                while pending(&journal) {
+                    let wake = journal.subscribers.listen()?;
+                    drop(journal);
+                    channel
+                        .wait_for_change(&wake)
+                        .map_err(|_| Refusal::Offline)?;
+                    journal = self.feed.journal.lock().unwrap();
+                    // A different tab may have advanced the shared journal.
+                    // Recheck loss and scope before exposing any cursor.
+                }
+                journal
+            }
+        };
         if journal.lost(after) {
             return Err(Refusal::Gap);
         }

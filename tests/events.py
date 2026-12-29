@@ -1,5 +1,6 @@
 """Public event cursors, scope and negotiation across independent peers."""
 import json
+import select
 import shlex
 import socket
 import subprocess as sp
@@ -356,6 +357,49 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(json.loads(lost), {'refused': 'stale'})
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
+    def test_wait_change_is_scoped_cancellable_and_returns_just_one_page(self):
+        left = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', left))['tab']
+        right = self.cli('open', '--', '/bin/cat')
+        before = self.status(left)
+        snap = self.events('--tab', tab)
+        after = snap['snapshot']['cursor']
+        for only in ['events.subscribe', 'events.follow']:
+            peer = self.connect([only])
+            with self.assertRaises(EOFError):
+                peer(follow_events=dict(after=after))
+        peer = self.connect(['events.subscribe', 'events.follow', 'view.attach'])
+        self.assertEqual(peer(follow_events=dict(after=dict(after, sequence='999'))), {'refused': 'gap'})
+        self.assertEqual(peer(follow_events=dict(after=dict(after, keeper='7' * 32))), {'refused': 'stale'})
+        self.assertEqual(peer(follow_events=dict(after=dict(after, tab='7' * 32))), {'refused': 'missing'})
+        peer(attach=dict(target=self.status(right)['target']))
+        self.assertEqual(peer(follow_events=dict(after=after)), {'refused': 'busy'})
+
+        def subscribe():
+            proc = sp.Popen([BIN / 'gentrix', 'events', '--after', snap['resume'], '--wait-change', '--explain'],
+                            env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, proc)
+            return proc
+
+        cancelled, live = subscribe(), subscribe()
+        self.cli('resize', right, '98', '23')
+        self.assertFalse(select.select([cancelled.stdout, live.stdout], [], [], 0.15)[0])
+        # Loss of the pipe reader must not leave an orphan awaiting future work.
+        cancelled.stdout.close()
+        self.assertNotEqual(cancelled.wait(timeout=2), 0)
+        self.assertEqual(self.events('--after', snap['resume'], '--wait', '1')['events'], [])
+        child = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        out, _ = live.communicate(timeout=3)
+        self.assertEqual(live.returncode, 0)
+        page = json.loads(out)
+        self.assertEqual(page, self.events('--after', snap['resume'], '--explain'))
+        event, = page['events']
+        self.assertEqual(event['activity']['opened']['program']['target']['pane'], child)
+        self.assertNotIn(right, out.decode())
+        self.assertEqual(self.status(left)['grants'], before['grants'])
+        self.assertEqual(self.events('--after', snap['resume'], '--wait-change', '--explain'), page)
+        self.cli('events', '--after', snap['resume'], '--wait-change', '--wait', '20', failure='Gentrix · local runtime')
+
     def test_filter_reconnect_and_operation_idempotence(self):
         left = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', left))['tab']
@@ -686,7 +730,8 @@ assert os.read(0, 1) == b'q'
         self.cli('events', '--after', initial, failure='Gap')
         missing = self.cli('events', '--after', initial, '--explain', failure='Gap')
         self.assertEqual(json.loads(missing), {'refused': 'gap'})
-        second = self.events('--after', first['resume'])
+        self.assertEqual(self.cli('events', '--after', initial, '--wait-change', '--explain', failure='Gap'), missing)
+        second = self.events('--after', first['resume'], '--wait-change')
         self.assertEqual(second['events'][0]['sequence'], '67')
         self.assertEqual(self.events('--after', unrelated)['events'], [])
         current = self.events()['snapshot']

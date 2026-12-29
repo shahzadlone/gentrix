@@ -726,10 +726,13 @@ fn main() -> io::Result<()> {
         client.accept_client(&peer)?;
         loop {
             let (request, bytes) = client.next_request()?;
-            if let Action::Follow { target, after } = request.action {
+            if matches!(
+                request.action,
+                Action::Follow { .. } | Action::FollowEvents { .. }
+            ) {
                 // This read does not touch the catalog. If the viewer goes
                 // away, drop the upstream stream rather than leave it asleep.
-                let outcome = peer.forward_follow(target, after, &client)?;
+                let outcome = peer.forward_subscription(request.action, &client)?;
                 client.respond(request.call_id, outcome)?;
                 continue;
             }

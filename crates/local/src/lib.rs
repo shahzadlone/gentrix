@@ -7,7 +7,7 @@ use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read, Write},
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, BorrowedFd},
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
@@ -362,6 +362,7 @@ fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
+        Action::FollowEvents { .. } => "events.follow",
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
@@ -471,10 +472,26 @@ impl Interrupt {
     }
 }
 
+enum Downstream<'a> {
+    Protocol(&'a Channel),
+    Consumer(BorrowedFd<'a>),
+}
+
 // Only the initial readiness wait has no timeout. Every partial response
 // still has the normal deadline. Exactly one request can be outstanding, so
 // an early second request also terminates the downstream connection.
-fn wait_readable(source: &impl AsRawFd, downstream: Option<&Channel>) -> io::Result<()> {
+fn wait_readable(
+    source: &impl AsRawFd,
+    downstream: Option<Downstream<'_>>,
+    timeout: i32,
+) -> io::Result<()> {
+    let (fd, events) = match downstream {
+        None => (-1, 0),
+        Some(Downstream::Protocol(c)) => (c.stream.as_raw_fd(), libc::POLLIN | libc::POLLRDHUP),
+        // Watch the reader of a Qt socket or stdout pipe. Ordinary input on
+        // an interactive terminal is not cancellation and must not be read.
+        Some(Downstream::Consumer(fd)) => (fd.as_raw_fd(), libc::POLLRDHUP),
+    };
     let mut fds = [
         libc::pollfd {
             fd: source.as_raw_fd(),
@@ -482,15 +499,19 @@ fn wait_readable(source: &impl AsRawFd, downstream: Option<&Channel>) -> io::Res
             revents: 0,
         },
         libc::pollfd {
-            fd: downstream.map_or(-1, |c| c.stream.as_raw_fd()),
-            events: libc::POLLIN | libc::POLLRDHUP,
+            fd,
+            events,
             revents: 0,
         },
     ];
     loop {
         // SAFETY: both descriptors are borrowed for the duration of poll;
         // a negative second descriptor is ignored by the kernel.
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } >= 0 {
+        let count = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
+        if count == 0 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if count > 0 {
             if fds[1].revents != 0 {
                 return Err(io::ErrorKind::ConnectionAborted.into());
             }
@@ -609,6 +630,7 @@ impl Channel {
                         || self.methods.iter().any(|m| m == "shell.directory"))
             }
             Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
+            Action::FollowEvents { .. } => self.methods.iter().any(|m| m == "events.subscribe"),
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
             }
@@ -631,8 +653,8 @@ impl Channel {
         }
     }
 
-    pub fn wait_for_frame(&self, wake: &File) -> io::Result<()> {
-        wait_readable(wake, Some(self))
+    pub fn wait_for_change(&self, wake: &File) -> io::Result<()> {
+        wait_readable(wake, Some(Downstream::Protocol(self)), -1)
     }
 
     pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
@@ -876,6 +898,7 @@ impl Peer {
                         | "pane.retention"
                         | "viewport.cache"
                         | "viewport.follow"
+                        | "events.follow"
                         | "run.stop"
                         | "run.emergency"
                 ),
@@ -917,13 +940,28 @@ impl Peer {
         self.channel.stream.try_clone().map(Interrupt)
     }
 
-    pub fn forward_follow(
+    pub fn forward_subscription(
         &mut self,
-        target: Target,
-        after: Revision,
+        action: Action,
         client: &Channel,
     ) -> io::Result<Outcome> {
-        self.exchange(Action::Follow { target, after }, &[], Some(client))
+        self.exchange(action, &[], Some(Downstream::Protocol(client)))
+    }
+
+    pub fn wait_events(
+        &mut self,
+        after: EventCursor,
+        consumer: BorrowedFd<'_>,
+    ) -> io::Result<Outcome> {
+        let action = if self.supports("events.follow") {
+            Action::FollowEvents { after }
+        } else {
+            Action::Events {
+                after,
+                millis: 5000,
+            }
+        };
+        self.exchange(action, &[], Some(Downstream::Consumer(consumer)))
     }
 
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
@@ -934,9 +972,9 @@ impl Peer {
         &mut self,
         action: Action,
         bytes: &[u8],
-        downstream: Option<&Channel>,
+        downstream: Option<Downstream<'_>>,
     ) -> io::Result<Outcome> {
-        let follow = matches!(action, Action::Follow { .. });
+        let follow = matches!(action, Action::Follow { .. } | Action::FollowEvents { .. });
         if !self.channel.supports(&action) {
             return Ok(Outcome::Refused(Refusal::Unsupported));
         }
@@ -953,8 +991,12 @@ impl Peer {
             action,
         })?;
         self.channel.stream.write_all(bytes)?;
-        if follow {
-            wait_readable(&self.channel.stream, downstream)?;
+        if follow || downstream.is_some() {
+            wait_readable(
+                &self.channel.stream,
+                downstream,
+                if follow { -1 } else { 10_000 },
+            )?;
         }
         let mut response: Response = self.channel.receive()?;
         if response.call_id != self.call {

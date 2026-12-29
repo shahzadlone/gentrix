@@ -49,6 +49,15 @@ impl Client {
     pub fn instance(&self) -> Instance {
         self.peer.instance
     }
+    /// The consumer fd is only a cancellation source. An older host may
+    /// return an empty page when its bounded read reaches its deadline.
+    pub fn wait_events(
+        &mut self,
+        after: EventCursor,
+        consumer: &impl std::os::fd::AsFd,
+    ) -> io::Result<Outcome> {
+        self.peer.wait_events(after, consumer.as_fd())
+    }
     pub fn request(&mut self, action: Action) -> io::Result<Outcome> {
         self.peer.call(action, &[])
     }

@@ -8,11 +8,13 @@
 #include <QTimer>
 #include <functional>
 
+enum class FetchLifetime { Bounded, Subscription };
+
 // JSON lookups, local reminders and explicit temporary or reviewed opens.
 // Never wait on close, deliver to another window or retry a missing reply.
 // An empty result after dispatch is uncertain, not a rejected launch.
 inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJsonObject)> done,
-                  const QByteArray &input = {})
+                  const QByteArray &input = {}, FetchLifetime lifetime = FetchLifetime::Bounded)
 {
     auto *client = new QProcess(QCoreApplication::instance());
     client->setWorkingDirectory(QDir::homePath());
@@ -39,7 +41,10 @@ inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJ
         if (error == QProcess::FailedToStart)
             done({});
     });
-    QTimer::singleShot(8000, client, &QProcess::kill);
+    // An idle subscription is cancellable through its owner and the read
+    // end of its stdout pipe. All ordinary requests keep a finite deadline.
+    if (lifetime == FetchLifetime::Bounded)
+        QTimer::singleShot(8000, client, &QProcess::kill);
     client->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     if (!input.isEmpty()) {
         client->write(input);

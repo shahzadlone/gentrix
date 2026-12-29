@@ -72,17 +72,28 @@ fn validate(after: EventCursor, cursor: EventCursor, events: &[Event]) -> Result
 
 fn next(
     client: &mut Client,
-    after: EventCursor,
-    millis: u32,
+    mut after: EventCursor,
+    millis: Option<u32>,
     explain: bool,
 ) -> io::Result<(EventCursor, Vec<Event>)> {
-    let refusal = match client.request(Action::Events { after, millis })? {
-        Outcome::Events { cursor, events } => match validate(after, cursor, &events) {
-            Ok(()) => return Ok((cursor, events)),
-            Err(reason) => reason,
-        },
-        Outcome::Refused(reason) => reason,
-        _ => return Err(invalid()),
+    let refusal = loop {
+        let outcome = match millis {
+            Some(millis) => client.request(Action::Events { after, millis })?,
+            None => client.wait_events(after, &io::stdout())?,
+        };
+        match outcome {
+            Outcome::Events { cursor, events } => {
+                if let Err(reason) = validate(after, cursor, &events) {
+                    break reason;
+                }
+                if millis.is_some() || !events.is_empty() {
+                    return Ok((cursor, events));
+                }
+                after = cursor;
+            }
+            Outcome::Refused(reason) => break reason,
+            _ => return Err(invalid()),
+        }
     };
     if explain {
         println!("{}", serde_json::to_string(&Outcome::Refused(refusal))?);
@@ -110,8 +121,11 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         [flag, key, rest @ ..] if flag == "--after" => {
             let millis = match rest {
-                [] => 0,
-                [option, value] if option == "--wait" => value.parse().map_err(|_| invalid())?,
+                [] => Some(0),
+                [option, value] if option == "--wait" => {
+                    Some(value.parse().map_err(|_| invalid())?)
+                }
+                [option] if option == "--wait-change" => None,
                 _ => return Err(invalid()),
             };
             let (cursor, events) = next(client, cursor(key)?, millis, explain)?;
@@ -204,7 +218,7 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
         let (cursor, events) = next(
             client,
             after,
-            remaining.as_millis().clamp(1, 5000) as u32,
+            Some(remaining.as_millis().clamp(1, 5000) as u32),
             false,
         )?;
         after = cursor;

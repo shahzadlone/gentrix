@@ -527,6 +527,9 @@ pub enum Action {
         after: EventCursor,
         millis: u32,
     },
+    FollowEvents {
+        after: EventCursor,
+    },
     WaitExit {
         target: Target,
         millis: u32,

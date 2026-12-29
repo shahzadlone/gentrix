@@ -1,5 +1,6 @@
 mod desk;
 use desk::State;
+mod edge;
 mod emergency;
 mod end;
 mod events;
@@ -262,6 +263,12 @@ impl Keeper {
             }
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
+            Action::FollowEvents { after } => {
+                if attached.is_some() {
+                    return Err(Refusal::Busy);
+                }
+                return self.follow_events(after, channel);
+            }
             Action::CreateSpace { .. } => return self.create(action),
             Action::MoveTabs(_) => return self.move_group(action),
             Action::TransferPane(request) => return self.transfer(request),

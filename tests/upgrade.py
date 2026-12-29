@@ -56,6 +56,9 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
+        self.assertNotIn('events.follow', names)
+        page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
+        self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])
         self.assertIn('storage.footprint', names)
         self.assertGreater(json.loads(self.cli('footprint'))['footprint']['catalog']['files'], 0)
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})

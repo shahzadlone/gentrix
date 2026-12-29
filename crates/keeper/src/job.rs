@@ -14,7 +14,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
-    sync::{Arc, Condvar, Mutex, RwLock, Weak, mpsc},
+    sync::{Arc, Condvar, Mutex, RwLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -26,12 +26,10 @@ struct Progress {
     exited: bool,
     eof: bool,
     offline: bool,
-    followers: Weak<File>,
+    followers: crate::edge::Edge,
 }
 
 impl Progress {
-    // A single non-consuming readiness edge per frame, shared by all waiters.
-    // The last disconnected reader releases the fd even on a silent PTY.
     fn listen(&mut self, after: Revision) -> Result<Option<Arc<File>>, Refusal> {
         if self.offline {
             return Err(Refusal::Offline);
@@ -39,27 +37,7 @@ impl Progress {
         if self.frame != after || self.eof && self.exited {
             return Ok(None);
         }
-        if let Some(wake) = self.followers.upgrade() {
-            return Ok(Some(wake));
-        }
-        // SAFETY: eventfd takes scalar arguments and returns an owned fd on success.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(Refusal::Exhausted);
-        }
-        // SAFETY: ownership of the new descriptor passes to File exactly once.
-        let wake = Arc::new(unsafe { File::from_raw_fd(fd) });
-        self.followers = Arc::downgrade(&wake);
-        Ok(Some(wake))
-    }
-
-    fn wake_followers(&mut self) -> io::Result<()> {
-        if let Some(wake) = std::mem::take(&mut self.followers).upgrade() {
-            // Never read the counter. Every observer sees this signal, even
-            // if publication wins the race with entering poll.
-            (&*wake).write_all(&1_u64.to_ne_bytes())?;
-        }
-        Ok(())
+        self.followers.listen().map(Some)
     }
 
     fn waiting(&self, action: &Action) -> bool {
@@ -136,7 +114,7 @@ impl Job {
                     let _ = owner.run(reader, rx, &notify);
                     let mut progress = notify.0.lock().unwrap();
                     progress.offline = true;
-                    let _ = progress.wake_followers();
+                    progress.followers.notify();
                 }
             })?;
         started
@@ -180,7 +158,7 @@ impl Job {
             let wake = self.done.0.lock().unwrap().listen(after)?;
             if let Some(wake) = wake {
                 channel
-                    .wait_for_frame(&wake)
+                    .wait_for_change(&wake)
                     .map_err(|_| Refusal::Offline)?;
             }
             // The owner's previous reply can reach a local client just before
@@ -502,7 +480,7 @@ impl Owner {
                 || progress.parsed != self.projection.parsed
             {
                 if progress.frame != self.frame || (self.eof && self.exit.is_some()) {
-                    progress.wake_followers()?;
+                    progress.followers.notify();
                 }
                 progress.frame = self.frame;
                 progress.exited = self.exit.is_some();
