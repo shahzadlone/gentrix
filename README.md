@@ -105,7 +105,7 @@ In the desktop workspace, press and release `Ctrl+Space` for the leader. The key
 "primary+k" = "palette"
 ```
 
-The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
+The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Directional focus does not wrap. Reverse direction across an unchanged split to return to the pane you just left, even if another neighbor is closer to the center. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 

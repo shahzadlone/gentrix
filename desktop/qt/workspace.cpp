@@ -38,6 +38,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <unistd.h>
 
@@ -74,6 +75,8 @@ public:
         box->addWidget(add(current, claimRoot));
         setFocusProxy(leaves[current]);
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *next) {
+            // Only a successful directional move below arms the return path.
+            previousEdge.reset();
             if (rebuilding || !next || !isAncestorOf(next))
                 return;
             for (auto it = leaves.cbegin(); it != leaves.cend(); ++it) {
@@ -198,6 +201,7 @@ public:
 
     bool arrange(const QString &command)
     {
+        const auto prior = std::exchange(previousEdge, std::nullopt);
         if (dividers.isEmpty())
             return false;
         if (command == "pane.zoom") {
@@ -259,22 +263,29 @@ public:
         };
         const auto from = bounds(origin);
         QWidget *winner = nullptr;
-        std::pair<int, int> best;
+        std::tuple<int, bool, int, int> best;
         for (auto *other : std::as_const(leaves)) {
-            if (other == origin)
+            if (other == origin || !other->isVisibleTo(this) || other->size().isEmpty())
                 continue;
             const auto to = bounds(other);
             const int distance = reverse ? from.left() - to.right() : to.left() - from.right();
             if (distance <= 0 || from.top() > to.bottom() || to.top() > from.bottom())
                 continue;
-            const auto rank = std::pair(distance, qAbs(from.center().y() - to.center().y()));
-            if (!winner || rank < best || (rank == best && to.top() < bounds(winner).top())) {
+            // Across a T junction the small pane we just left may not be
+            // centered. Prefer it only across the same, still adjacent edge.
+            const bool returning = prior && prior->source == other && prior->horizontal == horizontal &&
+                                   prior->from == to && prior->to == from;
+            const auto rank = std::tuple(distance, !returning, qAbs(from.center().y() - to.center().y()), to.top());
+            if (!winner || rank < best) {
                 best = rank;
                 winner = other;
             }
         }
-        if (winner)
+        if (winner) {
             winner->setFocus();
+            if (leaves.value(current) == winner)
+                previousEdge = Edge{origin, horizontal, from, bounds(winner)};
+        }
         if (single)
             setZoom(true);
         return winner != nullptr;
@@ -348,6 +359,8 @@ public:
         QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
         QHash<QString, QList<int>> shares;
         rebuilding = rewrite || old.size() != branches.size();
+        if (rebuilding)
+            previousEdge.reset();
         if (rewrite) {
             for (auto it = dividers.cbegin(); it != dividers.cend(); ++it)
                 shares.insert(it.key(), logicalSizes(it.value()));
@@ -565,6 +578,12 @@ private:
     bool readOnly;
     std::function<void(QStringList)> commit;
     QList<QToolButton *> grips;
+    struct Edge {
+        QWidget *source; // Owned by this page; rebuilding invalidates the edge.
+        bool horizontal;
+        QRect from, to;
+    };
+    std::optional<Edge> previousEdge;
     QHash<QString, QWidget *> leaves;
     QHash<QString, QSplitter *> dividers;
     QHash<QSplitter *, QList<int>> savedSizes;
