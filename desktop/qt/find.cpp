@@ -32,22 +32,6 @@ QString FindBar::displayText(QString text)
     return text;
 }
 
-QString FindBar::copyText(const QTextCursor &selection)
-{
-    const int start = selection.selectionStart(), end = selection.selectionEnd();
-    QString result;
-    result.reserve(end - start);
-    for (auto block = selection.document()->findBlock(start); block.isValid() && block.position() < end;
-         block = block.next()) {
-        const int first = qMax(0, start - block.position());
-        const int limit = end - block.position();
-        result += QStringView(block.text()).sliced(first, qMin(limit, block.length() - 1) - first);
-        if (limit >= block.length() && block.userState() != 1)
-            result += '\n';
-    }
-    return result;
-}
-
 FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alternate)
     : QWidget(screen->parentWidget()), screen(screen)
 {

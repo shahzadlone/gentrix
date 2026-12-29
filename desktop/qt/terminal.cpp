@@ -2,12 +2,14 @@
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "selection.h"
 #include "sizing.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QInputMethod>
@@ -17,10 +19,12 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSet>
 #include <QSocketNotifier>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTimer>
 #include <QToolButton>
 #include <optional>
 #include <utility>
@@ -111,9 +115,12 @@ public:
                 requestWriter(true);
             setFocus();
         });
-        connect(copyButton, &QPushButton::clicked, this, [this] {
-            copy();
-            setFocus();
+        connect(copyButton, &QPushButton::clicked, this, &Terminal::previewCopy);
+        selectionScroll.setInterval(45);
+        connect(&selectionScroll, &QTimer::timeout, this, [this] {
+            auto *bar = verticalScrollBar();
+            bar->setValue(bar->value() + (dragPoint.y() < 0 ? -1 : 1));
+            extendSelection();
         });
         connect(this, &Terminal::copyAvailable, copyButton, &QPushButton::setEnabled);
         connect(this, &Terminal::copyAvailable, this, [review](bool selected) {
@@ -124,6 +131,8 @@ public:
         connect(review, &QPushButton::toggled, this, [this](bool held) {
             resetInput();
             setCursorWidth(held ? 1 : 0);
+            if (!held)
+                stopSelection();
             if (!held && finder) {
                 if (finder->extended())
                     shown.reset();
@@ -225,7 +234,7 @@ private:
     QMimeData *createMimeDataFromSelection() const override
     {
         auto *data = new QMimeData;
-        data->setText(FindBar::copyText(textCursor()));
+        data->setText(Selection::text(textCursor()));
         return data;
     }
 
@@ -274,7 +283,8 @@ private:
         }
         if (held) {
             const QString activity = shown && *shown != frame.frame ? "New output" : "Output held";
-            detail = activity + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+            detail = activity + " · Alt+W word · Alt+L line · Alt+P copy preview"
+                     + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
         }
         reason->setText(detail);
         setAccessibleDescription(status->text() + ". " + reason->text());
@@ -387,16 +397,103 @@ private:
         present();
     }
 
+    void previewCopy()
+    {
+        if (shown && review->isChecked())
+            Selection::preview(this, *shown, alternate);
+    }
+
+    void stopSelection()
+    {
+        selectionScroll.stop();
+        selecting = false;
+        unit.reset();
+        origin = {};
+        doubleClick.invalidate();
+    }
+
+    QTextCursor hit(QPoint point) const
+    {
+        auto cursor = cursorForPosition(point);
+        // Qt returns the nearer insertion boundary. Select the character
+        // underneath the pointer, including the second half of a wide glyph.
+        if (!cursor.atBlockStart() && cursorRect(cursor).left() > point.x())
+            cursor.movePosition(QTextCursor::PreviousCharacter);
+        return cursor;
+    }
+
+    void beginSelection(Selection::Unit kind, QPoint point)
+    {
+        selecting = true;
+        unit = kind;
+        review->setChecked(true);
+        origin = Selection::expand(hit(point), kind);
+        setTextCursor(origin);
+    }
+
+    void extendSelection()
+    {
+        if (!unit)
+            return;
+        const auto target = Selection::expand(hit(dragPoint), *unit);
+        auto cursor = origin;
+        if (target.selectionStart() < origin.selectionStart()) {
+            cursor.setPosition(origin.selectionEnd());
+            cursor.setPosition(target.selectionStart(), QTextCursor::KeepAnchor);
+        } else {
+            cursor.setPosition(target.selectionEnd(), QTextCursor::KeepAnchor);
+        }
+        setTextCursor(cursor);
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton || !shown || !preedit.isEmpty())
+            return QPlainTextEdit::mouseDoubleClickEvent(event);
+        doublePoint = event->position().toPoint();
+        beginSelection(Selection::Unit::Word, doublePoint);
+        doubleClick.start();
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
+        const auto point = event->position().toPoint();
+        const bool triple = event->button() == Qt::LeftButton && doubleClick.isValid()
+            && doubleClick.elapsed() < QApplication::doubleClickInterval()
+            && (doublePoint - point).manhattanLength() < QApplication::startDragDistance();
+        stopSelection();
+        if (triple) {
+            beginSelection(Selection::Unit::Line, point);
+            return;
+        }
         selecting = event->button() == Qt::LeftButton;
         QPlainTextEdit::mousePressEvent(event);
     }
 
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!unit)
+            return QPlainTextEdit::mouseMoveEvent(event);
+        dragPoint = event->position().toPoint();
+        if ((doublePoint - dragPoint).manhattanLength() >= QApplication::startDragDistance())
+            doubleClick.invalidate();
+        if (dragPoint.y() < 0 || dragPoint.y() >= viewport()->height()) {
+            if (!selectionScroll.isActive())
+                selectionScroll.start();
+        } else {
+            selectionScroll.stop();
+        }
+        extendSelection();
+    }
+
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        QPlainTextEdit::mouseReleaseEvent(event);
+        if (!unit)
+            QPlainTextEdit::mouseReleaseEvent(event);
         if (event->button() == Qt::LeftButton) {
+            selectionScroll.stop();
+            unit.reset();
+            origin = {};
             selecting = false;
             present();
             if (event->source() == Qt::MouseEventSynthesizedByQt && acceptsInput())
@@ -429,7 +526,7 @@ private:
     void focusOutEvent(QFocusEvent *event) override
     {
         resetInput();
-        selecting = false;
+        stopSelection();
         QPlainTextEdit::focusOutEvent(event);
     }
 
@@ -508,6 +605,9 @@ private:
 
     bool event(QEvent *event) override
     {
+        if (selecting && (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide
+                          || event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel))
+            stopSelection();
         if (event->type() == QEvent::ShortcutOverride && fence.keys && hasFocus()) {
             auto *key = static_cast<QKeyEvent *>(event);
             if (!preedit.isEmpty() || (!review->isChecked() && fence.keys->claims(*key))) {
@@ -578,6 +678,15 @@ private:
         } else if (finder && !finder->isHidden() && key == Qt::Key_Escape) {
             finder->dismiss();
             down.remove(key);
+        } else if (review->isChecked() && mods == Qt::AltModifier &&
+                   (key == Qt::Key_W || key == Qt::Key_L || key == Qt::Key_P)) {
+            if (!event->isAutoRepeat()) {
+                if (key == Qt::Key_P)
+                    previewCopy();
+                else
+                    setTextCursor(Selection::expand(textCursor(), key == Qt::Key_W
+                        ? Selection::Unit::Word : Selection::Unit::Line));
+            }
         } else if (chord && key == Qt::Key_C) {
             copy();
         } else if ((chord && key == Qt::Key_S) || (key == Qt::Key_Escape && review->isChecked())) {
@@ -705,6 +814,11 @@ private:
     uint64_t epoch = 0;
     bool resetting = false;
     bool selecting = false;
+    QElapsedTimer doubleClick;
+    QTimer selectionScroll;
+    QPoint doublePoint, dragPoint;
+    std::optional<Selection::Unit> unit;
+    QTextCursor origin;
 };
 
 } // namespace
@@ -724,8 +838,9 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     auto *review = new QPushButton("Review");
     review->setCheckable(true);
     review->setToolTip("Hold output and use Shift + arrows to select · Ctrl + Shift + S");
-    auto *copy = new QPushButton("Copy");
-    copy->setToolTip("Copy selection · Ctrl + Shift + C");
+    auto *copy = new QPushButton("Copy…");
+    copy->setObjectName("previewCopy");
+    copy->setToolTip("Preview the selection · Alt+P in Review · Ctrl+Shift+C copies exact text directly");
     copy->setEnabled(false);
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");

@@ -419,6 +419,106 @@ private slots:
         QVERIFY(!retry->isVisible() && !other->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void logicalSelection()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("final"));
+        screen->setFocus();
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        const QString path = "/tmp/café/東京-42.rs:18";
+        const auto first = QString(72, 'x') + " [" + path + "]  ";
+        const QString second = "  indented，final";
+        auto *view = screen->viewport();
+        auto point = [screen](int row, int offset) {
+            QTextCursor cursor(screen->document()->findBlockByNumber(row));
+            cursor.setPosition(cursor.position() + offset);
+            return screen->cursorRect(cursor).center() + QPoint(1, 0);
+        };
+        auto copied = [&] {
+            QApplication::clipboard()->setText("unchanged");
+            QTest::keyClick(screen, Qt::Key_C, chord);
+            return QApplication::clipboard()->text();
+        };
+        const auto hit = point(1, 1);
+        QTest::mouseDClick(view, Qt::LeftButton, {}, hit);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, hit);
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(copied(), path);
+        QTest::mouseClick(view, Qt::LeftButton, {}, hit);
+        QCOMPARE(copied(), first);
+        QTest::mouseDClick(view, Qt::LeftButton, {}, point(2, 3));
+        QTest::mouseMove(view, hit);
+        QTest::mouseRelease(view, Qt::LeftButton, {}, hit);
+        QCOMPARE(copied(), path + "]  \n  indented");
+        QTest::mouseClick(view, Qt::LeftButton, {}, point(2, 13));
+        QTest::keyClick(screen, Qt::Key_W, Qt::AltModifier);
+        QCOMPARE(copied(), "final");
+        QTest::keyClick(screen, Qt::Key_L, Qt::AltModifier);
+        QCOMPARE(copied(), second);
+        QTest::mouseClick(view, Qt::LeftButton, {}, hit);
+        QTest::keyClick(screen, Qt::Key_L, Qt::AltModifier);
+        QCOMPARE(copied(), first);
+        QTest::keyClick(screen, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_End, Qt::ShiftModifier);
+        const auto exact = first + "\n" + second;
+        QCOMPARE(copied(), exact);
+        QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), "copyPreview");
+        auto *text = dialog->findChild<QPlainTextEdit *>("copyText");
+        QVERIFY(text && text->isReadOnly());
+        QCOMPARE(text->toPlainText(), exact);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(QApplication::clipboard()->text(), exact);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTest::mouseClick(desk->findChild<QPushButton *>("previewCopy"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        text = dialog->findChild<QPlainTextEdit *>("copyText");
+        auto *split = dialog->findChild<QCheckBox *>("copyPhysical");
+        auto *clean = dialog->findChild<QCheckBox *>("copyClean");
+        auto *newline = dialog->findChild<QCheckBox *>("copyNewline");
+        QVERIFY(split && split->isEnabled() && clean && newline && text);
+        QFile gate("alternate");
+        QVERIFY(gate.open(QIODevice::WriteOnly));
+        gate.close();
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QCOMPARE(text->toPlainText(), exact);
+        QTest::keyClick(split, Qt::Key_Space);
+        QCOMPARE(text->toPlainText(), exact.left(80) + "\n" + exact.mid(80));
+        QTest::keyClick(split, Qt::Key_Space);
+        QTest::keyClick(clean, Qt::Key_Space);
+        QTest::keyClick(newline, Qt::Key_Space);
+        const auto adjusted = first.chopped(2) + "\n" + second + "\n";
+        QCOMPARE(text->toPlainText(), adjusted);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".copy.png", "PNG"));
+        QTest::mouseClick(dialog->findChild<QPushButton *>("copyConfirm"), Qt::LeftButton);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(QApplication::clipboard()->text(), adjusted);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QCOMPARE(copied(), exact);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "only-alt");
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_L, Qt::AltModifier);
+        QCOMPARE(copied(), "only-alt");
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("complete"));
+    }
+
     void terminalFind()
     {
         auto desk = makeDesk({}, false);
@@ -1334,8 +1434,10 @@ private slots:
         selection.setPosition(4, QTextCursor::KeepAnchor);
         held->setTextCursor(selection);
         shell->setFocus();
+        QVERIFY(shell->hasFocus());
         QTest::keyClicks(shell, "echo $$ original-");
-        QTRY_VERIFY(shell->toPlainText().contains("original-"));
+        QTRY_VERIFY2(shell->toPlainText().contains("original-"),
+                     qPrintable(shell->accessibleDescription() + " · " + shell->toPlainText().left(80)));
         auto branch = [](QWidget *leaf) { return qobject_cast<QSplitter *>(leaf->parentWidget()); };
         auto share = [](QSplitter *split) {
             auto sizes = split->sizes();
@@ -2223,6 +2325,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--selection")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "logicalSelection"});
     if (test.panes.size() == 2 && test.panes.first() == "--find")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {

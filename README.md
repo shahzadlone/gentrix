@@ -217,6 +217,8 @@ Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach ju
 
 **Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Type literal text; Enter and Shift+Enter step through matches without sending input. Search ignores case. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step, and Escape again resumes live output. The query and selection stay in this window. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
 
+Double-click a word or path, or triple-click a logical line. Drag to extend by the same unit. In **Review**, `Alt+W` selects a word and `Alt+L` selects a line across soft wraps. **Copy…** (`Alt+P`) previews the held selection, including indentation and hard line breaks. You can insert breaks at soft wraps, remove trailing spaces or change the final newline. `Ctrl+Shift+C` still copies the displayed selection directly. Neither action reads a newer screen or tries to identify a shell prompt.
+
 The desktop displays live palette and RGB colors, text styles and cursor shapes. Arrow keys follow the application's cursor mode. Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics and extended keyboard protocols are not yet supported.
 
 ### Relocatable developer packages

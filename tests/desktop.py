@@ -118,6 +118,29 @@ with open('input', 'wb', buffering=0) as log:
     def test_refresh_refuses_a_replacement_keeper(self):
         self.reconnect_desk(True)
 
+    def test_logical_selection_and_pinned_copy(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+# Styled blanks belong to the selection even at the end of a logical line.
+os.write(1, ('x'*72+' [/tmp/cafe\u0301/東京-42.rs:18]\x1b[42m  \x1b[0m\r\n  indented，final').encode())
+while not os.path.exists('alternate'):
+    time.sleep(.01)
+os.write(1, b'\x1b[?1049h\x1b[Honly-alt')
+with open('typed', 'wb') as log:
+    while True:
+        data = os.read(0, 64)
+        log.write(data)
+        if b'!' in data: break
+os.write(1, b'complete')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--selection', pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
     def test_find_holds_exact_wraps_and_history_without_writing(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

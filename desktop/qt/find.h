@@ -7,7 +7,6 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QSocketNotifier;
-class QTextCursor;
 class QToolButton;
 
 // One bar per held cut. The live stream keeps advancing underneath it.
@@ -20,7 +19,6 @@ public:
     void step(bool backwards);
     bool extended() const { return historyRows != 0; }
     static QString displayText(QString text);
-    static QString copyText(const QTextCursor &selection);
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
