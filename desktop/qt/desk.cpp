@@ -157,6 +157,10 @@ public:
     {
         if (!active || row->count() == 0)
             return false;
+        if (which == "list") {
+            showList(active, QApplication::focusWidget());
+            return true;
+        }
         const auto index = row->indexOf(active);
         const auto count = row->count();
         const int target = which == "next" ? (index + 1) % count :
@@ -302,12 +306,12 @@ private:
         return QScrollArea::eventFilter(object, event);
     }
 
-    void showList(QPushButton *highlight)
+    void showList(QPushButton *highlight, QWidget *origin = nullptr)
     {
         if (choices && choices->isVisible())
             return choices->setFocus();
         if (highlight)
-            choices = new TabList(this, row, highlight);
+            choices = new TabList(this, row, highlight, origin);
     }
 
     void keyPressEvent(QKeyEvent *event) override

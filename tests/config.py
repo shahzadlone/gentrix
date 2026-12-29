@@ -77,6 +77,9 @@ class Config(unittest.TestCase):
 "alt+shift+left"="pane.zoom"
 "ctrl+alt+e"="pane.next"
 "alt+tab"="tab.next"
+"leader c"="tab.new"
+"leader w"="tab.list"
+"leader n"="tab.picker"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -92,6 +95,10 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[True, 'shift+5']['action'], 'split.right')
         self.assertEqual(winners[True, 'z']['shadows'], 'pane.zoom')
         self.assertFalse(winners[True, 'z']['available'])
+        self.assertTrue(winners[True, 'c']['available'])
+        self.assertIn('without a picker', ' '.join(winners[True, 'c']['warnings']))
+        self.assertTrue(winners[True, 'w']['available'])
+        self.assertFalse(winners[True, 'n']['available'])
         self.assertEqual(winners[False, 'ctrl+shift+p']['shadows'], 'palette')
         self.assertEqual(winners[False, 'alt+shift+left']['shadows'], 'split.left')
         self.assertEqual(winners[False, 'alt+shift+right']['origin'], 'desktop')

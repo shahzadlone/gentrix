@@ -10,8 +10,8 @@
 // continue while the user is reading. Keep row positions pinned until closed.
 class TabList final : public QListWidget {
 public:
-    TabList(QWidget *strip, QHBoxLayout *tabs, QPushButton *highlight)
-        : QListWidget(strip->window()), strip(strip)
+    TabList(QWidget *strip, QHBoxLayout *tabs, QPushButton *highlight, QWidget *origin)
+        : QListWidget(strip->window()), strip(strip), origin(origin)
     {
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
@@ -71,7 +71,9 @@ protected:
     {
         switch (event->key()) {
         case Qt::Key_Escape:
-            if (auto *button = target(currentItem()))
+            if (origin && origin->isVisible() && origin->isEnabled())
+                origin->setFocus();
+            else if (auto *button = target(currentItem()))
                 button->setFocus();
             else
                 strip->setFocus();
@@ -98,5 +100,6 @@ private:
     }
 
     QWidget *strip;
+    QPointer<QWidget> origin;
     QList<QPointer<QPushButton>> targets;
 };

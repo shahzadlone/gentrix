@@ -1082,6 +1082,12 @@ private:
             reviewLayout(active());
             return true;
         }
+        if (command == "tab.new") {
+            if (!create->isEnabled())
+                return false;
+            create->click();
+            return true;
+        }
         if (command.startsWith("tab."))
             return strip.navigate(command.mid(4));
         if (command == "sidebar.toggle") {

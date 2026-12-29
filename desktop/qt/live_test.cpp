@@ -3127,6 +3127,15 @@ private slots:
             QVERIFY(!guide->isVisible());
             leader(view);
             QVERIFY(view->parentWidget()->findChild<QLabel *>("hint")->text().contains("Literal leader unavailable"));
+            chord(view, Qt::Key_C);
+            QVERIFY(observer->findChild<QLabel *>("keyboardHelp")->text().contains("tab.new"));
+            chord(view, Qt::Key_W);
+            auto *tabs = observer->findChild<QListWidget *>("moreTabsList");
+            QVERIFY(tabs && tabs->hasFocus());
+            QCOMPARE(tabs->count(), 2);
+            QTest::keyClick(tabs, Qt::Key_Down);
+            QTest::keyClick(tabs, Qt::Key_Escape);
+            QTRY_VERIFY(view->hasFocus());
             QTest::keyClick(view, Qt::Key_Up, Qt::AltModifier | Qt::ShiftModifier);
             QVERIFY(!QApplication::activeModalWidget());
         }
@@ -3229,6 +3238,15 @@ private slots:
         QTest::keyClicks(second, "t");
         chord(second, Qt::Key_QuoteLeft);
         QVERIFY(a->hasFocus());
+        chord(a, Qt::Key_W);
+        auto *allTabs = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(allTabs && allTabs->hasFocus());
+        QCOMPARE(allTabs->currentRow(), 0);
+        QTest::keyClick(allTabs, Qt::Key_Down);
+        QTest::keyClick(allTabs, Qt::Key_Return);
+        QTRY_VERIFY(second->hasFocus());
+        chord(second, Qt::Key_QuoteLeft);
+        QVERIFY(a->hasFocus());
 
         leader(a);
         QTest::keyClick(a, Qt::Key_5, Qt::ShiftModifier);
@@ -3259,6 +3277,22 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        a->setFocus();
+        chord(a, Qt::Key_C);
+        QTRY_VERIFY(qobject_cast<QPlainTextEdit *>(QApplication::focusWidget()) &&
+                    QApplication::focusWidget() != a);
+        auto *fresh = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
+        QTRY_VERIFY(fresh->testAttribute(Qt::WA_InputMethodEnabled) && fresh->toPlainText().contains("gx-ready>"));
+        QKeyEvent repeated(QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, "c", true);
+        QApplication::sendEvent(fresh, &repeated);
+        QTest::keyClicks(fresh, "echo tab-draft");
+        QTRY_VERIFY(fresh->toPlainText().contains("gx-ready> echo tab-draft"));
+        chord(fresh, Qt::Key_W);
+        auto *chooser = qobject_cast<QListWidget *>(QApplication::focusWidget());
+        QVERIFY(chooser && chooser->count() == 3);
+        QTest::keyClick(chooser, Qt::Key_Home);
+        QTest::keyClick(chooser, Qt::Key_Return);
+        QTRY_VERIFY(a->hasFocus());
 
         QFile profile(".config/gentrix/gentrix.toml");
         QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::Truncate));

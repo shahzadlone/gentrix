@@ -644,6 +644,8 @@ with open('typed', 'wb', buffering=0) as f:
 "alt+shift+left" = "pane.zoom"
 "leader 2" = "tab.2"
 "leader 9" = "tab.9"
+"leader w" = "tab.list"
+"leader c" = "tab.new"
 "leader `" = "tab.previous"
 "leader f" = "files.open"
 ''')
@@ -671,7 +673,10 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.cli('capture', right), 'r')
         self.assertEqual(self.cli('capture', below), 'b')
         self.assertEqual(self.cli('capture', second), 't')
-        self.assertEqual(len(json.loads(self.cli('list'))), 4)
+        added, = [job for job in json.loads(self.cli('list'))
+                  if job['target']['pane'] not in (origin, right, below, second)]
+        self.assertEqual(added['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', added['target']['pane']), 'gx-ready> echo tab-draft')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
     def test_grip_only_commits_the_displayed_drop(self):

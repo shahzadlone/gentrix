@@ -71,6 +71,8 @@ fn implemented(action: &str) -> bool {
             | "navigation.back"
             | "sidebar.toggle"
             | "task.last"
+            | "tab.list"
+            | "tab.new"
             | "terminal.find"
     ) || matches!(
         action.split_once('.'),
@@ -86,6 +88,9 @@ fn implemented(action: &str) -> bool {
 
 fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
     let mut notes = Vec::new();
+    if action == "tab.new" {
+        notes.push("Starts a new terminal in the current space, without a picker.");
+    }
     if chord == "ctrl+space" {
         notes.push("An input method may claim Ctrl+Space first.");
     }

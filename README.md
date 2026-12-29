@@ -105,11 +105,15 @@ In the desktop workspace, press and release `Ctrl+Space` for the leader. The key
 "leader %" = "split.right"
 "leader h" = "pane.left"
 "leader l" = "pane.right"
+"leader w" = "tab.list"
+"leader c" = "tab.new"
 "ctrl+shift+right" = "resize.right"
 "primary+k" = "palette"
 ```
 
 The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Directional focus does not wrap. Reverse direction across an unchanged split to return to the pane you just left, even if another neighbor is closer to the center. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
+
+`tab.list` opens the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible. **`tab.new` starts a terminal immediately**, just like **New tab**. It is unavailable in read-only windows. `tab.picker` is a separate action, not an alias for a direct launch.
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 
