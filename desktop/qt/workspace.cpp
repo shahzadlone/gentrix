@@ -1066,6 +1066,25 @@ public:
         operations->setObjectName("operations");
         operations->setToolTip("Inspect pending requests and look up lost replies without retrying");
         operations->setFocusPolicy(Qt::TabFocus);
+        auto *reminders = new QLabel;
+        reminders->setObjectName("launchReminders");
+        reminders->setWordWrap(true);
+        reminders->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        reminders->setStyleSheet("color: #ffd080");
+        reminders->hide();
+        place->addWidget(reminders);
+        auto refreshReminders = watchReminders(this, [reminders](int count, bool watched) {
+            QString text;
+            if (count < 0)
+                text = "Private reminders unavailable";
+            else if (count > 0)
+                text = QString("%1 saved launch reminder%2 · Check Operations").arg(count).arg(count == 1 ? "" : "s");
+            if (!watched)
+                text += (text.isEmpty() ? QString() : " · ") + "Reminder watch unavailable · Use Refresh";
+            reminders->setText(text);
+            reminders->setVisible(!text.isEmpty());
+        });
+        connect(reload, &QPushButton::clicked, this, std::move(refreshReminders));
         connect(operations, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing)
                 inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(), storageBlocked);

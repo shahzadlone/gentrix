@@ -4,6 +4,8 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QJsonArray>
 #include <QLabel>
@@ -60,6 +62,65 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
     }
     return "No verified receipt for this keeper. Nothing retried.";
 }
+
+// Notifications are hints only. The adjacent client checks the private
+// directory, lock and seal, and returns a count without disclosing any IDs.
+class ReminderWatch final : public QObject {
+public:
+    ReminderWatch(QObject *owner, std::function<void(int, bool)> report)
+        : QObject(owner), report(std::move(report))
+    {
+        auto state = qEnvironmentVariable("XDG_STATE_HOME");
+        if (state.isEmpty())
+            state = QDir::homePath() + "/.local/state";
+        dir = state + "/gentrix-desktop";
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, this, &ReminderWatch::read);
+        connect(&watch, &QFileSystemWatcher::directoryChanged, this, [this] { request(); });
+        connect(&watch, &QFileSystemWatcher::fileChanged, this, [this] { request(); });
+        request();
+    }
+
+    void request()
+    {
+        dirty = true;
+        if (!running)
+            timer.start(250);
+    }
+
+private:
+    bool arm()
+    {
+        if (!QDir::isAbsolutePath(dir) || QFileInfo(dir).isSymLink() ||
+            (!watch.directories().contains(dir) && !watch.addPath(dir)))
+            return false;
+        const auto file = dir + "/reminders";
+        const QFileInfo info(file);
+        return !info.exists() || (!info.isSymLink() && info.isFile() &&
+                                  (watch.files().contains(file) || watch.addPath(file)));
+    }
+
+    void read()
+    {
+        // Watch the directory for atomic replacements and the file for
+        // in-place damage. The first lookup may create the private directory.
+        const bool armed = arm();
+        dirty = false;
+        running = true;
+        fetch(this, {"reminders", "count"}, [this, armed](const QJsonObject &data) {
+            running = false;
+            if (dirty || (!armed && arm()))
+                return request();
+            report(data["count"].toInt(-1), armed);
+        });
+    }
+
+    std::function<void(int, bool)> report;
+    QString dir;
+    QFileSystemWatcher watch;
+    QTimer timer;
+    bool dirty = false, running = false;
+};
 
 class Operations final : public QDialog {
 public:
@@ -300,6 +361,12 @@ private:
     QPushButton *copy = new QPushButton("Copy ID");
 };
 } // namespace
+
+std::function<void()> watchReminders(QObject *owner, std::function<void(int, bool)> report)
+{
+    auto *watch = new ReminderWatch(owner, std::move(report));
+    return [watch] { watch->request(); };
+}
 
 void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked)
 {

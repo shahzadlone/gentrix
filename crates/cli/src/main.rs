@@ -52,7 +52,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
-  gentrix reminders [dismiss OPERATION BOOT KEEPER]\n\
+  gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | PANE SIDE TAB_REV]  (shell with private reminder)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\

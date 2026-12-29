@@ -5,3 +5,4 @@
 QString savedThrough(const QJsonObject &checkpoint);
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map);
 void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked);
+std::function<void()> watchReminders(QObject *owner, std::function<void(int, bool)> report);

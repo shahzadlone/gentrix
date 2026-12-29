@@ -155,6 +155,10 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
             let book = Store::open()?.book;
             println!("{}", serde_json::json!({"reminders":book.v1}));
         }
+        [command] if command == "count" => {
+            let count = Store::open()?.book.v1.len();
+            println!("{}", serde_json::json!({"count":count}));
+        }
         [command, id, boot, keeper] if command == "dismiss" => {
             let operation: OperationId = id.parse().map_err(io::Error::other)?;
             let instance = Instance {

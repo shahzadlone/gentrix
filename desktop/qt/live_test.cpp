@@ -4146,7 +4146,17 @@ private slots:
         auto *terminal = anchor->findChild<QPlainTextEdit *>();
         QVERIFY(terminal);
         terminal->setFocus();
+        auto *notice = desk->findChild<QLabel *>("launchReminders");
+        QVERIFY(notice);
         if (review) {
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("1 saved launch reminder"));
+            QVERIFY(!notice->text().contains(panes[2]) && terminal->hasFocus());
+            auto peer = makeDesk({}, true);
+            peer->show();
+            auto *peerNotice = peer->findChild<QLabel *>("launchReminders");
+            QTRY_VERIFY(peerNotice->isVisible() && peerNotice->text() == notice->text());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QTest::mouseClick(show, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *dialog = QApplication::activeModalWidget();
@@ -4180,6 +4190,7 @@ private slots:
             QTest::mouseClick(QApplication::activeModalWidget()->findChild<QPushButton *>("dismissConfirm"), Qt::LeftButton);
             QTRY_COMPARE(rows->count(), 0);
             QVERIFY(!dismiss->isEnabled());
+            QTRY_VERIFY(!notice->isVisible() && !peerNotice->isVisible());
             QTest::keyClick(dialog, Qt::Key_Escape);
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -4190,6 +4201,15 @@ private slots:
         QTest::keyClicks(terminal, "echo retained");
         QTRY_VERIFY(terminal->toPlainText().contains("echo retained"));
         if (panes[0] == "newer") {
+            auto other = makeDesk({}, true);
+            other->resize(610, 640);
+            other->show();
+            QVERIFY(QTest::qWaitForWindowActive(other.get()));
+            auto *remote = other->findChild<QLabel *>("launchReminders");
+            QTRY_VERIFY(other->findChild<QPushButton *>("operations")->isEnabled());
+            QVERIFY(remote && !remote->isVisible());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QPushButton *create = nullptr;
             for (auto *button : desk->findChildren<QPushButton *>())
                 if (button->accessibleName() == "New tab")
@@ -4199,9 +4219,27 @@ private slots:
             terminal->setFocus();
             QTest::keyClicks(terminal, "-here >> proof");
             QTRY_VERIFY(show->isEnabled());
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("1 saved launch reminder"));
+            QTRY_VERIFY(remote->isVisible() && remote->text() == notice->text());
+            QVERIFY(other->findChild<QToolButton *>("workspaceActions")->isVisible());
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(other->grab().save(capture + ".reminder-count.png", "PNG"));
             QVERIFY(terminal->hasFocus() && terminal->isVisible());
             QTest::keyClick(terminal, Qt::Key_Return);
             QTRY_VERIFY(QFile::exists("proof"));
+            QFile book("state/gentrix-desktop/reminders");
+            QVERIFY(book.open(QIODevice::ReadWrite));
+            const auto bytes = book.readAll();
+            QVERIFY(book.seek(0));
+            QCOMPARE(book.write("torn", 4), 4);
+            QVERIFY(book.flush());
+            QTRY_VERIFY(remote->text().contains("unavailable") && notice->text().contains("unavailable"));
+            QVERIFY(book.seek(0));
+            QCOMPARE(book.write(bytes), bytes.size());
+            book.close();
+            QTRY_VERIFY(remote->text().contains("1 saved") && remote->text() == notice->text());
+            QVERIFY(terminal->hasFocus());
             return;
         }
         const auto action = startup ? "newSpace" : project ? "projects" : "splitPane";

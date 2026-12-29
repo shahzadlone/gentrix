@@ -129,6 +129,8 @@ class OperationDesk(ReceiptDesk):
     def test_newer_typing_keeps_tab_and_unseen_reminder(self):
         anchor = self.cli('open', '--', '/bin/sh', '-i')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--reminder', 'newer', anchor, '', '', ''],
                env=env, cwd=self.root, timeout=20, check=True)
         ticket, = json.loads(self.cli('reminders'))['reminders']

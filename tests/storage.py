@@ -82,6 +82,7 @@ class Reminders(LocalDesk):
         for value in [b'not stored', b'/bin/', b'secret-draft', bytes(self.root)]:
             self.assertNotIn(value, self.path.read_bytes())
         stop(self.node)
+        self.assertEqual(json.loads(self.cli('reminders', 'count')), {'count': 1})
         saved, = json.loads(self.cli('reminders'))['reminders']
         tab, = self.layout['tabs']
         self.assertEqual(saved, dict(operation=op, instance=self.owner, space=space, layout=rev, project=None,
@@ -106,6 +107,7 @@ class Reminders(LocalDesk):
         self.path.write_bytes(b'torn')
         self.path.chmod(0o600)
         self.cli('reminders', failure='damaged')
+        self.cli('reminders', 'count', failure='damaged')
         self.cli(*self.scope, failure='damaged')
         self.assertEqual(self.path.read_bytes(), b'torn')
         self.path.unlink()
@@ -145,6 +147,7 @@ class Reminders(LocalDesk):
         self.path.write_bytes(hashlib.sha256(body).digest() + body)
         self.path.chmod(0o600)
         self.cli(*self.scope, failure='reminders full')
+        self.assertEqual(json.loads(self.cli('reminders', 'count')), {'count': 128})
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], entries)
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
         self.cli('reminders', 'dismiss', entries[0]['operation'], *self.scope[1:3])
