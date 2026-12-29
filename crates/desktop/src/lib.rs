@@ -7,11 +7,11 @@ mod session;
 mod sizing;
 
 use gentrix_client::Grid;
-use gentrix_protocol::{INPUT_MAX, Paint, PaneId};
+use gentrix_protocol::{CellSpan, INPUT_MAX, Paint, PaneId};
 use mailbox::Mailbox;
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 4;
+const GX_ABI: u32 = 5;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -25,6 +25,8 @@ pub struct GxRow {
     len: usize,
     runs: *const Paint,
     count: usize,
+    spans: *const CellSpan,
+    span_count: usize,
     changed: u64,
     wrapped: bool,
 }
@@ -79,6 +81,8 @@ impl GxView {
                 len: row.text.len(),
                 runs: row.runs.as_ptr(),
                 count: row.runs.len(),
+                spans: row.spans.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                span_count: row.spans.as_ref().map_or(0, Vec::len),
                 changed: row.changed.0,
                 wrapped: row.wrapped,
             }));

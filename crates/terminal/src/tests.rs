@@ -181,6 +181,7 @@ fn styled_rows_use_utf16_clusters_and_resolve_live_colors() -> io::Result<()> {
     let row = vt.styled_row(0)?;
     assert_eq!(row.text, format!("𐐀界{cluster}! B"));
     assert_eq!(row.cursor_utf16, Some(17));
+    assert_eq!(row.spans, [(0, 1, 2), (1, 2, 1), (3, 1, 11)]);
     assert_eq!(
         row.runs,
         [

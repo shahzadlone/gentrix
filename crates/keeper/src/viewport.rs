@@ -70,6 +70,9 @@ impl Projection {
                         bg: r.bg.unwrap_or(DEFAULT_COLOR),
                         flags: r.flags,
                     }),
+                    row.spans
+                        .into_iter()
+                        .map(|(x, width, units)| CellSpan(x, width, units)),
                 )?;
                 total += packet.len();
                 if total > VIEW_MAX {
@@ -118,6 +121,7 @@ impl Projection {
             modes: cut.modes,
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),
+            mapped: true,
             lengths: packets.iter().map(|p| p.len() as u32).collect(),
             packets,
         })))

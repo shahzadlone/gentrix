@@ -1,7 +1,7 @@
 //! Read history only on demand. Never splice an older page into a newer grid.
 use super::GxView;
 use gentrix_client::Client;
-use gentrix_protocol::{Action, Outcome, Refusal, Revision, Target};
+use gentrix_protocol::{Action, Outcome, Refusal, Revision, Target, validate_spans};
 use std::{
     io::{self, Read, Write},
     os::{fd::IntoRawFd, unix::net::UnixStream},
@@ -58,7 +58,12 @@ fn load(mut socket: UnixStream, target: Target, frame: Revision) -> io::Result<(
             return Ok(());
         }
         for row in rows {
-            if row.text.contains(['\r', '\n', '\0']) {
+            if row.text.contains(['\r', '\n', '\0'])
+                || row
+                    .spans
+                    .as_ref()
+                    .is_some_and(|spans| validate_spans(&row.text, 512, spans).is_err())
+            {
                 return Ok(());
             }
             if start != 0 {

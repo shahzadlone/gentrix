@@ -419,6 +419,80 @@ private slots:
         QVERIFY(!retry->isVisible() && !other->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void cellRectangles()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(1040, 860);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(screen->document()->lastBlock().text(), "abRTZ");
+        screen->setFocus();
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        const QString narrow = "界\n界\né\n\U0001f600\n\nR";
+        const QString wide = "界\n界!\néx\n\U0001f600Q\n\nRT";
+        auto copied = [&] {
+            QApplication::clipboard()->setText("unchanged");
+            QTest::keyClick(screen, Qt::Key_C, chord);
+            return QApplication::clipboard()->text();
+        };
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_Home);
+        QTest::keyClick(screen, Qt::Key_Right);
+        QTest::keyClick(screen, Qt::Key_Right);
+        QTest::keyClick(screen, Qt::Key_R, Qt::AltModifier);
+        QCOMPARE(copied(), "R");
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(screen, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(copied(), narrow);
+        QTest::keyClick(screen, Qt::Key_Right);
+        QCOMPARE(copied(), wide);
+        QVERIFY(hint->text().contains("2×6"));
+        QCOMPARE(screen->extraSelections().size(), 5);
+        QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QPlainTextEdit *>("copyText")->toPlainText(), wide);
+        QVERIFY(!dialog->findChild<QCheckBox *>("copyPhysical")->isEnabled());
+        QTest::mouseClick(dialog->findChild<QPushButton *>("copyConfirm"), Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), wide);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QVERIFY(screen->extraSelections().isEmpty());
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(screen, Qt::Key_F, chord);
+        auto *field = desk->findChild<QLineEdit *>("findQuery");
+        QTRY_COMPARE(screen->document()->blockCount(), 30);
+        field->setText("ab界Z");
+        QTRY_COMPARE(desk->findChild<QLabel *>("findCount")->text(), "1 / 2");
+        QTest::keyClick(field, Qt::Key_Escape);
+        screen->verticalScrollBar()->setValue(0);
+        auto point = [screen](int row, int offset) {
+            QTextCursor cursor(screen->document()->findBlockByNumber(row));
+            cursor.setPosition(cursor.position() + offset);
+            return screen->cursorRect(cursor).center() + QPoint(1, 0);
+        };
+        auto *view = screen->viewport();
+        const auto start = point(5, 3), end = point(0, 2);
+        QVERIFY(view->rect().contains(start) && view->rect().contains(end));
+        QTest::mousePress(view, Qt::LeftButton, Qt::AltModifier, start);
+        QTest::mouseMove(view, end);
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::AltModifier, end);
+        QCOMPARE(copied(), wide);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".rectangle.png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("finished"));
+    }
+
     void logicalSelection()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -2325,6 +2399,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
     if (test.panes.size() == 2 && test.panes.first() == "--selection")
         return QTest::qExec(&test, QStringList{app.applicationName(), "logicalSelection"});
     if (test.panes.size() == 2 && test.panes.first() == "--find")

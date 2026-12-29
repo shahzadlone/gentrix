@@ -1,4 +1,5 @@
 #include "selection.h"
+#include "rectangle.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -70,8 +71,8 @@ QString extract(const QTextCursor &selection, QList<int> *seams)
 
 class Preview final : public QDialog {
 public:
-    Preview(QPlainTextEdit *screen, quint64 frame, bool alternate)
-        : QDialog(screen), original(extract(screen->textCursor(), &seams))
+    Preview(QPlainTextEdit *screen, quint64 frame, bool alternate, const Rectangle &rectangle)
+        : QDialog(screen), original(rectangle.active() ? rectangle.text() : extract(screen->textCursor(), &seams))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("copyPreview");
@@ -85,10 +86,16 @@ public:
             QPushButton#copyConfirm:enabled { background: #10271a; color: #39e265; }
         )");
         auto *box = new QVBoxLayout(this);
-        auto *heading = new QLabel(QString("%1\n%2 · held frame %3 · rows %4–%5")
+        const auto area = rectangle.bounds();
+        const auto selection = screen->textCursor();
+        const auto range = rectangle.active()
+            ? QString("rows %1–%2 · columns %3–%4 · whole clusters")
+                .arg(area.top() + 1).arg(area.bottom() + 1).arg(area.left() + 1).arg(area.right() + 1)
+            : QString("rows %1–%2").arg(screen->document()->findBlock(selection.selectionStart()).blockNumber() + 1)
+                .arg(screen->document()->findBlock(selection.selectionEnd()).blockNumber() + 1);
+        auto *heading = new QLabel(QString("%1\n%2 · held frame %3 · %4")
             .arg(screen->accessibleName(), alternate ? "Alternate screen" : "Terminal output")
-            .arg(frame).arg(screen->document()->findBlock(screen->textCursor().selectionStart()).blockNumber() + 1)
-            .arg(screen->document()->findBlock(screen->textCursor().selectionEnd()).blockNumber() + 1));
+            .arg(frame).arg(range));
         heading->setTextFormat(Qt::PlainText);
         box->addWidget(heading);
         contents = new QPlainTextEdit;
@@ -214,11 +221,11 @@ QTextCursor expand(QTextCursor hit, Unit unit)
 
 QString text(const QTextCursor &selection) { return extract(selection, nullptr); }
 
-void preview(QPlainTextEdit *screen, quint64 frame, bool alternate)
+void preview(QPlainTextEdit *screen, quint64 frame, bool alternate, const Rectangle &rectangle)
 {
-    if (!screen->textCursor().hasSelection())
+    if (!rectangle.active() && !screen->textCursor().hasSelection())
         return;
-    auto *dialog = new Preview(screen, frame, alternate);
+    auto *dialog = new Preview(screen, frame, alternate, rectangle);
     QObject::connect(dialog, &QDialog::finished, screen, [screen] { screen->setFocus(); });
     dialog->open();
 }

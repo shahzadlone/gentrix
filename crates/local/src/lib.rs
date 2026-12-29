@@ -590,6 +590,17 @@ impl Channel {
                 outcome = Outcome::Refused(Refusal::Unsupported);
             }
         }
+        if !self.methods.iter().any(|m| m == "viewport.cells") {
+            match &mut outcome {
+                Outcome::Viewport(cut) => cut.omit_spans().map_err(invalid)?,
+                Outcome::History { rows, .. } => {
+                    for row in rows {
+                        row.spans = None;
+                    }
+                }
+                _ => (),
+            }
+        }
         let response = Response { call_id, outcome };
         match self.send(&response) {
             Ok(()) => {
@@ -597,7 +608,8 @@ impl Channel {
                     let mut parts: Vec<_> = cut
                         .packets
                         .iter()
-                        .map(|row| io::IoSlice::new(row))
+                        .zip(&cut.lengths)
+                        .map(|(row, &n)| io::IoSlice::new(&row[..n as usize]))
                         .collect();
                     let mut remaining = parts.as_mut_slice();
                     while !remaining.is_empty() {

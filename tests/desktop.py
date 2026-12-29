@@ -118,6 +118,26 @@ with open('input', 'wb', buffering=0) as log:
     def test_refresh_refuses_a_replacement_keeper(self):
         self.reconnect_desk(True)
 
+    def test_rectangles_follow_cells_in_history_and_on_screen(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+rows = ['ab界Z', 'a界!Z', 'abe\u0301xZ', 'a\U0001f600QZ', 'a', 'abRTZ']
+os.write(1, ('\r\n'.join(rows + ['middle']*18 + rows)).encode())
+with open('typed', 'wb') as log:
+    while True:
+        data = os.read(0, 128)
+        log.write(data)
+        if b'!' in data: break
+os.write(1, b'\r\nfinished')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--rectangle', pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
     def test_logical_selection_and_pinned_copy(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty

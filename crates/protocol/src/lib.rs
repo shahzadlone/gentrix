@@ -253,6 +253,8 @@ impl Launch {
 pub struct HistoryRow {
     pub text: String,
     pub wrapped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spans: Option<Vec<CellSpan>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]

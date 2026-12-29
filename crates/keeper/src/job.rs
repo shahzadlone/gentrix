@@ -544,7 +544,23 @@ impl Owner {
                     if !row.wrapped {
                         row.text.truncate(row.text.trim_end_matches(' ').len());
                     }
-                    bytes += row.text.len();
+                    let spans: Vec<_> = row
+                        .cells
+                        .into_iter()
+                        .filter_map(|cell| {
+                            let s = row.text.get(cell.bytes)?;
+                            if cell.width == 1 && s.len() == 1 {
+                                return None;
+                            }
+                            let units = s.encode_utf16().count() as u32;
+                            (cell.width != 1 || units != 1).then_some(CellSpan(
+                                cell.column,
+                                cell.width,
+                                units,
+                            ))
+                        })
+                        .collect();
+                    bytes += row.text.len() + spans.len() * 18;
                     if bytes > 120 * 1024 {
                         if rows.is_empty() {
                             return Err(Refusal::Exhausted);
@@ -554,6 +570,7 @@ impl Owner {
                     rows.push(HistoryRow {
                         text: row.text,
                         wrapped: row.wrapped,
+                        spans: Some(spans),
                     });
                 }
                 Ok(Outcome::History {

@@ -9,7 +9,7 @@ from runtime import LocalDesk, until
 
 
 class Viewport(LocalDesk):
-    def connect_view(self, target):
+    def connect_view(self, target, mapped=False):
         stream = socket.socket(socket.AF_UNIX)
         self.addCleanup(stream.close)
         stream.settimeout(5)
@@ -25,7 +25,10 @@ class Viewport(LocalDesk):
             length, = struct.unpack('>I', reader.read(4))
             return json.loads(reader.read(length))
 
-        send(dict(min=1, max=1, platform='linux', role='client', required=['viewport.v1'],
+        methods = ['viewport.v1', 'pane.history']
+        if mapped:
+            methods.append('viewport.cells')
+        send(dict(min=1, max=1, platform='linux', role='client', required=methods,
                   optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
         self.assertEqual(receive()['welcome']['instance'], target['instance'])
         seq = 0
@@ -33,6 +36,10 @@ class Viewport(LocalDesk):
         def request(after=None, stall=False):
             nonlocal seq
             seq += 1
+            if after == 'history':
+                history = dict(target=target, frame=None, start=0, count=1)
+                send(dict(callId=str(seq), action=dict(history=history)))
+                return receive()['outcome']['history']['rows'][0]
             send(dict(callId=str(seq), action=dict(viewport=dict(target=target, after=after))))
             reply = receive()
             self.assertEqual(reply['callId'], str(seq))
@@ -40,6 +47,7 @@ class Viewport(LocalDesk):
                 return reply['outcome']['refused']
             cut = reply['outcome']['viewport']
             self.assertEqual(cut['target'], target)
+            self.assertEqual(cut.get('mapped', False), mapped)
             if stall:
                 return cut
             rows = {}
@@ -49,11 +57,35 @@ class Viewport(LocalDesk):
                 y, wrap, length, count = struct.unpack_from('>HBIH', data)
                 self.assertNotIn(y, rows)
                 text = data[9:9+length].decode()
-                styles = list(struct.iter_unpack('>IIIIH', data[9+length:]))
+                end = 9 + length + count * 18
+                styles = list(struct.iter_unpack('>IIIIH', data[9+length:end]))
                 self.assertEqual(len(styles), count)
                 rows[y] = (text, wrap, styles)
+                if mapped:
+                    rows[y] += (list(struct.iter_unpack('>HBI', data[end:])),)
+                else:
+                    self.assertEqual(end, n)
             return cut, rows
         return request
+
+    def test_cell_map_is_optional_and_shared_with_history(self):
+        text = 'ab界e\u0301\U0001f600!'
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c',
+                        f'import os; os.write(1, ({text!r} + "\\n"*24 + {text!r}).encode())')
+        final = json.loads(self.cli('wait', pane, '3'))
+        mapped = self.connect_view(final['target'], True)
+        legacy = self.connect_view(final['target'])
+        cut, rows = mapped()
+        spans = [(2, 2, 1), (4, 1, 2), (5, 2, 2)]
+        self.assertEqual(rows[23], (text, 0, [], spans))
+        self.assertEqual(rows[1], ('', 0, [], []))
+        base, plain = legacy()
+        self.assertEqual(base['frame'], cut['frame'])
+        self.assertNotIn('mapped', base)
+        self.assertEqual(plain[23], (text, 0, []))
+        self.assertEqual(legacy('history'), dict(text=text, wrapped=False))
+        self.assertEqual(mapped('history'), dict(text=text, wrapped=False, spans=[list(s) for s in spans]))
+        self.assertEqual(mapped(), (cut, rows))
 
     def test_damage_is_relative_to_each_observer_and_resize_rebases(self):
         os.mkfifo(self.root / 'ready')

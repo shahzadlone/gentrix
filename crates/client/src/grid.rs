@@ -49,7 +49,7 @@ impl Grid {
             if body.len() != length as usize {
                 return Err(Refusal::Invalid);
             }
-            let (y, row) = decode_row(body, packet.size, packet.frame)?;
+            let (y, row) = decode_row(body, packet.size, packet.frame, packet.mapped)?;
             if last.is_some_and(|n| y <= n) {
                 return Err(Refusal::Invalid);
             }

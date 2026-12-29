@@ -219,6 +219,8 @@ Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach ju
 
 Double-click a word or path, or triple-click a logical line. Drag to extend by the same unit. In **Review**, `Alt+W` selects a word and `Alt+L` selects a line across soft wraps. **Copy…** (`Alt+P`) previews the held selection, including indentation and hard line breaks. You can insert breaks at soft wraps, remove trailing spaces or change the final newline. `Ctrl+Shift+C` still copies the displayed selection directly. Neither action reads a newer screen or tries to identify a shell prompt.
 
+For a rectangle, Alt-drag or enter **Review**, position the cursor and press `Alt+R`. Use arrows to extend. Copy includes every touched cluster in full, even if the edge crosses a wide character. Rows stay separate; short rows aren't padded. Escape clears the rectangle first. Older hosts without `viewport.cells` still support ordinary text selection.
+
 The desktop displays live palette and RGB colors, text styles and cursor shapes. Arrow keys follow the application's cursor mode. Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics and extended keyboard protocols are not yet supported.
 
 ### Relocatable developer packages

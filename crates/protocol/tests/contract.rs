@@ -57,11 +57,11 @@ fn viewport_limits_and_utf16_boundaries() {
         bg: DEFAULT_COLOR,
         flags: 3,
     };
-    let row = encode_row(0, false, "𐐀x", [style].into_iter()).unwrap();
-    let (_, decoded) = decode_row(&row, size, Revision(0)).unwrap();
+    let row = encode_row(0, false, "𐐀x", [style].into_iter(), std::iter::empty()).unwrap();
+    let (_, decoded) = decode_row(&row, size, Revision(0), false).unwrap();
     assert_eq!(decoded.runs, [style]);
     for n in 0..row.len() {
-        assert!(decode_row(&row[..n], size, Revision(0)).is_err());
+        assert!(decode_row(&row[..n], size, Revision(0), false).is_err());
     }
     for invalid in [
         Paint { start: 1, ..style },
@@ -78,9 +78,36 @@ fn viewport_limits_and_utf16_boundaries() {
             ..style
         },
     ] {
-        let bad = encode_row(0, false, "𐐀x", [invalid].into_iter()).unwrap();
-        assert!(decode_row(&bad, size, Revision(0)).is_err());
+        let bad = encode_row(0, false, "𐐀x", [invalid].into_iter(), std::iter::empty()).unwrap();
+        assert!(decode_row(&bad, size, Revision(0), false).is_err());
     }
+    let span = CellSpan(0, 1, 2);
+    let mapped = encode_row(0, false, "𐐀x", [style].into_iter(), [span].into_iter()).unwrap();
+    assert!(decode_row(&mapped, size, Revision(0), false).is_err());
+    assert!(decode_row(&row, size, Revision(0), true).is_err());
+    assert_eq!(
+        decode_row(&mapped, size, Revision(0), true)
+            .unwrap()
+            .1
+            .spans
+            .unwrap(),
+        [span]
+    );
+    for bad in [
+        CellSpan(0, 2, 1),
+        CellSpan(1, 1, 2),
+        CellSpan(0, 3, 2),
+        CellSpan(0, 2, 0),
+        CellSpan(0, 2, u32::MAX),
+        CellSpan(79, 2, 2),
+    ] {
+        assert_eq!(validate_spans("𐐀x", 80, &[bad]), Err(Refusal::Invalid));
+    }
+    assert_eq!(
+        validate_spans("界é", 3, &[CellSpan(0, 2, 1), CellSpan(1, 1, 2)]),
+        Err(Refusal::Invalid)
+    );
+    validate_spans("界é", 3, &[CellSpan(0, 2, 1), CellSpan(2, 1, 2)]).unwrap();
     let mut packet = Viewport {
         target: Target {
             instance: Instance {
@@ -105,6 +132,7 @@ fn viewport_limits_and_utf16_boundaries() {
         },
         cursor: None,
         finished: false,
+        mapped: false,
         packets: vec![],
         lengths: Vec::new(),
     };

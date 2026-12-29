@@ -63,6 +63,9 @@ pub struct StyledRow {
     pub text: String,
     pub wrapped: bool,
     pub runs: Vec<StyleRun>,
+    /// Only clusters other than one column and one UTF-16 unit:
+    /// (starting column, occupied columns, UTF-16 units).
+    pub spans: Vec<(u16, u8, u32)>,
     pub cursor_utf16: Option<u32>,
 }
 
@@ -169,6 +172,7 @@ impl Terminal {
         let (mut render, wrapped) = self.vt.render_row(y)?;
         let mut text = String::with_capacity(cols.into());
         let mut runs: Vec<StyleRun> = Vec::new();
+        let mut spans = Vec::new();
         let mut scratch = native::Cluster::default();
         let mut cursor_utf16 = None;
         let mut utf16 = 0;
@@ -200,6 +204,9 @@ impl Terminal {
             }
             if text.len() > MAX_CAPTURE_BYTES {
                 return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            if width != 1 || utf16 - start != 1 {
+                spans.push((column, width, utf16 - start));
             }
             if paint.fg.is_none() && paint.bg.is_none() && paint.flags == 0 {
                 if !scalars.is_empty() && scalars != [32] {
@@ -235,6 +242,7 @@ impl Terminal {
             text,
             wrapped,
             runs,
+            spans,
             cursor_utf16,
         })
     }

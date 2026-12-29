@@ -305,7 +305,7 @@ fn run() -> io::Result<()> {
                         ),
                         _ => return Err(invalid()),
                     };
-                    let page = tabs::checked(
+                    let mut page = tabs::checked(
                         &mut client,
                         Action::History {
                             target,
@@ -314,6 +314,12 @@ fn run() -> io::Result<()> {
                             count,
                         },
                     )?;
+                    // Keep the text-only CLI contract independent of cell transport.
+                    if let Outcome::History { rows, .. } = &mut page {
+                        for row in rows {
+                            row.spans = None;
+                        }
+                    }
                     println!("{}", serde_json::to_string(&page)?);
                 }
                 ("capture", []) => {

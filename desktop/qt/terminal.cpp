@@ -2,6 +2,7 @@
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "rectangle.h"
 #include "selection.h"
 #include "sizing.h"
 
@@ -97,7 +98,7 @@ public:
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss)
         : QPlainTextEdit(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
-          reason(reason), review(review), resume(resume)
+          reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
         setAccessibleName("Terminal " + id);
         sizing = new SizeControl(this, id, observer);
@@ -122,17 +123,21 @@ public:
             bar->setValue(bar->value() + (dragPoint.y() < 0 ? -1 : 1));
             extendSelection();
         });
-        connect(this, &Terminal::copyAvailable, copyButton, &QPushButton::setEnabled);
-        connect(this, &Terminal::copyAvailable, this, [review](bool selected) {
-            if (selected)
-                review->setChecked(true);
+        connect(this, &Terminal::copyAvailable, this, [this](bool selected) {
+            if (selected) {
+                rectangle.clear();
+                this->review->setChecked(true);
+            }
+            this->copyButton->setEnabled(selected || rectangle.active());
         });
         connect(review, &QPushButton::clicked, this, [this] { setFocus(); });
         connect(review, &QPushButton::toggled, this, [this](bool held) {
             resetInput();
             setCursorWidth(held ? 1 : 0);
-            if (!held)
+            if (!held) {
                 stopSelection();
+                clearRectangle();
+            }
             if (!held && finder) {
                 if (finder->extended())
                     shown.reset();
@@ -187,6 +192,7 @@ public:
     {
         if (!shown || !preedit.isEmpty() || selecting)
             return;
+        clearRectangle();
         review->setChecked(true);
         if (!finder) {
             finder = new FindBar(this, view, *shown, alternate);
@@ -283,8 +289,14 @@ private:
         }
         if (held) {
             const QString activity = shown && *shown != frame.frame ? "New output" : "Output held";
-            detail = activity + " · Alt+W word · Alt+L line · Alt+P copy preview"
-                     + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+            if (rectangle.active()) {
+                const auto area = rectangle.bounds();
+                detail = activity + QString(" · Rectangle %1×%2 · Arrows extend · Alt+P preview · Esc clears")
+                    .arg(area.width()).arg(area.height());
+            } else {
+                detail = activity + " · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
+                         + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+            }
         }
         reason->setText(detail);
         setAccessibleDescription(status->text() + ". " + reason->text());
@@ -372,10 +384,12 @@ private:
                     ranges.append({int(run.start), int(run.len), format(run)});
                 }
                 block.setUserState(row.wrapped);
+                CellMap::install(block, row);
                 block.layout()->setFormats(ranges);
                 document()->markContentsDirty(block.position(), block.length());
             }
             shown = frame.frame;
+            shownColumns = frame.cols;
             alternate = frame.alternate;
         }
         QTextCursor cursor(document());
@@ -400,7 +414,32 @@ private:
     void previewCopy()
     {
         if (shown && review->isChecked())
-            Selection::preview(this, *shown, alternate);
+            Selection::preview(this, *shown, alternate, rectangle);
+    }
+
+    void clearRectangle()
+    {
+        if (!rectangle.active())
+            return;
+        rectangle.clear();
+        copyButton->setEnabled(textCursor().hasSelection());
+        if (review->isChecked())
+            updateMode();
+    }
+
+    void startRectangle(const QTextCursor &hit)
+    {
+        if (!shown || !preedit.isEmpty())
+            return;
+        review->setChecked(true);
+        if (finder && !finder->isHidden())
+            finder->dismiss();
+        if (!rectangle.start(hit, shownColumns)) {
+            reason->setText("Rectangle unavailable · This view lacks terminal cell boundaries");
+            return;
+        }
+        copyButton->setEnabled(true);
+        updateMode();
     }
 
     void stopSelection()
@@ -433,6 +472,13 @@ private:
 
     void extendSelection()
     {
+        if (rectangle.active()) {
+            if (rectangle.extend(hit(dragPoint)))
+                updateMode();
+            else
+                reason->setText("Range unchanged · Missing terminal cell boundaries");
+            return;
+        }
         if (!unit)
             return;
         const auto target = Selection::expand(hit(dragPoint), *unit);
@@ -450,6 +496,7 @@ private:
     {
         if (event->button() != Qt::LeftButton || !shown || !preedit.isEmpty())
             return QPlainTextEdit::mouseDoubleClickEvent(event);
+        clearRectangle();
         doublePoint = event->position().toPoint();
         beginSelection(Selection::Unit::Word, doublePoint);
         doubleClick.start();
@@ -462,6 +509,12 @@ private:
             && doubleClick.elapsed() < QApplication::doubleClickInterval()
             && (doublePoint - point).manhattanLength() < QApplication::startDragDistance();
         stopSelection();
+        clearRectangle();
+        if (event->button() == Qt::LeftButton && event->modifiers() == Qt::AltModifier) {
+            startRectangle(hit(point));
+            selecting = rectangle.active();
+            return;
+        }
         if (triple) {
             beginSelection(Selection::Unit::Line, point);
             return;
@@ -472,7 +525,7 @@ private:
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        if (!unit)
+        if (!unit && !(selecting && rectangle.active()))
             return QPlainTextEdit::mouseMoveEvent(event);
         dragPoint = event->position().toPoint();
         if ((doublePoint - dragPoint).manhattanLength() >= QApplication::startDragDistance())
@@ -488,7 +541,7 @@ private:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (!unit)
+        if (!unit && !rectangle.active())
             QPlainTextEdit::mouseReleaseEvent(event);
         if (event->button() == Qt::LeftButton) {
             selectionScroll.stop();
@@ -674,7 +727,38 @@ private:
             if (!event->isAutoRepeat())
                 findOutput();
         } else if (finder && key == Qt::Key_F3 && (mods == Qt::NoModifier || mods == Qt::ShiftModifier)) {
+            clearRectangle();
             finder->step(mods == Qt::ShiftModifier);
+        } else if (review->isChecked() && mods == Qt::AltModifier && key == Qt::Key_R) {
+            if (!event->isAutoRepeat()) {
+                if (rectangle.active())
+                    clearRectangle();
+                else
+                    startRectangle(textCursor());
+            }
+        } else if (rectangle.active()) {
+            if (key == Qt::Key_Escape) {
+                stopSelection();
+                clearRectangle();
+                down.remove(key);
+            } else if (key == Qt::Key_P && mods == Qt::AltModifier) {
+                previewCopy();
+            } else if ((chord && key == Qt::Key_C) || event->matches(QKeySequence::Copy)) {
+                const auto selected = rectangle.text();
+                if (!selected.isEmpty())
+                    QApplication::clipboard()->setText(selected);
+                else
+                    reason->setText("No text in this rectangle · Clipboard unchanged");
+            } else if (mods == Qt::NoModifier || mods == Qt::ShiftModifier) {
+                const int dx = (key == Qt::Key_Right) - (key == Qt::Key_Left);
+                const int dy = (key == Qt::Key_Down) - (key == Qt::Key_Up);
+                if (dx || dy) {
+                    if (rectangle.move(dx, dy))
+                        updateMode();
+                    else
+                        reason->setText("Range unchanged · Missing terminal cell boundaries");
+                }
+            }
         } else if (finder && !finder->isHidden() && key == Qt::Key_Escape) {
             finder->dismiss();
             down.remove(key);
@@ -799,6 +883,7 @@ private:
     QLabel *status;
     QLabel *reason;
     QPushButton *review;
+    QPushButton *copyButton;
     QPushButton *resume;
     std::function<void(bool)> draining;
     bool requesting = false;
@@ -806,6 +891,8 @@ private:
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
     std::optional<uint64_t> shown;
+    int shownColumns = 0;
+    Rectangle rectangle{this};
     FindBar *finder = nullptr;
     bool alternate = false;
     QString explanation, preedit;

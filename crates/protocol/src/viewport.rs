@@ -8,6 +8,48 @@ pub const VIEW_MAX: usize = 2 << 20;
 pub const DEFAULT_COLOR: u32 = u32::MAX;
 const HEADER: usize = 9;
 const RUN: usize = 18;
+const SPAN: usize = 7;
+
+/// Sparse exceptions to one UTF-16 unit per terminal column. The keeper's
+/// parser, not a client's font metrics, defines the cluster boundaries.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellSpan(pub u16, pub u8, pub u32);
+
+pub fn validate_spans(text: &str, cols: u16, spans: &[CellSpan]) -> Result<(), Refusal> {
+    let mut units = text.encode_utf16();
+    let mut column = 0;
+    for &CellSpan(start, width, len) in spans {
+        if !(1..=2).contains(&width)
+            || len == 0
+            || (width == 1 && len == 1)
+            || start < column
+            || start >= cols
+            || u16::from(width) > cols - start
+        {
+            return Err(Refusal::Invalid);
+        }
+        for _ in column..start {
+            if units.next().is_none_or(|u| (0xd800..=0xdfff).contains(&u)) {
+                return Err(Refusal::Invalid);
+            }
+        }
+        if units
+            .nth(len as usize - 1)
+            .is_none_or(|u| (0xd800..=0xdbff).contains(&u))
+        {
+            return Err(Refusal::Invalid);
+        }
+        column = start + u16::from(width);
+    }
+    for unit in units {
+        if column == cols || (0xd800..=0xdfff).contains(&unit) {
+            return Err(Refusal::Invalid);
+        }
+        column += 1;
+    }
+    Ok(())
+}
 
 record!(DisplayModes {
     application_cursor: bool,
@@ -34,12 +76,28 @@ pub struct Viewport {
     pub modes: DisplayModes,
     pub cursor: Option<Caret>,
     pub finished: bool,
+    /// `viewport.cells` appends packed sparse spans after each row's paints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mapped: bool,
     pub lengths: Vec<u32>,
     #[serde(skip)]
     pub packets: Vec<Arc<Vec<u8>>>,
 }
 
 impl Viewport {
+    /// Legacy clients receive only the original row prefix. Do not copy the
+    /// shared cut or remove cell boundaries from any other reader's view.
+    pub fn omit_spans(&mut self) -> Result<(), Refusal> {
+        if self.mapped {
+            for (length, packet) in self.lengths.iter_mut().zip(&self.packets) {
+                let n = prefix(packet)?;
+                *length = n as u32;
+            }
+            self.mapped = false;
+        }
+        Ok(())
+    }
+
     /// Check the complete budget before allocating any binary body.
     pub fn validate(&self) -> Result<(), Refusal> {
         self.size.validate()?;
@@ -80,16 +138,29 @@ pub struct Paint {
     pub flags: u16,
 }
 
+fn prefix(packet: &[u8]) -> Result<usize, Refusal> {
+    if !(HEADER..=ROW_MAX).contains(&packet.len()) {
+        return Err(Refusal::Invalid);
+    }
+    let len = u32::from_be_bytes(packet[3..7].try_into().unwrap()) as usize;
+    let count = u16::from_be_bytes(packet[7..9].try_into().unwrap());
+    if len > ROW_MAX || HEADER + len + usize::from(count) * RUN > packet.len() {
+        return Err(Refusal::Invalid);
+    }
+    Ok(HEADER + len + usize::from(count) * RUN)
+}
+
 pub fn encode_row(
     y: u16,
     wrapped: bool,
     text: &str,
     runs: impl ExactSizeIterator<Item = Paint>,
+    spans: impl ExactSizeIterator<Item = CellSpan>,
 ) -> Result<Vec<u8>, Refusal> {
-    if runs.len() > 512 || text.len() > ROW_MAX {
+    if runs.len() > 512 || spans.len() > 512 || text.len() > ROW_MAX {
         return Err(Refusal::Exhausted);
     }
-    let size = HEADER + text.len() + RUN * runs.len();
+    let size = HEADER + text.len() + RUN * runs.len() + SPAN * spans.len();
     if size > ROW_MAX {
         return Err(Refusal::Exhausted);
     }
@@ -105,6 +176,11 @@ pub fn encode_row(
         }
         out.extend(run.flags.to_be_bytes());
     }
+    for CellSpan(column, width, len) in spans {
+        out.extend(column.to_be_bytes());
+        out.push(width);
+        out.extend(len.to_be_bytes());
+    }
     Ok(out)
 }
 
@@ -114,24 +190,26 @@ pub struct DisplayRow {
     pub wrapped: bool,
     pub text: String,
     pub runs: Vec<Paint>,
+    pub spans: Option<Vec<CellSpan>>,
 }
 
 pub fn decode_row(
     packet: &[u8],
     size: Size,
     changed: Revision,
+    mapped: bool,
 ) -> Result<(u16, DisplayRow), Refusal> {
-    if !(HEADER..=ROW_MAX).contains(&packet.len()) {
-        return Err(Refusal::Invalid);
-    }
+    let end_of_styles = prefix(packet)?;
+    let packed = &packet[end_of_styles..];
     let y = u16::from_be_bytes(packet[..2].try_into().unwrap());
     let len = u32::from_be_bytes(packet[3..7].try_into().unwrap()) as usize;
     let count = u16::from_be_bytes(packet[7..9].try_into().unwrap());
     if y >= size.rows
         || packet[2] > 1
         || count > size.cols
-        || len > ROW_MAX
-        || HEADER + len + usize::from(count) * RUN != packet.len()
+        || (!mapped && !packed.is_empty())
+        || !packed.len().is_multiple_of(SPAN)
+        || packed.len() / SPAN > usize::from(size.cols)
     {
         return Err(Refusal::Invalid);
     }
@@ -142,7 +220,7 @@ pub fn decode_row(
     let mut runs = Vec::with_capacity(count.into());
     let mut units = text.encode_utf16();
     let mut end = 0;
-    for chunk in packet[HEADER + len..].as_chunks::<RUN>().0 {
+    for chunk in packet[HEADER + len..end_of_styles].as_chunks::<RUN>().0 {
         let u32_at = |i: usize| u32::from_be_bytes(chunk[i..i + 4].try_into().unwrap());
         let run = Paint {
             start: u32_at(0),
@@ -172,6 +250,24 @@ pub fn decode_row(
         end = run.start + run.len;
         runs.push(run);
     }
+    let spans = if mapped {
+        let spans: Vec<_> = packed
+            .as_chunks::<SPAN>()
+            .0
+            .iter()
+            .map(|chunk| {
+                CellSpan(
+                    u16::from_be_bytes([chunk[0], chunk[1]]),
+                    chunk[2],
+                    u32::from_be_bytes(chunk[3..].try_into().unwrap()),
+                )
+            })
+            .collect();
+        validate_spans(text, size.cols, &spans)?;
+        Some(spans)
+    } else {
+        None
+    };
     Ok((
         y,
         DisplayRow {
@@ -179,6 +275,7 @@ pub fn decode_row(
             wrapped: packet[2] != 0,
             text: text.into(),
             runs,
+            spans,
         },
     ))
 }

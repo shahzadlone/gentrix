@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 4, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 5, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -15,10 +15,17 @@ typedef struct {
     uint16_t flags;
 } GxPaint;
 typedef struct {
+    uint16_t column;
+    uint8_t width;
+    uint32_t units;
+} GxSpan;
+typedef struct {
     const uint8_t *text;
     size_t len;
     const GxPaint *runs;
     size_t count;
+    const GxSpan *spans; // null only on a legacy unmapped row
+    size_t span_count;
     uint64_t changed;
     bool wrapped;
 } GxRow;

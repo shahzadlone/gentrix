@@ -1,4 +1,5 @@
 #include "find.h"
+#include "rectangle.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -188,6 +189,7 @@ void FindBar::readHistory()
         auto *document = screen->document();
         auto first = document->firstBlock();
         const int state = first.userState();
+        const auto cells = CellMap::get(first);
         const auto formats = first.layout()->formats();
         const int position = screen->textCursor().position(), anchor = screen->textCursor().anchor();
         const int top = screen->verticalScrollBar()->value(), left = screen->horizontalScrollBar()->value();
@@ -196,9 +198,11 @@ void FindBar::readHistory()
         auto block = document->firstBlock();
         for (const auto &row : rows) {
             block.setUserState(row.toObject()["wrapped"].toBool());
+            CellMap::install(block, row.toObject()["spans"]);
             block = block.next();
         }
         block.setUserState(state);
+        cells.store(block);
         block.layout()->setFormats(formats);
         QTextCursor cursor(document);
         cursor.setPosition(shift + anchor);

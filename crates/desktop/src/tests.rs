@@ -28,6 +28,7 @@ fn screen(frame: u64) -> Arc<Grid> {
             text: format!("row {frame}"),
             wrapped: false,
             runs: vec![],
+            spans: Some(vec![]),
         })],
         cursor: Some(Caret {
             column: 4,
