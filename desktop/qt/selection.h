@@ -1,13 +1,23 @@
 #pragma once
 
 #include "gentrix.h"
+#include <QPlainTextEdit>
 #include <QPoint>
 #include <QTextCursor>
 
-class QPlainTextEdit;
 class Rectangle;
 
 namespace Selection {
+// Qt's default selection MIME data includes rich text even for a
+// QPlainTextEdit. Only the Capture dialog's Copy button may add HTML.
+class PlainOutput : public QPlainTextEdit {
+public:
+    using QPlainTextEdit::QPlainTextEdit;
+
+private:
+    QMimeData *createMimeDataFromSelection() const override;
+};
+
 enum class Unit { Word, Line };
 QTextCursor expand(QTextCursor hit, Unit unit);
 QString text(const QTextCursor &selection);
