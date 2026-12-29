@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include "returning/pending.hpp"
 
 static const char style[] = R"(
 QWidget { color: #edf4f1; selection-background-color: #236342; selection-color: white; }
@@ -375,6 +376,10 @@ struct Tab : QWidget {
 // Tabs, editors, scroll positions and drafts stay with their original keeper epoch.
 struct Space : QWidget {
     const QString code, path;
+    PendingLayout pending{path, code};
+    QPushButton *resumeLayout = button("Finish request", "Send the original request once   Ctrl+Enter");
+    QPushButton *dismissLayout = button("Dismiss", "Forget this local request, not a terminal");
+    QString checked;
     QPushButton *place = button({}, {}, "space");
     QLabel *title = label({}, "title"), *health = label("Connecting", "mint");
     QPushButton *create = button("+  New tab", "New terminal tab   Ctrl+T");
@@ -407,6 +412,7 @@ struct Space : QWidget {
     }
     QScrollArea *tabsRail;
     QLocalSocket *flight = nullptr;
+    QTimer echoRefresh;
     bool online = false;
     int commands = 0;
     std::function<void()> changed;
@@ -441,10 +447,32 @@ struct Space : QWidget {
         foot->addWidget(epoch);
         foot->addStretch();
         foot->addWidget(notice);
+        foot->addWidget(resumeLayout);
+        foot->addWidget(dismissLayout);
+        resumeLayout->hide();
+        dismissLayout->hide();
+        connect(resumeLayout, &QPushButton::clicked, this, [this] {
+            if (!idle() || checked != "absent" || !pending.pending()) return;
+            command = pending.original();
+            checked.clear();
+            render();
+            poll();
+        });
+        connect(dismissLayout, &QPushButton::clicked, this, [this] {
+            if (!idle() || (checked != "absent" && checked != "stale")) return;
+            if (pending.clear()) notice->setText("Request dismissed. No terminal closed.");
+            checked.clear();
+            render();
+        });
         foot->addWidget(capacity);
         connect(create, &QPushButton::clicked, this, [this] { submit({{"op", "new"}}); });
         connect(split, &QPushButton::clicked, this, [this] { submit({{"op", "split"}, {"tab", active()}}); });
         connect(park, &QPushButton::clicked, this, [this] { submit({{"op", "park"}, {"tab", active()}}); });
+        // The command reply can precede the PTY output. Coalesce adjacent
+        // submits into one extra read, without raising the idle polling rate.
+        echoRefresh.setSingleShot(true);
+        echoRefresh.setTimerType(Qt::PreciseTimer);
+        connect(&echoRefresh, &QTimer::timeout, this, &Space::poll);
         auto *timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, &Space::poll);
         timer->start(400);
@@ -562,9 +590,19 @@ struct Space : QWidget {
         capacity->setText(QString("%1 live terminal%2").arg(count).arg(count==1 ? "" : "s"));
         const int open = tabs.size() - hidden;
         place->setText(QString("  %1   ·   %2").arg(name, online ? QString::number(open) : "Offline"));
-        create->setEnabled(idle() && count < 16);
+        const bool missing = pending.pending() && checked == "absent";
+        const int target = pending.original()["tab"].toInt();
+        resumeLayout->setVisible(missing);
+        resumeLayout->setEnabled(idle() && (!target || target == active()));
+        dismissLayout->setVisible(missing || checked == "stale");
+        dismissLayout->setEnabled(idle());
+        if (!pending.valid()) notice->setText("New panes paused · Check the desktop request file or other window.");
+        else if (missing) notice->setText(target ? QString("Split on tab %1 not found.").arg(target) : "New tab not found.");
+        else if (checked == "stale") notice->setText("Keeper changed. Nothing resent.");
+        else if (pending.pending() && command.isEmpty()) notice->setText("Unconfirmed · Checking the original request…");
+        create->setEnabled(idle() && pending.available() && count < 16);
         park->setEnabled(idle() && tab && !(tab->review && (!op.isEmpty() || state["phase"] == "pending" || state["phase"] == "uncertain")));
-        split->setEnabled(idle() && tab && count < 16 && tab->shells.size() < 4);
+        split->setEnabled(idle() && pending.available() && tab && count < 16 && tab->shells.size() < 4);
         changed();
     }
 
@@ -574,8 +612,11 @@ struct Space : QWidget {
         request["epoch"] = state["epoch"];
         notice->clear();
         const auto op = request.value("op").toString();
-        if (op == "new" || op == "split")
+        if (op == "new" || op == "split") {
             request["allocation"] = QUuid::createUuid().toString(QUuid::Id128);
+            if (!pending.remember(request)) { render(); return; }
+            PendingLayout::cut("saved");
+        }
         if (op == "review" || op == "decide") {
             if (!operation().isEmpty()) return;
             modelOp = op;
@@ -609,12 +650,13 @@ struct Space : QWidget {
     void poll() {
         if (flight) return;
         const bool action = !command.isEmpty();
-        const auto request = action ? command : QJsonObject{{"op", "state"}, {"space", code}};
+        const auto request = action ? command : pending.pending() ? pending.inspection()
+                            : QJsonObject{{"op", "state"}, {"space", code}};
         auto *socket = flight = new QLocalSocket(this);
         connect(socket, &QLocalSocket::connected, this, [socket, request] {
             socket->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
         });
-        auto finish = [this, socket, action] {
+        auto finish = [this, socket, action, request] {
             if (flight != socket) return;
             flight = nullptr;
             socket->deleteLater();
@@ -635,6 +677,17 @@ struct Space : QWidget {
             }
             if (!action && state == reply && online) return;
             online = result != "offline" && result != "error" && reply["phase"] != "offline";
+            if (pending.pending() && request["allocation"] == pending.original()["allocation"]) {
+                const bool same = reply["epoch"] == pending.original()["epoch"];
+                if (same && action && (result == "ok" || result == "blocked")) {
+                    PendingLayout::cut("received");
+                    pending.clear();
+                } else if (same && !action && result == "present") {
+                    if (pending.clear()) notice->setText("Terminal found · No request repeated.");
+                } else if (!action && online) {
+                    checked = same ? result : "stale";
+                }
+            }
             if (!state.isEmpty() && state.value("epoch") != reply["epoch"]) {
                 auto old = std::exchange(tabs, {});
                 for (auto *tab : old) {
@@ -645,6 +698,9 @@ struct Space : QWidget {
             }
             state = reply;
             render();
+            if (action && request["op"] == "run" && result == "ok" && isVisible()
+                    && !qEnvironmentVariableIsSet("GENTRIX_FIXED_POLL"))
+                echoRefresh.start(8);
         };
         connect(socket, &QLocalSocket::readyRead, this, [socket, finish] { if (socket->canReadLine()) finish(); });
         connect(socket, &QLocalSocket::errorOccurred, this, finish);
@@ -741,6 +797,7 @@ class Desktop : public QWidget {
             QJsonObject report{{"state", space->state}, {"pane", tab ? tab->focused : -2},
                                {"line", s && s->line->hasFocus()}, {"online", space->online},
                                {"busy", !space->command.isEmpty()}, {"commands", space->commands},
+                               {"notice", space->notice->text()}, {"retry", space->resumeLayout->isVisible()},
                                {"gents", spaces[0]->state.value("phase").toString()},
                                {"gents_op", spaces[0]->operation()}};
             setWindowTitle("Gentrix " + QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
@@ -816,6 +873,9 @@ public:
         });
         shortcut("Ctrl+G", [this] { agent->click(); });
         shortcut("Alt+Left", [this] { back->click(); });
+        shortcut("Ctrl+Return", [this] {
+            if (here()->resumeLayout->isVisible()) here()->resumeLayout->click();
+        });
         shortcut("Ctrl+T", [this] { here()->create->click(); });
         shortcut("Ctrl+S", [this] { here()->split->click(); });
         shortcut("Ctrl+P", [this] { here()->park->click(); });

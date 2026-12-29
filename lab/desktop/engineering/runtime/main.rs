@@ -406,6 +406,22 @@ impl Space {
                 "ok"
             }
             _ if self.term.is_none() => "offline",
+            // Lookup must never allocate, select, or re-open a parked tab.
+            "inspect" if req["allocation"].is_string() => {
+                match self
+                    .head
+                    .allocations
+                    .iter()
+                    .position(|a| req["allocation"] == a.ticket)
+                {
+                    None => "absent",
+                    Some(i) if self.head.allocations[i].target != id => "conflict",
+                    Some(i) => {
+                        extra = json!({"slot": i + 1});
+                        "present"
+                    }
+                }
+            }
             "new" | "split" if op == "new" || id != 0 => self.add(
                 if op == "new" { 0 } else { id },
                 req["allocation"].as_str().unwrap_or_default(),

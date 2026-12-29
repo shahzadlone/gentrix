@@ -84,10 +84,14 @@ def receipt(page, sample):
     return record
 
 
-def leave_and_return(page, out, sample):
+def leave_and_return(page, observer, out, sample):
     # Neither Playwright's always-focused tabs nor a manual cover prove
     # visibility loss. Navigate the real document out of the history slot.
     page.goto("about:blank")
+    # In Firefox the new document can finish loading before the old one's
+    # pagehide save is visible. Wait for that real write, not a fixed delay.
+    observer.wait_for_function("""() =>
+        JSON.parse(localStorage.getItem('gentrix.field.1.automation'))?.events.pageHides > 0""")
     page.go_back(wait_until="load")
     covered(page, sample)
     shot(page, out, "covered")
@@ -95,7 +99,9 @@ def leave_and_return(page, out, sample):
 
 
 def journey(context, out, engine):
-    page = context.pages[0] if context.pages else context.new_page()
+    observer = context.pages[0] if context.pages else context.new_page()
+    open_file(observer)
+    page = context.new_page()
     open_file(page)
     draft = page.locator("#draft")
     expect(draft).to_have_value("")
@@ -138,7 +144,8 @@ def journey(context, out, engine):
     reveal(page, sample)
     assert page.locator("#hiddenCount").inner_text() == hides
     assert draft.evaluate("el => [el.selectionStart, el.selectionEnd]") == selected
-    leave_and_return(page, out, sample)
+    leave_and_return(page, observer, out, sample)
+    observer.close()
     record = receipt(page, sample)
     events = record["events"]
     assert record["storage"] == "local" and set(record["observations"].values()) == {

@@ -455,7 +455,16 @@ if __name__ == "__main__":
     if not __debug__ or os.getuid() == 0 or os.getpid() != 1:
         raise RuntimeError("use the isolated runner")
     with ExitStack() as stack:
-        if CASE in ("demand", "guests", "allocation"):
+        if CASE in (
+            "demand",
+            "guests",
+            "allocation",
+            "visible",
+            "fixed",
+            "returning",
+            "checkpoint",
+            "scale",
+        ):
 
             def start(mode, cut=""):
                 proc = sp.Popen(
@@ -477,6 +486,28 @@ if __name__ == "__main__":
                 from allocation import measure
 
                 evidence = measure(proc, start, call, do, output, cut_process)
+            elif CASE in ("visible", "fixed"):
+                if CASE == "fixed":
+                    os.environ["GENTRIX_FIXED_POLL"] = "1"
+                from visible.trial import exercise
+
+                evidence = exercise(
+                    STAGE, ROOT, OUT, proc, start, call, do, pane, output
+                )
+            elif CASE == "returning":
+                from returning.trial import exercise
+
+                evidence = exercise(
+                    STAGE, ROOT, OUT, proc, start, call, do, cut_process
+                )
+            elif CASE == "scale":
+                from scale.trial import exercise
+
+                evidence = exercise(STAGE, ROOT, OUT, proc, start, call, do, output)
+            elif CASE == "checkpoint":
+                from checkpoint.trial import exercise
+
+                evidence = exercise(STAGE, proc, start, call, do, output)
             elif CASE == "guests":
                 from guests.trial import exercise
 
@@ -485,8 +516,13 @@ if __name__ == "__main__":
                 from demand import measure
 
                 evidence = measure(proc, start, call, do, output, cut_process)
-        elif CASE == "pressure":
-            from pressure.pressure import exercise
+        elif CASE in ("pressure", "conversation", "dispatch"):
+            if CASE == "dispatch":
+                from dispatch.trial import exercise
+            elif CASE == "conversation":
+                from conversation.trial import exercise
+            else:
+                from pressure.pressure import exercise
 
             evidence = exercise(
                 Lab, stack, STAGE, MODEL, ROOT, OUT, call, do, pane, output

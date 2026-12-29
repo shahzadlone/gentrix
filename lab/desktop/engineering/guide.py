@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "campaign": "What do we build, what failed, and when should we reopen the decision? Follow the shared scheduler, visible terminal, returning desktop, mobile and Bay evidence.",
     "interruptions": "After a lost reply, did I create two shells or send the note twice? Compare simultaneous model turns, a disconnected pane and an Android browser restart.",
     "live": "Can I type and split beside a running model? Watch browser and Gents panes fail separately, then recover an agent receipt after a cold boot.",
     "runtime": "Can I keep typing in another space during inference and recovery? What returns after actual machine loss?",
@@ -214,6 +215,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("campaign", "What to build")
+        + " closes the pre-build comparison. Start here for the selected architecture, shared Gents scheduling, actual output pixels, desktop recovery, transfer and release limits.</p><p>"
         + report("interruptions", "Did it happen twice?")
         + " follows a new tab across coordinator loss, measures two live model servers under output pressure, and tests which edits survive replacing a graphical provider or an Android browser.</p><p>"
         + report("live", "Keep working during a review")

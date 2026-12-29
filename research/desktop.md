@@ -15,6 +15,14 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### What to build
+
+[Decision workbook](desktop-campaign.html) · [Visible response](desktop-campaign.html#visible) · [Window loss](desktop-campaign.html#returning) · [Rollback](desktop-campaign.html#storage) · [Shared Gents scheduler](desktop-campaign.html#dispatch) · [Conversation](desktop-campaign.html#conversation) · [Remote](desktop-campaign.html#phone) · [Bay](desktop-campaign.html#bay) · [Replay](desktop-trial.md#architecture-decision-campaign)
+
+**Stop comparing frameworks and build the Linux shell.** Rust owns sessions. Qt Widgets is the first client, not the protocol. Keep the earlier native renderer and catalog choices replaceable. The original 400 ms poll hid fast shell results. An early read helped short commands, but a blocked save in the same space still held up interactive work. Fix that ordering boundary before spending time on another renderer.
+
+A replacement window recovered one pending allocation without duplicate shells. A matching old catalog and witness fooled the freshness check, so restoration is not authorization to repeat work. Gents cancellation and actual model-slot release happened at different times. A local Bay reattach preserved a running shell; a verified fork into another registry started a new one. The [release matrix](desktop-campaign.html#finish) keeps physical phone, OS, large transfer and production recovery requirements separate from this architecture decision.
+
 ### Did it happen twice?
 
 [Cooperative pane](desktop-interruptions.html#workspace) · [Recover a split](desktop-interruptions.html#allocation) · [Two model servers](desktop-interruptions.html#pressure) · [Network interruption](desktop-interruptions.html#roaming) · [Android VM](desktop-interruptions.html#android) · [Replay](desktop-trial.md#did-it-happen-twice)
