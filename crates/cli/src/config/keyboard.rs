@@ -83,8 +83,20 @@ fn implemented(action: &str) -> bool {
         Some((
             "split" | "resize" | "pane",
             "left" | "right" | "up" | "down"
-        )) | Some(("pane", "zoom" | "equalize" | "rotate"))
-            | Some(("pane" | "tab", "next" | "previous"))
+        )) | Some((
+            "pane",
+            "zoom"
+                | "equalize"
+                | "rotate"
+                | "transfer"
+                | "float"
+                | "moveFloat"
+                | "minimize"
+                | "minimizeAll"
+                | "restoreAll"
+                | "emphasize"
+                | "undoSizes"
+        )) | Some(("pane" | "tab", "next" | "previous"))
     ) || action
         .strip_prefix("tab.")
         .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
@@ -99,6 +111,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push("Starts a new terminal in the current space, without a picker.");
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
+    } else if matches!(action, "pane.transfer" | "pane.rotate") {
+        notes.push("Opens a review. Confirmed layout changes affect all windows on this desk.");
     }
     if chord == "ctrl+space" {
         notes.push("An input method may claim Ctrl+Space first.");

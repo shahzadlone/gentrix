@@ -694,7 +694,42 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
                                     'leader z': 'pane.zoom', 'leader k': 'palette'})
 
+    def test_sole_float_and_hidden_restore_share_the_live_keyboard_table(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('''schema = 1
+[bindings]
+"ctrl+g" = "pane.float"
+"leader f" = "pane.moveFloat"
+"leader n" = "pane.minimizeAll"
+"leader u" = "pane.restoreAll"
+"leader t" = "pane.transfer"
+''')
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--float', pane], env=env, cwd=self.root, timeout=25, check=True)
+        current, = json.loads(self.cli('list'))
+        self.assertEqual(current['target'], original['target'])
+        self.assertEqual(current['pid'], original['pid'])
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(current['grants']['size'], original['grants']['size'])
+        self.assertEqual(self.cli('capture', pane), 'root-return')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout']['revision'], '1')
+
     def test_float_dock_keeps_the_original_view_and_only_the_target_gets_input(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('''schema = 1
+[bindings]
+"leader e" = "pane.emphasize"
+"leader u" = "pane.undoSizes"
+"leader t" = "pane.transfer"
+"leader m" = "pane.minimize"
+"leader r" = "pane.restoreAll"
+''')
         left = self.cli('open', '--', '/bin/cat')
         top = self.cli('split', left, 'right', '1', '--', '/bin/cat')
         bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')

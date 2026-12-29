@@ -13,6 +13,17 @@
 namespace {
 constexpr int edge = 6;
 constexpr Qt::Edges southeast = Qt::RightEdge | Qt::BottomEdge;
+
+// A one-pane tab has no divider. A transfer can also create or remove
+// the divider while the pane is floating, so consult the seat each time.
+void replaceSeat(QWidget *seat, QWidget *replacement)
+{
+    auto *parent = seat->parentWidget();
+    if (auto *split = qobject_cast<QSplitter *>(parent))
+        split->replaceWidget(split->indexOf(seat), replacement);
+    else
+        delete parent->layout()->replaceWidget(seat, replacement, Qt::FindDirectChildrenOnly);
+}
 }
 
 PaneFloat::PaneFloat(QWidget *canvas, QWidget *pane, int index, std::function<void()> dock,
@@ -25,10 +36,9 @@ PaneFloat::PaneFloat(QWidget *canvas, QWidget *pane, int index, std::function<vo
     setMouseTracking(true);
     // Leave an addressable seat in the logical tree. The only live view is
     // moved, not duplicated, and stays attached to its existing PTY stream.
-    auto *split = static_cast<QSplitter *>(pane->parentWidget());
     anchor->setProperty("dockFor", pane->objectName());
     anchor->setSizePolicy(pane->sizePolicy());
-    split->replaceWidget(split->indexOf(pane), anchor);
+    replaceSeat(pane, anchor);
     anchor->hide();
     auto *layout = new QVBoxLayout(this);
     layout->setSizeConstraint(QLayout::SetNoConstraint);
@@ -54,7 +64,7 @@ PaneFloat::PaneFloat(QWidget *canvas, QWidget *pane, int index, std::function<vo
     handle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     handle->setCursor(Qt::OpenHandCursor);
     zoomButton = control("floatZoom", "Zoom", "Toggle zoom on this pane");
-    auto *returnTile = control("floatDock", "Dock", "Return this pane to its place in the split");
+    auto *returnTile = control("floatDock", "Dock", "Return this pane to its place in the tab");
     connect(returnTile, &QToolButton::clicked, this, std::move(dock));
     connect(zoomButton, &QToolButton::clicked, this, std::move(zoom));
     layout->addWidget(pane, 1);
@@ -79,9 +89,8 @@ PaneFloat::PaneFloat(QWidget *canvas, QWidget *pane, int index, std::function<vo
 void PaneFloat::dock()
 {
     cancel();
-    auto *split = static_cast<QSplitter *>(anchor->parentWidget());
     layout()->removeWidget(pane);
-    split->replaceWidget(split->indexOf(anchor), pane);
+    replaceSeat(anchor, pane);
     delete anchor;
     hide();
     deleteLater();

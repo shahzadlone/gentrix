@@ -508,7 +508,8 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_COMPARE(strip->findChildren<QPushButton *>().size(), 3);
         QTRY_VERIFY(leaf->isVisible() && input->hasFocus() && !to->isAncestorOf(input));
-        QVERIFY(!qobject_cast<QSplitter *>(leaf->parentWidget()) && leaf->parentWidget()->objectName() != "paneFloat");
+        QCOMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        QCOMPARE(leaf->parentWidget()->geometry(), bounds);
         QTest::keyClicks(input, "-new");
         QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first-new");
         QTest::keyClick(input, Qt::Key_F6);
@@ -565,6 +566,72 @@ private slots:
         QCOMPARE(observer->findChildren<QWidget *>(panes[1]).size(), 1);
     }
 
+    void soleFloat()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *leaf = desk->findChild<QWidget *>(panes.last());
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        auto *canvas = leaf->parentWidget();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto leader = [screen](Qt::Key key) {
+            QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(screen, key);
+        };
+        QTest::keyClicks(screen, "root");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "root");
+        leader(Qt::Key_T);
+        QVERIFY(!QApplication::activeModalWidget());
+        QTest::keyClick(screen, Qt::Key_G, Qt::ControlModifier);
+        auto *frame = leaf->parentWidget();
+        QCOMPARE(frame->objectName(), "paneFloat");
+        QVERIFY(screen->hasFocus() && frame->isVisible() && frame->width() < canvas->width());
+        const auto initial = frame->geometry();
+        leader(Qt::Key_F);
+        auto *move = frame->findChild<QToolButton *>("floatMove");
+        QTRY_VERIFY(move->hasFocus());
+        QTest::keyClick(move, Qt::Key_Right);
+        QTest::keyClick(move, Qt::Key_Return);
+        const auto saved = frame->geometry();
+        QCOMPARE(saved, initial.translated(12, 0));
+        leader(Qt::Key_Z);
+        QTRY_COMPARE(frame->geometry(), canvas->rect());
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QCOMPARE(frame->geometry(), saved);
+        leader(Qt::Key_N);
+        QTRY_VERIFY(!screen->isVisible() && desk->findChild<QLabel *>("allMinimized")->isVisible());
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        search->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        dialog->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = QApplication::activeModalWidget();
+        QVERIFY(palette && palette->objectName() == "commandPalette");
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        auto *rows = palette->findChild<QTreeWidget *>("paletteRows");
+        auto *run = palette->findChild<QPushButton *>("paletteOpen");
+        QTRY_VERIFY(rows->topLevelItemCount() > 0);
+        field->setText("pane.float");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(2) == "Ctrl+G" && !run->isEnabled());
+        field->setText("pane.restoreAll");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Restore minimized panes" && run->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(palette->grab().save(capture + ".restore-layer.png", "PNG"));
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(frame->isVisible() && screen->hasFocus());
+        QCOMPARE(frame->geometry(), saved);
+        QTest::keyClick(screen, Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(leaf->parentWidget() == canvas && leaf->geometry() == canvas->rect() && screen->hasFocus());
+        QTest::keyClicks(screen, "-return");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "root-return");
+    }
+
     void floatingPanes()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -590,6 +657,32 @@ private slots:
         root->setSizes({530, 470});
         branch->setSizes({450, 550});
         const auto columns = root->sizes(), rows = branch->sizes();
+        const auto leader = [](Qt::Key key) {
+            auto *focused = QApplication::focusWidget();
+            QTest::keyClick(focused, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(focused, key);
+        };
+        left->setFocus();
+        leader(Qt::Key_E);
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "dividerReview");
+        review->findChild<QPushButton *>("dividerApply")->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(left->hasFocus() && root->sizes()[0] > columns[0]);
+        leader(Qt::Key_U);
+        QTRY_COMPARE(root->sizes(), columns);
+        leader(Qt::Key_T);
+        review = QApplication::activeModalWidget();
+        QVERIFY(review && review->findChild<QPushButton *>("moveApply"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(left->hasFocus());
+        leader(Qt::Key_M);
+        QTRY_VERIFY(top->hasFocus() && !left->isVisible());
+        leader(Qt::Key_R);
+        QTRY_VERIFY(left->isVisible() && top->hasFocus());
         left->setFocus();
         QTest::keyClicks(left, "untouched");
         QTRY_COMPARE(left->document()->firstBlock().text(), "untouched");
@@ -676,7 +769,15 @@ private slots:
         auto *second = top->parentWidget()->parentWidget();
         QVERIFY(second != floating && second->objectName() == "paneFloat");
         left->setFocus();
-        QVERIFY(!toggle->isEnabled());
+        QVERIFY(toggle->isEnabled());
+        key(Qt::Key_F);
+        auto *third = left->parentWidget()->parentWidget();
+        QCOMPARE(third->objectName(), "paneFloat");
+        QVERIFY(!root->isVisible() && third->isVisible() && left->hasFocus());
+        QCOMPARE(left->textCursor().selectedText(), "d");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".all-floats.png", "PNG"));
+        top->setFocus();
         const auto overlap = second->geometry().intersected(floating->geometry()).center();
         QVERIFY(second->isAncestorOf(canvas->childAt(overlap)));
         bottom->setFocus();
@@ -715,6 +816,8 @@ private slots:
         key(Qt::Key_U);
         QTRY_VERIFY(top->isVisible() && left->isVisible() && bottom->isVisible());
         QCOMPARE(floating->geometry(), saved);
+        third->findChild<QToolButton *>("floatDock")->click();
+        QVERIFY(left->hasFocus() && left->parentWidget()->parentWidget() == root);
         second->findChild<QToolButton *>("floatDock")->click();
         QVERIFY(top->hasFocus() && top->parentWidget()->parentWidget() == branch);
         bottom->setFocus();
@@ -6366,7 +6469,7 @@ private slots:
         QVERIFY(palette && palette->objectName() == "commandPalette");
         auto *field = palette->findChild<QLineEdit *>("paletteQuery");
         auto *rows = palette->findChild<QTreeWidget *>("paletteRows");
-        QTRY_VERIFY(rows->topLevelItemCount() > 20 && field->hasFocus());
+        QTRY_VERIFY(field->hasFocus() && rows->currentItem());
         auto *initial = rows->currentItem();
         QTest::keyClick(field, Qt::Key_Down, Qt::AltModifier);
         QVERIFY(rows->currentItem() != initial && field->hasFocus());
@@ -6381,7 +6484,8 @@ private slots:
         QTest::keyClick(field, Qt::Key_Return);
         QCOMPARE(QApplication::activeModalWidget(), palette);
         field->setText("nav park sec");
-        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+        // Actions are immediately searchable; the settings catalog arrives separately.
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
         QTest::keyClick(field, Qt::Key_Return);
         profile = QApplication::activeModalWidget();
         QVERIFY(profile && profile->objectName() == "profileDialog");
@@ -6424,7 +6528,7 @@ private slots:
         palette = QApplication::activeModalWidget();
         QVERIFY(palette && palette->objectName() == "commandPalette");
         rows = palette->findChild<QTreeWidget *>("paletteRows");
-        QTRY_VERIFY(rows->topLevelItemCount() > 20);
+        QTRY_VERIFY(!rows->findItems("navigation.park_seconds", Qt::MatchExactly).isEmpty());
         QCOMPARE(rows->currentItem()->text(0), "Split right");
         QTest::keyClick(palette, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
@@ -7900,6 +8004,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "transferPane"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--float")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "soleFloat"});
     if (test.panes.size() == 4 && test.panes.first() == "--float") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "floatingPanes"});

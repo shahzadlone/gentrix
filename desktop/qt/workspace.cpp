@@ -56,6 +56,7 @@
 #include <optional>
 #include <tuple>
 #include <algorithm>
+#include <array>
 #include <utility>
 #include <unistd.h>
 
@@ -425,8 +426,6 @@ public:
     {
         if (!button || rebuilding || fence.composing || !isEnabled() || (tray && tray->contains(leaf)))
             return;
-        if (!floats.contains(leaf) && floats.size() + 1 >= leaves.size())
-            return;
         if (!isVisible())
             button->click();
         if (placement)
@@ -496,16 +495,8 @@ public:
     bool arrange(const QString &command)
     {
         const auto prior = std::exchange(previousEdge, std::nullopt);
-        if (command == "pane.zoom" && canZoom()) {
-            setZoom(!zoomed());
-            return true;
-        }
         if (ordered.size() < 2)
             return false;
-        if (command == "pane.equalize" && balance->isEnabled()) {
-            balance->trigger();
-            return true;
-        }
         const auto direction = command.section('.', 1);
         const bool horizontal = direction == "left" || direction == "right";
         const bool reverse = direction == "left" || direction == "up";
@@ -751,17 +742,10 @@ public:
                 if (std::exchange(link->minimized, false))
                     ensureTray()->add(link->leaf);
                 if (link->bounds.isValid()) {
-                    if (floats.size() + 1 < leaves.size()) {
-                        rememberSizes();
-                        lift(link->leaf)->restoreBounds(link->bounds);
-                    }
+                    rememberSizes();
+                    lift(link->leaf)->restoreBounds(link->bounds);
                     link->bounds = {};
                 }
-            }
-            // A layout with no tiled surface left docks one survivor.
-            if (!floats.isEmpty() && floats.size() == leaves.size()) {
-                auto *survivor = floats.contains(leaves.value(current)) ? leaves.value(current) : leaves.value(paneId(root));
-                floats.take(survivor)->dock();
             }
             measureVisible();
             if (!canZoom())
@@ -903,7 +887,30 @@ public:
     TabButton *button = nullptr;
     QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers, transferPane;
     QPointer<QDialog> placement;
-    QAction *balance = nullptr, *emphasize = nullptr, *undoSizes = nullptr;
+    struct PaneCommand {
+        const char *id;
+        QAction *action;
+        const char *detail;
+    };
+
+    // Menu, settings shortcuts and Search use the same enabled state and
+    // handlers. In particular, a read-only page has no transfer action.
+    auto paneCommands() const
+    {
+        return std::array{
+            PaneCommand{"pane.float", floatPane, "Toggle this pane between floating and tiled in this window."},
+            PaneCommand{"pane.moveFloat", moveFloat, "Move with arrows or resize with Shift+arrows. Enter returns to the pane."},
+            PaneCommand{"pane.zoom", zoom, "Toggle the active pane between its normal size and the full canvas."},
+            PaneCommand{"pane.minimize", minimizeOne, "Hide this pane in this window without stopping its job."},
+            PaneCommand{"pane.minimizeAll", minimizeAll, "Hide all panes of this tab in this window. Jobs keep running."},
+            PaneCommand{"pane.restoreAll", restoreAll, "Show the minimized panes of this tab in their previous positions."},
+            PaneCommand{"pane.equalize", balance, "Review centering visible dividers in this window."},
+            PaneCommand{"pane.emphasize", emphasize, "Preview enlarging this tile without hiding its neighbors."},
+            PaneCommand{"pane.undoSizes", undoSizes, "Restore the sizes before the last balance or emphasis in this window."},
+            PaneCommand{"pane.rotate", rearrange, "Preview a change to this tab’s shared layout before applying it."},
+            PaneCommand{"pane.transfer", transferPane, "Review moving the same job to another tab in this space for all windows."}
+        };
+    }
 
     QSize minimumSizeHint() const override { return {360, 200}; }
 
@@ -976,7 +983,6 @@ private:
         for (auto *link : std::as_const(links)) {
             const bool lifted = floats.contains(link->leaf);
             link->lift->setText(lifted ? "Dock this pane" : "Float this pane");
-            link->lift->setEnabled(lifted || floats.size() + 1 < leaves.size());
         }
         if (visibleTiles < ordered.size() && ordered.size() > 1)
             required = required.expandedTo(QSize(680, 350));
@@ -1217,7 +1223,7 @@ private:
         zoom->setEnabled(canZoom());
         zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
         const bool floating = floats.contains(leaves.value(current));
-        floatPane->setEnabled(!collapsed() && (floating || floats.size() + 1 < leaves.size()));
+        floatPane->setEnabled(!collapsed());
         floatPane->setText(floating ? "Dock active pane" : "Float active pane");
         moveFloat->setEnabled(!collapsed() && floating && !single());
         resizePair->setEnabled(visibleTiles > 1 && !single() && !floating);
@@ -1227,9 +1233,9 @@ private:
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
-                         (dividers.isEmpty() ? QString() : "\nF floats or docks · Shift+F moves a float") +
+                         "\nF floats or docks · Shift+F moves a float" +
                          (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
-                         (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
+                         (dividers.isEmpty() ? (floating ? QString("\nZ toggles zoom") : QString()) : zoomed() ? "\nZ on tab to restore" :
                           "\nZ zooms · R resizes · A arranges · B balances · E emphasizes · Ctrl+Z undoes sizes");
         auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
         if (!collapsed())
@@ -1266,6 +1272,7 @@ private:
     QHash<QWidget *, PaneFloat *> floats;
     int visibleTiles = 0;
     QAction *floatPane = nullptr, *moveFloat = nullptr;
+    QAction *balance = nullptr, *emphasize = nullptr, *undoSizes = nullptr;
     PaneTray *tray = nullptr;
     QLabel *empty = nullptr;
     QAction *minimizeOne = nullptr, *minimizeAll = nullptr, *restoreAll = nullptr;
@@ -1670,16 +1677,15 @@ private:
                 active()->renameTab();
         }});
         if (active()) {
-            const auto sizing = [&](QAction *action, const QString &id, const QString &detail, bool bindable = false) {
-                items.append({id, action->text(), detail, bindable ? fence.keys->shortcut(id) : QString(),
-                              action->isEnabled(), bindable, [current, action = QPointer<QAction>(action)] {
+            for (const auto &[id, action, detail] : active()->paneCommands()) {
+                if (!action)
+                    continue;
+                items.append({id, action->text(), detail, fence.keys->shortcut(id),
+                              action->isEnabled(), true, [current, action = QPointer<QAction>(action)] {
                     if (current() && action && action->isEnabled())
                         action->trigger();
                 }});
-            };
-            sizing(active()->balance, "pane.equalize", "Review centering visible dividers in this window.", true);
-            sizing(active()->emphasize, "pane.emphasize", "Preview enlarging this tile without hiding its neighbors.");
-            sizing(active()->undoSizes, "pane.undoSizes", "Restore the sizes before the last balance or emphasis in this window.");
+            }
         }
         for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
             const auto id = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
@@ -1845,9 +1851,15 @@ private:
             placement(side == "up" ? "above" : side == "down" ? "below" : side);
             return true;
         }
-        if (command == "pane.rotate" && active()->rearrange->isEnabled()) {
-            reviewLayout(active());
-            return true;
+        if (command.startsWith("pane.")) {
+            for (const auto &item : active()->paneCommands()) {
+                if (command != QLatin1String(item.id))
+                    continue;
+                if (!item.action || !item.action->isEnabled())
+                    return false;
+                item.action->trigger();
+                return true;
+            }
         }
         if (command == "tab.rename") {
             active()->renameTab();
