@@ -316,6 +316,10 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
+**Search → Actions → Compare task resources** (also in **Settings → Data health → Viewport cache**) compares local layout tasks across spaces, including parked and ended tabs and removed panes. Temporary recovery shells aren’t layout tasks. Sort by estimated resident memory, cumulative CPU time, observed processes, retained rows or encoded cache bytes. Filter by ID or state. **Details** takes a fresh sample of the selected task without changing tabs or taking control.
+
+`gentrix resources [--instance BOOT KEEPER]` reads the same report. A layout change during the scan invalidates it. Each task has its own observation interval. `cpuTicks` and `residentBytes` sum the observed non-zombie processes. An incomplete walk can miss work, including children still writing after their leader exits. Unknown counters are `null`, not zero. Terminal retention is sampled separately and may be unavailable. Cache bytes are memory, not disk usage.
+
 **Search → Resources** samples one task on the local machine without jumping to it, recovering a parked tab or taking input. Refresh samples the same occupant. CPU time is cumulative per process, not a load percentage. Estimated resident memory includes shared pages, so adding the rows is not a measure of unique memory. The age is time since the end of the walk, not a live feed.
 
 `gentrix jobs PANE --resources` also accepts `task:ID` in place of `PANE`. Add `--target JSON` with the exact target from `gentrix address` to refuse a changed occupant. `sample.startMs` and `endMs` use the target boot clock including suspend. Divide `usage.userTicks` and `systemTicks` by `sample.ticksPerSecond` for seconds; multiply `residentPages` by `sample.pageBytes` for approximate bytes. This requires `run.resources`; ordinary `jobs` still works on older keepers.

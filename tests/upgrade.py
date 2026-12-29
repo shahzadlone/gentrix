@@ -131,6 +131,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertTrue({'pane.transfer', 'pane.retention', 'run.resources', 'storage.temporary'}.isdisjoint(examples['examples']))
         self.cli('retention', pane, failure='Unsupported')
         self.cli('jobs', pane, '--resources', failure='Unsupported')
+        self.cli('resources', '--instance', original['boot'], original['keeper'], failure='Unsupported')
         legacy = json.loads(self.cli('jobs', pane))
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)

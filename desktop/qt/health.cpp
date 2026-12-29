@@ -1,6 +1,7 @@
 #include "health.h"
 #include "fetch.h"
 #include "recovery.h"
+#include "resource_overview.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -264,7 +265,15 @@ public:
         cacheLayout->addWidget(about);
         sample->setObjectName("healthSample");
         sample->setAutoDefault(false);
-        cacheLayout->addWidget(sample, 0, Qt::AlignLeft);
+        auto *compare = new QPushButton("Compare task resources…");
+        compare->setObjectName("healthResources");
+        compare->setAutoDefault(false);
+        connect(compare, &QPushButton::clicked, this, [this] { showResourceOverview(this, this->instance); });
+        auto *tools = new QHBoxLayout;
+        tools->addWidget(sample);
+        tools->addWidget(compare);
+        tools->addStretch();
+        cacheLayout->addLayout(tools);
         cache->setObjectName("healthCache");
         cache->setTextFormat(Qt::PlainText);
         cache->setWordWrap(true);
@@ -273,7 +282,8 @@ public:
         auto *boundary = new QLabel("A bypass means the keeper returned a frame without keeping it for the next update. "
                                     "The next update may need a full repaint. No history or input is discarded.\n\n"
                                     "Counts only row and image packets kept for reuse. Excludes the parser, scrollback, packets in transit, "
-                                    "viewer memory and program memory. For a single task use Search → Resources.");
+                                    "viewer memory and program memory. Compare tasks for a separate process sample. "
+                                    "Temporary shells have no task entry.");
         boundary->setWordWrap(true);
         cacheLayout->addWidget(boundary);
         cacheLayout->addStretch();

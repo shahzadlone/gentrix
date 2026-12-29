@@ -98,6 +98,9 @@ class Events(LocalDesk):
         desk = json.loads(self.cli('describe', '--examples'))
         self.assertIsNone(desk['scope'])
         self.assertNotIn('pane.history', desk['examples'])
+        host = shlex.split(desk['examples']['run.resources']['command'])
+        self.assertEqual(host[:3], ['gentrix', 'resources', '--instance'])
+        self.assertEqual(json.loads(self.cli(*host[1:]))['tasks'], [])
         pane = self.cli('open', '--purpose', "private ' ; echo unexpected", '--', '/bin/cat')
         other = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))
@@ -173,7 +176,7 @@ class Events(LocalDesk):
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
-                                        'projects', 'temporary', 'events'])
+                                        'projects', 'temporary', 'events', 'resources'])
                 self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)
 
         check(home, False)

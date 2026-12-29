@@ -1,0 +1,304 @@
+#include "resource_overview.h"
+#include "fetch.h"
+#include "search.h"
+
+#include <QDialog>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QScreen>
+#include <QSignalBlocker>
+#include <QSysInfo>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <ctime>
+#include <optional>
+#include <utility>
+
+namespace {
+enum Column { Task, State, Rss, Cpu, Processes, History, Cache, Observation, Leader, Output, Space, Tab, Pane, Run };
+
+class TaskRow final : public QTreeWidgetItem {
+public:
+    TaskRow(Ticket route, const QJsonObject &record, int hz) : ticket(std::move(route))
+    {
+        setText(Task, ticket.task.left(10));
+        setToolTip(Task, "task:" + ticket.task);
+        setData(Task, Qt::UserRole, ticket.task);
+        setData(Task, Qt::UserRole + 1, ticket.target);
+        setText(State, record["state"].toString());
+        setText(Space, ticket.space);
+        setText(Tab, ticket.tab);
+        setText(Pane, ticket.pane());
+        setText(Run, ticket.target["run"].toString());
+        const auto exit = record["exit"].toInteger();
+        const bool exited = !record["exit"].isNull();
+        setText(Leader, !exited ? QString("No exit observed") : exit < 0 ? QString("Signal %1").arg(-exit)
+                                                                        : QString("Exited (%1)").arg(exit));
+        setText(Output, record["eof"].toBool() ? "Drained" : exited ? "Still open" : "Open");
+        setText(Observation, record["incomplete"].toBool() ? "Incomplete" : "Complete");
+
+        bool rssOk, cpuOk;
+        const auto bytes = record["residentBytes"].toString().toULongLong(&rssOk);
+        const auto ticks = record["cpuTicks"].toString().toULongLong(&cpuOk);
+        if (rssOk)
+            metric(Rss, bytes, QString::number(double(bytes) / 1048576, 'f', 1) + " MiB");
+        if (cpuOk)
+            metric(Cpu, ticks, QString::number(double(ticks) / hz, 'f', 2) + " s");
+        metric(Processes, record["processes"].toInteger());
+        const auto retention = record["retention"].toObject();
+        if (!retention.isEmpty()) {
+            const auto count = retention["historyRows"].toInteger();
+            QString history = QString::number(count);
+            if (retention["historyGap"].toBool())
+                history += " · Earlier history lost";
+            if (retention["alternate"].toBool())
+                history += " · Alternate screen";
+            metric(History, count, history);
+            metric(Cache, retention["encodedBytes"].toInteger());
+        }
+        for (int column = Rss; column <= Cache; ++column) {
+            if (!values[column - Rss])
+                setText(column, "Unknown");
+            setTextAlignment(column, Qt::AlignRight | Qt::AlignVCenter);
+        }
+    }
+
+    bool matches(const QString &query) const
+    {
+        return query.isEmpty() || ticket.task.contains(query, Qt::CaseInsensitive) || query == "task:" + ticket.task ||
+               ticket.space.contains(query, Qt::CaseInsensitive) || ticket.tab.contains(query, Qt::CaseInsensitive) ||
+               text(Pane).contains(query, Qt::CaseInsensitive) || text(Run).contains(query, Qt::CaseInsensitive) ||
+               text(State).contains(query, Qt::CaseInsensitive) || !text(Observation).compare(query, Qt::CaseInsensitive);
+    }
+
+    bool operator<(const QTreeWidgetItem &item) const override
+    {
+        const auto &other = static_cast<const TaskRow &>(item);
+        const int column = treeWidget()->sortColumn();
+        if (column >= Rss && column <= Cache) {
+            // Compare original counters, not rounded display values. Unknowns sort last in either direction.
+            const auto a = values[column - Rss], b = other.values[column - Rss];
+            if (a.has_value() != b.has_value())
+                return a.has_value() == (treeWidget()->header()->sortIndicatorOrder() == Qt::AscendingOrder);
+            if (a != b)
+                return a < b;
+        } else if (column != Task && text(column) != other.text(column)) {
+            return text(column) < other.text(column);
+        }
+        return ticket.task < other.ticket.task;
+    }
+
+    const Ticket ticket;
+
+private:
+    void metric(Column column, quint64 value, const QString &label = {})
+    {
+        values[column - Rss] = value;
+        setText(column, label.isEmpty() ? QString::number(value) : label);
+    }
+
+    std::optional<quint64> values[Cache - Rss + 1];
+};
+
+class Overview final : public QDialog {
+public:
+    Overview(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("resourceOverview");
+        setWindowTitle("Resource overview · Local · " + QSysInfo::machineHostName());
+        resize(QSize(980, 540).boundedTo(screen()->availableGeometry().size()));
+        auto *box = new QVBoxLayout(this);
+        filter->setObjectName("overviewFilter");
+        filter->setAccessibleName("Filter resources by ID, state or observation");
+        filter->setPlaceholderText("Filter by task, space, tab, pane, run or state");
+        filter->setClearButtonEnabled(true);
+        box->addWidget(filter);
+        status->setObjectName("overviewStatus");
+        status->setAccessibleName("Resource sample status");
+        status->setWordWrap(true);
+        status->setTextFormat(Qt::PlainText);
+        box->addWidget(status);
+        rows->setObjectName("overviewRows");
+        rows->setAccessibleName("Local task resources");
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHeaderLabels({"Task", "State", "RSS (est.)", "CPU time", "Processes", "History rows", "Cache bytes",
+                               "Observation", "Leader", "Output", "Space", "Tab", "Pane", "Run"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->sortByColumn(Rss, Qt::DescendingOrder);
+        rows->setSortingEnabled(true);
+        box->addWidget(rows, 1);
+        selection->setTextFormat(Qt::PlainText);
+        selection->setWordWrap(true);
+        selection->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        box->addWidget(selection);
+        auto *note = new QLabel("All local spaces except temporary shells. CPU time adds up over each observed process’s lifetime. "
+                                "RSS can count shared pages twice. Short-lived or detached processes may be missed; zombies are excluded. "
+                                "Details samples the selected task again.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *footer = new QHBoxLayout;
+        refresh->setObjectName("overviewRefresh");
+        details->setObjectName("overviewDetails");
+        auto *close = new QPushButton("Close");
+        for (auto *button : {refresh, details, close}) {
+            button->setAutoDefault(false);
+            footer->addWidget(button);
+        }
+        footer->insertStretch(1);
+        box->addLayout(footer);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Overview::read);
+        connect(details, &QPushButton::clicked, this, [this] {
+            if (const auto *row = selected())
+                showTaskResources(this, row->ticket);
+        });
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Overview::describe);
+        connect(filter, &QLineEdit::textChanged, this, [this] {
+            if (loaded)
+                applyFilter();
+        });
+        connect(&clock, &QTimer::timeout, this, &Overview::summarize);
+        open();
+        filter->setFocus();
+        read();
+    }
+
+private:
+    TaskRow *selected() const
+    {
+        auto *row = static_cast<TaskRow *>(rows->currentItem());
+        return row && row->isSelected() && !row->isHidden() ? row : nullptr;
+    }
+
+    void describe()
+    {
+        const auto *row = selected();
+        details->setEnabled(row != nullptr);
+        if (!row) {
+            selection->setText(pin.task.isEmpty() ? "Select a task for details." : "Original task not shown. Select a task for details.");
+            return;
+        }
+        pin = row->ticket;
+        selection->setText("task:" + pin.task + " · " + row->text(State) + " · " + row->text(Leader) +
+                           " · Output " + row->text(Output).toLower() + " · " + row->text(Observation));
+    }
+
+    void applyFilter()
+    {
+        const QSignalBlocker blocker(rows);
+        const auto query = filter->text().trimmed();
+        TaskRow *match = nullptr;
+        shown = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = static_cast<TaskRow *>(rows->topLevelItem(i));
+            row->setHidden(!row->matches(query));
+            if (row->isHidden())
+                continue;
+            ++shown;
+            if ((pin.task.isEmpty() && !match) || (pin.task == row->ticket.task && pin.target == row->ticket.target))
+                match = row;
+        }
+        rows->setCurrentItem(match, Task, QItemSelectionModel::ClearAndSelect);
+        describe();
+        summarize();
+    }
+
+    void summarize()
+    {
+        QString text = QString("%1 of %2 tasks").arg(shown).arg(rows->topLevelItemCount());
+        if (incomplete)
+            text += " · Incomplete observation";
+        if (rows->topLevelItemCount()) {
+            timespec now{};
+            const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
+            const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+            text += known && ms >= end ? QString(" · Last sampled %1 s ago").arg((ms - end) / 1000)
+                                       : " · Sample age unavailable";
+            text += QString(" · %1 ms scan span").arg(end - start);
+        }
+        status->setText(text);
+    }
+
+    bool populate(const QJsonObject &reply)
+    {
+        if (instance["boot"].toString().isEmpty() || instance["keeper"].toString().isEmpty() || reply["instance"] != instance ||
+            !reply["tasks"].isArray() || !reply["incomplete"].isBool() || reply["revision"].toString().isEmpty())
+            return false;
+        incomplete = reply["incomplete"].toBool();
+        end = 0;
+        const auto tasks = reply["tasks"].toArray();
+        for (const auto &value : tasks) {
+            const auto record = value.toObject(), sample = record["sample"].toObject();
+            Ticket ticket{record["space"].toString(), record["tab"].toString(), record["task"].toString(),
+                          record["target"].toObject(), record["tabRevision"].toString()};
+            bool startOk, endOk;
+            const auto first = sample["startMs"].toString().toULongLong(&startOk);
+            const auto last = sample["endMs"].toString().toULongLong(&endOk);
+            const int hz = sample["ticksPerSecond"].toInt();
+            if (ticket.task.isEmpty() || ticket.pane().isEmpty() || ticket.target["instance"] != instance ||
+                ticket.target["run"].toString().isEmpty() || !startOk || !endOk || last < first || hz <= 0 ||
+                !record["incomplete"].isBool() || !record["eof"].isBool() || record["processes"].toInteger(-1) < 0 ||
+                (!record["exit"].isNull() && !record["exit"].isDouble()))
+                return false;
+            if (!rows->topLevelItemCount() || first < start)
+                start = first;
+            end = qMax(end, last);
+            rows->addTopLevelItem(new TaskRow(std::move(ticket), record, hz));
+        }
+        return true;
+    }
+
+    void read()
+    {
+        loaded = false;
+        clock.stop();
+        refresh->setEnabled(false);
+        details->setEnabled(false);
+        rows->clear();
+        selection->clear();
+        status->setText("Sampling local task resources…");
+        fetch(this, {"resources", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &reply) {
+            refresh->setEnabled(true);
+            rows->setSortingEnabled(false);
+            loaded = populate(reply);
+            if (!loaded)
+                rows->clear();
+            rows->setSortingEnabled(true);
+            if (!loaded) {
+                status->setText("No verified sample. The keeper changed, is offline or does not support resource reporting.");
+                return;
+            }
+            applyFilter();
+            if (rows->topLevelItemCount())
+                clock.start(1000);
+        });
+    }
+
+    const QJsonObject instance;
+    QLineEdit *filter = new QLineEdit;
+    QLabel *status = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QLabel *selection = new QLabel;
+    QPushButton *refresh = new QPushButton("Refresh");
+    QPushButton *details = new QPushButton("Details…");
+    Ticket pin;
+    QTimer clock;
+    quint64 start = 0, end = 0;
+    int shown = 0;
+    bool loaded = false, incomplete = false;
+};
+} // namespace
+
+void showResourceOverview(QWidget *parent, const QJsonObject &instance)
+{
+    new Overview(parent, instance);
+}

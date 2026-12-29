@@ -134,6 +134,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "run.resources" if scope.is_none() => (
+            format!("resources {owner}"),
+            "Compare all layout tasks on this keeper, not just the current space. No attachment or control.",
+        ),
         "viewport.cache" => (
             format!("cache {owner}"),
             "Keeper-wide encoded packet budget, not process memory. No terminal read.",

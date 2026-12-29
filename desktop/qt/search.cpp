@@ -431,7 +431,7 @@ public:
         resources->setObjectName("searchResources");
         resources->setAutoDefault(false);
         resources->setEnabled(false);
-        connect(resources, &QPushButton::clicked, this, [this] { new Resources(this, current); });
+        connect(resources, &QPushButton::clicked, this, [this] { showTaskResources(this, current); });
         actions->addWidget(resources);
         copy->setObjectName("searchCopy");
         copy->setAutoDefault(false);
@@ -685,6 +685,11 @@ private:
     bool loaded = false;
 };
 } // namespace
+
+void showTaskResources(QWidget *parent, const Ticket &ticket)
+{
+    new Resources(parent, ticket);
+}
 
 QWidget *practiceSearch(const QString &query, const QJsonArray &records, const Ticket &origin)
 {

@@ -716,6 +716,10 @@ class Storage(ReceiptDesk):
         self.cli(*args[:-2], 'f' * 32, 'Over capacity', failure='Exhausted')
         self.assertEqual(len(json.loads(self.cli('temporary'))['sessions']), 4)
         self.assertEqual(json.loads(self.cli('list')), [])
+        comparison = json.loads(self.cli('resources', '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(comparison['tasks'], [])
+        self.assertEqual(comparison['instance'], owner)
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'access')
 
     def test_temporary_receipts_fence_concurrent_requests_and_missing_keeper_home(self):
         stop(self.node)

@@ -9280,6 +9280,115 @@ private slots:
         QTRY_VERIFY(!window);
     }
 
+    void resourceComparison()
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto target = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto task = target["task"].toString();
+        const auto worker = target["target"].toObject()["pane"].toString();
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        auto open = [&] {
+            desk->findChild<QPushButton *>("searchTasks")->click();
+            QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+            field->setText("compare task resources");
+            QTest::keyClick(field, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "resourceOverview");
+            QTRY_VERIFY(modal()->findChild<QPushButton *>("overviewRefresh")->isEnabled());
+        };
+        open();
+        auto *dialog = modal();
+        auto *table = dialog->findChild<QTreeWidget *>("overviewRows");
+        auto *filter = dialog->findChild<QLineEdit *>("overviewFilter");
+        auto *details = dialog->findChild<QPushButton *>("overviewDetails");
+        auto *refresh = dialog->findChild<QPushButton *>("overviewRefresh");
+        auto *status = dialog->findChild<QLabel *>("overviewStatus");
+        QVERIFY2(table && table->topLevelItemCount() == 4, qPrintable(status->text()));
+        const auto id = [](QTreeWidgetItem *row) { return row->data(0, Qt::UserRole).toString(); };
+        auto *first = table->topLevelItem(0);
+        QCOMPARE(id(first), task);
+        QCOMPARE(first->data(0, Qt::UserRole + 1).toJsonObject(), target["target"].toObject());
+        QCOMPARE(first->text(4), "11");
+        table->sortItems(4, Qt::AscendingOrder);
+        QCOMPARE(id(table->topLevelItem(0)), panes[5]);
+        QCOMPARE(table->topLevelItem(2)->text(4), "2");
+        QCOMPARE(id(table->topLevelItem(3)), task);
+        table->sortItems(2, Qt::DescendingOrder);
+        table->setCurrentItem(first);
+        filter->setText(panes[4]);
+        QVERIFY(!details->isEnabled());
+        QTreeWidgetItem *parked = nullptr;
+        for (int i = 0; i < 4; ++i) {
+            auto *row = table->topLevelItem(i);
+            for (int col = 0; col < table->columnCount(); ++col)
+                QVERIFY(!row->text(col).contains("private-"));
+            if (!row->isHidden()) {
+                QVERIFY(!parked);
+                parked = row;
+            }
+        }
+        QVERIFY(parked && id(parked) == panes[4] && parked->text(1).contains("parked", Qt::CaseInsensitive));
+        filter->clear();
+        table->setCurrentItem(first);
+        QVERIFY(details->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".compare-tasks.png", "PNG"));
+        dialog->resize(575, 465);
+        QTRY_VERIFY(details->isVisible() && refresh->isVisible());
+        QProcess park;
+        park.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                   {"park", target["tab"].toString(), target["tabRevision"].toString(), "unlimited"});
+        QTRY_COMPARE(park.state(), QProcess::NotRunning);
+        QCOMPARE(park.exitCode(), 0);
+        refresh->click();
+        QVERIFY(!details->isEnabled());
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(table->currentItem() && id(table->currentItem()) == task);
+        QVERIFY(table->currentItem()->text(1).contains("parked", Qt::CaseInsensitive));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".compare-tasks-narrow.png", "PNG"));
+        details->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskResources");
+        auto *summary = modal()->findChild<QLabel *>("resourceSummary");
+        QTRY_VERIFY2(summary->text().contains("Leader PID " + panes[3]), qPrintable(summary->text()));
+        auto *rows = modal()->findChild<QTreeWidget *>("resourceRows");
+        QCOMPARE(rows->topLevelItemCount(), 11);
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(worker));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > resource-proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("resource-proof"));
+        open();
+        dialog = modal();
+        puts("resources-ready");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("replacement"));
+        refresh = dialog->findChild<QPushButton *>("overviewRefresh");
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("overviewDetails")->isEnabled());
+        QCOMPARE(dialog->findChild<QTreeWidget *>("overviewRows")->topLevelItemCount(), 0);
+        QVERIFY(dialog->findChild<QLabel *>("overviewStatus")->text().contains("keeper", Qt::CaseInsensitive));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void processSearch()
     {
         auto desk = makeDesk({}, false);
@@ -10741,6 +10850,16 @@ private slots:
         sample->click();
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(cache->text().contains("Encoded rows and images:") && !measure->isEnabled());
+        auto *resources = dialog->findChild<QPushButton *>("healthResources");
+        QVERIFY(resources && resources->isVisible() && resources->isEnabled());
+        resources->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "resourceOverview");
+        auto *overview = QApplication::activeModalWidget();
+        auto *rows = overview->findChild<QTreeWidget *>("overviewRows");
+        QTRY_COMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(rows->topLevelItem(0)->data(0, Qt::UserRole + 1).toJsonObject()["pane"].toString(), panes[0]);
+        QTest::keyClick(overview, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QCOMPARE(QApplication::clipboard()->text(), json);
         tabs->setCurrentIndex(1);
         local();
@@ -11313,6 +11432,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
+    if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "resourceComparison"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")

@@ -59,7 +59,7 @@ methods! {
     "task.resolve" => ("address PANE|task:ID|label:TEXT [--target JSON]", "Resolve an exact identity without a grant", "Located", false),
     "task.search" => ("search [QUERY]", "Preview live task locations and labels without attaching", "Destinations", false),
     "run.processes" => ("jobs PANE [--target JSON]", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
-    "run.resources" => ("jobs PANE --resources [--target JSON]", "Sample Linux process ancestry, cumulative CPU ticks and approximate RSS without attaching", "Processes with sample interval, units and completeness flag", false),
+    "run.resources" => ("jobs PANE --resources [--target JSON] | resources [--instance BOOT KEEPER]", "Sample Linux process ancestry, cumulative CPU ticks and approximate RSS without attaching. Comparing tasks requires tab.inspect; retention is separate", "Process details or per-task samples with units, intervals and coverage", false),
     "pane.retention" => ("retention PANE [--target JSON]", "Read scrollback counts, gaps and viewport cache use without reading text or renewing the cache", "Retention for one keeper frame; encoded bytes are not total memory", false),
     "viewport.cache" => ("cache [--instance BOOT KEEPER]", "Observe the shared encoded viewport budget without reading or refreshing any terminal", "ViewportCache: encoded row and image bytes, capacity, idle timeout and cache bypasses; not RSS", false),
     "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),

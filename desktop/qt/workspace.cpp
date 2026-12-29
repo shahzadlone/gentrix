@@ -19,6 +19,7 @@
 #include "rearrange.h"
 #include "fetch.h"
 #include "recovery.h"
+#include "resource_overview.h"
 #include "search.h"
 #include "session_map.h"
 #include "shelf.h"
@@ -1978,6 +1979,11 @@ private:
         };
         add(activity, "activity", "Filter local program exits and open output. No input control is requested.");
         add(operations, "operations", "Review pending operations and saved reminders without retrying them.");
+        items.append({"resources", "Compare task resources", "Sample process counts, CPU time, estimated memory and retention across this keeper’s tasks.",
+                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+            if (current())
+                showResourceOverview(pages->window(), owner);
+        }});
         items.append({"describe", "Show operation", "Inspect live capabilities and copy scoped read-only examples. No operation runs.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
             if (current())

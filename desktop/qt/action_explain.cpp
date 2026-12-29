@@ -40,6 +40,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {tab + " · This window", {}, "None. A label is not an address.", "Rename again, or clear the label to follow the program title."};
     if (id == "activity")
         return {"All local tabs and programs", {"events.subscribe"}, none, close};
+    if (id == "resources")
+        return {"All local layout tasks · Temporary shells excluded", {"run.resources", "pane.retention"},
+                "None. Reads process and terminal counters, not terminal text. Memory can include shared pages.", close};
     if (id == "operations")
         return {"Local reservations and reminders", {"operation.pending"}, none, close, "operation.pending"};
     if (id == "describe")

@@ -1849,6 +1849,47 @@ with open("release") as gate:
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
         self.assertNotIn('must-not-send', self.cli('capture', pane))
 
+    def test_resource_comparison_sorts_tracks_and_drills_into_the_same_occupant(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        other = self.cli('space-new', 'Other')
+        worker = self.cli('open', '--space', other, '--purpose', 'private-label', '--', '/usr/bin/python3', '-c', '''
+import subprocess
+held = bytearray(16 * 1024 * 1024)
+children = [subprocess.Popen(['/bin/cat'], stdin=subprocess.PIPE) for _ in range(10)]
+print('private-marker', flush=True)
+input()
+''')
+        self.cli('wait-output', worker, '3', '--screen', 'private-marker')
+        parked = self.cli('open', '--space', other, '--purpose', 'private-label', '--', '/bin/sh', '-c',
+                          'cat; exit 0')
+        self.cli('send', parked, data=b'parked-ready\n')
+        self.cli('wait-output', parked, '3', '--screen', 'parked-ready')
+        held = json.loads(self.cli('address', parked))
+        self.cli('park', held['tab'], '1', 'unlimited')
+        done = self.cli('open', '--space', other, '--', '/bin/sh', '-c', 'exit 19')
+        self.cli('wait', done, '3')
+        before = [self.status(p)['grants'] for p in (worker, parked, done)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        args = [self.bin / 'gentrix-qt-test', '--resource-overview', origin, self.cli('address', worker),
+                str(self.status(worker)['pid']), held['task'], json.loads(self.cli('address', done))['task']]
+        ui = sp.Popen(args, cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'resources-ready')
+        self.assertEqual((self.root / 'resource-proof').read_text(), 'kept-draft\n')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual([self.status(p)['grants'] for p in (worker, parked, done)], before)
+        self.assertTrue(json.loads(self.cli('address', worker))['parked'])
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.root / 'replacement').touch()
+        tail, _ = ui.communicate(timeout=15)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_process_filters_do_not_use_titles_or_take_input(self):
         origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

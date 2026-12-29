@@ -113,6 +113,42 @@ exit 23
 
         other = self.cli('open', '--purpose', 'python3', '--', '/bin/cat')
         self.assertNotIn('processes', json.loads(self.cli('search', 'python3'))['results'][0])
+
+        # Bracket the desk scan with independent kernel counters while both
+        # jobs are blocked on their separate inputs.
+        peer = self.status(other)
+        before = {pid: counters(pid) for pid in [*expected, peer['pid']]}
+        start = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        raw = self.cli('resources')
+        end = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        after = {pid: counters(pid) for pid in before}
+        for secret in ('private', str(self.root), 'python3', 'executable', 'grants', 'purpose'):
+            self.assertNotIn(secret, raw)
+        report = json.loads(raw)
+        self.assertFalse(report['incomplete'])
+        self.assertEqual(report['instance'], status['target']['instance'])
+        self.assertEqual(report['revision'], json.loads(self.cli('tabs'))['layout']['revision'])
+        self.assertCountEqual([r['target'] for r in report['tasks']], [status['target'], peer['target']])
+        for row in report['tasks']:
+            source = row['target']['pane']
+            address = json.loads(self.cli('address', source))
+            for key in ('task', 'target', 'space', 'tab', 'tabRevision'):
+                self.assertEqual(row[key], address[key])
+            self.assertEqual(row['state'], 'open')
+            self.assertFalse(row['incomplete'])
+            unit = row['sample']
+            self.assertTrue(start <= int(unit['startMs']) <= int(unit['endMs']) <= end)
+            self.assertEqual(unit['ticksPerSecond'], os.sysconf('SC_CLK_TCK'))
+            self.assertEqual(unit['pageBytes'], os.sysconf('SC_PAGE_SIZE'))
+            pids = expected if source == pane else [peer['pid']]
+            self.assertEqual(row['processes'], len(pids))
+            for key, fields, scale in [('cpuTicks', (0, 1), 1), ('residentBytes', (2,), unit['pageBytes'])]:
+                low, high = [sum(bound(before[p][i], after[p][i]) for p in pids for i in fields)
+                             for bound in (min, max)]
+                self.assertIsInstance(row[key], str)
+                self.assertLessEqual(low * scale, int(row[key]))
+                self.assertLessEqual(int(row[key]), high * scale)
+        self.assertEqual(self.status(other)['grants'], peer['grants'])
         scan = json.loads(self.cli('processes', 'pYthON'))
         self.assertFalse(scan['limited'] or scan['incomplete'])
         self.assertEqual(scan['observed'], 5)
@@ -154,7 +190,51 @@ exit 23
         self.assertTrue(parked['parked'])
         self.assertEqual(parked['target'], held['target'])
         self.cli('processes', '--instance', owner['boot'], '1' * 32, failure='Stale')
+        report = json.loads(self.cli('resources', '--instance', owner['boot'], owner['keeper']))
+        finished, parked = sorted(report['tasks'], key=lambda r: r['state'])
+        self.assertEqual((parked['target'], parked['task'], parked['state'], parked['tabRevision']),
+                         (held['target'], record['task'], 'parked', '2'))
+        self.assertEqual(parked['processes'], 1)
+        self.assertEqual((finished['target'], finished['state'], finished['exit'], finished['eof']),
+                         (status['target'], 'open', 23, True))
+        self.assertEqual((finished['processes'], finished['cpuTicks'], finished['residentBytes']),
+                         (0, '0', '0'))
+        self.cli('resources', '--instance', owner['boot'], '1' * 32, failure='Stale')
         self.assertEqual(self.status(other)['grants'], held['grants'])
+
+    def test_resources_keep_removal_placement_and_ended_tab_separate(self):
+        from layout import Layout
+        space = self.cli('space-new', 'private-space')
+        done = self.cli('open', '--space', space, '--purpose', 'private-task', '--', '/bin/sh',
+                        '-c', 'for i in $(seq 40); do echo private-output; done; exit 19')
+        self.cli('wait', done, '3')
+        sibling = self.cli('split', done, 'right', '1', '--', '/bin/true')
+        self.cli('wait', sibling, '3')
+        locations = [json.loads(self.cli('address', p)) for p in (done, sibling)]
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        fd, proc, _ = Layout.review(self, tab, done, command='close-pane')
+        os.write(fd, f'close {done}\n'.encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+        self.cli('park', tab['id'], '3', 'unlimited')
+        held, = json.loads(self.cli('tabs'))['layout']['tabs']
+        fd, proc, _ = Layout.review(self, held, held['hold']['operation'])
+        os.write(fd, f"end {tab['id']}\n".encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+
+        raw = self.cli('resources')
+        self.assertNotIn('private', raw)
+        rows = json.loads(raw)['tasks']
+        self.assertCountEqual([r['target'] for r in rows], [a['target'] for a in locations])
+        keys = ('frame', 'historyRows', 'historyGap', 'alternate', 'encodedBytes')
+        for location, state, revision, code in zip(locations, ('removed', 'ended'), ('3', '5'), (19, 0)):
+            row = next(r for r in rows if r['target'] == location['target'])
+            self.assertEqual((row['task'], row['space'], row['tab'], row['tabRevision']),
+                             (location['task'], space, tab['id'], revision))
+            self.assertEqual((row['state'], row['exit'], row['eof']), (state, code, True))
+            facts = json.loads(self.cli('retention', 'task:' + location['task']))
+            self.assertEqual(row['retention'], {k: facts[k] for k in keys})
+            if state == 'removed':
+                self.assertGreater(facts['historyRows'], 0)
 
     def test_resource_usage_tracks_work_not_an_unrelated_shell(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
@@ -214,6 +294,12 @@ with open('release') as gate:
         self.assertTrue(partial['incomplete'])
         self.assertEqual(partial['processes'], [])
         self.assertFalse(partial['status']['eof'])
+        resources = json.loads(self.cli('resources'))
+        row, = resources['tasks']
+        self.assertTrue(resources['incomplete'] and row['incomplete'])
+        self.assertEqual((row['exit'], row['eof'], row['processes']), (17, False, 0))
+        self.assertIsNone(row['cpuTicks'])
+        self.assertIsNone(row['residentBytes'])
         scan = json.loads(self.cli('processes'))
         self.assertTrue(scan['incomplete'])
         self.assertFalse(scan['results'])

@@ -13,6 +13,7 @@ mod private;
 mod projects;
 mod recovery;
 mod reminders;
+mod resources;
 mod screen;
 mod search;
 mod spaces;
@@ -66,6 +67,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
+  gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix retention PANE [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal\n\
@@ -377,9 +379,9 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
-            | "events" | "recovery-review" | "recovery-shell" | "route" | "describe" | "gents"
-            | "park-review" | "move-pane-review" | "map" | "directory-review" | "search"
+            | "resources" | "temporary" | "finish-review" | "finish" | "health" | "footprint"
+            | "cache" | "events" | "recovery-review" | "recovery-shell" | "route" | "describe"
+            | "gents" | "park-review" | "move-pane-review" | "map" | "directory-review" | "search"
             | "arrange-review" | "arrange",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
@@ -752,6 +754,7 @@ fn run() -> io::Result<()> {
         }
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,
+        ("resources", []) => resources::run(&mut client)?,
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
