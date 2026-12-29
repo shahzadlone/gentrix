@@ -480,6 +480,26 @@ fn mouse_follows_effective_modes_and_pixel_positions_during_a_hold() -> io::Resu
 }
 
 #[test]
+fn unmeasured_cells_place_direct_images_without_inventing_a_guest_size() -> io::Result<()> {
+    let mut vt = Terminal::new(18, 5)?;
+    vt.feed(b"\x1b[2;3H\x1b_Ga=T,f=24,s=1,v=1,i=1,c=4,r=2,C=1,q=2;/wAA\x1b\\")?;
+    let placed = vt.images(1)?;
+    let image = &placed[0];
+    assert_eq!((image.x, image.y, image.w, image.h), (16, 16, 32, 32));
+    assert_eq!(image.pixels, &[255, 0, 0]);
+    let before = image.generation;
+    vt.feed(b"\x1b[?2048h")?;
+    assert_eq!(vt.take_replies(), b"\x1b[48;5;18;0;0t");
+    vt.reset()?;
+    assert!(vt.images(1)?.is_empty());
+    vt.feed(b"\x1b_Ga=T,f=24,s=1,v=1,i=1,c=4,r=2,C=1,q=2;AAD/\x1b\\")?;
+    let placed = vt.images(1)?;
+    assert_ne!(placed[0].generation, before);
+    assert_eq!(placed[0].pixels, &[0, 0, 255]);
+    Ok(())
+}
+
+#[test]
 fn resize_between_query_bytes_reports_committed_geometry() -> io::Result<()> {
     let mut vt = Terminal::new(12, 3)?;
     vt.feed(b"abcdef\x1b[18")?;

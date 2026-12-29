@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "find.h"
 #include "gentrix.h"
+#include "inline_images.h"
 #include "keys.h"
 #include "paint.h"
 #include "pointer.h"
@@ -19,6 +20,7 @@
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QInputMethod>
 #include <QKeyEvent>
@@ -478,7 +480,7 @@ private:
     void reviewMaintenance(uint8_t operation, const QString &label, uint64_t cut)
     {
         if (!writable() || review->isChecked() || !isVisible() || cut != frame.frame) {
-            reason->setText("Terminal changed · Open the menu again to review");
+            setHint("Terminal changed · Open the menu again to review");
             return;
         }
         auto *dialog = new QDialog(this);
@@ -521,7 +523,7 @@ private:
         connect(dialog, &QDialog::accepted, this, [this, operation, cut] {
             if (!writable() || review->isChecked() || !isVisible() || !preedit.isEmpty() ||
                 shown != cut || frame.frame != cut || !gx_maintain(view, cut, operation)) {
-                reason->setText("Not applied · Terminal changed or input still pending");
+                setHint("Not applied · Terminal changed or input still pending");
                 return;
             }
             maintenance = Pending{cut, operation};
@@ -545,7 +547,7 @@ private:
         if (!selected.isEmpty())
             QApplication::clipboard()->setText(selected);
         else
-            reason->setText("No text in this rectangle · Clipboard unchanged");
+            setHint("No text in this rectangle · Clipboard unchanged");
     }
 
     void listen(int fd)
@@ -580,6 +582,13 @@ private:
             state = updated ? "Updated" : writable() ? "Live · Writer" : "Live · Read-only";
         indicator->setText(parentWidget()->objectName().left(6) + " · " + state);
         indicator->setData(updated || frame.state == GX_ERROR || frame.state == GX_FINISHED || !explanation.isEmpty());
+    }
+
+    void setHint(const QString &text)
+    {
+        hint = text;
+        reason->setText(imagesOmitted ? hint + " · Terminal images omitted (display limit)" : hint);
+        setAccessibleDescription(status->text() + ". " + reason->text());
     }
 
     void updateMode()
@@ -643,8 +652,7 @@ private:
         }
         if (!copyNotice.isEmpty() && held)
             detail = copyNotice + " · " + detail;
-        reason->setText(detail);
-        setAccessibleDescription(status->text() + ". " + reason->text());
+        setHint(detail);
         notifyIndicator();
     }
 
@@ -708,10 +716,8 @@ private:
                 notifyIndicator();
         }
         present();
-        if (!result.isEmpty()) {
-            reason->setText(result + " · " + reason->text());
-            setAccessibleDescription(reason->text());
-        }
+        if (!result.isEmpty())
+            setHint(result + " · " + hint);
         if (released)
             released(frame.state == GX_RELEASED);
     }
@@ -749,6 +755,16 @@ private:
                 CellMap::install(block, row);
                 block.layout()->setFormats(ranges);
                 document()->markContentsDirty(block.position(), block.length());
+            }
+            // An image-only change has no dirty blocks. A grid resize also
+            // moves the clip boundary, even if the placements did not change.
+            if (frame.image_count || !images.empty()) {
+                if (images.project(frame) || reset || shownColumns != frame.cols)
+                    viewport()->update();
+            }
+            if (imagesOmitted != frame.images_omitted) {
+                imagesOmitted = frame.images_omitted;
+                setHint(hint);
             }
             shown = frame.frame;
             shownColumns = frame.cols;
@@ -914,7 +930,7 @@ private:
         if (finder && !finder->isHidden())
             finder->dismiss();
         if (!rectangle.start(hit, shownColumns)) {
-            reason->setText("Rectangle unavailable · This view lacks terminal cell boundaries");
+            setHint("Rectangle unavailable · This view lacks terminal cell boundaries");
             return;
         }
         copyButton->setEnabled(true);
@@ -955,7 +971,7 @@ private:
             if (rectangle.extend(hit(dragPoint)))
                 updateMode();
             else
-                reason->setText("Range unchanged · Missing terminal cell boundaries");
+                setHint("Range unchanged · Missing terminal cell boundaries");
             return;
         }
         if (!unit)
@@ -1121,7 +1137,7 @@ private:
             !submit(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size())) {
             // Don't submit the remainder of a line after dropping a key.
             review->setChecked(true);
-            reason->setText("Input not accepted · Check the line before resuming with Esc");
+            setHint("Input not accepted · Check the line before resuming with Esc");
         }
     }
 
@@ -1145,12 +1161,12 @@ private:
         const bool bracketed = frame.bracketed_paste;
         const auto limit = bracketed ? 65536 : 16384;
         if (text.size() > limit) {
-            reason->setText("Paste too large · Nothing sent");
+            setHint("Paste too large · Nothing sent");
             return;
         }
         const auto bytes = text.toUtf8();
         if (bytes.size() > limit) {
-            reason->setText("Paste too large · Nothing sent");
+            setHint("Paste too large · Nothing sent");
             return;
         }
         bool preview = false;
@@ -1158,7 +1174,7 @@ private:
             if (c.category() != QChar::Other_Control)
                 continue;
             if (!bracketed || (c != '\n' && c != '\t')) {
-                reason->setText("Paste refused · Control character or unprotected line break");
+                setHint("Paste refused · Control character or unprotected line break");
                 return;
             }
             preview = true;
@@ -1166,7 +1182,7 @@ private:
         auto insert = [this, bytes, bracketed, cut = frame.frame] {
             if (!isVisible() || review->isChecked() || !writable() || cut != frame.frame ||
                 !gx_paste(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), bracketed)) {
-                reason->setText("Paste not accepted · Check the destination and input mode");
+                setHint("Paste not accepted · Check the destination and input mode");
             }
         };
         if (!preview) {
@@ -1295,7 +1311,7 @@ private:
                     literal = terminalKey(*event);
                 else if (result == KeyTable::Literal) {
                     if (literal.isEmpty() || !acceptsInput())
-                        reason->setText("Literal leader unavailable · Nothing sent");
+                        setHint("Literal leader unavailable · Nothing sent");
                     else
                         sendPress(stroke, literal);
                     literal.clear();
@@ -1363,7 +1379,7 @@ private:
                     if (rectangle.move(dx, dy))
                         updateMode();
                     else
-                        reason->setText("Range unchanged · Missing terminal cell boundaries");
+                        setHint("Range unchanged · Missing terminal cell boundaries");
                 }
             }
         } else if (finder && !finder->isHidden() && key == Qt::Key_Escape) {
@@ -1424,14 +1440,14 @@ private:
         // Never edit the server's text, replay a preedit, or turn a candidate
         // selection into Return. The only bytes sent are the explicit commit.
         if (event->replacementLength() || event->replacementStart()) {
-            reason->setText("The terminal cannot replace surrounding text");
+            setHint("The terminal cannot replace surrounding text");
             resetInput();
             return;
         }
         pointer.cancel();
         if (!event->commitString().isEmpty()) {
             if (fence.cancelledPreedit)
-                reason->setText("Composition cancelled · Start a new composition here");
+                setHint("Composition cancelled · Start a new composition here");
             else
                 send(event->commitString().toUtf8());
         }
@@ -1467,9 +1483,33 @@ private:
         }
     }
 
+    void paintImageRows(const QRect &damage)
+    {
+        QPainter painter(viewport());
+        const auto context = getPaintContext();
+        auto origin = contentOffset();
+        painter.setBrushOrigin(origin);
+        painter.setPen(context.palette.text().color());
+        const auto advance = QFontMetricsF(font(), viewport()).horizontalAdvance('M');
+        // Review can prepend history to the document, never to the grid.
+        const int first = document()->blockCount() - shownRows;
+        for (auto block = firstVisibleBlock(); block.isValid() && origin.y() <= damage.bottom(); block = block.next()) {
+            const auto height = blockBoundingRect(block).height();
+            if (origin.y() + height >= damage.top()) {
+                images.paintRow(painter, block, origin, block.blockNumber() - first, advance, shownColumns, damage, context);
+                if (cursorWidth() && block.contains(context.cursorPosition))
+                    block.layout()->drawCursor(&painter, origin, context.cursorPosition - block.position(), cursorWidth());
+            }
+            origin.ry() += height;
+        }
+    }
+
     void paintEvent(QPaintEvent *event) override
     {
-        QPlainTextEdit::paintEvent(event);
+        if (images.empty())
+            QPlainTextEdit::paintEvent(event);
+        else
+            paintImageRows(event->rect());
         if (motions && motions->ready() && hasFocus()) {
             auto caret = cursorRect(motions->caret());
             caret.setWidth(3);
@@ -1530,10 +1570,13 @@ private:
     QElapsedTimer pendingEcho;
     QPoint beforeEcho;
     std::optional<uint64_t> shown;
+    InlineImages images;
+    bool imagesOmitted = false;
+    QString hint;
     int shownColumns = 0;
     Pointer pointer{this, [this] {
         review->setChecked(true);
-        reason->setText("Mouse input not accepted · Check the program before resuming");
+        setHint("Mouse input not accepted · Check the program before resuming");
     }};
     Rectangle rectangle{this};
     std::optional<CopyMode> motions;

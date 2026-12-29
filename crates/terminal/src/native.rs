@@ -73,6 +73,7 @@ unsafe extern "C" {
         rows: u16,
         width: u16,
         height: u16,
+        measured: bool,
     ) -> c_int;
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
@@ -91,6 +92,10 @@ unsafe extern "C" {
     fn ghostty_render_state_free(state: Handle);
     fn ghostty_render_state_row_iterator_free(rows: Handle);
     fn ghostty_render_state_row_cells_free(cells: Handle);
+    fn gentrix_vt_images(state: Handle, iter: *mut Handle) -> c_int;
+    fn ghostty_render_state_image_iterator_next(iter: Handle) -> bool;
+    fn ghostty_render_state_image_iterator_free(iter: Handle);
+    fn gentrix_vt_image(vt: Handle, iter: Handle, out: *mut Raster) -> c_int;
     fn gentrix_vt_modes(
         vt: Handle,
         state: Handle,
@@ -197,6 +202,7 @@ enum Command {
 
 #[derive(Default)]
 struct Replies {
+    virtual_resize: Option<(u16, u16)>,
     prompt: Prompt,
     command: Command,
     bytes: Vec<u8>,
@@ -249,15 +255,30 @@ unsafe extern "C" fn reply(_: Handle, context: *mut c_void, data: *const u8, len
     if len == 0 || replies.error.is_some() {
         return;
     }
+    // Ghostty 1.1 emits exactly one mode-2048 report from resize when
+    // enabled. Unlike VT queries it bypasses the size callback, so never
+    // expose the virtual image units as measured PTY pixels here either.
+    let mut report = [0u8; 32];
+    let bytes = if let Some((cols, rows)) = replies.virtual_resize {
+        use io::Write;
+        let mut dst = &mut report[..];
+        if write!(dst, "\x1b[48;{rows};{cols};0;0t").is_err() {
+            replies.error = Some(io::ErrorKind::InvalidData);
+            return;
+        }
+        let used = 32 - dst.len();
+        &report[..used]
+    } else {
+        // SAFETY: Ghostty supplies len initialized bytes during this call.
+        unsafe { slice::from_raw_parts(data, len) }
+    };
+    let len = bytes.len();
     if len > 64 * 1024 - replies.bytes.len() {
         replies.error = Some(io::ErrorKind::StorageFull);
     } else if replies.bytes.try_reserve(len).is_err() {
         replies.error = Some(io::ErrorKind::OutOfMemory);
     } else {
-        // SAFETY: Ghostty supplies len initialized bytes during this call.
-        replies
-            .bytes
-            .extend_from_slice(unsafe { slice::from_raw_parts(data, len) });
+        replies.bytes.extend_from_slice(bytes);
     }
 }
 
@@ -295,8 +316,31 @@ pub(super) struct Render {
     state: Handle,
     rows: Handle,
     cells: Handle,
+    images: Handle,
     next: u16,
     current: bool,
+}
+
+#[repr(C)]
+struct Raster {
+    pixels: *const u8,
+    len: usize,
+    generation: u64,
+    width: u32,
+    height: u32,
+    channels: u32,
+    col: i32,
+    row: i32,
+    z: i32,
+    dx: u32,
+    dy: u32,
+    w: u32,
+    h: u32,
+    sx: u32,
+    sy: u32,
+    sw: u32,
+    sh: u32,
+    layer: u32,
 }
 
 pub(super) struct Paint {
@@ -390,9 +434,10 @@ impl Render {
 
 impl Drop for Render {
     fn drop(&mut self) {
-        // SAFETY: sole owner. All three destructors accept NULL; the render
+        // SAFETY: sole owner. All destructors accept NULL; the render
         // state is an independent copy, not a borrow of the terminal.
         unsafe {
+            ghostty_render_state_image_iterator_free(self.images);
             ghostty_render_state_row_cells_free(self.cells);
             ghostty_render_state_row_iterator_free(self.rows);
             ghostty_render_state_free(self.state);
@@ -470,8 +515,11 @@ impl Terminal {
         self.mouse.get_mut().mode = None;
         self.replies.prompt = Prompt::Absent;
         self.replies.command = Command::None;
+        let measured = width != 0 && height != 0;
+        let (width, height) = super::image_units((width, height));
+        self.replies.virtual_resize = (!measured).then_some((cols, rows));
         // SAFETY: same synchronous outbox borrow as feed.
-        check(unsafe {
+        let result = unsafe {
             gentrix_vt_resize(
                 self.handle.as_ptr(),
                 self.replies.context(),
@@ -479,8 +527,11 @@ impl Terminal {
                 rows,
                 width,
                 height,
+                measured,
             )
-        })?;
+        };
+        self.replies.virtual_resize = None;
+        check(result)?;
         self.replies.status()
     }
 
@@ -686,6 +737,70 @@ impl Terminal {
         let mut render = self.render()?;
         let wrapped = render.row(y)?;
         Ok((render, wrapped))
+    }
+
+    pub(super) fn images(
+        &self,
+        cell: (u16, u16),
+        limit: usize,
+    ) -> io::Result<Vec<super::Image<'_>>> {
+        let mut render = self.render()?;
+        let mut entries = Vec::new();
+        // SAFETY: the iterator is bound to the current, exclusively borrowed
+        // render state. No update or terminal mutation can happen in this loop.
+        check(unsafe { gentrix_vt_images(render.state, &mut render.images) })?;
+        // SAFETY: re-bound above, owned until the render state is dropped.
+        while unsafe { ghostty_render_state_image_iterator_next(render.images) } {
+            if entries.len() >= limit {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            let mut raw = mem::MaybeUninit::uninit();
+            // SAFETY: the bridge initializes every field on success, checking
+            // that the stored image generation matches this placement.
+            let r = unsafe {
+                check(gentrix_vt_image(
+                    self.handle.as_ptr(),
+                    render.images,
+                    raw.as_mut_ptr(),
+                ))?;
+                raw.assume_init()
+            };
+            if r.pixels.is_null()
+                || r.len == 0
+                || r.len > 4 * 1024 * 1024
+                || r.width
+                    .checked_mul(r.height)
+                    .and_then(|n| n.checked_mul(r.channels))
+                    != Some(r.len as u32)
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let origin = |index: i32, units: u16, offset: u32| {
+                i32::try_from(i64::from(index) * i64::from(units) + i64::from(offset))
+                    .map_err(|_| io::ErrorKind::InvalidData)
+            };
+            entries.push(super::Image {
+                // SAFETY: the active screen owns this contiguous buffer until
+                // mutation. The returned borrow prevents mutation or Drop.
+                pixels: unsafe { slice::from_raw_parts(r.pixels, r.len) },
+                generation: r.generation,
+                width: r.width,
+                height: r.height,
+                channels: r.channels as u8,
+                x: origin(r.col, cell.0, r.dx)?,
+                y: origin(r.row, cell.1, r.dy)?,
+                w: r.w,
+                h: r.h,
+                sx: r.sx,
+                sy: r.sy,
+                sw: r.sw,
+                sh: r.sh,
+                layer: r.layer as u8,
+                z: r.z,
+            });
+        }
+        entries.sort_by_key(|p| (p.layer, p.z));
+        Ok(entries)
     }
 
     pub(super) fn modes(&self) -> io::Result<Modes> {

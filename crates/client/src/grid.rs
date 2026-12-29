@@ -14,6 +14,7 @@ pub struct Grid {
     pub title: Option<String>,
     pub mouse: Option<MouseRoute>,
     pub canonical_echo: bool,
+    pub images: Option<Arc<ImageUpdate>>,
     pub cursor: Option<Caret>,
     pub finished: bool,
     pub rows: Vec<Arc<DisplayRow>>,
@@ -46,6 +47,27 @@ impl Grid {
                 old.rows.clone()
             }
             None => Vec::with_capacity(packet.size.rows.into()),
+        };
+        let images = match packet.images {
+            Some(ImageUpdate::Reuse) => {
+                let layer = previous
+                    .and_then(|old| old.images.as_ref())
+                    .ok_or(Refusal::Gap)?;
+                if !matches!(layer.as_ref(), ImageUpdate::Draw(_)) {
+                    return Err(Refusal::Gap);
+                }
+                Some(layer.clone())
+            }
+            Some(ImageUpdate::Draw(scene)) => {
+                for source in &scene.sources {
+                    if source.pixels.len() != source.bytes()? {
+                        return Err(Refusal::Invalid);
+                    }
+                }
+                Some(Arc::new(ImageUpdate::Draw(scene)))
+            }
+            Some(ImageUpdate::Omitted) => Some(Arc::new(ImageUpdate::Omitted)),
+            None => None,
         };
         let mut last = None;
         for (body, length) in packet.packets.iter().zip(packet.lengths) {
@@ -86,6 +108,7 @@ impl Grid {
             title: packet.title,
             mouse: packet.mouse,
             canonical_echo: packet.canonical_echo,
+            images,
             cursor: packet.cursor,
             finished: packet.finished,
             rows,

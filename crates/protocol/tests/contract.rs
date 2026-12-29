@@ -87,6 +87,54 @@ fn mouse_records_distinguish_motion_wheels_and_buttons() {
 }
 
 #[test]
+fn image_extents_reject_overflow_bad_crops_and_oversized_aggregate_before_body_reads() {
+    let mut scene = ImageScene {
+        cell: CellPixels {
+            width: 8,
+            height: 16,
+        },
+        sources: vec![Raster {
+            width: 1024,
+            height: 512,
+            channels: 4,
+            pixels: Default::default(),
+        }],
+        placements: vec![ImagePlacement {
+            source: 0,
+            x: -16,
+            y: -16,
+            w: 256,
+            h: 128,
+            sx: 0,
+            sy: 3,
+            sw: 1024,
+            sh: 509,
+            layer: 1,
+        }],
+    };
+    assert_eq!(scene.validate(), Ok(IMAGE_BYTES));
+    let p = scene.placements[0];
+    for bad in [
+        ImagePlacement { sx: 1, ..p },
+        ImagePlacement { sy: u32::MAX, ..p },
+        ImagePlacement { source: 1, ..p },
+        ImagePlacement { w: 0, ..p },
+        ImagePlacement { sw: u32::MAX, ..p },
+        ImagePlacement { x: i32::MIN, ..p },
+        ImagePlacement { layer: 3, ..p },
+    ] {
+        scene.placements[0] = bad;
+        assert_eq!(scene.validate(), Err(Refusal::Invalid));
+    }
+    scene.placements[0] = p;
+    scene.placements.push(ImagePlacement { source: 1, ..p });
+    scene.sources.push(scene.sources[0].clone());
+    assert_eq!(scene.validate(), Err(Refusal::Exhausted));
+    scene.sources[0].channels = 1;
+    assert_eq!(scene.validate(), Err(Refusal::Invalid));
+}
+
+#[test]
 fn viewport_limits_and_utf16_boundaries() {
     let size = Size { cols: 80, rows: 24 };
     let style = Paint {
@@ -172,6 +220,7 @@ fn viewport_limits_and_utf16_boundaries() {
         title: None,
         mouse: None,
         canonical_echo: false,
+        images: None,
         cursor: None,
         finished: false,
         mapped: false,

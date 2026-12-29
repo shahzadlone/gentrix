@@ -21,6 +21,14 @@ static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize
     return true;
 }
 
+// Graphics need non-zero cell units even in a headless terminal. Those
+// internal units are not a physical size to report back to the program.
+static bool unknown_pixels(GhosttyTerminal vt, void *context, GhosttySizeReportSize *out) {
+    if (!size_report(vt, context, out)) return false;
+    out->cell_width = out->cell_height = 0;
+    return true;
+}
+
 // Transfer only owned grid anchors. Never retain or copy the OSC command
 // string or exit description; neither is necessarily displayed text.
 extern void gentrix_vt_marker(void *context, uint8_t phase, GhosttyTrackedGridRef pin);
@@ -63,7 +71,13 @@ static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn rep
     const size_t history_bytes = 8 * 1024 * 1024, history_rows = 10000;
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &history_bytes));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &history_rows));
-    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)size_report));
+    const uint64_t image_limit = 4 * 1024 * 1024;
+    const size_t apc_limit = 128 * 1024;
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY, &apc_limit));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, NULL));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, NULL));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, NULL));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void *)semantic_prompt));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_RESET, (const void *)reset_prompt));
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
@@ -94,7 +108,8 @@ int gentrix_vt_feed(GhosttyTerminal vt, void *context, const uint8_t *bytes, siz
 }
 
 int gentrix_vt_resize(GhosttyTerminal vt, void *context, uint16_t cols, uint16_t rows,
-                      uint16_t width, uint16_t height) {
+                      uint16_t width, uint16_t height, bool measured) {
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)(measured ? size_report : unknown_pixels)));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_USERDATA, context));
     GhosttyResult result = ghostty_terminal_resize(vt, cols, rows, width, height);
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_USERDATA, NULL));

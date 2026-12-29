@@ -77,11 +77,13 @@ macro_rules! record {
     };
 }
 mod events;
+mod images;
 mod layout;
 mod project;
 mod task;
 mod viewport;
 pub use events::*;
+pub use images::*;
 pub use layout::*;
 pub use project::*;
 pub use task::*;
@@ -468,7 +470,7 @@ pub enum OutputMark {
     Parsed(Revision),
     Frame(Revision),
 }
-// Encoded bytes count the keeper's mapped row packets, not parser RSS,
+// Encoded bytes count the keeper's mapped row and raster packets, not parser RSS,
 // downstream mailboxes or in-flight references held by a slow subscriber.
 record!(Retention {
     target: Target,
@@ -484,7 +486,7 @@ record!(Retention {
     cold_after_ms: u32,
     evictions: Revision
 });
-// Aggregate keeper-side row cache. Bypasses count delivered cuts not
+// Aggregate keeper-side viewport cache. Bypasses count rendered cuts not
 // retained for future diffs, not skipped PTY output or missing history.
 record!(CacheUsage {
     encoded_bytes: u32,

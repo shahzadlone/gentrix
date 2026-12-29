@@ -1,3 +1,4 @@
+mod images;
 #[cfg(test)]
 mod tests;
 
@@ -16,7 +17,7 @@ use std::{
 const COLD: Duration = Duration::from_secs(5);
 
 // One pool per keeper process, including held and temporary terminals. The
-// budget covers EVICTABLE mapped row bytes only. An observer may still own
+// budget covers evictable row and raster bytes only. An observer may still own
 // a previous packet and each renderer may be building its next cut.
 static CACHE: Budget = Budget::new(8 * VIEW_MAX as u32);
 
@@ -89,6 +90,7 @@ struct Cut {
     cursor: Option<Caret>,
     modes: DisplayModes,
     rows: Vec<Row>,
+    images: Option<Arc<images::Layer>>,
     encoded_bytes: u32,
     expires: Instant,
 }
@@ -224,10 +226,13 @@ impl Projection {
                     },
                 });
             }
+            let images = images::read(vt, status.frame, previous.and_then(|c| c.images.as_ref()));
+            total += images.as_ref().map_or(0, |layer| layer.bytes);
             let cut = Cut {
                 frame: status.frame,
                 geometry: self.geometry,
                 floor: previous.map_or(status.frame, |c| c.floor),
+                images,
                 encoded_bytes: total as u32,
                 expires: Instant::now() + COLD,
                 cursor,
@@ -272,6 +277,7 @@ impl Projection {
             title: vt.title().filter(|s| valid_title(s)).map(str::to_owned),
             mouse,
             canonical_echo,
+            images: cut.images.as_ref().map(|layer| layer.send(base)),
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),
             mapped: true,

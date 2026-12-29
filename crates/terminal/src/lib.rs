@@ -8,6 +8,30 @@ use std::{io, ops::Range};
 
 const MAX_CAPTURE_BYTES: usize = 1024 * 1024;
 
+/// Placements are in the terminal's pixel space, never the viewer's.
+/// Generations identify immutable decoded pixels, not the program's mutable ID.
+pub struct Image<'a> {
+    pub pixels: &'a [u8],
+    pub generation: u64,
+    pub width: u32,
+    pub height: u32,
+    pub channels: u8,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub sx: u32,
+    pub sy: u32,
+    pub sw: u32,
+    pub sh: u32,
+    pub layer: u8,
+    pub z: i32,
+}
+
+fn image_units(cell: (u16, u16)) -> (u16, u16) {
+    if cell == (0, 0) { (8, 16) } else { cell }
+}
+
 /// Zero-based position on the active screen, even when the cursor is hidden.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cursor {
@@ -231,9 +255,7 @@ impl Terminal {
         }
         let mut vt = native::Terminal::new(cols, rows)?;
         let cell_pixels = pixels.unwrap_or_default();
-        if pixels.is_some() {
-            vt.resize(cols, rows, cell_pixels)?;
-        }
+        vt.resize(cols, rows, cell_pixels)?;
         Ok(Self {
             vt,
             cell_pixels,
@@ -341,6 +363,15 @@ impl Terminal {
     /// Untrusted OSC 0/2 text, not an executable name or task identity.
     pub fn title(&self) -> Option<&str> {
         self.vt.title().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn image_cell(&self) -> (u16, u16) {
+        image_units(self.cell_pixels)
+    }
+
+    /// Pixels borrow the active screen until the next mutable VT operation.
+    pub fn images(&self, limit: usize) -> io::Result<Vec<Image<'_>>> {
+        self.vt.images(self.image_cell(), limit)
     }
 
     pub fn modes(&self) -> io::Result<Modes> {

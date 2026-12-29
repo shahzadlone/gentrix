@@ -612,6 +612,42 @@ os.write(1, b'\x1b[?1002l\r\ndone')
                          b'\x1b[<1;1;1M\x1b[<1;1;1m\x1b[<2;1;1M\x1b[<2;1;1m!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_inline_images_hold_in_review_resume_and_clear_without_regrant(self):
+        os.mkfifo(self.root / 'advance')
+        pane = self.cli('open', '--grid', '30x6', '--cell-pixels', '8x16', '--', '/usr/bin/python3', '-c', r'''
+from base64 import b64encode
+import os, tty
+tty.setraw(0)
+gate = os.open('advance', os.O_RDWR)
+red, green, blue, clear = (bytes.fromhex(c) for c in ('f34f6aff', '41d69dff', '367ef2ff', 'ffffff00'))
+def grid(title, a, b, c):
+    rgba = (a*2 + b*2)*2 + (c*2 + clear*2)*2
+    os.write(1, b'\x1b[2;5H\x1b_Ga=T,f=32,s=4,v=4,i=7,p=1,c=16,r=4,C=1,q=2;' +
+             b64encode(rgba) + b'\x1b\\\x1b[H' + title)
+grid(b'Original color grid', red, green, blue)
+assert os.read(gate, 1) == b'a'
+grid(b'Replaced color grid', green, blue, red)
+with open('typed', 'wb') as log:
+    log.write(os.read(0, 64))
+os.write(1, b''.join(b'\x1b[2;5H\x1b_Ga=p,i=7,p=%d,c=1,r=1,C=1,q=2;\x1b\\' % n for n in range(2, 34)) +
+         b'\x1b[HOver limit on images\x1b[K')
+assert os.read(gate, 1) == b'b'
+os.write(1, b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\\x1b[HCleared color grid\x1b[K')
+os.read(0, 1)
+''')
+        initial = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--images', pane], cwd=self.root,
+               env=env, timeout=25, check=True)
+        after = self.status(pane)
+        for key in ('pid', 'target', 'size', 'exit', 'eof'):
+            self.assertEqual(after[key], initial[key])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual(after['grants']['size'], initial['grants']['size'])
+        self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
     def test_terminal_maintenance_keeps_drafts_and_held_observer_output(self):
         os.mkfifo(self.root / 'advance')
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

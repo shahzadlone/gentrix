@@ -99,6 +99,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.resources', names)
         self.assertNotIn('pane.retention', names)
         self.assertNotIn('viewport.cache', names)
+        self.assertNotIn('viewport.images', names)
         self.cli('cache', failure='Unsupported')
         task = json.loads(self.cli('address', pane))['task']
         examples = json.loads(self.cli('describe', '--examples', 'task:' + task, '--target', json.dumps(initial['target'])))

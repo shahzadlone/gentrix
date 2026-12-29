@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 13, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+enum { GX_ABI = 14, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
        GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
@@ -31,6 +31,15 @@ typedef struct {
     uint64_t changed;
     bool wrapped;
 } GxRow;
+// Borrowed contiguous RGB or unpremultiplied RGBA. Sorted by layer and z.
+// x/y/w/h are in terminal pixels. sx/sy/sw/sh are the source crop.
+typedef struct {
+    const uint8_t *pixels;
+    uint32_t width, height, channels;
+    int32_t x, y;
+    uint32_t w, h, sx, sy, sw, sh;
+    uint8_t layer;
+} GxImage;
 typedef struct {
     const GxRow *rows;
     size_t count;
@@ -49,6 +58,10 @@ typedef struct {
     bool mouse_pixels;
     uint8_t maintenance; // one-shot: 1 applied, 2 stale, 3 busy, 4 unsupported, 5 refused
     bool canonical_echo;
+    const GxImage *images;
+    size_t image_count;
+    uint16_t cell_width, cell_height;
+    bool images_omitted;
 } GxFrame;
 
 // Owned one-shot socket: one byte invalidates the displayed layout. EOF means

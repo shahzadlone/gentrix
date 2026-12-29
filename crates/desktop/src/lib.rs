@@ -7,11 +7,11 @@ mod session;
 mod sizing;
 
 use gentrix_client::Grid;
-use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision};
+use gentrix_protocol::{CellSpan, INPUT_MAX, ImageUpdate, Maintenance, Paint, PaneId, Revision};
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 13;
+const GX_ABI: u32 = 14;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -35,6 +35,23 @@ pub struct GxRow {
 }
 
 #[repr(C)]
+pub struct GxImage {
+    pixels: *const u8,
+    width: u32,
+    height: u32,
+    channels: u32,
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+    sx: u32,
+    sy: u32,
+    sw: u32,
+    sh: u32,
+    layer: u8,
+}
+
+#[repr(C)]
 pub struct GxFrame {
     rows: *const GxRow,
     count: usize,
@@ -55,12 +72,18 @@ pub struct GxFrame {
     mouse_pixels: bool,
     maintenance: u8,
     canonical_echo: bool,
+    images: *const GxImage,
+    image_count: usize,
+    cell_width: u16,
+    cell_height: u16,
+    images_omitted: bool,
 }
 
 pub struct GxView {
     mailbox: Arc<Mailbox>,
     screen: Option<Arc<Grid>>,
     rows: Vec<GxRow>,
+    images: Vec<GxImage>,
     reason: String,
     mode: u32,
     observer: bool,
@@ -73,6 +96,7 @@ impl GxView {
             mailbox: Arc::new(Mailbox::new()?),
             screen: None,
             rows: Vec::new(),
+            images: Vec::new(),
             reason: String::new(),
             mode: GX_VIEW,
             observer: false,
@@ -95,6 +119,27 @@ impl GxView {
                 changed: row.changed.0,
                 wrapped: row.wrapped,
             }));
+            self.images.clear();
+            if let Some(ImageUpdate::Draw(scene)) = screen.images.as_deref() {
+                self.images.extend(scene.placements.iter().map(|p| {
+                    let s = &scene.sources[usize::from(p.source)];
+                    GxImage {
+                        pixels: s.pixels.as_ptr(),
+                        width: s.width,
+                        height: s.height,
+                        channels: u32::from(s.channels),
+                        x: p.x,
+                        y: p.y,
+                        w: p.w,
+                        h: p.h,
+                        sx: p.sx,
+                        sy: p.sy,
+                        sw: p.sw,
+                        sh: p.sh,
+                        layer: p.layer,
+                    }
+                }));
+            }
             self.screen = Some(screen);
         }
         if let Some(reason) = update.reason {
@@ -105,6 +150,12 @@ impl GxView {
             .and_then(|s| s.cursor)
             .map_or((-1, -1), |c| (c.utf16 as i32, i32::from(c.row)));
         let mouse = screen.and_then(|s| s.mouse);
+        let (cell_width, cell_height, images_omitted) =
+            match screen.and_then(|s| s.images.as_deref()) {
+                Some(ImageUpdate::Draw(scene)) => (scene.cell.width, scene.cell.height, false),
+                None => (0, 0, false),
+                _ => (0, 0, true),
+            };
         let title = screen.and_then(|s| s.title.as_deref()).unwrap_or_default();
         Some(GxFrame {
             rows: self.rows.as_ptr(),
@@ -126,6 +177,11 @@ impl GxView {
             mouse_pixels: mouse.is_some_and(|m| m.pixels),
             maintenance: update.maintenance,
             canonical_echo: screen.is_some_and(|s| s.canonical_echo),
+            images: self.images.as_ptr(),
+            image_count: self.images.len(),
+            cell_width,
+            cell_height,
+            images_omitted,
         })
     }
 }

@@ -1,5 +1,6 @@
 //! `viewport.v1`: one metadata response, then exactly `lengths.len()` binary
-//! rows. Lengths include the row header. All integers are big endian.
+//! rows, followed by any negotiated raster sources. Lengths include the
+//! row header. All binary integers are big endian.
 use super::*;
 use std::sync::Arc;
 
@@ -100,6 +101,9 @@ pub struct Viewport {
     /// Positive observation of canonical PTY echo at this cut, not an input grant.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub canonical_echo: bool,
+    /// Absent means clear, not unchanged. Reuse requires an exact base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<ImageUpdate>,
     pub cursor: Option<Caret>,
     pub finished: bool,
     /// `viewport.cells` appends packed sparse spans after each row's paints.
@@ -127,6 +131,13 @@ impl Viewport {
     /// Check the complete budget before allocating any binary body.
     pub fn validate(&self) -> Result<(), Refusal> {
         self.size.validate()?;
+        match &self.images {
+            Some(ImageUpdate::Reuse) if self.base.is_none() => return Err(Refusal::Invalid),
+            Some(ImageUpdate::Draw(scene)) => {
+                scene.validate()?;
+            }
+            _ => (),
+        }
         let rows = usize::from(self.size.rows);
         if self.lengths.len() > rows
             || (self.base.is_none() && self.lengths.len() != rows)

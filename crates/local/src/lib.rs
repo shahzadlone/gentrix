@@ -720,6 +720,9 @@ impl Channel {
             if !self.methods.iter().any(|m| m == "viewport.title") {
                 cut.title = None;
             }
+            if !self.methods.iter().any(|m| m == "viewport.images") {
+                cut.images = None;
+            }
             if !self.methods.iter().any(|m| m == "viewport.echo") {
                 cut.canonical_echo = false;
             }
@@ -745,6 +748,9 @@ impl Channel {
                         .zip(&cut.lengths)
                         .map(|(row, &n)| io::IoSlice::new(&row[..n as usize]))
                         .collect();
+                    if let Some(ImageUpdate::Draw(scene)) = &cut.images {
+                        parts.extend(scene.sources.iter().map(|s| io::IoSlice::new(&s.pixels)));
+                    }
                     let mut remaining = parts.as_mut_slice();
                     while !remaining.is_empty() {
                         match self.stream.write_vectored(remaining) {
@@ -798,6 +804,7 @@ impl Peer {
                         | "pane.styled"
                         | "viewport.title"
                         | "viewport.echo"
+                        | "viewport.images"
                         | "run.resources"
                         | "pane.retention"
                         | "viewport.cache"
@@ -861,11 +868,22 @@ impl Peer {
         }
         if let Outcome::Viewport(cut) = &mut response.outcome {
             cut.validate().map_err(invalid)?;
+            if cut.images.is_some() && !self.supports("viewport.images") {
+                return Err(invalid(Refusal::Unsupported));
+            }
             cut.packets.reserve(cut.lengths.len());
             for &length in &cut.lengths {
                 let mut row = vec![0; length as usize];
                 self.channel.stream.read_exact(&mut row)?;
                 cut.packets.push(Arc::new(row));
+            }
+            if let Some(ImageUpdate::Draw(scene)) = &mut cut.images {
+                for source in &mut scene.sources {
+                    let len = source.bytes().map_err(invalid)?;
+                    let body = Arc::make_mut(&mut source.pixels);
+                    body.resize(len, 0);
+                    self.channel.stream.read_exact(body)?;
+                }
             }
         }
         Ok(response.outcome)

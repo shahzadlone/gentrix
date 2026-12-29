@@ -3192,6 +3192,75 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("echo preserved-live"));
     }
 
+    void inlineImages()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "Original color grid");
+        screen->setFocus();
+
+        // Sample quadrant interiors of a 16x4-cell image at (4,1). The ASCII
+        // title gives us column positions even though the rows below are blank.
+        auto checkGrid = [screen](QColor upperLeft, QColor upperRight, QColor lowerLeft) {
+            const auto image = screen->viewport()->grab().toImage();
+            auto sample = [&](int col, int row) {
+                QTextCursor x(screen->document()->firstBlock());
+                x.setPosition(col);
+                QTextCursor y(screen->document()->findBlockByNumber(row));
+                const QPoint point(screen->cursorRect(x).left(), screen->cursorRect(y).top());
+                return image.pixelColor(point * image.devicePixelRatio());
+            };
+            auto check = [&](int col, int row, QColor expected) {
+                if (!expected.isValid())
+                    expected = sample(1, row); // unobstructed terminal background
+                const auto actual = sample(col, row);
+                QVERIFY2(std::abs(actual.red() - expected.red()) <= 8 &&
+                         std::abs(actual.green() - expected.green()) <= 8 &&
+                         std::abs(actual.blue() - expected.blue()) <= 8,
+                         qPrintable(QString("Cell %1,%2: expected %3, saw %4")
+                                        .arg(col).arg(row).arg(expected.name(), actual.name())));
+            };
+            check(8, 2, upperLeft);
+            check(16, 2, upperRight);
+            check(8, 4, lowerLeft);
+            check(16, 4, {}); // fully transparent white
+        };
+        const QColor red("#f34f6a"), green("#41d69d"), blue("#367ef2");
+        checkGrid(red, green, blue);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".images.png", "PNG"));
+
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QFile advance("advance");
+        QVERIFY(advance.open(QIODevice::WriteOnly | QIODevice::Unbuffered));
+        QCOMPARE(advance.write("a"), 1);
+        advance.close();
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QCOMPARE(screen->document()->firstBlock().text(), "Original color grid");
+        checkGrid(red, green, blue);
+
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "Replaced color grid");
+        checkGrid(green, blue, red);
+        QTest::keyClicks(screen, "!");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "Over limit on images");
+        QVERIFY(hint->text().contains("images omitted"));
+        checkGrid({}, {}, {});
+        QVERIFY(advance.open(QIODevice::WriteOnly | QIODevice::Unbuffered));
+        QCOMPARE(advance.write("b"), 1);
+        advance.close();
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "Cleared color grid");
+        checkGrid({}, {}, {});
+        QVERIFY(!hint->text().contains("images omitted"));
+    }
+
     void terminalMaintenance()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -8644,7 +8713,7 @@ private slots:
         QVERIFY(sample && sample->isVisible() && sample->isEnabled() && cache && cache->text().contains("Not measured"));
         sample->click();
         QTRY_VERIFY(refresh->isEnabled());
-        QVERIFY(cache->text().contains("Encoded rows:") && cache->text().contains("bypasses since keeper start:"));
+        QVERIFY(cache->text().contains("Encoded rows and images:") && cache->text().contains("bypasses since keeper start:"));
         QVERIFY(!cache->text().contains(panes[0]) && !cache->text().contains("private-before"));
         QCOMPARE(preview->toPlainText(), json);
         if (!capture.isEmpty())
@@ -8659,7 +8728,7 @@ private slots:
         QVERIFY(cache->text().contains("Not measured") && sample->isEnabled());
         sample->click();
         QTRY_VERIFY(refresh->isEnabled());
-        QVERIFY(cache->text().contains("Encoded rows:") && !measure->isEnabled());
+        QVERIFY(cache->text().contains("Encoded rows and images:") && !measure->isEnabled());
         QCOMPARE(QApplication::clipboard()->text(), json);
         tabs->setCurrentIndex(0);
         QVERIFY(saved->text().contains("unknown") && !saved->text().contains("Saved through"));
@@ -9191,6 +9260,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
+    if (test.panes.size() == 2 && test.panes.first() == "--images")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "inlineImages"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalMaintenance"});
     if (test.panes.size() == 2 && test.panes.first() == "--mouse")

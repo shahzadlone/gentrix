@@ -1,4 +1,5 @@
 """Independent wire consumer against live Linux PTYs."""
+from base64 import b64encode
 import json
 import os
 import socket
@@ -46,8 +47,10 @@ class Viewport(LocalDesk):
             return reply['outcome']
         return rpc, reader
 
-    def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False):
+    def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False, images=False):
         methods = ['viewport.v1', 'pane.history']
+        if images:
+            methods.append('viewport.images')
         if title:
             methods.append('viewport.title')
         if echo:
@@ -85,6 +88,10 @@ class Viewport(LocalDesk):
                     rows[y] += (list(struct.iter_unpack('>HBI', data[end:])),)
                 else:
                     self.assertEqual(end, n)
+            if images:
+                scene = cut.get('images')
+                sources = scene['draw']['sources'] if isinstance(scene, dict) else []
+                return cut, rows, [reader.read(s['width'] * s['height'] * s['channels']) for s in sources]
             return cut, rows
         return request
 
@@ -143,6 +150,129 @@ for mode in %r:
         self.cli('send', self.pane, data=b'!')
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def _image_guest(self, *updates, partial=b''):
+        os.mkfifo(self.root / 'ready')
+        ready = os.open(self.root / 'ready', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, ready)
+        # The initial write can end inside an APC. Fence subsequent updates
+        # with a cursor reply, even those that don't change a single text cell.
+        pane = self.cli('open', '--grid', '30x6', '--cell-pixels', '8x16', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+out = os.open('ready', os.O_WRONLY)
+os.write(1, b'ready' + %r)
+for data in %r:
+    os.read(0, 1)
+    os.write(1, data + b'\x1b[6n')
+    while os.read(0, 1) != b'R': pass
+    os.write(out, b'parsed')
+os.read(0, 1)
+''' % (partial, updates))
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+
+        def advance():
+            self.cli('send', pane, data=b'x')
+            until(ready, b'parsed')
+
+        return self.status(pane)['target'], advance
+
+    def test_images_follow_exact_bases_replacements_and_active_screen(self):
+        original = bytes.fromhex('ff0000ff 00ff00ff 0000ffff ffff0000 ff00ff80 00ffffff')
+        replacement = original[12:] + original[:12]
+        upload = b'\x1b_Ga=t,f=32,s=3,v=2,i=7,q=2;'
+        # Restore the caret so cursor padding isn't a separate text change.
+        place = b'\x1b[2;4H\x1b_Ga=p,i=7,p=1,x=1,w=2,h=2,c=6,r=2,C=1,q=2;\x1b\\\x1b[H'
+        first = upload + b64encode(original) + b'\x1b\\' + place
+        split = len(upload) + 7
+        target, advance = self._image_guest(
+            first[split:], b'\x1b[6;1Hfooter',
+            upload + b64encode(replacement) + b'\x1b\\' + place,
+            b'\x1b[?1049h\x1b[Hother', b'\x1b[?1049l',
+            b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\', partial=first[:split])
+        view = self.connect_view(target, mapped=True, images=True)
+        legacy = self.connect_view(target, mapped=True)
+        pending, text, pixels = view()
+        self.assertEqual(text[0][0], 'ready')
+        self.assertNotIn('images', pending)
+        self.assertEqual(pixels, [])
+
+        advance()
+        shown, _, pixels = view(pending['frame'])
+        draw = dict(cell=dict(width=8, height=16), sources=[dict(width=3, height=2, channels=4)],
+                    placements=[dict(source=0, x=24, y=16, w=48, h=32, sx=1, sy=0, sw=2, sh=2, layer=2)])
+        self.assertEqual(shown['images'], dict(draw=draw))
+        self.assertEqual(pixels, [original])
+        old, rows = legacy()
+        self.assertNotIn('images', old)
+        self.assertEqual(rows, text)
+        self.assertEqual(old['frame'], shown['frame'])
+
+        advance()
+        written, rows, pixels = view(shown['frame'])
+        self.assertEqual(written['base'], shown['frame'])
+        self.assertEqual(written['images'], 'reuse')
+        self.assertEqual(pixels, [])
+        self.assertEqual(rows[5][0], 'footer')
+        # A stray pixel body on either socket would corrupt the next header.
+        old, delta = legacy(old['frame'])
+        self.assertNotIn('images', old)
+        self.assertEqual(delta, rows)
+
+        advance()
+        changed, rows, pixels = view(written['frame'])
+        self.assertEqual(rows, {})
+        self.assertEqual(changed['images'], dict(draw=draw))
+        self.assertEqual(pixels, [replacement])
+        full, grid, pixels = self.connect_view(target, images=True)()
+        self.assertIsNone(full['base'])
+        self.assertEqual(full['frame'], changed['frame'])
+        self.assertEqual(full['images'], dict(draw=draw))
+        self.assertEqual(pixels, [replacement])
+        self.assertEqual(grid[5][0], 'footer')
+
+        advance()
+        alt, rows, pixels = view(changed['frame'])
+        self.assertTrue(alt['modes']['alternate'])
+        self.assertEqual(rows[0][0], 'other')
+        self.assertNotIn('images', alt)
+        self.assertEqual(pixels, [])
+        advance()
+        restored, rows, pixels = view(alt['frame'])
+        self.assertFalse(restored['modes']['alternate'])
+        self.assertEqual(rows[5][0], 'footer')
+        self.assertEqual(restored['images'], dict(draw=draw))
+        self.assertEqual(pixels, [replacement])
+        advance()
+        deleted, _, pixels = view(restored['frame'])
+        self.assertNotIn('images', deleted)
+        self.assertEqual(pixels, [])
+        self.assertNotIn('images', view()[0])
+
+    def test_images_omit_whole_scene_above_placement_limit_not_text(self):
+        rgb = b'\x10\x80\xf0'
+        upload = b'\x1b_Ga=t,f=24,s=1,v=1,i=9,q=2;' + b64encode(rgb) + b'\x1b\\'
+
+        def place(n):
+            return b'\x1b[%d;%dH\x1b_Ga=p,i=9,p=%d,c=1,r=1,C=1,q=2;\x1b\\' % (
+                2 + n // 16, 1 + n % 16, n + 1)
+
+        target, advance = self._image_guest(upload + b''.join(place(n) for n in range(32)),
+                                            place(32) + b'\x1b[6;1Hstill readable')
+        view = self.connect_view(target, images=True)
+        advance()
+        shown, _, pixels = view()
+        draw = shown['images']['draw']
+        self.assertEqual(draw['sources'], [dict(width=1, height=1, channels=3)])
+        self.assertEqual(pixels, [rgb])
+        self.assertCountEqual([(p['source'], p['x'], p['y']) for p in draw['placements']],
+                              [(0, 8 * col, 16 * row) for row in (1, 2) for col in range(16)])
+        advance()
+        for base in (shown['frame'], None):
+            cut, rows, pixels = view(base)
+            self.assertEqual(cut['images'], 'omitted')
+            self.assertEqual(pixels, [])
+            self.assertEqual(rows[5][0], 'still readable')
 
     def test_canonical_echo_is_live_optional_and_never_inferred_from_output(self):
         pane = self.cli('open', '--', '/bin/sh', '-c',

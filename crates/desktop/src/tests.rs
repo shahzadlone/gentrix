@@ -38,6 +38,7 @@ fn screen(frame: u64) -> Arc<Grid> {
         title: None,
         mouse: None,
         canonical_echo: false,
+        images: None,
         modes: DisplayModes {
             application_cursor: false,
             bracketed_paste: false,
@@ -218,8 +219,34 @@ fn pointer_motion_coalesces_only_until_an_intervening_gesture() {
 fn coalescing_preserves_borrow_and_independent_reason_changes() {
     let mut view = GxView::new().unwrap();
     let mailbox = Arc::clone(&view.mailbox);
-    mailbox.publish(Some(screen(0)), Some((GX_VIEW, "busy".into())));
+    let mut initial = screen(0);
+    Arc::get_mut(&mut initial).unwrap().images = Some(Arc::new(ImageUpdate::Draw(ImageScene {
+        cell: CellPixels {
+            width: 8,
+            height: 16,
+        },
+        sources: vec![Raster {
+            width: 1,
+            height: 1,
+            channels: 3,
+            pixels: Arc::new(vec![210, 120, 85]),
+        }],
+        placements: vec![ImagePlacement {
+            source: 0,
+            x: 16,
+            y: 0,
+            w: 24,
+            h: 16,
+            sx: 0,
+            sy: 0,
+            sw: 1,
+            sh: 1,
+            layer: 2,
+        }],
+    })));
+    mailbox.publish(Some(initial), Some((GX_VIEW, "busy".into())));
     let first = take(&mut view);
+    assert_eq!(first.image_count, 1);
     assert!(!readable(&view));
     assert!(!send(&mut view, b"x"));
     mailbox.publish(Some(screen(1)), None);
@@ -230,6 +257,9 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
     unsafe {
         let row = &*first.rows;
         assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 0");
+        let image = &*first.images;
+        assert_eq!(slice::from_raw_parts(image.pixels, 3), &[210, 120, 85]);
+        assert_eq!((image.x, image.w, image.h), (16, 24, 16));
         assert_eq!(
             slice::from_raw_parts(first.reason, first.reason_len),
             b"busy"
@@ -238,6 +268,7 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
     assert!(readable(&view));
     let last = take(&mut view);
     assert_eq!((last.frame, last.state), (2, GX_ERROR));
+    assert_eq!(last.image_count, 0);
     // SAFETY: last is the current frame on the live handle.
     unsafe {
         let row = &*last.rows;

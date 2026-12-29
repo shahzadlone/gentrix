@@ -3,6 +3,7 @@ use std::{env, path::PathBuf};
 fn main() {
     println!("cargo::rerun-if-env-changed=GHOSTTY_PREFIX");
     println!("cargo::rerun-if-changed=src/bridge.c");
+    println!("cargo::rerun-if-changed=src/images.c");
     println!("cargo::rerun-if-changed=src/keyboard.c");
     println!("cargo::rerun-if-changed=src/mouse.c");
     let prefix = env::var_os("GHOSTTY_PREFIX")
@@ -25,6 +26,7 @@ fn main() {
     println!("cargo::rerun-if-changed={}", library.display());
     cc::Build::new()
         .file("src/bridge.c")
+        .file("src/images.c")
         .file("src/keyboard.c")
         .file("src/mouse.c")
         .include(include)

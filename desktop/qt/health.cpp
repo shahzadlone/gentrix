@@ -133,7 +133,7 @@ public:
         cacheLayout->addWidget(cache);
         auto *boundary = new QLabel("A bypass means the keeper returned a frame without keeping it for the next update. "
                                     "The next update may need a full repaint. No history or input is discarded.\n\n"
-                                    "Counts only encoded rows kept for reuse. Excludes the parser, scrollback, rows in transit, "
+                                    "Counts only row and image packets kept for reuse. Excludes the parser, scrollback, packets in transit, "
                                     "viewer memory and program memory. For a single task use Search → Resources.");
         boundary->setWordWrap(true);
         cacheLayout->addWidget(boundary);
@@ -182,7 +182,7 @@ private:
                                "Cache unknown · This keeper may not support cache measurements. Refresh to check again.");
                 return;
             }
-            cache->setText(QString("Encoded rows: %1 of %2 bytes\nIdle eviction after %3 ms without a viewport read\n"
+            cache->setText(QString("Encoded rows and images: %1 of %2 bytes\nIdle eviction after %3 ms without a viewport read\n"
                                    "Cache bypasses since keeper start: %4")
                 .arg(locale().toString(used), locale().toString(limit), locale().toString(idle), locale().toString(bypass)));
             sample->setEnabled(true);
