@@ -58,7 +58,9 @@ pub(super) fn adopt(
             return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
         }
         let receipt = record.receipt.ok_or(io::ErrorKind::InvalidData)?;
-        return Ok(Decision::Known(decode_receipt(&receipt, &intent)?));
+        return Ok(Decision::Known(decode_receipt(
+            &receipt, &intent, operation,
+        )?));
     }
     if journal::limits(storage.db.remaining()).ordinary_remaining == 0 {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Exhausted)));

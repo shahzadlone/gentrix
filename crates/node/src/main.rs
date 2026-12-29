@@ -76,12 +76,44 @@ fn lookup(
         return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
     }
     if let Some(receipt) = record.receipt {
-        Ok(Decision::Known(decode_receipt(&receipt, &intent)?))
+        Ok(Decision::Known(decode_receipt(
+            &receipt, &intent, operation,
+        )?))
     } else {
         Ok(Decision::Reconcile(operation, record.intent))
     }
 }
-fn decode_receipt(receipt: &str, intent: &Intent) -> io::Result<Outcome> {
+// Unlike a single changed tab, the set receipt carries the complete effect.
+// Bind even its member order to the reserved request on reopen and inspect.
+fn valid_move(moved: &MovedTabs, intent: &Intent, operation: OperationId) -> bool {
+    if moved.instance != intent.instance
+        || intent.rescue.is_some()
+        || moved.source == moved.destination
+        || validate_tab_set(&moved.tabs).is_err()
+        || moved.layout.0 <= moved.tabs.len() as u64
+        || moved.tabs.iter().any(|t| t.revision.0 < 2)
+    {
+        return false;
+    }
+    let request = MoveTabs {
+        operation,
+        instance: moved.instance,
+        source: moved.source,
+        destination: moved.destination,
+        layout: Revision(moved.layout.0 - moved.tabs.len() as u64),
+        tabs: moved
+            .tabs
+            .iter()
+            .map(|t| TabVersion {
+                tab: t.tab,
+                revision: Revision(t.revision.0 - 1),
+            })
+            .collect(),
+    };
+    digest(&Action::MoveTabs(request)) == intent.digest
+}
+
+fn decode_receipt(receipt: &str, intent: &Intent, operation: OperationId) -> io::Result<Outcome> {
     let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
     if let Some(expected) = intent.adoption {
         return match &result {
@@ -104,6 +136,7 @@ fn decode_receipt(receipt: &str, intent: &Intent) -> io::Result<Outcome> {
                 && (intent.rescue.is_none()
                     || (c.hold.is_none() && c.destination.is_none() && c.stops.is_empty()))
         }
+        Outcome::MovedTabs(moved) => valid_move(moved, intent, operation),
         Outcome::Refused(e) => definitive(*e),
         _ => false,
     };
@@ -472,6 +505,11 @@ impl Writer {
                 instance,
                 ..
             }
+            | Action::MoveTabs(MoveTabs {
+                operation,
+                instance,
+                ..
+            })
             | Action::Edit(Edit {
                 operation,
                 instance,
@@ -479,6 +517,9 @@ impl Writer {
             }) => {
                 if *instance != peer.instance {
                     return Err(Refusal::Stale);
+                }
+                if let Action::MoveTabs(group) = &action {
+                    validate_tab_set(&group.tabs)?;
                 }
                 (
                     *operation,
@@ -511,7 +552,10 @@ impl Writer {
             }
         };
         let layout = match outcome {
-            Outcome::Opened(_) | Outcome::Changed(_) | Outcome::CreatedSpace(_) => {
+            Outcome::Opened(_)
+            | Outcome::Changed(_)
+            | Outcome::MovedTabs(_)
+            | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
                     return Err(Refusal::Unknown);
                 };

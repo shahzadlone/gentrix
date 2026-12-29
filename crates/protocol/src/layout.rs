@@ -163,6 +163,50 @@ pub enum Change {
         layout: Revision,
     },
 }
+// Every member is reviewed at a specific revision. One move preserves the
+// request order in its receipt, but never rewrites a viewer's private order.
+record!(TabVersion {
+    tab: TabId,
+    revision: Revision,
+});
+
+pub const MAX_TAB_SET: usize = 128;
+
+pub fn validate_tab_set(tabs: &[TabVersion]) -> Result<(), Refusal> {
+    if !(2..=MAX_TAB_SET).contains(&tabs.len()) {
+        return Err(Refusal::Invalid);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if tabs
+        .iter()
+        .any(|t| t.revision.0 == 0 || !seen.insert(t.tab))
+    {
+        return Err(Refusal::Invalid);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MoveTabs {
+    pub operation: OperationId,
+    pub instance: Instance,
+    pub source: SpaceId,
+    pub destination: SpaceId,
+    pub layout: Revision,
+    pub tabs: Vec<TabVersion>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MovedTabs {
+    pub instance: Instance,
+    pub source: SpaceId,
+    pub destination: SpaceId,
+    pub layout: Revision,
+    pub tabs: Vec<TabVersion>,
+}
+
 record!(Edit {
     operation: OperationId,
     instance: Instance,

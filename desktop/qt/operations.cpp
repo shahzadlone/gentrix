@@ -46,6 +46,18 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
                "\nRun: " + opened["run"].toString() + "\nAttempt: " + opened["attempt"].toString();
     if (created["instance"] == instance)
         return "Space creation recorded.\nSpace: " + created["space"].toString() + "\nLayout revision: " + created["revision"].toString();
+    const auto moved = data["moved_tabs"].toObject();
+    if (moved["instance"] == instance) {
+        const auto tabs = moved["tabs"].toArray();
+        QString result = QString("Move recorded for %1 tabs. Check the live desk for current placement.").arg(tabs.size()) +
+            "\nFrom: " + moved["source"].toString() + "\nTo: " + moved["destination"].toString() +
+            "\nLayout revision: " + moved["layout"].toString();
+        for (const auto &member : tabs) {
+            const auto tab = member.toObject();
+            result += "\nTab: " + tab["tab"].toString() + " · Revision: " + tab["revision"].toString();
+        }
+        return result;
+    }
     if (changed["instance"] == instance) {
         QString result = "Tab change recorded.\nTab: " + changed["tab"].toString() + "\nRevision: " + changed["revision"].toString();
         if (changed["hold"].isObject())

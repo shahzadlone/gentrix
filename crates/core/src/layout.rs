@@ -58,38 +58,94 @@ pub fn move_tab(layout: &mut Layout, request: Edit) -> Result<Changed, Refusal> 
     else {
         return Err(Refusal::Invalid);
     };
-    if request.instance != layout.instance
-        || expected != layout.revision
-        || !has_space(layout, destination)
-    {
-        return Err(Refusal::Stale);
-    }
-    let tab = layout
-        .tabs
-        .iter_mut()
-        .find(|t| t.id == request.tab)
-        .ok_or(Refusal::Stale)?;
-    if tab.revision != request.expected || tab.space.unwrap_or(layout.space) != source {
-        return Err(Refusal::Stale);
-    }
-    if tab.end.is_some() {
-        return Err(Refusal::Exited);
-    }
-    if tab.hold.is_some() || source == destination {
-        return Err(Refusal::Conflict);
-    }
-    let revision = tab.revision.next()?;
-    layout.revision = layout.revision.next()?;
-    tab.space = (destination != layout.space).then_some(destination);
-    tab.revision = revision;
+    let mut tabs = [TabVersion {
+        tab: request.tab,
+        revision: request.expected,
+    }];
+    commit_move(
+        layout,
+        request.instance,
+        source,
+        destination,
+        expected,
+        &mut tabs,
+    )?;
     Ok(Changed {
         instance: request.instance,
-        tab: tab.id,
-        revision,
+        tab: request.tab,
+        revision: tabs[0].revision,
         destination: Some(destination),
         hold: None,
         stops: Vec::new(),
     })
+}
+
+pub fn move_tabs(layout: &mut Layout, mut request: MoveTabs) -> Result<MovedTabs, Refusal> {
+    validate_tab_set(&request.tabs)?;
+    commit_move(
+        layout,
+        request.instance,
+        request.source,
+        request.destination,
+        request.layout,
+        &mut request.tabs,
+    )?;
+    Ok(MovedTabs {
+        instance: request.instance,
+        source: request.source,
+        destination: request.destination,
+        layout: layout.revision,
+        tabs: request.tabs,
+    })
+}
+
+// Reuse the owned request as the ordered receipt. Only the receipt and
+// positions change during preflight; the desk commit cannot fail.
+fn commit_move(
+    layout: &mut Layout,
+    instance: Instance,
+    source: SpaceId,
+    destination: SpaceId,
+    expected: Revision,
+    tabs: &mut [TabVersion],
+) -> Result<(), Refusal> {
+    if instance != layout.instance || expected != layout.revision || !has_space(layout, destination)
+    {
+        return Err(Refusal::Stale);
+    }
+    let mut positions = [0; MAX_TAB_SET];
+    for (index, member) in tabs.iter_mut().enumerate() {
+        let (position, tab) = layout
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.id == member.tab)
+            .ok_or(Refusal::Stale)?;
+        if tab.revision != member.revision || tab.space.unwrap_or(layout.space) != source {
+            return Err(Refusal::Stale);
+        }
+        if tab.end.is_some() {
+            return Err(Refusal::Exited);
+        }
+        if tab.hold.is_some() || source == destination {
+            return Err(Refusal::Conflict);
+        }
+        member.revision = tab.revision.next()?;
+        positions[index] = position;
+    }
+    let revision = layout
+        .revision
+        .0
+        .checked_add(tabs.len() as u64)
+        .ok_or(Refusal::Exhausted)?;
+    let space = (destination != layout.space).then_some(destination);
+    for (position, member) in positions.iter().zip(tabs) {
+        let tab = &mut layout.tabs[*position];
+        tab.space = space;
+        tab.revision = member.revision;
+    }
+    layout.revision = Revision(revision);
+    Ok(())
 }
 
 pub const MAX_PANES: usize = 128;

@@ -28,6 +28,7 @@ methods! {
     "space.create" => ("space-new [--operation ID] NAME", "Create an empty local space without launching a job", "CreatedSpace; space_created event", true),
     "space.open" => ("open [--operation ID] --space ID [-- /program args...]", "Launch a new tab in an exact local space", "Opened; opened event", true),
     "tab.move" => ("move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]", "Reparent the reviewed tab on this keeper without moving its processes", "Changed; moved event", true),
+    "tab.move_many" => ("move-tabs-review DEST TAB REV TAB REV ... | move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...", "Move 2–128 reviewed tabs from one space together, or none. No process or grant changes", "MovedTabs; one moved event per tab with the same operation", true),
     "pane.arrange" => ("arrange TAB REV [--operation ID] rotate | swap A B | place PANE SIDE ANCHOR", "Rearrange existing panes within one live tab; no launch, input or size change", "Changed; rearranged event", true),
     "pane.split" => ("split PANE left|right|above|below REV [-- /program args...]", "Launch beside an exact anchor at the tab revision", "Opened; opened event", true),
     "tab.inspect" => ("tabs | parked | park-review TAB REV", "Read live layout and holds; park-review also observes jobs and paste status", "Tabs", false),

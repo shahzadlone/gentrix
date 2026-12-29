@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,6 +20,7 @@
 #include <QSysInfo>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -268,27 +270,44 @@ private:
 
 class MoveDialog final : public SpaceDialog {
 public:
-    MoveDialog(QWidget *parent, const QJsonObject &layout, const QString &tab,
+    MoveDialog(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,
                const QString &initial, std::function<void(QString)> moved)
-        : SpaceDialog(parent, "move", "Move tab", std::move(moved)), tab(tab),
+        : SpaceDialog(parent, "move", tabs.size() == 1 ? QString("Move tab") :
+                      QString("Move %1 tabs").arg(tabs.size()), std::move(moved)),
           instance(layout["instance"].toObject()), layoutRevision(layout["revision"].toString())
     {
-        resize(640, 470);
+        resize(640, tabs.size() == 1 ? 470 : 590);
         const auto home = layout["space"].toString();
+        QHash<QString, QJsonObject> live;
         for (const auto &value : layout["tabs"].toArray()) {
             const auto entry = value.toObject();
-            if (entry["id"].toString() != tab)
-                continue;
-            source = entry["space"].toString(home);
-            revision = entry["revision"].toString();
-            panes.append(entry["root"].toObject()["pane"].toString());
-            for (const auto &binding : layout["tasks"].toArray())
-                if (binding.toObject()["run"] == entry["root"].toObject()["run"])
-                    project = binding.toObject()["project"].toString();
-            for (const auto &branch : entry["splits"].toArray())
-                panes.append(branch.toObject()["target"].toObject()["pane"].toString());
-            break;
+            if (!entry.contains("end") && !entry["hold"].isObject())
+                live.insert(entry["id"].toString(), entry);
         }
+        QHash<QString, QString> projects;
+        for (const auto &value : layout["tasks"].toArray()) {
+            const auto binding = value.toObject();
+            if (binding.contains("project"))
+                projects.insert(binding["run"].toString(), binding["project"].toString());
+        }
+        source = live.value(tabs.first())["space"].toString(home);
+        for (const auto &id : tabs) {
+            const auto entry = live.take(id);
+            if (entry.isEmpty() || entry["space"].toString(home) != source) {
+                status->setText("Selection changed. Refresh and select the original tabs again.");
+                open();
+                return;
+            }
+            const auto root = entry["root"].toObject();
+            Member member{id, entry["revision"].toString(), projects.value(root["run"].toString()), {root["pane"]}};
+            for (const auto &branch : entry["splits"].toArray())
+                member.panes.append(branch.toObject()["target"].toObject()["pane"]);
+            pairs << id << member.revision;
+            members.append(std::move(member));
+        }
+        empties = std::none_of(live.cbegin(), live.cend(), [&](const auto &entry) {
+            return entry["space"].toString(home) == source;
+        });
         const auto addSpace = [this](const QString &id, const QString &name) {
             if (id == source)
                 sourceName = name;
@@ -316,14 +335,27 @@ public:
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
         connect(confirm, &QPushButton::clicked, this, [this] {
             const auto target = destination->currentData().toString();
-            mutate({"move", this->tab, revision, source, target, layoutRevision}, destination,
-                   [this, target](const QByteArray &out) {
+            const bool group = members.size() > 1;
+            const auto args = group ? QStringList{"move-tabs", instance["boot"].toString(),
+                    instance["keeper"].toString(), source, target, layoutRevision} + pairs :
+                QStringList{"move", pairs[0], pairs[1], source, target, layoutRevision};
+            mutate(args, destination, [this, target, group](const QByteArray &out) {
                 const auto outcome = QJsonDocument::fromJson(out).object();
-                const auto changed = outcome["changed"].toObject();
-                if (outcome.size() != 1 || changed["instance"] != instance || changed["tab"].toString() != this->tab
-                    || changed["destination"].toString() != target
-                    || changed["revision"].toString() != QString::number(revision.toULongLong() + 1))
+                const auto changed = outcome[group ? "moved_tabs" : "changed"].toObject();
+                if (outcome.size() != 1 || changed["instance"] != instance || changed["destination"] != target)
                     return QString();
+                if (group && (changed["source"] != source ||
+                    changed["layout"] != QString::number(layoutRevision.toULongLong() + members.size())))
+                    return QString();
+                const auto results = group ? changed["tabs"].toArray() : QJsonArray{changed};
+                if (results.size() != members.size())
+                    return QString();
+                for (int i = 0; i < members.size(); ++i) {
+                    const auto result = results.at(i).toObject();
+                    if (result["tab"] != members[i].id ||
+                        result["revision"] != QString::number(members[i].revision.toULongLong() + 1))
+                        return QString();
+                }
                 return target;
             });
         });
@@ -343,37 +375,53 @@ private:
             status->setText("Create another space before moving this tab.");
             return;
         }
-        status->setText("Checking the tab and destination…");
-        run({"move-review", tab, revision, target}, [this, target, name](const Reply &reply) {
+        status->setText("Checking tabs and destination…");
+        const bool group = members.size() > 1;
+        const auto args = group ? QStringList{"move-tabs-review", target} + pairs :
+                                  QStringList{"move-review", pairs[0], pairs[1], target};
+        run(args, [this, target, name, group](const Reply &reply) {
             const auto data = QJsonDocument::fromJson(reply.output).object();
+            const auto reviewed = group ? data["tabs"].toArray() : QJsonArray{data};
+            status->setText(group && reply.error.contains("Unsupported")
+                ? "This keeper cannot move tabs together. Nothing moved."
+                : "Review unavailable or layout changed. Refresh the layout and review again.");
             if (!reply.success || instance.isEmpty() || data["instance"] != instance
-                || layoutRevision.isEmpty() || data["layout"].toString() != layoutRevision
-                || data["tab"].toString() != tab || revision.isEmpty() || data["revision"].toString() != revision
-                || sourceName.isEmpty() || data["sourceName"].toString() != sourceName || data["source"].toString() != source
-                || data["destinationName"].toString() != name || data["destination"].toString() != target
-                || data["project"].toObject()["id"].toString() != project
-                || (!project.isEmpty() && data["project"].toObject()["root"].toString().isEmpty())
-                || !data["emptiesSource"].isBool() || panes.isEmpty() || data["panes"] != panes) {
-                status->setText("Review unavailable or layout changed. Refresh the layout and review again.");
+                || layoutRevision.isEmpty() || data["layout"] != layoutRevision || reviewed.size() != members.size()
+                || sourceName.isEmpty() || data["sourceName"] != sourceName || data["source"] != source
+                || data["destinationName"] != name || data["destination"] != target
+                || data["emptiesSource"] != QJsonValue(empties))
                 return;
-            }
             QString text = "From: " + sourceName + "\nSpace ID: " + source + "\nTo: " + name + "\nSpace ID: " + target
-                + "\nTab: " + tab + "\nTab revision: " + revision + " · Layout revision: " + layoutRevision + "\nPanes:";
-            for (const auto &pane : std::as_const(panes))
-                text += '\n' + pane.toString();
-            if (!project.isEmpty())
-                text += "\nProject stays attached: " + data["project"].toObject()["root"].toString() + "\nProject ID: " + project;
+                + "\nLayout revision: " + layoutRevision;
+            for (int i = 0; i < members.size(); ++i) {
+                const auto &member = members.at(i);
+                const auto item = reviewed.at(i).toObject();
+                const auto project = item["project"].toObject();
+                if (item["tab"] != member.id || member.revision.isEmpty() || item["revision"] != member.revision
+                    || project["id"].toString() != member.project || item["panes"] != member.panes
+                    || (!member.project.isEmpty() && project["root"].toString().isEmpty()))
+                    return;
+                text += "\n\nTab: " + member.id + "\nTab revision: " + member.revision + "\nPanes:";
+                for (const auto &pane : member.panes)
+                    text += '\n' + pane.toString();
+                if (!member.project.isEmpty())
+                    text += "\nProject stays attached: " + project["root"].toString() + "\nProject ID: " + member.project;
+            }
             preview->setPlainText(text);
-            status->setText(data["emptiesSource"].toBool() ? "This will leave the source space empty."
-                                                          : "Other tabs stay in the source space.");
+            status->setText(empties ? "This will leave the source space empty." : "Other tabs stay in the source space.");
             confirm->setEnabled(true);
         });
     }
 
-    QString tab;
+    struct Member {
+        QString id, revision, project;
+        QJsonArray panes;
+    };
+    QList<Member> members;
+    QStringList pairs;
     QJsonObject instance;
-    QString layoutRevision, source, sourceName, revision, project;
-    QJsonArray panes;
+    QString layoutRevision, source, sourceName;
+    bool empties = false;
     QComboBox *destination = new QComboBox;
     QPlainTextEdit *preview = new QPlainTextEdit;
 };
@@ -462,8 +510,8 @@ void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
     new NewSpaceDialog(parent, instance, std::move(submit));
 }
 
-void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,
-             const QString &initial, std::function<void(QString)> moved)
+void moveTabs(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,
+              const QString &initial, std::function<void(QString)> moved)
 {
-    new MoveDialog(parent, layout, tab, initial, std::move(moved));
+    new MoveDialog(parent, layout, tabs, initial, std::move(moved));
 }

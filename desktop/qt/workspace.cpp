@@ -16,6 +16,7 @@
 #include "shelf.h"
 #include "spaces.h"
 #include "tab_button.h"
+#include "tab_selection.h"
 #include "terminal.h"
 #include "temporary.h"
 #include "workspace_actions.h"
@@ -595,7 +596,7 @@ public:
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     TabButton *button = nullptr;
-    QPointer<QAction> rearrange, parkReview;
+    QPointer<QAction> rearrange, parkReview, selectTabs;
     QPointer<QDialog> placement;
 
     QSize minimumSizeHint() const override { return {360, 200}; }
@@ -997,18 +998,14 @@ public:
                 run({"tabs"}, paneId(allocation["target"]), visit, {}, false, space, {}, allocation);
             });
         });
-        const auto reviewMove = [this](const QString &tab, const QString &initial) {
-            if (!move->isEnabled() || !byId.contains(tab) || this->fence.composing)
-                return;
-            moveTab(list->window(), snapshot["layout"].toObject(), tab, initial,
-                    [this, tab](QString destination) { enterAfterChange(destination, tab); });
-        };
-        connect(move, &QPushButton::clicked, this, [this, reviewMove] {
+        connect(move, &QPushButton::clicked, this, [this] {
             if (auto *page = active())
-                reviewMove(page->id, {});
+                reviewMove({page->id}, {});
         });
         if (!readOnly) {
-            spaceDrop = new SpaceDrop(list, reviewMove);
+            spaceDrop = new SpaceDrop(list, [this](const QString &tab, const QString &initial) {
+                reviewMove({tab}, initial);
+            });
             this->strip.setSpaceDrop(spaceDrop);
         }
         connect(list, &QListWidget::itemClicked, this, &Workspace::enter);
@@ -1460,6 +1457,8 @@ private:
                 page->button->pin->setEnabled(page != releasing);
             if (page->parkReview)
                 page->parkReview->setEnabled(canEdit && !page->button->pinned);
+            if (page->selectTabs)
+                page->selectTabs->setEnabled(move->isEnabled() && byId.size() > 1);
         }
     }
     void updateRail()
@@ -1508,6 +1507,18 @@ private:
             const auto space = value.toObject();
             display(space["id"].toString(), space["name"].toString());
         }
+    }
+
+    void reviewMove(const QStringList &ids, const QString &initial)
+    {
+        if (!move->isEnabled() || ids.isEmpty() || fence.composing)
+            return;
+        for (const auto &id : ids)
+            if (!byId.contains(id))
+                return;
+        const auto follow = ids.contains(active()->id) ? active()->id : ids.first();
+        moveTabs(list->window(), snapshot["layout"].toObject(), ids, initial,
+                 [this, follow](const QString &destination) { enterAfterChange(destination, follow); });
     }
 
     void enterAfterChange(const QString &destination, const QString &tab)
@@ -1862,6 +1873,18 @@ private:
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
+                    auto *select = new QAction("Select tabs to move…", page->button);
+                    select->setObjectName("selectTabs");
+                    select->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M));
+                    select->setShortcutContext(Qt::WidgetShortcut);
+                    select->setAutoRepeat(false);
+                    page->button->addAction(select);
+                    page->selectTabs = select;
+                    connect(select, &QAction::triggered, page, [this, page] {
+                        if (!fence.composing && !QApplication::mouseButtons())
+                            new TabSelection(list->window(), strip.ordered(), page->button,
+                                             [this](const QStringList &ids) { reviewMove(ids, {}); });
+                    });
                     auto *action = new QAction("Park whole tab…", page->button);
                     action->setObjectName("reviewTabPark");
                     page->button->addAction(action);

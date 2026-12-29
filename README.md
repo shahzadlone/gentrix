@@ -273,7 +273,11 @@ For the same review in a script, run `gentrix space-plan` on the running desk, t
 
 Drag a tab to another space in the rail. Pause until **Release to review**, then release to open **Move tab** with that destination selected. Quick drops and Escape cancel. You can also use **Move tab** on the active tab. Review every pane and whether the source will be empty before confirming. Moving changes only membership on the same keeper. The PTYs, working directories, drafts, tasks and writer grants stay in place. A changed layout requires a fresh review. Recover a parked tab before moving it.
 
+For more than one tab choose **Select tabs to move…** on a tab’s menu, or press **F6** then **Shift+M**. Shift selects a range, Ctrl-click toggles individual tabs and Ctrl+A selects all. **Review move…** lists the selected tabs in this window’s order. Confirm to move the whole selection together or none. The current tab stays active if selected; otherwise the first selected tab opens.
+
 For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix space-new NAME` creates an empty space and prints its ID. `gentrix open --space ID` opens there; omitting `--space` uses Home. Run `gentrix move-review TAB REV DEST` and pass its `tab`, `revision`, `source`, `destination` and `layout` to `gentrix move TAB REV SOURCE DEST LAYOUT_REV`. A lost reply is not a reason to move again: inspect the printed operation ID.
+
+With `tab.move_many`, use `gentrix move-tabs-review DEST TAB REV TAB REV ...` for 2–128 distinct live tabs from one space. Check the machine, both spaces, project roots and pane IDs. Use the returned instance, spaces, layout revision and ordered pairs with `gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...`. One operation covers every member. Each tab gets its own move event with that ID. Older keepers do not support grouped moves.
 
 ### Split and park a tab
 

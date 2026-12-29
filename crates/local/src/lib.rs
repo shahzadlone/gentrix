@@ -371,6 +371,7 @@ fn method(action: &Action) -> &'static str {
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
         Action::CreateSpace { .. } => "space.create",
+        Action::MoveTabs(_) => "tab.move_many",
         Action::Edit(Edit {
             change: Change::Arrange(_),
             ..
@@ -646,6 +647,13 @@ impl Channel {
                 outcome = Outcome::Refused(Refusal::Unsupported);
             }
         }
+        // An inspection can encounter a newer receipt even on an old
+        // connection. It cannot be represented as any one member's move.
+        if matches!(outcome, Outcome::MovedTabs(_))
+            && !self.methods.iter().any(|m| m == "tab.move_many")
+        {
+            outcome = Outcome::Refused(Refusal::Unsupported);
+        }
         // Never flatten a multi-space desk into the old single-space schema.
         // Older clients retain access to individual jobs and input streams.
         if !self.methods.iter().any(|m| m == "space.list") {
@@ -742,6 +750,7 @@ impl Peer {
                     s.as_str(),
                     "storage.temporary"
                         | "operation.finish"
+                        | "tab.move_many"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"

@@ -1,10 +1,12 @@
 use super::*;
 use gentrix_core::layout::{
-    MAX_PANES, arrange, check_split, create_space, edit, has_space, move_tab,
+    MAX_PANES, arrange, check_split, create_space, edit, has_space, move_tab, move_tabs,
 };
 use std::{collections::BTreeSet, sync::RwLock};
 
 pub type Gate = Arc<RwLock<bool>>;
+
+const MAX_OPERATIONS: usize = 1024;
 
 pub fn clock() -> Result<Revision, Refusal> {
     let mut time = libc::timespec {
@@ -24,12 +26,14 @@ pub fn clock() -> Result<Revision, Refusal> {
 #[derive(Clone)]
 enum Decision {
     Tab(Changed),
+    Moved(MovedTabs),
     Space(CreatedSpace),
 }
 impl Decision {
     fn outcome(self) -> Outcome {
         match self {
             Self::Tab(changed) => Outcome::Changed(changed),
+            Self::Moved(moved) => Outcome::MovedTabs(moved),
             Self::Space(created) => Outcome::CreatedSpace(created),
         }
     }
@@ -175,7 +179,7 @@ impl State {
     }
 
     fn capacity(&self) -> Result<(), Refusal> {
-        if self.operations.len() + self.decisions.len() + self.editing.len() >= 1024 {
+        if self.operations.len() + self.decisions.len() + self.editing.len() >= MAX_OPERATIONS {
             return Err(Refusal::Exhausted);
         }
         Ok(())
@@ -351,6 +355,35 @@ impl Keeper {
         result.map(Outcome::CreatedSpace)
     }
 
+    pub fn move_group(&self, action: Action) -> Result<Outcome, Refusal> {
+        let fingerprint = digest(&action);
+        let Action::MoveTabs(request) = action else {
+            unreachable!()
+        };
+        if request.instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let op = request.operation;
+        let mut state = self.state.lock().unwrap();
+        if let Some(prior) = state.previous(op, Some(fingerprint)) {
+            return prior;
+        }
+        state.capacity()?;
+        let result = if request.tabs.iter().any(|t| state.pending.contains(&t.tab)) {
+            Err(Refusal::Conflict)
+        } else {
+            move_tabs(&mut state.layout, request)
+        };
+        if let Ok(moved) = &result {
+            self.feed
+                .moved(op, moved.source, moved.destination, &moved.tabs);
+        }
+        state
+            .decisions
+            .insert(op, (fingerprint, result.clone().map(Decision::Moved)));
+        result.map(Outcome::MovedTabs)
+    }
+
     pub fn review_end(
         &self,
         id: TabId,
@@ -415,14 +448,14 @@ impl Keeper {
                     move_tab(&mut s.layout, request)
                 };
                 if let Ok(changed) = &result {
-                    self.feed.publish(
-                        request.tab,
-                        Activity::Moved {
-                            operation: op,
+                    self.feed.moved(
+                        op,
+                        source,
+                        destination,
+                        &[TabVersion {
+                            tab: request.tab,
                             revision: changed.revision,
-                            source,
-                            destination,
-                        },
+                        }],
                     );
                 }
                 s.decisions
@@ -525,5 +558,142 @@ impl Keeper {
         s.decisions
             .insert(op, (fingerprint, receipt.clone().map(Decision::Tab)));
         receipt.map(Outcome::Changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn selection() -> (Keeper, MoveTabs) {
+        let instance = Instance {
+            keeper: KeeperId::new(1).unwrap(),
+            boot: BootId::new(2).unwrap(),
+        };
+        let source = SpaceId::new(1).unwrap();
+        let destination = SpaceId::new(2).unwrap();
+        let mut state = State::new(instance, source);
+        create_space(
+            &mut state.layout,
+            Space {
+                id: destination,
+                name: "Work".into(),
+            },
+        )
+        .unwrap();
+        for n in 1..=2 {
+            state.layout.tabs.push(Tab {
+                id: TabId::new(n).unwrap(),
+                space: None,
+                revision: Revision(1),
+                root: Target {
+                    instance,
+                    pane: PaneId::new(n).unwrap(),
+                    occupant: Revision(1),
+                    run: RunId::new(n).unwrap(),
+                    attempt: AttemptId::new(n).unwrap(),
+                },
+                splits: Vec::new(),
+                hold: None,
+                end: None,
+            });
+            state.layout.revision.0 += 1;
+        }
+        let request = MoveTabs {
+            operation: OperationId::new(1).unwrap(),
+            instance,
+            source,
+            destination,
+            layout: state.layout.revision,
+            tabs: state
+                .layout
+                .tabs
+                .iter()
+                .rev()
+                .map(|tab| TabVersion {
+                    tab: tab.id,
+                    revision: tab.revision,
+                })
+                .collect(),
+        };
+        (
+            Keeper {
+                instance,
+                state: Mutex::new(state),
+                feed: Arc::default(),
+            },
+            request,
+        )
+    }
+
+    #[test]
+    fn pending_member_fences_every_tab_and_the_refusal_survives_release() {
+        let (keeper, request) = selection();
+        let last = request.tabs[1].tab;
+        let before = {
+            let mut state = keeper.state.lock().unwrap();
+            state.pending.insert(last);
+            state.layout.clone()
+        };
+        let submit = || keeper.move_group(Action::MoveTabs(request.clone()));
+        assert!(matches!(submit(), Err(Refusal::Conflict)));
+        keeper.state.lock().unwrap().release(last);
+        assert!(matches!(submit(), Err(Refusal::Conflict)));
+        assert_eq!(keeper.state.lock().unwrap().layout, before);
+        let after = EventCursor {
+            keeper: keeper.instance.keeper,
+            tab: None,
+            sequence: Revision(0),
+        };
+        assert!(
+            matches!(keeper.events(after, 0), Ok(Outcome::Events { events, .. }) if events.is_empty())
+        );
+    }
+
+    #[test]
+    fn last_decision_slot_commits_the_group_once_and_replays_in_order() {
+        let (keeper, request) = selection();
+        let submit = |request: &MoveTabs| keeper.move_group(Action::MoveTabs(request.clone()));
+        let mut stale = request.clone();
+        stale.layout = Revision(1);
+        for id in 2..=MAX_OPERATIONS {
+            stale.operation = OperationId::new(id as u128).unwrap();
+            assert!(matches!(submit(&stale), Err(Refusal::Stale)));
+        }
+        let Ok(Outcome::MovedTabs(moved)) = submit(&request) else {
+            panic!()
+        };
+        assert!(matches!(submit(&request), Ok(Outcome::MovedTabs(replay)) if replay == moved));
+        let inspected = keeper
+            .state
+            .lock()
+            .unwrap()
+            .previous(request.operation, None);
+        assert!(matches!(inspected, Some(Ok(Outcome::MovedTabs(prior))) if prior == moved));
+        let mut reordered = request.clone();
+        reordered.tabs.reverse();
+        assert!(matches!(submit(&reordered), Err(Refusal::Conflict)));
+        reordered.operation = OperationId::new(MAX_OPERATIONS as u128 + 1).unwrap();
+        assert!(matches!(submit(&reordered), Err(Refusal::Exhausted)));
+
+        let after = EventCursor {
+            keeper: keeper.instance.keeper,
+            tab: None,
+            sequence: Revision(0),
+        };
+        let Ok(Outcome::Events { events, .. }) = keeper.events(after, 0) else {
+            panic!()
+        };
+        assert_eq!(events.len(), request.tabs.len());
+        for (index, event) in events.iter().enumerate() {
+            let member = request.tabs[index];
+            assert_eq!(event.sequence, Revision(index as u64 + 1));
+            assert_eq!(event.tab, Some(member.tab));
+            assert!(
+                matches!(event.activity, Activity::Moved { operation, source, destination, revision }
+                if operation == request.operation && source == request.source &&
+                   destination == request.destination && revision == member.revision.next().unwrap())
+            );
+        }
     }
 }

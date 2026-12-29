@@ -337,6 +337,42 @@ assert os.read(0, 1) == b'q'
         self.assertNotIn(other, str(scoped))
         self.assertNotIn('Other space', str(scoped))
 
+    def test_move_set_is_one_receipt_with_independent_tab_events(self):
+        for _ in range(3):
+            self.cli('open', '--', '/bin/cat')
+        dest = self.cli('space-new', 'Private target')
+        legacy = self.connect(['events.subscribe', 'run.inspect', 'tab.inspect', 'space.list', 'tab.move'])
+        rpc = self.connect(['tab.move_many', 'run.inspect', 'tab.inspect', 'space.list'])
+        layout = rpc(tabs={})['tabs']['layout']
+        ids = [tab['id'] for tab in layout['tabs']]
+        members = [dict(tab=ids[i], revision='1') for i in (2, 0)]
+        request = dict(operation=OP, instance=layout['instance'], layout=layout['revision'],
+                       source=layout['space'], destination=dest, tabs=members)
+        cursor = self.events()['resume']
+        scoped = [self.events('--tab', tab)['resume'] for tab in ids]
+        for malformed in ([], members[:1], members * 2, [members[0], dict(members[1], revision='0')],
+                          [dict(tab=f'{i:032x}', revision='1') for i in range(1, 130)]):
+            self.assertEqual(rpc(move_tabs=dict(request, tabs=malformed)), {'refused': 'invalid'})
+        self.assertEqual(rpc(inspect=dict(operation=OP)), {'refused': 'missing'})
+        self.assertEqual(rpc(tabs={})['tabs']['layout'], layout)
+        receipt = rpc(move_tabs=request)
+        self.assertEqual(receipt, {'moved_tabs': dict(instance=layout['instance'], source=layout['space'],
+                         destination=dest, layout=str(int(layout['revision']) + 2),
+                         tabs=[dict(tab=m['tab'], revision='2') for m in members])})
+        self.assertEqual(rpc(inspect=dict(operation=OP)), receipt)
+        self.assertEqual(rpc(move_tabs=request), receipt)
+        self.assertEqual(legacy(inspect=dict(operation=OP)), {'refused': 'unsupported'})
+        self.assertEqual(legacy(tabs={})['tabs']['layout'], rpc(tabs={})['tabs']['layout'])
+        events = self.events('--after', cursor)['events']
+        self.assertEqual([e['tab'] for e in events], [ids[2], ids[0]])
+        self.assertEqual(int(events[0]['sequence']) + 1, int(events[1]['sequence']))
+        for event in events:
+            self.assertEqual(event['activity'], {'moved': dict(operation=OP, revision='2',
+                             source=layout['space'], destination=dest)})
+        self.assertNotIn('Private target', str(events))
+        self.assertEqual([self.events('--after', token)['events'] for token in scoped],
+                         [[events[1]], [], [events[0]]])
+
     def test_exact_compaction_boundary_and_unrelated_tab(self):
         pane = self.cli('open', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')

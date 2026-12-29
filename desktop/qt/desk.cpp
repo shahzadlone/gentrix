@@ -269,6 +269,15 @@ public:
 
     QPointer<SpaceDrop> spaceDrop;
 
+    QList<TabButton *> ordered() const
+    {
+        QList<TabButton *> result;
+        result.reserve(row->count());
+        for (int i = 0; i < row->count(); ++i)
+            result.append(static_cast<TabButton *>(row->itemAt(i)->widget()));
+        return result;
+    }
+
     void toggleFocus()
     {
         if (!active)
@@ -920,7 +929,8 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
             [strip = QPointer<Tabs>(tabs)](const TabBindings &labels, const TabBindings &held) {
                 if (strip)
                     strip->setLegends(labels, held);
-            }
+            },
+            [tabs] { return tabs->ordered(); }
         });
     } else {
         auto *warning = new QLabel;

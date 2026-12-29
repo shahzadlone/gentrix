@@ -41,7 +41,7 @@ pub fn add(client: &mut Client, path: &str, review: &str, options: &[String]) ->
     Ok(())
 }
 
-fn catalog(client: &mut Client) -> io::Result<Vec<Project>> {
+pub(super) fn catalog(client: &mut Client) -> io::Result<Vec<Project>> {
     let Outcome::Projects(projects) = tabs::checked(client, Action::Projects {})? else {
         return Err(invalid());
     };

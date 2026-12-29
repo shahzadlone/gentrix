@@ -5529,6 +5529,145 @@ private slots:
         QCOMPARE(desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>(), pane);
     }
 
+    void moveSelectedTabs()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1560, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(rail->count(), 2);
+        QTRY_COMPARE(row->count(), 3);
+        const auto tab = [row](int index) { return static_cast<QPushButton *>(row->itemAt(index)->widget()); };
+        auto *first = tab(0);
+        auto *last = tab(2);
+        const auto original = first->accessibleName(), pinned = last->accessibleName();
+        const auto untouched = tab(1)->accessibleName();
+        last->findChild<QAction *>("pinTab")->trigger();
+        QCOMPARE(tab(0), last);
+        first->click();
+        auto *right = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(right->isVisible() && right->testAttribute(Qt::WA_InputMethodEnabled));
+        right->setFocus();
+        QTest::keyClicks(right, "echo $$ move-");
+        QTRY_VERIFY(right->toPlainText().contains("$$ move-"));
+        QTest::keyClick(right, Qt::Key_F6);
+        QTRY_VERIFY(first->hasFocus());
+        QTest::keyClick(first, Qt::Key_M, Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *list = dialog->findChild<QListWidget *>("tabSelection");
+        QVERIFY(list && list->count() == 3);
+        QCOMPARE(list->currentRow(), 1);
+        QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), pinned);
+        QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), original);
+        QTest::keyClick(list, Qt::Key_Home);
+        QTest::keyClick(list, Qt::Key_End, Qt::ShiftModifier);
+        QCOMPARE(list->selectedItems().size(), 3);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(first->isChecked() && right->isVisible());
+
+        // Anchor a noncurrent tab; Ctrl-click skips the middle row.
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        last->setFocus();
+        QTest::keyClick(last, Qt::Key_M, Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        list = dialog->findChild<QListWidget *>("tabSelection");
+        QCOMPARE(list->currentRow(), 0);
+        auto *review = dialog->findChild<QPushButton *>("reviewSelectedMove");
+        const auto toggle = [list](int index) {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier,
+                              list->visualItemRect(list->item(index)).center());
+        };
+        toggle(0);
+        QVERIFY(!review->isEnabled());
+        toggle(0);
+        toggle(2);
+        QCOMPARE(list->selectedItems().size(), 2);
+        QTest::mouseClick(review, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *confirm = dialog->findChild<QPushButton *>("moveConfirm");
+        QTRY_VERIFY(confirm && confirm->isEnabled());
+        auto text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
+        QVERIFY(text.contains(pinned) && text.contains(untouched) && !text.contains(original));
+        QVERIFY(!text.contains(panes[1]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(rail->currentRow(), 0);
+        QCOMPARE(row->count(), 3);
+        QVERIFY(right->isVisible() && first->isChecked());
+
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        first->findChild<QAction *>("selectTabs")->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        list = dialog->findChild<QListWidget *>("tabSelection");
+        QTest::keyClick(list, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(list->selectedItems().size(), 2);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".select-tabs.png", "PNG"));
+        QTest::mouseClick(dialog->findChild<QPushButton *>("reviewSelectedMove"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        confirm = dialog->findChild<QPushButton *>("moveConfirm");
+        QTRY_VERIFY(confirm && confirm->isEnabled());
+        text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
+        QVERIFY(text.contains("To: Studio") && text.contains(pinned) && text.contains(original));
+        QVERIFY(text.indexOf(pinned) < text.indexOf(original) && !text.contains(untouched));
+        QVERIFY(text.contains(panes[0]) && text.contains(panes[1]) && text.contains(panes[2]));
+        QVERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Other tabs stay"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".move-tabs.png", "PNG"));
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 1);
+        QTRY_COMPARE(row->count(), 2);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right->isVisible() && right->hasFocus());
+        QCOMPARE(tab(0)->accessibleName(), pinned);
+        QVERIFY(tab(0)->accessibleDescription().contains("Pinned"));
+        QCOMPARE(tab(1)->accessibleName(), original);
+        QVERIFY(tab(1)->isChecked());
+        QTest::keyClicks(right, "preserved > receipt");
+        QTest::keyClick(right, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("receipt"));
+
+        QProcess events;
+        events.start(QCoreApplication::applicationDirPath() + "/gentrix", {"events", "--after", panes[3]});
+        QVERIFY(events.waitForFinished(5000));
+        QCOMPARE(events.exitCode(), 0);
+        QString operation;
+        for (const auto &event : QJsonDocument::fromJson(events.readAllStandardOutput()).object()["events"].toArray()) {
+            const auto moved = event.toObject()["activity"].toObject()["moved"].toObject();
+            if (!moved.isEmpty())
+                operation = moved["operation"].toString();
+        }
+        QCOMPARE(operation.size(), 32);
+        QTest::mouseClick(desk->findChild<QPushButton *>("operations"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *id = dialog->findChild<QLineEdit *>("operationId");
+        QTRY_VERIFY(id && id->isEnabled());
+        QTest::keyClicks(id, operation);
+        auto *lookup = dialog->findChild<QPushButton *>("inspectOperation");
+        QTRY_VERIFY(lookup->isEnabled());
+        QTest::mouseClick(lookup, Qt::LeftButton);
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Move recorded for 2 tabs"));
+        text = details->toPlainText();
+        QVERIFY(text.contains(pinned) && text.contains(original) && !text.contains(untouched));
+        QVERIFY(text.contains("Revision: 2") && text.contains("Revision: 3"));
+        QVERIFY(text.contains(rail->currentItem()->data(Qt::UserRole).toString()));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void spaceNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -6345,6 +6484,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--transfer") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dragTabToSpace"});
+    }
+    if (test.panes.size() == 5 && test.panes.first() == "--move-selected") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "moveSelectedTabs"});
     }
     if (test.panes.size() == 3 && test.panes.first() == "--spaces") {
         test.panes.removeFirst();

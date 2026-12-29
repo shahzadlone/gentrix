@@ -63,6 +63,13 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('pane.styled', names)
         self.assertNotIn('storage.temporary', names)
         self.assertNotIn('operation.finish', names)
+        self.assertNotIn('tab.move_many', names)
+        # Do not implement a grouped move as a sequence of older mutations.
+        pair = ['1' * 32, '1', '2' * 32, '1']
+        self.cli('move-tabs-review', '3' * 32, *pair, failure='Unsupported')
+        self.cli('move-tabs', original['boot'], original['keeper'], '4' * 32, '3' * 32, '3',
+                 '--operation', runtime.OP, *pair, failure='Unsupported')
+        self.cli('inspect', runtime.OP, failure='Missing')
         self.assertNotIn('temporaryCount', json.loads(self.cli('tabs')))
         self.cli('temporary', failure='Unsupported')
         self.cli('temporary-open', original['boot'], original['keeper'], 'damaged',

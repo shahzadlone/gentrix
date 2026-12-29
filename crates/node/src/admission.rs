@@ -120,7 +120,7 @@ pub(super) fn open(
             return Err(damaged());
         }
         if let Some(body) = record.receipt {
-            match decode_receipt(&body, &intent)? {
+            match decode_receipt(&body, &intent, operation)? {
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);

@@ -1,4 +1,4 @@
-use gentrix_core::{Control, Phase, Reservation};
+use gentrix_core::{Control, Phase, Reservation, layout};
 use gentrix_protocol::*;
 fn target() -> Target {
     Target {
@@ -177,4 +177,116 @@ fn cancellation_has_no_authority_after_dispatch() {
         assert_eq!(op.finish(None), Err(Refusal::Conflict));
         assert_eq!(op.inspect(), expected);
     }
+}
+
+fn move_selection(count: u128) -> (Layout, MoveTabs) {
+    let instance = target().instance;
+    let source = SpaceId::new(1).unwrap();
+    let destination = SpaceId::new(2).unwrap();
+    let mut desk = Layout {
+        instance,
+        space: source,
+        spaces: vec![Space {
+            id: destination,
+            name: "Work".into(),
+        }],
+        revision: Revision(1),
+        tabs: Vec::new(),
+        tasks: Vec::new(),
+    };
+    for n in 1..=count {
+        desk.tabs.push(Tab {
+            id: TabId::new(n).unwrap(),
+            space: None,
+            revision: Revision(n as u64),
+            root: Target {
+                pane: PaneId::new(n).unwrap(),
+                run: RunId::new(n).unwrap(),
+                ..target()
+            },
+            splits: Vec::new(),
+            hold: None,
+            end: None,
+        });
+        desk.revision.0 += n as u64;
+    }
+    let request = MoveTabs {
+        operation: OperationId::new(1).unwrap(),
+        instance,
+        source,
+        destination,
+        layout: desk.revision,
+        tabs: desk
+            .tabs
+            .iter()
+            .rev()
+            .map(|t| TabVersion {
+                tab: t.id,
+                revision: t.revision,
+            })
+            .collect(),
+    };
+    (desk, request)
+}
+
+#[test]
+fn a_full_desk_moves_in_request_order_without_reordering_the_layout() {
+    let (mut desk, request) = move_selection(128);
+    let mut expected = desk.clone();
+    expected.revision.0 += 128;
+    for tab in &mut expected.tabs {
+        tab.space = Some(request.destination);
+        tab.revision.0 += 1;
+    }
+    let moved = layout::move_tabs(&mut desk, request).unwrap();
+    assert_eq!(desk, expected);
+    layout::validate(&desk).unwrap();
+    assert_eq!(moved.layout, desk.revision);
+    assert!(
+        moved
+            .tabs
+            .iter()
+            .copied()
+            .eq(desk.tabs.iter().rev().map(|tab| TabVersion {
+                tab: tab.id,
+                revision: tab.revision,
+            }))
+    );
+}
+
+#[test]
+fn the_last_member_or_the_total_revision_can_refuse_the_entire_move() {
+    let (mut desk, mut request) = move_selection(2);
+    let refused = |desk: &mut Layout, request: &MoveTabs, reason| {
+        let before = desk.clone();
+        assert_eq!(layout::move_tabs(desk, request.clone()), Err(reason));
+        assert_eq!(*desk, before);
+    };
+    request.tabs[1] = request.tabs[0];
+    refused(&mut desk, &request, Refusal::Invalid);
+    request.tabs[1].tab = desk.tabs[0].id;
+    refused(&mut desk, &request, Refusal::Stale);
+    request.tabs[1].revision = desk.tabs[0].revision;
+    desk.tabs[0].space = Some(request.destination);
+    refused(&mut desk, &request, Refusal::Stale);
+    desk.tabs[0].space = None;
+    desk.tabs[0].end = Some(request.operation);
+    refused(&mut desk, &request, Refusal::Exited);
+    desk.tabs[0].end = None;
+    desk.tabs[0].hold = Some(Hold {
+        operation: request.operation,
+        accepted_ms: Revision(1),
+        seconds: None,
+        deadline_ms: None,
+    });
+    refused(&mut desk, &request, Refusal::Conflict);
+    desk.tabs[0].hold = None;
+
+    // Both tab increments fit and one layout increment would fit, but two do not.
+    desk.tabs[0].revision = Revision(u64::MAX - 4);
+    request.tabs[1].revision = desk.tabs[0].revision;
+    desk.revision = Revision(u64::MAX - 1);
+    request.layout = desk.revision;
+    layout::validate(&desk).unwrap();
+    refused(&mut desk, &request, Refusal::Exhausted);
 }

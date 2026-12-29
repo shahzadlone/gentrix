@@ -556,6 +556,7 @@ pub enum Action {
     KeeperWitness {},
     Saved {},
     Edit(Edit),
+    MoveTabs(MoveTabs),
     ReviewEnd {
         tab: TabId,
         expected: Revision,
@@ -675,6 +676,7 @@ pub enum Outcome {
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
+    MovedTabs(MovedTabs),
     Review {
         review: ReviewId,
         members: Vec<Member>,

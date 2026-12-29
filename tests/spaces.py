@@ -257,6 +257,133 @@ class Spaces(LocalDesk):
         self.cli('inspect', '2' * 32, failure='Stale')
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_move_tabs_preserves_writer_and_replays_ordered_receipt_after_restart(self):
+        dest = self.cli('space-new', 'Archive')
+        home = self.layout()['space']
+        shell = self.cli('open', '--', '/bin/sh', '-i')
+        split = self.cli('split', shell, 'right', '1', '--', '/bin/cat')
+        root = self.root / 'work tree'
+        root.mkdir()
+        token = json.loads(self.cli('project-review', root))['review']
+        project = self.cli('project-add', root, token)
+        pane = self.cli('project-open', project, home)
+        layout = self.layout()
+        first, second = layout['tabs']
+        fd, _ = self.attach(shell)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo $$ private-draft')
+        until(fd, b'private-draft')
+        before = [self.status(p) for p in (shell, split, pane)]
+        self.assertIsNotNone(before[0]['grants']['writer']['owner'])
+
+        pairs = (second['id'], '1', first['id'], '2')
+        review = json.loads(self.cli('move-tabs-review', dest, *pairs))
+        owner = layout['instance']
+        self.assertEqual(review, dict(instance=owner, layout=layout['revision'],
+                         source=home, destination=dest, sourceName='Home', destinationName='Archive',
+                         emptiesSource=True, tabs=[
+                             dict(tab=second['id'], revision='1', panes=[pane],
+                                  project=dict(id=project, root=str(root))),
+                             dict(tab=first['id'], revision='2', panes=[shell, split])]))
+        self.assertEqual(self.layout(), layout)
+        move = ('move-tabs', owner['boot'], owner['keeper'], home, dest, review['layout'],
+                '--operation', OP)
+        result = self.cli(*move, *pairs)
+        revision = str(int(layout['revision']) + 2)
+        self.assertEqual(json.loads(result), dict(moved_tabs=dict(
+            instance=owner, source=home, destination=dest, layout=revision,
+            tabs=[dict(tab=second['id'], revision='2'), dict(tab=first['id'], revision='3')])))
+        after = dict(layout, revision=revision, tabs=[
+            dict(first, space=dest, revision='3'), dict(second, space=dest, revision='2')])
+        self.assertEqual(self.layout(), after)
+        for original in before:
+            current = self.status(original['target']['pane'])
+            for key in ('target', 'pid', 'grants', 'size'):
+                self.assertEqual(current[key], original[key])
+        self.cli('send', shell, data=b'wrong', failure='Busy')
+        os.write(fd, b'-continued > receipt; exit 17\r')
+        self.assertEqual(json.loads(self.cli('wait', shell, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'receipt').read_text(), f"{before[0]['pid']} private-draft-continued\n")
+
+        for restart in (False, True):
+            if restart:
+                stop(self.node)
+                self.node = self.service('gentrix-node')
+            self.assertEqual(self.cli('inspect', OP), result)
+            self.assertEqual(self.cli(*move, *pairs), result)
+            self.cli(*move, *pairs[2:], *pairs[:2], failure='Conflict')
+            self.assertEqual(self.layout(), after)
+            self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+
+    def test_move_tabs_rejects_whole_invalid_selection(self):
+        dest = self.cli('space-new', 'Next')
+        other = self.cli('space-new', 'Other')
+        for _ in range(3):
+            self.cli('open', '--', '/bin/cat')
+        self.cli('open', '--space', other, '--', '/bin/cat')
+        layout = self.layout()
+        first, second, held, mixed = [t['id'] for t in layout['tabs']]
+        pairs = (first, '1', second, '1')
+        review = json.loads(self.cli('move-tabs-review', dest, *pairs))
+        self.assertFalse(review['emptiesSource'])
+        self.cli('park', held, '1', 'unlimited')
+        before = self.layout()
+        self.assertTrue(json.loads(self.cli('move-tabs-review', dest, *pairs))['emptiesSource'])
+        home, owner = layout['space'], layout['instance']
+        unknown = 'f' * 32
+        move = ('move-tabs', owner['boot'], owner['keeper'], home)
+        self.cli(*move, dest, review['layout'], *pairs, failure='Stale')
+        self.cli('move-tabs', owner['boot'], unknown, home, dest, before['revision'], *pairs, failure='Stale')
+        for target, args, preview_error, commit_error in [
+            (dest, (first, '1'), 'Invalid', 'Invalid'),
+            (dest, (first, '1', first, '1'), 'Invalid', 'Invalid'),
+            (dest, (first, '1', second, '0'), 'Invalid', 'Invalid'),
+            (dest, (first, '1', second, '2'), 'Stale', 'Stale'),
+            (dest, (first, '1', held, '2'), 'parked', 'Conflict'),
+            (dest, (first, '1', mixed, '1'), 'same source', 'Stale'),
+            (dest, (first, '1', unknown, '1'), 'unknown tab', 'Stale'),
+            (unknown, pairs, 'unknown space', 'Stale'),
+            (home, pairs, 'already in', 'Conflict'),
+        ]:
+            with self.subTest(target=target, args=args):
+                self.cli('move-tabs-review', target, *args, failure=preview_error)
+                self.cli(*move, target, before['revision'], *args, failure=commit_error)
+                self.assertEqual(self.layout(), before)
+
+        stop(self.node)
+        (self.root / 'state/gentrix').rename(self.root / 'held')
+        self.node = self.service('gentrix-node')
+        self.cli('move-tabs-review', dest, *pairs, failure='Storage blocked')
+        self.cli(*move, dest, before['revision'], *pairs, failure='StorageBlocked')
+        self.assertEqual(self.layout(), before)
+
+    def test_competing_overlapping_tab_sets_never_move_the_losing_remainder(self):
+        destinations = [self.cli('space-new', name) for name in ('One', 'Two')]
+        for _ in range(3):
+            self.cli('open', '--', '/bin/cat')
+        layout = self.layout()
+        owner = layout['instance']
+        first, common, last = [t['id'] for t in layout['tabs']]
+        choices = [(destinations[0], first), (destinations[1], last)]
+
+        def attempt(choice):
+            dest, tab = choice
+            return sp.run([BIN / 'gentrix', 'move-tabs', owner['boot'], owner['keeper'],
+                           layout['space'], dest, layout['revision'], tab, '1', common, '1'],
+                          cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10)
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, choices))
+        (dest, tab), = [choice for choice, p in zip(choices, results) if not p.returncode]
+        loser, = [p for p in results if p.returncode]
+        self.assertIn('Stale', loser.stderr)
+        for result in results:
+            self.assertRegex(result.stderr, r'operation [0-9a-f]{32}\n')
+        expected = [dict(t, revision='2', space=dest) if t['id'] in (common, tab) else t
+                    for t in layout['tabs']]
+        self.assertEqual(self.layout(), dict(layout, revision=str(int(layout['revision']) + 2),
+                                             tabs=expected))
+
     def test_competing_moves_commit_exactly_one_destination(self):
         choices = [self.cli('space-new', name) for name in ('One', 'Two')]
         pane = self.cli('open', '--', '/bin/cat')

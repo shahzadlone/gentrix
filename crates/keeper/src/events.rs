@@ -67,6 +67,31 @@ impl Feed {
         self.changed.notify_all();
     }
 
+    pub fn moved(
+        &self,
+        operation: OperationId,
+        source: SpaceId,
+        destination: SpaceId,
+        tabs: &[TabVersion],
+    ) {
+        // Program transitions can race layout changes. Hold the journal
+        // across the entire move so they cannot split its event sequence.
+        let mut journal = self.journal.lock().unwrap();
+        for member in tabs {
+            journal.append(
+                Some(member.tab),
+                Activity::Moved {
+                    operation,
+                    revision: member.revision,
+                    source,
+                    destination,
+                },
+            );
+        }
+        drop(journal);
+        self.changed.notify_all();
+    }
+
     pub fn program(&self, next: Program) {
         let mut journal = self.journal.lock().unwrap();
         let (tab, current) = journal.programs.get_mut(&next.target.pane).unwrap();

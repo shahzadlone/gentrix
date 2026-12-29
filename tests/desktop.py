@@ -1199,6 +1199,33 @@ with open("release") as gate:
         after = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertCountEqual(after, [untouched, dict(original, space=destination, revision='2')])
 
+    def test_move_selected_tabs_preserves_active_split_grant_and_order(self):
+        dest = self.cli('space-new', 'Studio')
+        left = self.cli('open', '--purpose', 'Server', '--', '/bin/sh', '-i')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
+        self.cli('open', '--purpose', 'Stay here', '--', '/bin/cat')
+        pinned = self.cli('open', '--purpose', 'Logs', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        first, other, last = layout['tabs']
+        before = self.status(right)
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--move-selected', left, right, pinned, cursor],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'receipt').read_text(), f"{before['pid']} move-preserved\n")
+        current = self.status(right)
+        self.assertEqual(current['target'], before['target'])
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], dict(
+            layout, revision=str(int(layout['revision']) + 2), tabs=[
+                dict(first, space=dest, revision='3'), other, dict(last, space=dest, revision='2')]))
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        moved = [e for e in events if 'moved' in e['activity']]
+        self.assertEqual([e['tab'] for e in moved], [last['id'], first['id']])
+        self.assertEqual(moved[0]['activity']['moved']['operation'], moved[1]['activity']['moved']['operation'])
+
     def test_move_preserves_widget_and_input_generation(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')

@@ -134,51 +134,160 @@ pub fn list(client: &mut Client) -> io::Result<()> {
     Ok(())
 }
 
+fn version(id: &str, revision: &str) -> io::Result<TabVersion> {
+    Ok(TabVersion {
+        tab: id.parse().map_err(io::Error::other)?,
+        revision: Revision(revision.parse().map_err(|_| invalid())?),
+    })
+}
+
+fn tab_set(client: &Client, args: &[String]) -> io::Result<Vec<TabVersion>> {
+    if !client.supports("tab.move_many") {
+        return Err(io::Error::other("Unsupported: tab.move_many"));
+    }
+    let invalid_set = || {
+        io::Error::other(format!(
+            "Invalid selection: expected 2 to {MAX_TAB_SET} distinct tabs with positive revisions"
+        ))
+    };
+    let (pairs, rest) = args.as_chunks::<2>();
+    if !rest.is_empty() || pairs.len() > MAX_TAB_SET {
+        return Err(invalid_set());
+    }
+    let tabs = pairs
+        .iter()
+        .map(|[id, rev]| version(id, rev))
+        .collect::<io::Result<Vec<_>>>()?;
+    validate_tab_set(&tabs).map_err(|_| invalid_set())?;
+    Ok(tabs)
+}
+
 pub fn review(client: &mut Client, id: &str, revision: &str, destination: &str) -> io::Result<()> {
-    let id: TabId = id.parse().map_err(io::Error::other)?;
-    let expected = Revision(revision.parse().map_err(|_| invalid())?);
+    review_move(client, destination, &[version(id, revision)?])
+}
+
+pub(super) fn review_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [destination, pairs @ ..] = args else {
+        return Err(invalid());
+    };
+    let tabs = tab_set(client, pairs)?;
+    review_move(client, destination, &tabs)
+}
+
+fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) -> io::Result<()> {
     let destination: SpaceId = destination.parse().map_err(io::Error::other)?;
     if tabs::storage(client)?.is_some() {
-        return Err(io::Error::other("Storage blocked; cannot move this tab"));
+        return Err(io::Error::other("Storage blocked; cannot move tabs"));
     }
     let (layout, _) = tabs::tabs(client)?;
-    let tab = layout
-        .tabs
-        .iter()
-        .find(|t| t.id == id && t.revision == expected)
-        .ok_or_else(|| io::Error::other("Stale or unknown tab; refresh and review again"))?;
-    if tab.hold.is_some() || tab.end.is_some() {
-        return Err(io::Error::other("Tab is already parked or ended"));
+    let mut source = None;
+    let mut catalog = None;
+    let mut members = Vec::with_capacity(versions.len());
+    for expected in versions {
+        let tab = layout
+            .tabs
+            .iter()
+            .find(|t| t.id == expected.tab && t.revision == expected.revision)
+            .ok_or_else(|| io::Error::other("Stale or unknown tab; refresh and review again"))?;
+        if tab.hold.is_some() || tab.end.is_some() {
+            return Err(io::Error::other("Tab is already parked or ended"));
+        }
+        let space = tab.space.unwrap_or(layout.space);
+        if *source.get_or_insert(space) != space {
+            return Err(io::Error::other("Select tabs from the same source space"));
+        }
+        if space == destination {
+            return Err(io::Error::other("Tab is already in that space"));
+        }
+        let mut member = json!(expected);
+        member["panes"] = Value::Array(tab.targets().map(|target| json!(target.pane)).collect());
+        if let Some(id) = layout
+            .tasks
+            .iter()
+            .find(|b| b.run == tab.root.run)
+            .and_then(|b| b.project)
+        {
+            let projects = match &catalog {
+                Some(projects) => projects,
+                None => catalog.insert(projects::catalog(client)?),
+            };
+            let project = projects
+                .iter()
+                .find(|p| p.id == id)
+                .ok_or_else(|| io::Error::other("Missing"))?;
+            member["project"] = json!({"id":id, "root":project.root});
+        }
+        members.push(member);
     }
-    let source = tab.space.unwrap_or(layout.space);
-    if source == destination {
-        return Err(io::Error::other("Tab is already in that space"));
-    }
+    let source = source.ok_or_else(invalid)?;
     let name = |id| {
         names(&layout)
             .find_map(|(space, name)| (space == id).then_some(name))
             .ok_or_else(|| io::Error::other("Stale or unknown space; refresh and review again"))
     };
-    let empties_source = !layout
+    // Every selected tab is distinct, visible and in this source.
+    let visible = layout
         .tabs
         .iter()
-        .any(|t| t.id != id && t.space == tab.space && t.hold.is_none() && t.end.is_none());
-    let panes: Vec<_> = tab.targets().map(|target| target.pane).collect();
-    let mut review = serde_json::json!({
-        "instance":layout.instance, "layout":layout.revision, "tab":id, "revision":expected,
-        "source":source, "destination":destination, "sourceName":name(source)?,
-        "destinationName":name(destination)?, "emptiesSource":empties_source, "panes":panes
-    });
-    if let Some(id) = layout
-        .tasks
-        .iter()
-        .find(|b| b.run == tab.root.run)
-        .and_then(|b| b.project)
-    {
-        let project = projects::resolve(client, id)?;
-        review["project"] = serde_json::json!({"id":id, "root":project.root});
-    }
+        .filter(|t| {
+            t.space.unwrap_or(layout.space) == source && t.hold.is_none() && t.end.is_none()
+        })
+        .count();
+    let mut review = if members.len() == 1 {
+        members.pop().unwrap()
+    } else {
+        let mut review = json!({});
+        review["tabs"] = Value::Array(members);
+        review
+    };
+    review["instance"] = json!(layout.instance);
+    review["layout"] = json!(layout.revision);
+    review["source"] = json!(source);
+    review["destination"] = json!(destination);
+    review["sourceName"] = json!(name(source)?);
+    review["destinationName"] = json!(name(destination)?);
+    review["emptiesSource"] = json!(visible == versions.len());
     println!("{review}");
+    Ok(())
+}
+
+pub(super) fn move_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [source, destination, layout, options @ ..] = args else {
+        return Err(invalid());
+    };
+    let (operation, pairs) = operation(options)?;
+    let request = MoveTabs {
+        operation,
+        instance: client.instance(),
+        source: source.parse().map_err(io::Error::other)?,
+        destination: destination.parse().map_err(io::Error::other)?,
+        layout: Revision(layout.parse().map_err(|_| invalid())?),
+        tabs: tab_set(client, pairs)?,
+    };
+    // Replay depends only on the pinned request, not today's layout or storage state.
+    eprintln!("operation {operation}");
+    let outcome = tabs::checked(client, Action::MoveTabs(request.clone()))?;
+    let Outcome::MovedTabs(receipt) = &outcome else {
+        return Err(invalid());
+    };
+    if receipt.instance != request.instance
+        || receipt.source != request.source
+        || receipt.destination != request.destination
+        || request.layout.0.checked_add(request.tabs.len() as u64) != Some(receipt.layout.0)
+        || receipt.tabs.len() != request.tabs.len()
+        || request
+            .tabs
+            .iter()
+            .zip(&receipt.tabs)
+            .any(|(before, after)| {
+                before.tab != after.tab || before.revision.next() != Ok(after.revision)
+            })
+    {
+        return Err(io::Error::other(
+            "Unexpected move receipt; inspect the operation",
+        ));
+    }
+    println!("{}", serde_json::to_string(&outcome)?);
     Ok(())
 }
 

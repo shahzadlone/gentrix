@@ -52,6 +52,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
   gentrix move-review TAB REV DEST\n\
   gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
+  gentrix move-tabs-review DEST TAB REV TAB REV ...\n\
+  gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
   gentrix park-review TAB REV       (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
@@ -235,6 +237,13 @@ fn run() -> io::Result<()> {
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
+        ("move-tabs", [boot, keeper, args @ ..]) => (
+            args,
+            Some(Instance {
+                boot: boot.parse().map_err(io::Error::other)?,
+                keeper: keeper.parse().map_err(io::Error::other)?,
+            }),
+        ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish",
@@ -308,6 +317,8 @@ fn run() -> io::Result<()> {
         ("move-review", [tab, revision, destination]) => {
             spaces::review(&mut client, tab, revision, destination)?
         }
+        ("move-tabs-review", args) => spaces::review_tabs(&mut client, args)?,
+        ("move-tabs", args) => spaces::move_tabs(&mut client, args)?,
         ("arrange-review", args) => arrange::review(&mut client, args)?,
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
