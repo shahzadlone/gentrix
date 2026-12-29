@@ -21,7 +21,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub fn nonce() -> io::Result<u128> {
@@ -357,7 +357,7 @@ pub use methods::METHODS;
 fn node_only(name: &str) -> bool {
     matches!(
         name,
-        "operation.pending" | "storage.footprint" | "gents.read"
+        "operation.pending" | "storage.footprint" | "gents.read" | "gents.requests"
     )
 }
 
@@ -365,6 +365,7 @@ fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
+        Action::GentsRequests { .. } => "gents.requests",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::WaitExit { .. } => "program.exit",
@@ -488,7 +489,7 @@ enum Downstream<'a> {
 fn wait_readable(
     source: &impl AsRawFd,
     downstream: Option<Downstream<'_>>,
-    timeout: i32,
+    deadline: Option<Instant>,
 ) -> io::Result<()> {
     let (fd, events) = match downstream {
         None => (-1, 0),
@@ -510,6 +511,16 @@ fn wait_readable(
         },
     ];
     loop {
+        let timeout = match deadline {
+            None => -1,
+            Some(t) => {
+                let left = t.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                i32::try_from(left.as_millis() + 1).unwrap_or(i32::MAX)
+            }
+        };
         // SAFETY: both descriptors are borrowed for the duration of poll;
         // a negative second descriptor is ignored by the kernel.
         let count = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
@@ -659,7 +670,11 @@ impl Channel {
     }
 
     pub fn wait_for_change(&self, wake: &File) -> io::Result<()> {
-        wait_readable(wake, Some(Downstream::Protocol(self)), -1)
+        wait_readable(wake, Some(Downstream::Protocol(self)), None)
+    }
+    /// Drop even a blocked native reader when its requesting view disconnects.
+    pub fn wait_for_reader(&self, fd: &impl AsRawFd, deadline: Instant) -> io::Result<()> {
+        wait_readable(fd, Some(Downstream::Protocol(self)), Some(deadline))
     }
 
     pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
@@ -1001,7 +1016,7 @@ impl Peer {
             wait_readable(
                 &self.channel.stream,
                 downstream,
-                if follow { -1 } else { 10_000 },
+                (!follow).then(|| Instant::now() + Duration::from_secs(10)),
             )?;
         }
         let mut response: Response = self.channel.receive()?;

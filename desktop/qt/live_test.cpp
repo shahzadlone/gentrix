@@ -3298,6 +3298,8 @@ private slots:
         auto *list = work->findChild<QPushButton *>("gentsList");
         auto *inspect = work->findChild<QPushButton *>("gentsInspect");
         auto *copy = work->findChild<QPushButton *>("gentsCopy");
+        auto *history = work->findChild<QPushButton *>("gentsHistory");
+        QVERIFY(!history->isEnabled());
         auto *rows = work->findChild<QTreeWidget *>("gentsRows");
         auto *status = work->findChild<QLabel *>("gentsStatus");
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
@@ -3320,6 +3322,28 @@ private slots:
             QCOMPARE(rows->topLevelItemCount(), 1);
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(scope["requesterDid"].toString()));
             QCOMPARE(rows->currentItem()->text(2), "unavailable");
+            QVERIFY(history->isEnabled());
+            history->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsRequests");
+            auto *requests = QApplication::activeModalWidget();
+            auto *physical = requests->findChild<QTreeWidget *>("gentsRequestRows");
+            auto *refresh = requests->findChild<QPushButton *>("gentsRequestRefresh");
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QCOMPARE(physical->topLevelItemCount(), 1);
+            physical->setCurrentItem(physical->topLevelItem(0));
+            QCOMPARE(physical->currentItem()->text(1), "pending");
+            const auto request = physical->currentItem()->text(4);
+            QVERIFY(!request.isEmpty());
+            refresh->click();
+            QCOMPARE(physical->topLevelItemCount(), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QVERIFY(physical->currentItem());
+            QCOMPARE(physical->currentItem()->text(4), request);
+            const auto requestCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!requestCapture.isEmpty())
+                QVERIFY(requests->grab().save(requestCapture + ".requests.png", "PNG"));
+            QTest::keyClick(requests, Qt::Key_Escape);
+            QTRY_VERIFY(QApplication::activeModalWidget() == work);
             copy->click();
             QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object(), scope);
             inspect->click();
@@ -3330,7 +3354,7 @@ private slots:
                 QVERIFY(work->grab().save(capture + ".gents.png", "PNG"));
             list->click();
             QTRY_COMPARE(rows->topLevelItemCount(), 2);
-            QVERIFY(rows->currentItem() && !copy->isEnabled());
+            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled());
             QCOMPARE(rows->currentItem()->text(0), scope["sessionId"].toString());
         }
         QTest::keyClick(work, Qt::Key_Escape);

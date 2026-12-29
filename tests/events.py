@@ -361,6 +361,11 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['run.inspect'])(gents_list={})
         self.assertEqual(self.connect(['gents.read'])(gents_list={}), {'refused': 'denied'})
+        scope = dict(installation='local', nodeDid='n', agentDid='a', requesterDid='r', sessionId='id', createdAt='t')
+        command = dict(gents_requests=dict(scope=scope, limit=1))
+        with self.assertRaises(EOFError):
+            self.connect(['gents.read'])(**command)
+        self.assertEqual(self.connect(['gents.requests'])(**command), {'refused': 'denied'})
 
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',

@@ -42,6 +42,30 @@ pub struct GentsView {
     pub sessions: Vec<GentsSession>,
 }
 
+/// A physical request is not a user turn, queue position or approval.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsRequest {
+    pub request_id: String,
+    pub created_at: String,
+    pub admission: String,
+    pub origin: Option<String>,
+    pub lifecycle: String,
+    pub claimed_at: Option<String>,
+    pub retries: Option<Revision>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsHistory {
+    pub scope: GentsScope,
+    pub session_count: Revision,
+    pub limited: bool,
+    pub requests: Vec<GentsRequest>,
+}
+
+pub const GENTS_REQUEST_LIMIT: u8 = 64;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GentsIssue {

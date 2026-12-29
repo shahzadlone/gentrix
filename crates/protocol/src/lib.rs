@@ -526,6 +526,10 @@ pub enum Action {
     Describe {},
     GentsList {},
     GentsShow(Box<GentsScope>),
+    GentsRequests {
+        scope: Box<GentsScope>,
+        limit: u8,
+    },
     Observe {
         tab: Option<TabId>,
     },
@@ -733,6 +737,7 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 pub enum Outcome {
     Description(Box<Description>),
     Gents(Box<GentsView>),
+    GentsHistory(Box<GentsHistory>),
     GentsUnavailable(GentsIssue),
     Observation(Box<Observation>),
     Events {

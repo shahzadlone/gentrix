@@ -67,6 +67,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
+  gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -418,16 +419,36 @@ fn run() -> io::Result<()> {
         ("describe", args) => describe::run(&mut client, args)?,
         ("map", args) => map::run(&mut client, args)?,
         ("gents", args) => {
-            let pin: Option<Box<GentsScope>> = match args {
-                [verb] if verb == "list" => None,
-                [verb, value] if verb == "show" => Some(serde_json::from_str(value)?),
+            let action = match args {
+                [verb] if verb == "list" => Action::GentsList {},
+                [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
+                [verb, value, rest @ ..] if verb == "requests" => {
+                    let limit = match rest {
+                        [] => GENTS_REQUEST_LIMIT,
+                        [flag, n] if flag == "--limit" => n
+                            .parse::<u8>()
+                            .ok()
+                            .filter(|v| (1..=GENTS_REQUEST_LIMIT).contains(v))
+                            .ok_or_else(|| {
+                                io::Error::other("Invalid request limit: expected 1..64")
+                            })?,
+                        _ => return Err(invalid()),
+                    };
+                    Action::GentsRequests {
+                        scope: serde_json::from_str(value)?,
+                        limit,
+                    }
+                }
                 _ => return Err(invalid()),
             };
-            let exact = pin.is_some();
-            let action = pin.map_or(Action::GentsList {}, Action::GentsShow);
+            let exact = matches!(action, Action::GentsShow(_));
+            let history = matches!(action, Action::GentsRequests { .. });
             match client.request(action)? {
+                Outcome::GentsHistory(page) if history => {
+                    println!("{}", serde_json::to_string(&page)?)
+                }
                 Outcome::Gents(view)
-                    if view.exact == exact && (!exact || view.sessions.len() == 1) =>
+                    if !history && view.exact == exact && (!exact || view.sessions.len() == 1) =>
                 {
                     println!("{}", serde_json::to_string(&view)?);
                 }

@@ -1,5 +1,6 @@
 //! Only the pinned rc8 CLI reads its own client identity. No command, path,
 //! network destination or environment is supplied by a wire client.
+use gentrix_local::Channel;
 use gentrix_protocol::GentsIssue::{self, *};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -8,7 +9,7 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::FromRawFd,
         unix::{
             fs::{MetadataExt, OpenOptionsExt},
             process::CommandExt,
@@ -40,7 +41,8 @@ impl Build {
     }
 }
 
-pub(super) struct Reader {
+pub(super) struct Reader<'a> {
+    client: &'a Channel,
     cli: File,
     build: Build,
     runtime: PathBuf,
@@ -57,8 +59,8 @@ fn configured(name: &str) -> Result<PathBuf, GentsIssue> {
         .ok_or(NotConfigured)
 }
 
-impl Reader {
-    pub fn open(cache: &mut Option<Build>) -> Result<Self, GentsIssue> {
+impl<'a> Reader<'a> {
+    pub fn open(client: &'a Channel, cache: &mut Option<Build>) -> Result<Self, GentsIssue> {
         let deadline = Instant::now() + Duration::from_secs(6);
         let path = configured("GENTRIX_GENTS_RC8")?;
         let runtime = configured("GENTRIX_GENTS_HOME")?;
@@ -93,6 +95,7 @@ impl Reader {
         hash.update(meta.ino().to_be_bytes());
         let installation = format!("{:x}", hash.finalize());
         Ok(Self {
+            client,
             cli,
             build,
             runtime,
@@ -128,7 +131,7 @@ impl Reader {
             .args(args)
             .arg("--home")
             .arg(&self.runtime)
-            .args(["--graphql", ENDPOINT, "--output", "json"])
+            .args(["--graphql", ENDPOINT])
             .current_dir("/")
             .env_clear()
             .env("HOME", &self.home)
@@ -137,6 +140,10 @@ impl Reader {
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .stdout(Stdio::piped());
+        // Structured find is JSON-only; it has no --output option in rc8.
+        if !args.starts_with(&["utils", "data", "query", "find"]) {
+            command.args(["--output", "json"]);
+        }
         if let Some(data) = env::var_os("XDG_DATA_HOME") {
             command.env("XDG_DATA_HOME", data);
         }
@@ -160,7 +167,7 @@ impl Reader {
             });
         }
         let mut child = command.spawn().map_err(|_| UnsupportedBuild)?;
-        let result = collect(&mut child, self.deadline, failed);
+        let result = collect(self.client, &mut child, self.deadline, failed);
         if result.is_err() {
             let _ = child.kill();
             let _ = child.wait();
@@ -179,7 +186,12 @@ fn private(runtime: &std::path::Path) -> Result<Metadata, GentsIssue> {
     Ok(m)
 }
 
-fn collect(child: &mut Child, end: Instant, failed: GentsIssue) -> Result<Vec<u8>, GentsIssue> {
+fn collect(
+    client: &Channel,
+    child: &mut Child,
+    end: Instant,
+    failed: GentsIssue,
+) -> Result<Vec<u8>, GentsIssue> {
     let mut pipe = child.stdout.take().unwrap();
     // SAFETY: this direct child has not been reaped. On success pidfd_open
     // transfers ownership of a new descriptor to us.
@@ -192,27 +204,21 @@ fn collect(child: &mut Child, end: Instant, failed: GentsIssue) -> Result<Vec<u8
     let mut buf = [0; 8192];
     // Drain before waiting for exit. Both slow output and a process which
     // closes stdout early are bounded by the same absolute deadline.
-    let mut wait = libc::pollfd {
-        fd: pipe.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
+    let wait = |result: io::Result<()>| {
+        result.map_err(|e| {
+            if e.kind() == io::ErrorKind::TimedOut {
+                TimedOut
+            } else {
+                failed
+            }
+        })
     };
     loop {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(TimedOut);
-        }
-        // SAFETY: one initialized, live descriptor for the duration of poll.
-        match unsafe { libc::poll(&mut wait, 1, left.as_millis() as i32 + 1) } {
-            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
-            -1 => return Err(failed),
-            0 => return Err(TimedOut),
-            _ if wait.fd == exit.as_raw_fd() => break,
-            _ => (),
-        }
+        wait(client.wait_for_reader(&pipe, end))?;
         let n = pipe.read(&mut buf).map_err(|_| failed)?;
         if n == 0 {
-            wait.fd = exit.as_raw_fd();
+            wait(client.wait_for_reader(&exit, end))?;
+            break;
         } else if bytes.len() + n > MAX_REPLY {
             return Err(Limit);
         } else {

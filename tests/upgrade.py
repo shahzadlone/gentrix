@@ -56,6 +56,7 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
+        self.assertIn('gents.requests', names)
         self.assertNotIn('events.follow', names)
         self.assertNotIn('program.reports', names)
         self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})

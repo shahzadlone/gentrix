@@ -355,6 +355,10 @@ Set `GENTRIX_GENTS_RC8` and `GENTRIX_GENTS_HOME` **before starting gentrix-node*
 
 `gentrix gents list` returns existing session metadata. Pass one row’s complete `scope` object as a single JSON argument to `gentrix gents show SCOPE_JSON`. Both accept `--instance BOOT KEEPER`. A changed installation, node, agent, requester, creation time or missing ID requires a fresh review. There is no match by title, working directory or recency. One read at a time, six seconds for the CLI queries together, at most 2 MiB per reply and 256 sessions. A refusal is not an empty result.
 
+After **Inspect exact session**, choose **Request history** or use `gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]`. This is a separate read of physical request IDs, timestamps, admission, origin, lifecycle and retries through the rc8 CLI. It does not request message bodies or tool arguments. Closing the view cancels the reader, not the work.
+
+Rows are newest by creation time, with request ID breaking ties, **not** execution or queue order. The default window holds 64 matches. `limited: true` means more records were observed. The session’s own request count is read separately and can differ. Pending is not a request for human approval. An unavailable reader never counts as an empty history.
+
 ### Adopt an existing directory
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

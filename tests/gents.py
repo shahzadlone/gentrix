@@ -153,6 +153,94 @@ class Gents(runtime.LocalDesk):
                          {'gents': {'space': space, 'scope': scopes['first']}})
         self.assertEqual(json.loads(self.cli('map', 'list')), library)
 
+    def test_physical_history_window_scope_interruption_and_empty_fork(self):
+        self.configure(CLI)
+        def submit(session):
+            return self.query('utils', 'debug', 'request', 'submit', '--session-id', session, '--no-wait',
+                              '--content', 'private-<command>-never-returned')['request_id']
+
+        ids = {submit('a') for _ in range(3)}
+        other = submit('b')
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        a, b = scopes['a'], scopes['b']
+        read = ['gents', 'requests', json.dumps(a)]
+        for limit in ['0', '65', 'x']:
+            self.cli(*read, '--limit', limit, failure='Invalid request limit')
+        for key in a:
+            wrong = dict(a, **{key: 'absent' if key == 'sessionId' else a[key] + 'x'})
+            body = self.cli('gents', 'requests', json.dumps(wrong), failure='Gents:')
+            self.assertEqual(set(json.loads(body)), {'refused'})
+        page = json.loads(self.cli(*read, '--limit', '64'))
+        self.assertEqual(page['scope'], a)
+        self.assertEqual(page['sessionCount'], '3')
+        self.assertFalse(page['limited'])
+        self.assertEqual({r['requestId'] for r in page['requests']}, ids)
+        self.assertNotIn(other, str(page))
+        self.assertNotIn('never-returned', str(page))
+        for row in page['requests']:
+            self.assertEqual(set(row), {'requestId', 'lifecycle', 'admission', 'createdAt', 'claimedAt', 'origin', 'retries'})
+            self.assertEqual((row['lifecycle'], row['admission'], row['origin'], row['retries']),
+                             ('pending', 'client', 'interactive', '0'))
+        window = json.loads(self.cli(*read, '--limit', '2'))
+        self.assertEqual(window['requests'], page['requests'][:2])
+        self.assertTrue(window['limited'])
+        # Change lifecycle through the issuer, not through the read-only view.
+        self.query('utils', 'debug', 'request', 'interrupt', other, '--node-did', b['nodeDid'], '--output', 'json')
+        end = time.monotonic() + 5
+        while True:
+            row, = json.loads(self.cli('gents', 'requests', json.dumps(b)))['requests']
+            self.assertEqual(row['requestId'], other)
+            if row['lifecycle'] == 'interrupted':
+                break
+            self.assertLess(time.monotonic(), end, row)
+        sp.run([CLI, 'sessions', 'fork', '--from', 'b', '--at-user-turn', '0', '--requester-did', b['requesterDid'],
+                '--node-did', b['nodeDid'], '--home', self.runtime, '--graphql', ENDPOINT], env=self.env, cwd=self.root,
+               stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True, timeout=8)
+        child, = [s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions'] if s['scope']['sessionId'] not in scopes]
+        empty = json.loads(self.cli('gents', 'requests', json.dumps(child)))
+        self.assertEqual(empty, dict(scope=child, sessionCount='0', limited=False, requests=[]))
+        runtime.stop(self.server)
+        self.assertEqual(json.loads(self.cli(*read, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+
+    def stopped_reader(self):
+        threads = Path(f'/proc/{self.node.pid}/task')
+        deadline = time.monotonic() + 2
+        while True:
+            children = []
+            for path in threads.glob('*/children'):
+                try:
+                    children.extend(path.read_text().split())
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+            if children and Path(f'/proc/{children[0]}/exe').samefile(CLI):
+                break
+            self.assertLess(time.monotonic(), deadline, 'Gents reader not started')
+            time.sleep(.01)
+        reader, = children
+        fd = os.pidfd_open(int(reader))
+        self.addCleanup(os.close, fd)
+        self.assertTrue(Path(f'/proc/{reader}/exe').samefile(CLI))
+        signal.pidfd_send_signal(fd, signal.SIGSTOP)
+        return fd
+
+    def test_disconnected_history_view_releases_the_reader_before_its_deadline(self):
+        self.configure(CLI)
+        self.query('utils', 'debug', 'request', 'submit', '--session-id', 'one', '--no-wait', '--content', 'private')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        args = ['gents', 'requests', json.dumps(session['scope'])]
+        self.server.send_signal(signal.SIGSTOP)
+        _, status = os.waitpid(self.server.pid, os.WUNTRACED)
+        self.assertTrue(os.WIFSTOPPED(status))
+        try:
+            child = sp.Popen([self.bin / 'gentrix', *args], env=self.env, cwd=self.root, stdout=sp.DEVNULL)
+            self.addCleanup(runtime.stop, child)
+            fd = self.stopped_reader()
+            runtime.stop(child)
+            self.assertEqual(select.select([fd], [], [], 1)[0], [fd])
+        finally:
+            self.server.send_signal(signal.SIGCONT)
+        self.assertEqual(json.loads(self.cli(*args))['sessionCount'], '1')
+
     def test_stall_does_not_block_terminal_or_start_more_readers(self):
         self.configure(CLI)
         pane = self.cli('open', '--', '/bin/cat')
@@ -170,24 +258,7 @@ class Gents(runtime.LocalDesk):
             self.assertEqual(json.load(ready[0]), {'refused': 'busy'})
             # rc8 can time out a suspended server itself. Suspend the exact
             # reader as well to exercise Gentrix's own deadline and reaping.
-            threads = Path(f'/proc/{self.node.pid}/task')
-            deadline = time.monotonic() + 2
-            while True:
-                children = []
-                for path in threads.glob('*/children'):
-                    try:
-                        children.extend(path.read_text().split())
-                    except (FileNotFoundError, ProcessLookupError):
-                        continue
-                if children and Path(f'/proc/{children[0]}/exe').samefile(CLI):
-                    break
-                self.assertLess(time.monotonic(), deadline, 'Gents reader not started')
-                time.sleep(.01)
-            reader, = children
-            fd = os.pidfd_open(int(reader))
-            self.addCleanup(os.close, fd)
-            self.assertTrue(Path(f'/proc/{reader}/exe').samefile(CLI))
-            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            fd = self.stopped_reader()
             self.cli('send', pane, data=b'still-responsive\n')
             self.cli('wait-output', pane, '2', '--screen', 'still-responsive')
             waiting = next(c for c in reads if c.stdout != ready[0])

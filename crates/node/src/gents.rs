@@ -1,5 +1,6 @@
 //! Explicit read-only adapter for the published Gents Linux rc8 CLI. One
 //! reader per node, outside both the catalog writer and terminal owner.
+mod history;
 mod reader;
 
 use gentrix_protocol::{GentsIssue::*, *};
@@ -72,16 +73,48 @@ fn valid(scope: &GentsScope) -> bool {
         && identifier(&scope.created_at)
 }
 
-pub(super) fn inspect(scope: Option<&GentsScope>) -> Outcome {
-    match read(scope) {
-        Ok(view) => Outcome::Gents(Box::new(view)),
-        Err(issue) => Outcome::GentsUnavailable(issue),
-    }
+pub(super) fn inspect(client: &gentrix_local::Channel, action: &Action) -> Outcome {
+    let (scope, history) = match action {
+        Action::GentsList {} => (None, None),
+        Action::GentsShow(s) => (Some(s.as_ref()), None),
+        Action::GentsRequests {
+            scope,
+            limit: limit @ 1..=GENTS_REQUEST_LIMIT,
+        } => (Some(scope.as_ref()), Some(*limit)),
+        _ => return Outcome::Refused(Refusal::Invalid),
+    };
+    let run = || {
+        let mut cache = READER.try_lock().map_err(|_| Busy)?;
+        let reader = Reader::open(client, &mut cache)?;
+        let mut view = read(&reader, scope)?;
+        if let Some(limit) = history {
+            let session = view.sessions.pop().ok_or(SessionUnavailable)?;
+            let page = history::requests(&reader, session, limit)?;
+            Ok(Outcome::GentsHistory(Box::new(page)))
+        } else {
+            Ok(Outcome::Gents(Box::new(view)))
+        }
+    };
+    run().unwrap_or_else(Outcome::GentsUnavailable)
 }
 
-fn read(pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
-    let mut cache = READER.try_lock().map_err(|_| Busy)?;
-    let reader = Reader::open(&mut cache)?;
+fn exact(reader: &Reader, pin: &GentsScope) -> Result<Session, GentsIssue> {
+    let doc: Session = reader.query(
+        &["sessions", "show", "--id", &pin.session_id],
+        SessionUnavailable,
+    )?;
+    if doc.node_did != pin.node_did
+        || doc.agent_did != pin.agent_did
+        || doc.requester_did != pin.requester_did
+        || doc.created_at != pin.created_at
+        || doc.session_id != pin.session_id
+    {
+        return Err(IdentityChanged);
+    }
+    Ok(doc)
+}
+
+fn read(reader: &Reader, pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
     if pin.is_some_and(|p| !valid(p) || p.installation != reader.installation) {
         return Err(IdentityChanged);
     }
@@ -96,10 +129,7 @@ fn read(pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
         if p.node_did != status.node_did {
             return Err(IdentityChanged);
         }
-        vec![reader.query(
-            &["sessions", "show", "--id", &p.session_id],
-            SessionUnavailable,
-        )?]
+        vec![exact(reader, p)?]
     } else {
         let list: Listing = reader.query(&["sessions", "list"], RuntimeUnavailable)?;
         if list.collection != "AgentSession" || list.count != list.items.len() {
@@ -122,7 +152,7 @@ fn read(pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
             session_id: doc.session_id,
             created_at: doc.created_at,
         };
-        if scope.node_did != status.node_did || pin.is_some_and(|p| *p != scope) {
+        if scope.node_did != status.node_did {
             return Err(IdentityChanged);
         }
         let latest_request = doc
@@ -159,7 +189,7 @@ fn read(pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
         });
     }
     Ok(GentsView {
-        installation: reader.installation,
+        installation: reader.installation.clone(),
         node_did: status.node_did,
         readiness: status.readiness_status,
         exact: pin.is_some(),

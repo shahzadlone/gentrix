@@ -19,6 +19,7 @@ macro_rules! methods {
 methods! {
     "describe" => ("describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
     "gents.read" => ("gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]", "Ask the configured local rc8 CLI for existing session metadata. No launch, send or approval. Availability requires an explicit read", "Gents or GentsUnavailable", false),
+    "gents.requests" => ("gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]", "Check exact native scope and inspect recent physical request metadata. No content, approvals or queue changes", "GentsHistory or GentsUnavailable", false),
     "run.open" => ("open [--operation ID] [--grid COLSxROWS] [-- /program args...]", "Launch a new tab at 80x24 by default; no implicit focus or undo", "Opened; opened event", true),
     "terminal.cell_pixels" => ("open | split | project-open [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT]", "Set cell pixels before exec; unknown by default. Requires the launch method, grants no resize control", "PTY and terminal reports use the same metrics", true),
     "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),

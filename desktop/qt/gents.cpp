@@ -27,10 +27,100 @@ QString repair(const QString &issue)
         return "Cannot verify this exact session. Check the runtime, agent and requester, then read sessions again. No replacement was opened.";
     if (issue == "busy" || issue == "timed_out")
         return "Gents reader busy or timed out. Retry when the local node is responsive.";
+    if (issue == "unsupported")
+        return "This Gentrix node does not support the requested Gents observation. No fallback was attempted.";
     if (issue == "limit")
         return "The session response exceeded the read limit. No partial list is shown. Inspect it in Gents.";
     return "Could not verify this response. Check the original Gentrix node and Gents version.";
 }
+
+class Requests final : public QDialog {
+public:
+    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin)
+        : QDialog(parent), scope(scope), args{"gents", "requests", pin, "--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    {
+        setWindowTitle("Work · Physical Gents requests");
+        setObjectName("gentsRequests");
+        setAttribute(Qt::WA_DeleteOnClose);
+        resize(910, 440);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel("Session: " + scope["sessionId"].toString() + " · Read-only snapshot\n"
+            "Newest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed.");
+        note->setTextFormat(Qt::PlainText);
+        note->setWordWrap(true);
+        box->addWidget(note);
+        rows->setObjectName("gentsRequestRows");
+        rows->setAccessibleName("Physical requests for this exact session");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        box->addWidget(rows, 1);
+        status->setObjectName("gentsRequestStatus");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        auto *close = new QPushButton("Close");
+        refresh->setObjectName("gentsRequestRefresh");
+        for (auto *b : {refresh,close}) {
+            b->setAutoDefault(false);
+            bar->addWidget(b);
+        }
+        bar->insertStretch(0);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Requests::load);
+        open();
+        load();
+    }
+
+private:
+    void load()
+    {
+        const auto *item = rows->currentItem();
+        const auto original = item ? item->text(4) : QString();
+        rows->clear();
+        refresh->setEnabled(false);
+        status->setText("Checking session identity and request metadata…");
+        fetch(this, args, [this, original](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            if (data["scope"] != scope || !data["requests"].isArray() || !data["sessionCount"].isString() || !data["limited"].isBool()) {
+                status->setText(repair(data["refused"].toString()));
+                refresh->setFocus();
+                return;
+            }
+            QTreeWidgetItem *match = nullptr;
+            const auto requests = data["requests"].toArray();
+            for (const auto &value : requests) {
+                const auto request = value.toObject();
+                auto *row = new QTreeWidgetItem(rows, {request["createdAt"].toString(), request["lifecycle"].toString(),
+                    request["admission"].toString(), request["origin"].toString("unknown"), request["requestId"].toString(),
+                    request["claimedAt"].toString("unknown"), request["retries"].toString("unknown")});
+                if (row->text(4) == original)
+                    match = row;
+            }
+            rows->setCurrentItem(match);
+            const auto count = data["sessionCount"].toString();
+            auto message = requests.isEmpty() ? QString("No matching physical requests returned.")
+                : QString("Physical requests shown: %1.").arg(requests.size());
+            if (data["limited"].toBool())
+                message += " Older requests omitted.";
+            message += " Separate session count: " + count + ". These observations are not a transcript or a delivery receipt.";
+            if (!original.isEmpty() && !match)
+                message += " Selected request no longer in this window.";
+            status->setText(message);
+            if (requests.isEmpty() || (!original.isEmpty() && !match)) refresh->setFocus();
+            else rows->setFocus();
+        });
+    }
+
+    const QJsonObject scope;
+    const QStringList args;
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *refresh = new QPushButton("Refresh");
+    QLabel *status = new QLabel;
+};
 
 class Work final : public QDialog {
 public:
@@ -67,15 +157,17 @@ public:
         inspect->setObjectName("gentsInspect");
         copy->setObjectName("gentsCopy");
         auto *close = new QPushButton("Close");
-        for (auto *button : {list, inspect, copy, close}) {
+        history->setObjectName("gentsHistory");
+        for (auto *button : {list, inspect, history, copy, close}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
-        bar->insertStretch(3);
+        bar->insertStretch(4);
         layout->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
+        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded()); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
@@ -99,6 +191,7 @@ private:
         auto *row = rows->currentItem();
         inspect->setEnabled(row);
         copy->setEnabled(false);
+        history->setEnabled(false);
         details->clear();
         if (!row)
             return;
@@ -156,6 +249,7 @@ private:
                 sessions.first().toObject()["latestRequest"].toString("unknown") +
                 "\nRequest counts do not establish turn completion, pending approvals or cost.");
             copy->setEnabled(true);
+            history->setEnabled(true);
             inspect->setFocus();
         } else {
             status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
@@ -173,6 +267,7 @@ private:
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *list = new QPushButton("Read sessions");
     QPushButton *inspect = new QPushButton("Inspect exact session");
+    QPushButton *history = new QPushButton("Request history…");
     QPushButton *copy = new QPushButton("Copy scope JSON");
 };
 } // namespace
