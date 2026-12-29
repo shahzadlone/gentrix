@@ -53,7 +53,9 @@ impl Job {
         let (wake, reader) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         reader.set_nonblocking(true)?;
-        let (tx, rx) = mpsc::sync_channel(64);
+        // One slot per connection, including its final detach. A full set of
+        // unrelated readers must not strand a closing writer or size owner.
+        let (tx, rx) = mpsc::sync_channel(gentrix_local::CONNECTION_LIMIT);
         let (ready, started) = mpsc::channel();
         let (start, published) = mpsc::channel();
         let done = Arc::new((Mutex::new(Progress::default()), Condvar::new()));

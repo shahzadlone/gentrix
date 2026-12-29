@@ -99,6 +99,7 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
         assert!(gx_open(GX_ABI, size, [b'0'; 32].as_ptr(), 32, GX_VIEW).is_null());
         assert_eq!(gx_notify_fd(ptr::null()), -1);
         assert_eq!(gx_reconnect(ptr::null_mut()), -1);
+        assert_eq!(sizing::gx_size_control(ptr::null()), -1);
         assert!(!gx_take(
             ptr::null_mut(),
             MaybeUninit::uninit().as_mut_ptr()

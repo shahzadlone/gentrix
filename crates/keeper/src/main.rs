@@ -155,12 +155,12 @@ impl Keeper {
     }
     fn run(&self, mut channel: Channel) -> io::Result<()> {
         channel.accept(Role::Node, self.instance)?;
-        let mut attached = None;
+        let mut attached = ConnectionView(None);
         let mut review = None;
         loop {
             let (request, bytes) = channel.next_request()?;
             let response = self
-                .handle(&mut attached, &mut review, request.action, bytes)
+                .handle(&mut attached.0, &mut review, request.action, bytes)
                 .unwrap_or_else(Outcome::Refused);
             channel.respond(request.call_id, response)?;
         }
@@ -281,8 +281,8 @@ impl Keeper {
                 if attached.as_ref().is_none_or(|a| a.view != view) {
                     return Err(Refusal::Denied);
                 }
-                *attached = None;
-                return Ok(Outcome::Accepted {});
+                // Only the PTY owner can confirm that it fenced the grants.
+                return attached.take().unwrap().detach();
             }
             Action::Grant { view, .. }
             | Action::Release { view, .. }
@@ -300,11 +300,18 @@ struct Attachment {
     job: Arc<Job>,
     view: ViewId,
 }
-impl Drop for Attachment {
+impl Attachment {
+    fn detach(self) -> Result<Outcome, Refusal> {
+        self.job
+            .request(Action::Detach { view: self.view }, Vec::new())
+    }
+}
+struct ConnectionView(Option<Attachment>);
+impl Drop for ConnectionView {
     fn drop(&mut self) {
-        let _ = self
-            .job
-            .request(Action::Detach { view: self.view }, Vec::new());
+        if let Some(binding) = self.0.take() {
+            let _ = binding.detach();
+        }
     }
 }
 fn main() -> io::Result<()> {

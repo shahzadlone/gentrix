@@ -1,0 +1,408 @@
+#include "sizing.h"
+
+#include <QCheckBox>
+#include <QDialog>
+#include <QFontMetricsF>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSocketNotifier>
+#include <QSpinBox>
+#include <QTextDocument>
+#include <QVBoxLayout>
+#include <QtEndian>
+#include <cerrno>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <utility>
+
+namespace {
+
+constexpr int MaxColumns = 512, MaxRows = 256, MaxCells = 48000;
+constexpr qsizetype MaxReply = 1024;
+
+bool supported(QSize size)
+{
+    return !size.isEmpty() && size.width() <= MaxColumns && size.height() <= MaxRows
+           && size.width() * size.height() <= MaxCells;
+}
+
+QString dimensions(QSize size)
+{
+    return QString("%1 × %2").arg(size.width()).arg(size.height());
+}
+
+bool decimal(const QString &text)
+{
+    bool ok;
+    const auto value = text.toULongLong(&ok);
+    return ok && QString::number(value) == text;
+}
+
+} // namespace
+
+SizeControl::SizeControl(QPlainTextEdit *screen, const QString &pane, bool observer)
+    : QToolButton(screen->parentWidget()), screen(screen), pane(pane), observer(observer)
+{
+    setObjectName("sizeControl");
+    setStyleSheet(R"(
+        QToolButton#sizeControl { padding: 4px; border: 1px solid #393939; border-radius: 4px; }
+        QToolButton#sizeControl:focus, QToolButton#sizeControl:hover { border-color: #39e265; }
+    )");
+    // A receipt or a new grid must not move a divider.
+    setText("888×888 · Own");
+    setFixedWidth(sizeHint().width());
+    connect(this, &QToolButton::clicked, this, &SizeControl::openDialog);
+    refresh();
+}
+
+SizeControl::~SizeControl()
+{
+    stop();
+}
+
+bool SizeControl::available() const
+{
+    return view && !observer && supported(grid)
+           && (mode == GX_IDLE || mode == GX_WRITER || mode == GX_RELEASED);
+}
+
+void SizeControl::project(GxView *source, const GxFrame &frame, bool review)
+{
+    const QSize next(frame.cols, int(frame.count));
+    if (source == view && mode == frame.state && held == review && next == grid)
+        return;
+    const bool firstGrid = !supported(grid) && supported(next);
+    const bool replaced = source != view;
+    view = source;
+    mode = frame.state;
+    held = review;
+    if (held)
+        queued = {};
+    grid = next;
+    if (dialog && firstGrid)
+        choose(grid);
+    if (controlling() && (replaced || !available())) {
+        lost();
+        return;
+    }
+    refresh();
+}
+
+void SizeControl::openDialog()
+{
+    if (!dialog)
+        createDialog();
+    if (supported(grid))
+        choose(pending == Pending::Resize ? requested : confirmed.isValid() ? confirmed : grid);
+    refresh();
+    closeButton->setFocus();
+    dialog->open();
+}
+
+void SizeControl::createDialog()
+{
+    dialog = new QDialog(this);
+    dialog->setObjectName("sizeDialog");
+    dialog->setWindowTitle("Terminal size");
+    dialog->setStyleSheet(R"(
+        QLabel#sizeActual { font-weight: 600; color: #39e265; }
+        QLabel#sizeHint { color: #b5b5b5; }
+        QSpinBox { padding: 6px; background: #0b0b0b; border: 1px solid #393939; border-radius: 4px; }
+        QSpinBox:focus { border-color: #39e265; }
+        QSpinBox:disabled, QCheckBox:disabled { color: #888; }
+        QCheckBox:focus { outline: 1px solid #39e265; }
+        QCheckBox::indicator { width: 15px; height: 15px; background: #0b0b0b; border: 1px solid #ababab; }
+        QCheckBox::indicator:checked { background: #39e265; border: 3px double #0b0b0b; }
+        QPushButton#sizeApply:enabled { background: #10271a; color: #39e265; }
+    )");
+    auto *box = new QVBoxLayout(dialog);
+    box->setSpacing(12);
+    auto label = [box](const QString &text) {
+        auto *widget = new QLabel(text);
+        widget->setTextFormat(Qt::PlainText);
+        widget->setWordWrap(true);
+        box->addWidget(widget);
+        return widget;
+    };
+    auto button = [](const QString &name, const QString &text) {
+        auto *widget = new QPushButton(text);
+        widget->setObjectName(name);
+        widget->setAutoDefault(false);
+        return widget;
+    };
+    label("Pane " + pane);
+    actual = label({});
+    actual->setObjectName("sizeActual");
+    label("One view can control the terminal size for everyone. Taking control does not resize the terminal "
+          "or change who can type. Closing this dialog keeps control here.");
+    auto *ownership = new QHBoxLayout;
+    request = button("sizeRequest", "Control size here");
+    release = button("sizeRelease", "Release control");
+    ownership->addWidget(request);
+    ownership->addWidget(release);
+    ownership->addStretch();
+    box->addLayout(ownership);
+    auto *choice = new QHBoxLayout;
+    auto field = [choice](const QString &name, const QString &text, int max) {
+        auto *input = new QSpinBox;
+        input->setObjectName(name);
+        input->setRange(1, max);
+        input->setAccessibleName(text);
+        auto *caption = new QLabel(text);
+        caption->setBuddy(input);
+        choice->addWidget(caption);
+        choice->addWidget(input, 1);
+        return input;
+    };
+    columns = field("sizeColumns", "Columns", MaxColumns);
+    rows = field("sizeRows", "Rows", MaxRows);
+    fit = button("sizeFit", "Fit pane");
+    choice->addWidget(fit);
+    box->addLayout(choice);
+    hint = label({});
+    hint->setObjectName("sizeHint");
+    follow = new QCheckBox("Fit automatically after each committed divider move");
+    follow->setObjectName("sizeFollow");
+    box->addWidget(follow);
+    status = label({});
+    status->setObjectName("sizeStatus");
+    status->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    box->addStretch();
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    apply = button("sizeApply", "Apply resize");
+    closeButton = button("sizeClose", "Close");
+    closeButton->setDefault(true);
+    buttons->addWidget(apply);
+    buttons->addWidget(closeButton);
+    box->addLayout(buttons);
+    dialog->resize(520, 410);
+
+    connect(request, &QPushButton::clicked, this, &SizeControl::requestControl);
+    connect(release, &QPushButton::clicked, this, [this] { submit({0, 0}); });
+    connect(columns, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
+    connect(rows, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
+    connect(fit, &QPushButton::clicked, this, [this] { choose(estimate()); });
+    connect(apply, &QPushButton::clicked, this, [this] { submit({columns->value(), rows->value()}); });
+    connect(follow, &QCheckBox::clicked, this, &SizeControl::refresh);
+    connect(closeButton, &QPushButton::clicked, dialog, &QDialog::accept);
+}
+
+void SizeControl::refresh()
+{
+    const bool busy = pending != Pending::None;
+    const bool autoFit = controlling() && follow->isChecked();
+    const QString size = grid.isEmpty() ? QString("Size") : QString("%1×%2").arg(grid.width()).arg(grid.height());
+    setText(size + (busy ? " …" : warning ? " !" : autoFit ? " · Fit" : controlling() ? " · Own" : ""));
+    QString title = grid.isEmpty() ? QString("Terminal size unavailable")
+                                  : QString("Terminal size · %1 columns by %2 rows").arg(grid.width()).arg(grid.height());
+    if (busy)
+        title += " · Pending";
+    else if (controlling())
+        title += " · Controlled here";
+    QString detail;
+    if (mode == GX_FINISHED)
+        detail = "Job finished. Size control unavailable.";
+    else if (mode == GX_ERROR)
+        detail = "View disconnected. Size control unavailable.";
+    else if (observer || mode == GX_VIEW)
+        detail = "Observer view. Size control unavailable.";
+    else if (!view || !mode || grid.isEmpty())
+        detail = "Waiting for a verified terminal grid.";
+    else if (!available())
+        detail = "Size control unsupported for this grid.";
+    else if (held)
+        detail = "Exit Review to change the terminal size.";
+    if (!message.isEmpty()) {
+        if (!detail.isEmpty())
+            detail += '\n';
+        detail += message;
+    }
+    if (detail.isEmpty())
+        detail = "Size control not requested.";
+    if (autoFit && !held)
+        detail += " Divider fitting on.";
+    setAccessibleName(title);
+    setAccessibleDescription(detail);
+    setToolTip((title + '\n' + detail).toHtmlEscaped());
+    if (!dialog)
+        return;
+    const QString label = mode == GX_ERROR || !mode ? "Last grid" : held ? "Live grid" : "Current grid";
+    actual->setText(grid.isEmpty() ? "No verified grid" : label + " · " + dimensions(grid));
+    status->setText(detail);
+    const bool editable = available() && !held && !busy;
+    request->setEnabled(editable && !controlling());
+    release->setEnabled(controlling() && !busy);
+    columns->setEnabled(editable);
+    rows->setEnabled(editable);
+    fit->setEnabled(editable && screen->viewport()->isVisible());
+    follow->setEnabled(editable && controlling());
+    updateChoice();
+}
+
+void SizeControl::updateChoice()
+{
+    const QSize choice(columns->value(), rows->value());
+    const bool valid = supported(choice);
+    hint->setText(valid ? "Fit pane estimates the visible grid. Review the numbers before applying."
+                        : "Choose a smaller grid. The limit is 48,000 cells.");
+    apply->setEnabled(valid && available() && !held && controlling() && pending == Pending::None
+                      && choice != confirmed);
+}
+
+void SizeControl::choose(QSize size)
+{
+    columns->setValue(size.width());
+    rows->setValue(size.height());
+}
+
+QSize SizeControl::estimate() const
+{
+    const auto area = screen->viewport()->contentsRect().size();
+    const auto inset = 2 * screen->document()->documentMargin();
+    const QFontMetricsF metrics(screen->font(), screen->viewport());
+    const int cols = qBound(1, int((area.width() - inset) / metrics.horizontalAdvance('M')), MaxColumns);
+    const int lines = qBound(1, int((area.height() - inset) / metrics.lineSpacing()), qMin(MaxRows, MaxCells / cols));
+    return {cols, lines};
+}
+
+void SizeControl::commitDivider()
+{
+    if (!controlling() || !follow->isChecked() || !available() || held ||
+        !screen->viewport()->isVisible() || screen->viewport()->size().isEmpty() || screen->window()->isMinimized())
+        return;
+    // Fast keyboard steps can outrun a receipt. Keep only the latest committed
+    // geometry; never read a later (possibly still dragging) preview in receive.
+    if (pending == Pending::Resize)
+        queued = estimate();
+    else
+        submit(estimate());
+}
+
+void SizeControl::requestControl()
+{
+    if (controlling() || !available() || held)
+        return;
+    fd = gx_size_control(view);
+    warning = fd < 0;
+    if (warning) {
+        message = "Size control unavailable. No resize sent.";
+    } else {
+        pending = Pending::Grant;
+        message = "Requesting size control…";
+        watch = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        connect(watch, &QSocketNotifier::activated, this, &SizeControl::receive);
+    }
+    refresh();
+}
+
+void SizeControl::submit(QSize size)
+{
+    if (!controlling() || pending != Pending::None)
+        return;
+    if (size.isNull()) {
+        pending = Pending::Release;
+        follow->setChecked(false);
+        message = "Releasing size control…";
+    } else {
+        if (!available() || held || !supported(size) || size == confirmed)
+            return;
+        pending = Pending::Resize;
+        requested = size;
+        message = "Applying resize · " + dimensions(size) + "…";
+    }
+    char bytes[4];
+    qToBigEndian<quint16>(size.width(), bytes);
+    qToBigEndian<quint16>(size.height(), bytes + 2);
+    if (::send(fd, bytes, sizeof bytes, MSG_NOSIGNAL) != sizeof bytes) {
+        lost();
+        return;
+    }
+    refresh();
+}
+
+void SizeControl::receive()
+{
+    char bytes[MaxReply];
+    for (;;) {
+        const auto n = ::read(fd, bytes, MaxReply - line.size());
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return;
+        if (n <= 0) {
+            lost();
+            return;
+        }
+        line.append(bytes, n);
+        const auto end = line.indexOf('\n');
+        if (end < 0 && line.size() < MaxReply)
+            continue;
+        if (end != line.size() - 1) {
+            lost();
+            return;
+        }
+        break;
+    }
+    const auto reply = QJsonDocument::fromJson(line).object();
+    line.clear();
+    const QSize size(reply["cols"].toInt(), reply["rows"].toInt());
+    if (reply.size() == 1 && reply["refused"].isString()) {
+        const QString action = pending == Pending::Resize ? "Resize" :
+                               pending == Pending::Release ? "Size release" : "Size control";
+        message = action + " refused: " + reply["refused"].toString();
+        warning = true;
+        stop();
+    } else if (pending == Pending::Grant && reply.size() == 3 && decimal(reply["granted"].toString())
+               && supported(size)) {
+        generation = reply["granted"].toString();
+        confirmed = size;
+        message = "Size control granted · " + dimensions(size) + ". No resize sent.";
+    } else if (pending == Pending::Resize && reply.size() == 4 && reply["applied"].toString() == generation
+               && size == requested && decimal(reply["frame"].toString())) {
+        confirmed = size;
+        message = "Resize applied · " + dimensions(size) + " · frame " + reply["frame"].toString();
+    } else if (pending == Pending::Release && reply.size() == 1 && reply["released"].toString() == generation) {
+        message = "Size control released.";
+        stop();
+    } else {
+        lost();
+        return;
+    }
+    pending = Pending::None;
+    const auto latest = std::exchange(queued, QSize());
+    if (latest.isValid() && latest != confirmed && controlling() && follow->isChecked()
+        && !held && screen->isVisible() && !screen->window()->isMinimized()) {
+        submit(latest);
+        return;
+    }
+    refresh();
+}
+
+void SizeControl::lost()
+{
+    warning = true;
+    message = pending == Pending::Resize ? "Resize result unknown. Nothing retried." :
+              pending == Pending::Release ? "Size release result unknown. Nothing retried." :
+              pending == Pending::Grant ? "Size request result unknown. Nothing retried." :
+              "Size control connection lost.";
+    stop();
+    refresh();
+}
+
+void SizeControl::stop()
+{
+    if (!controlling())
+        return;
+    watch->setEnabled(false);
+    watch->deleteLater();
+    ::close(std::exchange(fd, -1));
+    pending = Pending::None;
+    line.clear();
+    generation.clear();
+    confirmed = queued = {};
+    follow->setChecked(false);
+}

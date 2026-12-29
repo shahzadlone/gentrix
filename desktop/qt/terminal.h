@@ -25,3 +25,4 @@ void drainPane(QWidget *pane, std::function<void(bool)> done);
 void resumePane(QWidget *pane);
 // Only a failed stream with a verified prior target can be reconnected.
 void reconnectPane(QWidget *pane);
+void commitPaneDivider(QWidget *pane);

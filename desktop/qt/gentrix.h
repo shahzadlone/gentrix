@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 3, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 4, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -30,6 +30,7 @@ typedef struct {
     uint64_t frame;
     uint32_t state;
     int32_t cursor_x, cursor_y; // UTF-16 offset in physical row, row number; zero-based, -1 means hidden
+    uint16_t cols; // actual PTY columns, independent of the widget width
     uint8_t cursor_shape;
     bool application_cursor, bracketed_paste, alternate;
 } GxFrame;
@@ -52,6 +53,11 @@ int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 // GX_ERROR with a prior screen only. Disable the old notifier first. Returns
 // the replacement borrowed fd or -1. Never requests input or replaces a job.
 int gx_reconnect(GxView *view);
+// Explicit independent size request. Owned socket or -1. Wait for a granted
+// line, then send two big-endian uint16_t (cols, rows) or zeros to detach.
+// One outstanding request. JSON receipts (granted/applied/released/refused)
+// end in LF, at most 1024 bytes. EOF without a receipt is not confirmation.
+int gx_size_control(const GxView *view);
 // Owned read-only socket for the held frame. Read to EOF: JSON HistoryRow[]
 // plus '+' (complete) or '~' (lost earlier rows), at most 8 MiB. "changed"
 // means the frame expired. Other incomplete results cannot extend the screen.

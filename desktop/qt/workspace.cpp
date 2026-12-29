@@ -119,11 +119,20 @@ public:
         rearrange->setAutoRepeat(false);
         button->addAction(rearrange);
         connect(balance, &QAction::triggered, this, [this] {
+            if (fence.composing || rebuilding || zoomed())
+                return;
+            QHash<QWidget *, QSize> before;
+            for (auto *pane : std::as_const(leaves))
+                before.insert(pane, pane->size());
             for (auto *split : findChildren<QSplitter *>()) {
                 const int span = split->orientation() == Qt::Horizontal ? split->width() : split->height();
                 split->setSizes({span, span});
             }
             updateMap();
+            // A leaf can change at every level; submit only its final geometry.
+            for (auto it = before.cbegin(); it != before.cend(); ++it)
+                if (it.key()->size() != it.value())
+                    commitPaneDivider(it.key());
         });
         connect(copy, &QAction::triggered, this, [this] {
             const auto task = tasks.value(current);
@@ -354,7 +363,14 @@ public:
             const auto side = branch["side"].toString();
             auto *leaf = leaves.value(branch["anchor"].toString());
             const bool horizontal = side == "left" || side == "right";
-            auto *split = makeDivider(horizontal ? Qt::Horizontal : Qt::Vertical, this);
+            auto *split = makeDivider(horizontal ? Qt::Horizontal : Qt::Vertical, this,
+                [this](QSplitter *changed) {
+                    if (rebuilding || zoomed() || fence.composing)
+                        return;
+                    for (auto *pane : std::as_const(leaves))
+                        if (changed->isAncestorOf(pane))
+                            commitPaneDivider(pane);
+                });
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
                 parent->replaceWidget(parent->indexOf(leaf), split);
             else
@@ -369,11 +385,20 @@ public:
             leaf->show();
             split->show();
             auto weights = shares.value(fork);
-            if (weights.isEmpty())
-                weights = {width(), width()};
+            if (weights.isEmpty() || !weights[0] || !weights[1])
+                weights = {1, 1};
             if (targetFirst(side))
                 weights.swapItemsAt(0, 1);
-            split->setSizes(weights);
+            // QSplitter clamps each weight to its child's minimum *before*
+            // distributing space. The new branch may not have geometry yet.
+            // Scale both weights together, particularly on a change of axis.
+            int scale = 1;
+            for (int i : {0, 1}) {
+                const auto minimum = split->widget(i)->minimumSizeHint();
+                const int span = horizontal ? minimum.width() : minimum.height();
+                scale = qMax(scale, (span + weights[i] - 1) / weights[i]);
+            }
+            split->setSizes({weights[0] * scale, weights[1] * scale});
         }
         if (rebuilding && focused)
             (prior ? prior.data() : leaves.value(current))->setFocus();
@@ -1076,7 +1101,7 @@ private:
         if (busy)
             return;
         if (storageBlocked || !page || page != active() || page->revision != rev || !page->canDrain()) {
-            error("Tab changed or input control unavailable. Check each terminal and refresh before parking.");
+            error("Tab changed or control unavailable. Release size control and check each terminal before parking.");
             return;
         }
         busy = true;

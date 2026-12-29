@@ -21,8 +21,8 @@ namespace {
 // acquires a grant or sends a resize to a program.
 class Seam final : public QSplitterHandle {
 public:
-    Seam(Qt::Orientation axis, QSplitter *split, QWidget *page)
-        : QSplitterHandle(axis, split), page(page)
+    Seam(Qt::Orientation axis, QSplitter *split, QWidget *page, const std::function<void(QSplitter *)> &committed)
+        : QSplitterHandle(axis, split), page(page), committed(committed)
     {
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName(horizontal() ? "Column divider" : "Row divider");
@@ -66,7 +66,10 @@ private:
         if (span > 0) {
             const int margin = (span + 9) / 10;
             // QSplitter also enforces the minimum of each entire subtree.
+            const int before = coordinate(pos());
             moveSplitter(qBound(margin, value, span - margin));
+            if (!dragging && coordinate(pos()) != before)
+                committed(splitter());
         }
     }
     void center() { place(extent() / 2); }
@@ -116,8 +119,15 @@ private:
     }
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton)
-            dragging = false;
+        if (event->button() != Qt::LeftButton || !dragging)
+            return;
+        if (!splitter()->rect().contains(mapTo(splitter(), event->position().toPoint()))) {
+            cancel();
+            return;
+        }
+        dragging = false;
+        if (coordinate(pos()) != start)
+            committed(splitter());
     }
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
@@ -157,27 +167,30 @@ private:
         painter.fillRect(horizontal() ? rect().adjusted(2, 0, -2, 0) : rect().adjusted(0, 2, 0, -2), QColor(color));
     }
     QWidget *page;
+    const std::function<void(QSplitter *)> &committed;
     int start = 0, origin = 0;
     bool dragging = false;
 };
 
 class Divider final : public QSplitter {
 public:
-    Divider(Qt::Orientation axis, QWidget *page) : QSplitter(axis), page(page)
+    Divider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed)
+        : QSplitter(axis), page(page), committed(std::move(committed))
     {
         setAccessibleName(axis == Qt::Horizontal ? "Horizontal split" : "Vertical split");
         setChildrenCollapsible(false);
         setHandleWidth(8);
     }
 private:
-    QSplitterHandle *createHandle() override { return new Seam(orientation(), this, page); }
+    QSplitterHandle *createHandle() override { return new Seam(orientation(), this, page, committed); }
     QWidget *page;
+    const std::function<void(QSplitter *)> committed;
 };
 } // namespace
 
-QSplitter *makeDivider(Qt::Orientation axis, QWidget *page)
+QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed)
 {
-    return new Divider(axis, page);
+    return new Divider(axis, page, std::move(committed));
 }
 
 void moveDivider(QSplitter *branch, int percent)

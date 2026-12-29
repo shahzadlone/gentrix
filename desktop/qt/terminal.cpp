@@ -2,6 +2,7 @@
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "sizing.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -95,6 +96,7 @@ public:
           reason(reason), review(review), resume(resume)
     {
         setAccessibleName("Terminal " + id);
+        sizing = new SizeControl(this, id, observer);
         setReadOnly(true); // Only keeper output may edit the accessible document.
         setUndoRedoEnabled(false);
         setAcceptDrops(false);
@@ -185,10 +187,12 @@ public:
         updateMode();
     }
 
+    SizeControl *sizing;
+
     bool canDrain() const
     {
-        return writable() || (canRequest() && !requesting) ||
-               (frame.state == GX_FINISHED && explanation.isEmpty());
+        return !sizing->controlling() && (writable() || (canRequest() && !requesting) ||
+               (frame.state == GX_FINISHED && explanation.isEmpty()));
     }
 
     void drain(std::function<void(bool)> done)
@@ -235,6 +239,7 @@ private:
     void updateMode()
     {
         const bool held = review->isChecked();
+        sizing->project(view, frame, held || bool(draining) || requesting);
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
@@ -263,7 +268,7 @@ private:
             else if (observer)
                 detail = "Opened without requesting input control";
             else if (writable())
-                detail = held ? "Input paused" : "Input enabled · Size unchanged";
+                detail = held ? "Input paused" : "Input enabled";
             else
                 detail = "Waiting for the initial view";
         }
@@ -298,6 +303,8 @@ private:
                 resetInput();
             explanation = message;
             updateMode();
+        } else {
+            sizing->project(view, frame, review->isChecked() || bool(draining) || requesting);
         }
         present();
         if (released)
@@ -732,16 +739,21 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     find->setStyleSheet("QToolButton { padding: 4px; border: 1px solid #393939; border-radius: 4px; } QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
     QObject::connect(find, &QToolButton::clicked, terminal, &Terminal::findOutput);
     auto *bar = new QHBoxLayout;
+    bar->setSpacing(4);
     if (grip)
         bar->addWidget(grip);
-    bar->addWidget(status);
-    bar->addSpacing(8);
-    bar->addWidget(reason, 1);
+    bar->addWidget(status, 1);
+    for (auto *button : {review, copy})
+        button->setStyleSheet("QPushButton { padding: 0 6px; min-height: 30px; border-radius: 4px; }");
+    bar->addWidget(terminal->sizing);
     bar->addWidget(find);
     bar->addWidget(review);
     bar->addWidget(copy);
     layout->addLayout(bar);
-    // Releasing control must not widen a split and move its divider.
+    // State changes must not push the divider. Keep the longest ownership
+    // label reachable and give explanations a full line of their own.
+    status->setMinimumWidth(status->fontMetrics().horizontalAdvance("Unavailable"));
+    layout->addWidget(reason);
     layout->addWidget(resume);
     page->setFocusProxy(terminal);
     return page;
@@ -755,6 +767,11 @@ bool canDrainPane(QWidget *pane)
 void drainPane(QWidget *pane, std::function<void(bool)> done)
 {
     static_cast<Terminal *>(pane->focusProxy())->drain(std::move(done));
+}
+
+void commitPaneDivider(QWidget *pane)
+{
+    static_cast<Terminal *>(pane->focusProxy())->sizing->commitDivider();
 }
 
 void reconnectPane(QWidget *pane)

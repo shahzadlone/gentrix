@@ -203,7 +203,9 @@ target/debug/gentrix-qt
 
 Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** previews all four placements beside the focused pane. Select or change the side, then **Open host shell**. Cancel leaves the layout and jobs alone. **Parked** recovers a held layout. These launch controls currently support host shells only.
 
-Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls or a tab for **Balance all splits**. These changes do not resize the underlying PTYs.
+Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls or a tab for **Balance all splits**. By default these changes do not resize the underlying PTYs.
+
+Click a terminal’s **columns × rows** to inspect its actual grid. Request size control separately from input. Set dimensions or preview a fit to the pane, then apply the resize. Only the size controller can opt into fitting on committed divider moves. A drag preview or cancelled move never resizes the PTY. Closing the dialog keeps control; release it before parking or resizing from another client. A disconnected controller must request a new grant.
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 

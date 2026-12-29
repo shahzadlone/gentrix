@@ -136,6 +136,198 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void independentSizing()
+    {
+        auto editor = makeDesk({panes.first()}, false);
+        editor->show();
+        QVERIFY(QTest::qWaitForWindowActive(editor.get()));
+        auto *writer = editor->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(writer->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(writer->toPlainText().contains("ready"));
+        auto desk = makeDesk({}, false);
+        desk->resize(1440, 820);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *leaf = desk->findChild<QWidget *>(panes.first());
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        auto *size = leaf->findChild<QToolButton *>("sizeControl");
+        auto *requestInput = leaf->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(requestInput->isVisible() && screen->toPlainText().contains("ready"));
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(size && size->isVisible());
+        QDialog *dialog = nullptr;
+        QPushButton *request = nullptr, *apply = nullptr, *release = nullptr, *fit = nullptr;
+        QSpinBox *columns = nullptr, *rows = nullptr;
+        QCheckBox *follow = nullptr;
+        QLabel *status = nullptr;
+        auto inspect = [&](QToolButton *button) {
+            QTest::mouseClick(button, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog && dialog->objectName() == "sizeDialog");
+            request = dialog->findChild<QPushButton *>("sizeRequest");
+            apply = dialog->findChild<QPushButton *>("sizeApply");
+            release = dialog->findChild<QPushButton *>("sizeRelease");
+            fit = dialog->findChild<QPushButton *>("sizeFit");
+            columns = dialog->findChild<QSpinBox *>("sizeColumns");
+            rows = dialog->findChild<QSpinBox *>("sizeRows");
+            follow = dialog->findChild<QCheckBox *>("sizeFollow");
+            status = dialog->findChild<QLabel *>("sizeStatus");
+            QVERIFY(request && apply && release && fit && columns && rows && follow && status);
+        };
+        auto close = [&] {
+            QTest::mouseClick(dialog->findChild<QPushButton *>("sizeClose"), Qt::LeftButton);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+        };
+        auto activate = [](QWidget *window) {
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+        };
+        inspect(size);
+        QCOMPARE(columns->value(), 80);
+        QCOMPARE(rows->value(), 24);
+        QCOMPARE(columns->minimum(), 1);
+        QCOMPARE(rows->minimum(), 1);
+        QCOMPARE(columns->maximum(), 512);
+        QCOMPARE(rows->maximum(), 256);
+        QVERIFY(request->isEnabled() && !apply->isEnabled() && !follow->isChecked());
+        QTest::mouseClick(request, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("Size control granted"));
+        QVERIFY(!QFile::exists("sizes"));
+        columns->setValue(512);
+        rows->setValue(256);
+        QVERIFY(!apply->isEnabled());
+        columns->setValue(240);
+        rows->setValue(200);
+        QVERIFY(apply->isEnabled());
+        rows->setValue(201);
+        QVERIFY(!apply->isEnabled());
+        columns->setValue(96);
+        rows->setValue(30);
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QVERIFY(!apply->isEnabled());
+        QTRY_VERIFY(status->text().contains("Resize applied"));
+        QTRY_VERIFY(writer->toPlainText().contains("winch 96x30"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".sizing.png", "PNG"));
+        close();
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("size-owned\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("blocked"));
+        activate(editor.get());
+        writer->setFocus();
+        QTest::keyClicks(writer, "a");
+        QTRY_VERIFY(screen->toPlainText().contains("received a"));
+        inspect(editor->findChild<QToolButton *>("sizeControl"));
+        QTest::mouseClick(request, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("refused"));
+        QVERIFY(!apply->isEnabled());
+        close();
+        auto observer = makeDesk({panes.first()}, true);
+        observer->show();
+        QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+        QTRY_VERIFY(observer->findChild<QPlainTextEdit *>()->toPlainText().contains("winch 96x30"));
+        inspect(observer->findChild<QToolButton *>("sizeControl"));
+        QVERIFY(!request->isEnabled() && !apply->isEnabled());
+        close();
+        observer->close();
+        activate(desk.get());
+        auto *branch = desk->findChild<QSplitter *>();
+        auto *seam = branch->handle(1);
+        QTest::keyClick(seam, Qt::Key_Left);
+        inspect(size);
+        QVERIFY(release->isEnabled() && !follow->isChecked());
+        QTest::mouseClick(fit, Qt::LeftButton);
+        const auto fitted = QSize(columns->value(), rows->value());
+        QVERIFY(fitted != QSize(96, 30) && fitted.isValid());
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("Resize applied") && release->isEnabled());
+        QTRY_VERIFY(writer->toPlainText().contains(QString("winch %1x%2").arg(fitted.width()).arg(fitted.height())));
+        follow->setFocus();
+        QTest::keyClick(follow, Qt::Key_Space);
+        QVERIFY(follow->isChecked());
+        close();
+        activate(desk.get());
+        const auto sizes = branch->sizes();
+        const auto drag = [seam](int distance) {
+            QTest::mousePress(seam, Qt::LeftButton);
+            QTest::mouseMove(seam, seam->rect().center() + QPoint(distance, 0));
+        };
+        drag(64);
+        QVERIFY(branch->sizes().first() > sizes.first());
+        QTest::keyClick(seam, Qt::Key_Escape);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(branch->sizes(), sizes);
+        drag(70);
+        QTest::mouseRelease(seam, Qt::LeftButton, Qt::NoModifier, QPoint(0, -30));
+        QCOMPARE(branch->sizes(), sizes);
+        drag(104);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QTRY_COMPARE(writer->toPlainText().count("winch"), 3);
+        QTRY_VERIFY(size->text().contains("Fit"));
+        seam->setFocus();
+        QTest::keyClick(seam, Qt::Key_Right);
+        QTest::keyClick(seam, Qt::Key_Right);
+        QTRY_VERIFY(size->text().contains("Fit"));
+        inspect(size);
+        QTRY_VERIFY(release->isEnabled());
+        const auto applied = columns->value();
+        QVERIFY(applied > fitted.width());
+        QTest::mouseClick(fit, Qt::LeftButton);
+        QCOMPARE(columns->value(), applied);
+        QTRY_VERIFY(writer->toPlainText().contains(QString("winch %1x").arg(applied)));
+        close();
+        activate(desk.get());
+        auto *balance = desk->findChild<QAction *>("balanceSplits");
+        QVERIFY(balance && balance->isEnabled());
+        balance->trigger();
+        QTRY_VERIFY(size->text().contains("Fit"));
+        inspect(size);
+        const auto balanced = columns->value();
+        QVERIFY(balanced < applied);
+        QTRY_VERIFY(writer->toPlainText().contains(QString("winch %1x").arg(balanced)));
+        close();
+        activate(desk.get());
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(seam, Qt::Key_Left);
+        inspect(size);
+        QVERIFY(release->isEnabled() && !fit->isEnabled() && !follow->isEnabled());
+        QTest::mouseClick(release, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("Size control released"));
+        QVERIFY(!follow->isChecked() && !apply->isEnabled());
+        close();
+        activate(desk.get());
+        QTest::keyClick(screen, Qt::Key_Escape);
+        notify.write("size-released\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("can-park"));
+        activate(editor.get());
+        writer->setFocus();
+        QTest::keyClicks(writer, "b");
+        QTRY_VERIFY(screen->toPlainText().contains("received b"));
+        activate(desk.get());
+        inspect(size);
+        QTest::mouseClick(request, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("Size control granted"));
+        notify.write("size-lost-ready\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("size-restart"));
+        QTRY_VERIFY(!release->isEnabled() && !apply->isEnabled());
+        close();
+        activate(desk.get());
+        QTRY_COMPARE(requestInput->text(), "Reconnect view");
+        QTest::mouseClick(requestInput, Qt::LeftButton);
+        QTRY_COMPARE(requestInput->text(), "Request input");
+        inspect(size);
+        QVERIFY(request->isEnabled() && !release->isEnabled() && !follow->isChecked());
+        close();
+    }
+
     void reconnectOriginal()
     {
         const bool cold = panes.first() == "cold";
@@ -1192,7 +1384,10 @@ private slots:
         QCOMPARE(branch(c)->widget(1), b);
         QTRY_VERIFY(shell->hasFocus());
         QVERIFY(qAbs(share(branch(a)) - left) < 0.015);
-        QVERIFY(qAbs(share(branch(c)) - (1.0 - top)) < 0.015);
+        QVERIFY2(qAbs(share(branch(c)) - (1.0 - top)) < 0.015,
+                 qPrintable(QString("Expected %1, actual %2 of %3 px; child minima %4 and %5")
+                     .arg(1.0 - top).arg(share(branch(c))).arg(branch(c)->width())
+                     .arg(c->minimumSizeHint().width()).arg(b->minimumSizeHint().width())));
         QCOMPARE(map(), rail->currentItem()->icon().pixmap(36, 24).toImage());
         const auto rotated = map();
 
@@ -2020,6 +2215,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--sizing") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "independentSizing"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});

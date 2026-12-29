@@ -268,6 +268,9 @@ fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
     Ok(())
 }
 
+/// Each accepted channel submits at most one synchronous job command at a time.
+pub const CONNECTION_LIMIT: usize = 64;
+
 pub struct Listener {
     socket: UnixListener,
     _lock: File,
@@ -318,7 +321,9 @@ impl Listener {
         for stream in self.socket.incoming() {
             let stream = stream?;
             let expected = matches!(self.service, Service::Keeper).then_some(Service::Node);
-            if count.load(Ordering::Relaxed) >= 64 || verify(&stream, expected).is_err() {
+            if count.load(Ordering::Relaxed) >= CONNECTION_LIMIT
+                || verify(&stream, expected).is_err()
+            {
                 continue;
             }
             let handler = handler.clone();

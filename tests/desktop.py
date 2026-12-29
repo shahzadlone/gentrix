@@ -11,6 +11,78 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_independent_size_control_and_committed_divider(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, signal, tty
+tty.setraw(0)
+def resized(*_):
+    cols, rows = os.get_terminal_size(0)
+    with open('sizes', 'a') as log:
+        print(cols, rows, file=log)
+    os.write(1, f'\r\nwinch {cols}x{rows}'.encode())
+signal.signal(signal.SIGWINCH, resized)
+os.write(1, b'ready')
+with open('input', 'wb', buffering=0) as log:
+    while True:
+        data = os.read(0, 64)
+        if not data: break
+        log.write(data)
+        os.write(1, b'\r\nreceived ' + data)
+''')
+        other = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        initial = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([runtime.BIN / 'gentrix-qt-test', '--sizing', pane, other],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'size-owned')
+        before = self.status(pane)
+        grants = before['grants']
+        self.assertEqual(before['size'], {'cols': 96, 'rows': 30})
+        self.assertEqual(grants['size']['generation'], '1')
+        self.assertTrue(grants['size']['owner'] and grants['writer']['owner'])
+        self.assertNotEqual(grants['size']['owner'], grants['writer']['owner'])
+        self.cli('resize', pane, '121', '44', failure='Busy')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.cli('park-review', tab['id'], tab['revision'], failure='size control')
+        (self.root / 'blocked').touch()
+        runtime.until(ui.stdout.fileno(), b'size-released')
+        released = self.status(pane)
+        self.assertEqual(released['grants']['size'], {'generation': '1', 'owner': None})
+        self.assertEqual(released['grants']['writer'], grants['writer'])
+        self.cli('park-review', tab['id'], tab['revision'])
+        (self.root / 'can-park').touch()
+        runtime.until(ui.stdout.fileno(), b'size-lost-ready')
+        current = self.status(pane)
+        self.assertEqual(current['pid'], initial['pid'])
+        self.assertEqual(current['grants']['writer'], grants['writer'])
+        self.assertEqual(current['grants']['size']['generation'], '2')
+        self.assertTrue(current['grants']['size']['owner'])
+        self.assertEqual(self.status(other)['grants']['size']['generation'], '0')
+        self.assertEqual(self.status(other)['size'], initial['size'])
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        (self.root / 'size-restart').touch()
+        output, _ = ui.communicate(timeout=25)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual((self.root / 'input').read_bytes(), b'ab')
+        changes = [tuple(map(int, row.split())) for row in (self.root / 'sizes').read_text().splitlines()]
+        # Linux can merge consecutive SIGWINCH signals from the two keyboard steps.
+        self.assertIn(len(changes), (5, 6), changes)
+        self.assertEqual(changes[0], (96, 30))
+        for a, b in zip(changes[1:], changes[2:-1]):
+            self.assertGreaterEqual(b[0], a[0])
+        self.assertGreater(changes[2][0], changes[1][0])
+        self.assertLess(changes[-1][0], changes[-2][0])
+        final = self.status(pane)
+        self.assertEqual(final['size'], dict(zip(('cols', 'rows'), changes[-1])))
+        self.assertEqual(final['grants']['size'], {'generation': '2', 'owner': None})
+        self.assertEqual(final['grants']['writer'], {'generation': '1', 'owner': None})
+        self.cli('resize', pane, '121', '44')
+        self.assertEqual(self.status(pane)['size'], {'cols': 121, 'rows': 44})
+
     def reconnect_desk(self, cold):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         initial = self.status(pane)

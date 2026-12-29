@@ -4,13 +4,14 @@ mod history;
 mod layout;
 mod mailbox;
 mod session;
+mod sizing;
 
 use gentrix_client::Grid;
 use gentrix_protocol::{INPUT_MAX, Paint, PaneId};
 use mailbox::Mailbox;
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 3;
+const GX_ABI: u32 = 4;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -38,6 +39,7 @@ pub struct GxFrame {
     state: u32,
     cursor_x: i32,
     cursor_y: i32,
+    cols: u16,
     cursor_shape: u8,
     application_cursor: bool,
     bracketed_paste: bool,
@@ -98,6 +100,7 @@ impl GxView {
             state: mode,
             cursor_x,
             cursor_y,
+            cols: screen.map_or(0, |s| s.size.cols),
             cursor_shape: screen.map_or(0, |s| s.modes.cursor_shape),
             application_cursor: screen.is_some_and(|s| s.modes.application_cursor),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
