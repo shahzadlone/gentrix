@@ -75,6 +75,63 @@ fn display_maintenance_never_finishes_a_guest_sequence() -> io::Result<()> {
 }
 
 #[test]
+fn marked_prompt_clear_preserves_the_input_row_and_saved_cursor() -> io::Result<()> {
+    let mut vt = Terminal::new(16, 5)?;
+    vt.feed(b"old\x1b7\r\nsecond\r\n\x1b]133;")?;
+    vt.feed(b"A\x07\x1b[32m$ \x1b[0m\x1b]133;B\x1b\\")?;
+    vt.feed("界e\u{301} input\x1b[6n".as_bytes())?;
+    let cursor = vt.cursor()?;
+    let prompt = vt.styled_row(2)?;
+    assert!(!vt.take_replies().is_empty());
+    vt.clear_above_prompt()?;
+    assert_eq!(vt.cursor()?, cursor);
+    assert_eq!(vt.capture()?, "\n\n$ 界e\u{301} input\n\n");
+    assert_eq!(vt.styled_row(2)?, prompt);
+    assert_eq!(vt.history_len()?, 0);
+    assert!(vt.take_replies().is_empty());
+    vt.feed(b"!\x1b8Z")?;
+    assert_eq!(vt.capture()?, "   Z\n\n$ 界e\u{301} input!\n\n");
+    Ok(())
+}
+
+#[test]
+fn prompt_clear_requires_a_current_unambiguous_primary_boundary() -> io::Result<()> {
+    for suffix in [
+        &b"\x1b]133;C\x07"[..],
+        b"\x1b]133;D;0\x07",
+        b"\x1b[?1000h",
+        b"\x1b[?1049h\x1b[Hfull screen",
+        b"\x1b[?25l",
+        b"\x1b[?6h",
+        b"\x1b[?2026h",
+        b"\x1b[31",
+        b"\x1b]133;P;k=r\x07right",
+        b"\x1b[1;1H",
+        b"\x1b[2;16H!",
+        b"\x1bc",
+    ] {
+        let mut vt = Terminal::new(16, 4)?;
+        vt.feed(b"prior\r\n\x1b]133;A\x07$ \x1b]133;B\x07input")?;
+        vt.feed(suffix)?;
+        let text = vt.capture()?;
+        let cursor = vt.cursor()?;
+        assert!(vt.clear_above_prompt().is_err(), "{suffix:?}");
+        assert_eq!(vt.capture()?, text);
+        assert_eq!(vt.cursor()?, cursor);
+        assert!(vt.take_replies().is_empty());
+    }
+    let mut vt = Terminal::new(16, 4)?;
+    vt.feed(b"prior\r\n$ fake\x1b]133;B\x07")?;
+    assert!(vt.clear_above_prompt().is_err());
+    vt.feed(b"\r\n\x1b]133;A\x07$ ")?;
+    assert!(vt.clear_above_prompt().is_err());
+    vt.feed(b"\x1b]133;B\x07")?;
+    vt.resize(20, 5)?;
+    assert!(vt.clear_above_prompt().is_err());
+    Ok(())
+}
+
+#[test]
 fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
     let mut vt = Terminal::new(40, 3)?;
     let mut out = [0; 512];

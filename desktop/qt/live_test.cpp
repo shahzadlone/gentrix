@@ -1529,7 +1529,7 @@ private slots:
         QApplication::sendEvent(view, &menuEvent);
         auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(menu && menu->findChild<QAction *>("followMouse"));
-        for (const auto *name : {"clearView", "purgeHistory", "resetTerminal"})
+        for (const auto *name : {"clearView", "clearAbovePrompt", "purgeHistory", "resetTerminal"})
             QVERIFY(!menu->findChild<QAction *>(name));
         menu->close();
         desk->activateWindow();
@@ -1576,7 +1576,7 @@ private slots:
         auto open = [&](const QString &name, bool alternate = false) {
             auto *menu = menuFor(screen);
             QVERIFY(menu);
-            for (const auto *id : {"clearView", "purgeHistory"})
+            for (const auto *id : {"clearView", "clearAbovePrompt", "purgeHistory"})
                 QCOMPARE(menu->findChild<QAction *>(id)->isEnabled(), !alternate);
             auto *action = menu->findChild<QAction *>(name);
             QVERIFY(action && action->isEnabled());
@@ -1595,6 +1595,9 @@ private slots:
             QTRY_VERIFY(hint->text().contains(result));
             QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         };
+        open("clearAbovePrompt");
+        confirm("No safe OSC 133");
+        QVERIFY(screen->toPlainText().contains("ready"));
         open("purgeHistory");
         QTest::keyClick(dialog, Qt::Key_Return);
         QTRY_VERIFY(!QApplication::activeModalWidget());
@@ -1607,6 +1610,14 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("newer"));
         confirm("Not applied");
         QVERIFY(screen->toPlainText().contains("ready"));
+        open("clearAbovePrompt");
+        const auto promptCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!promptCapture.isEmpty())
+            QVERIFY(dialog->grab().save(promptCapture + ".prompt.png", "PNG"));
+        confirm("Cleared above prompt");
+        QVERIFY(!screen->toPlainText().contains("ready"));
+        QVERIFY(screen->toPlainText().contains("shell> newer"));
+        QCOMPARE(held->textCursor().selectedText(), original);
         open("clearView");
         confirm("View cleared");
         QVERIFY(screen->toPlainText().trimmed().isEmpty());

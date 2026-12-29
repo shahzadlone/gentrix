@@ -282,9 +282,10 @@ The desktop displays live palette and RGB colors, text styles and cursor shapes.
 
 When a program requests mouse reporting, the focused writer sends clicks, drags and wheel steps on its current grid. **Hold Shift before pressing** to select locally or open the pane menu. Shift+Alt-drag selects a rectangle. To keep the mouse local in this pane, Shift+right-click and clear **Send mouse to program when requested**. Review, read-only views and the scrollbar stay local. Releasing Shift mid-drag does not change the recipient. Pixel reporting requires explicit launch cell dimensions; older hosts without `terminal.mouse` keep local selection.
 
-Right-click a live writer outside Review for three **shared** terminal actions. Enter cancels the review. From an interactive terminal use `gentrix terminal PANE clear|purge|reset`; the CLI must be able to claim input control. A changed frame invalidates the review.
+Right-click a live writer outside Review for **shared** terminal actions. Enter cancels the review. From an interactive terminal use `gentrix terminal PANE clear|clear-above|purge|reset`; the CLI must be able to claim input control. A changed frame invalidates the review.
 
 - **Clear view** scrolls visible text, including any prompt, into bounded history. Older rows can be lost. An unfinished command can still run if you press Return, even though it is no longer visible.
+- **Clear above prompt** (`clear-above`) erases visible rows above the current prompt in place, **without saving them to history**. It requires a shell-reported OSC 133 primary prompt and input boundary, not a guess from text. Alternate screens, mouse tracking, hidden or wrapping cursors, ambiguous marks and reflow without a fresh prompt are refused. Guest markers describe the display, not the identity or readiness of a program. This action needs the separate `terminal.clear_prompt` capability.
 - **Purge retained history** discards scrollback, not the current grid or modes. Neither clear nor purge is available on an alternate screen or midway through a control sequence.
 - **Reset terminal** discards both screens, scrollback and incomplete sequences and restores emulator defaults. Use it for stuck modes. The program may need to redraw; its own TTY settings do not change.
 

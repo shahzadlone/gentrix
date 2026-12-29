@@ -21,12 +21,44 @@ static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize
     return true;
 }
 
+// Keep only the phase and primary row. Never retain a guest's command,
+// exit description or callback pointers into the parser.
+extern void gentrix_vt_marker(void *context, uint8_t phase, uint16_t row);
+
+static void reset_prompt(GhosttyTerminal vt, void *context) {
+    (void)vt;
+    gentrix_vt_marker(context, 0, 0);
+}
+
+static void semantic_prompt(GhosttyTerminal vt, void *context,
+                            const GhosttyTerminalSemanticPrompt *event) {
+    uint16_t x, y;
+    GhosttyTerminalScreen screen;
+    if (!ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen) &&
+        screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY &&
+        !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x) &&
+        !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)) {
+        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START &&
+            event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY && x == 0) {
+            gentrix_vt_marker(context, 1, y);
+            return;
+        }
+        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START) {
+            gentrix_vt_marker(context, 2, y);
+            return;
+        }
+    }
+    reset_prompt(vt, context);
+}
+
 static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn reply) {
     // Ghostty prunes whole pages. Neither target is an exact row cutoff.
     const size_t history_bytes = 8 * 1024 * 1024, history_rows = 10000;
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &history_bytes));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &history_rows));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)size_report));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void *)semantic_prompt));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_RESET, (const void *)reset_prompt));
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
 }
 
@@ -75,6 +107,33 @@ static GhosttyResult get_mode(GhosttyTerminal vt, GhosttyMode key, bool *value) 
     GhosttyTerminalModeConfig mode = { .mode = key };
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_MODE, &mode));
     *value = mode.value;
+    return GHOSTTY_SUCCESS;
+}
+
+// Validate the whole prompt boundary on the current screen. A row mark
+// alone can survive OSC 133 C, even after a command has started.
+int gentrix_vt_prompt_boundary(GhosttyTerminal vt, uint16_t start, uint16_t cursor) {
+    bool origin, mouse, prompt;
+    TRY(get_mode(vt, GHOSTTY_MODE_ORIGIN, &origin));
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse));
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_AT_PROMPT, &prompt));
+    if (!prompt || mouse || origin || !start || start > cursor) return GHOSTTY_UNSUPPORTED;
+    for (uint16_t y = start; y <= cursor; ++y) {
+        GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {0, y}};
+        GhosttyGridRef ref = {0};
+        GhosttyRow row;
+        GhosttyRowSemanticPrompt kind;
+        TRY(ghostty_terminal_grid_ref(vt, point, &ref));
+        TRY(ghostty_grid_ref_row(&ref, &row));
+        TRY(ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &kind));
+        if (y == start) {
+            bool continuation;
+            TRY(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation));
+            if (continuation || kind != GHOSTTY_ROW_SEMANTIC_PROMPT) return GHOSTTY_UNSUPPORTED;
+        } else if (kind != GHOSTTY_ROW_SEMANTIC_PROMPT_CONTINUATION) {
+            return GHOSTTY_UNSUPPORTED;
+        }
+    }
     return GHOSTTY_SUCCESS;
 }
 

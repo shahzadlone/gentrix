@@ -445,7 +445,7 @@ tty.setraw(0)
 gate = os.open('advance', os.O_RDWR)
 os.write(1, b'oldest\r\n' + b'history\r\n' * 30 + b'ready\x1b[?1h\x1b[?2004h')
 assert os.read(gate, 1) == b'a'
-os.write(1, b' newer')
+os.write(1, b'\r\n\x1b]133;A\x07shell> \x1b]133;B\x07newer')
 with open('typed', 'wb', buffering=0) as log:
     for expected, output in [(b'\x1bOA', b'primary'), (b'x', b'\x1b[?1049h\x1b[Halternate\x1b[>11u'),
                              (b'\x1b[A', b'done')]:

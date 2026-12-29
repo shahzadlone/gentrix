@@ -78,7 +78,10 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
     };
     let _ = mailbox
         .maintenance_supported
-        .set(reader.supports("terminal.maintain"));
+        .set(reader.supports("terminal.maintain") && reader.supports("terminal.input"));
+    let _ = mailbox
+        .prompt_clear_supported
+        .set(reader.supports("terminal.clear_prompt") && reader.supports("terminal.input"));
     let mut prior = None;
     // A quiet watch expires in five seconds. Only this reader can outlive an
     // idle view for that interval; it holds no grant or borrowed UI data.

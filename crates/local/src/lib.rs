@@ -400,6 +400,10 @@ fn method(action: &Action) -> &'static str {
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
+        Action::Maintain {
+            operation: Maintenance::ClearAbovePrompt,
+            ..
+        } => "terminal.clear_prompt",
         Action::Maintain { .. } => "terminal.maintain",
         Action::Input(Input {
             kind: InputKind::Key,
@@ -715,7 +719,9 @@ impl Peer {
             .filter(|s| matches!(service, Service::Node) || !node_only(s))
             .map(|s| s.to_string())
             .partition(|s| match service {
-                Service::Keeper => s != "terminal.maintain",
+                Service::Keeper => {
+                    !matches!(s.as_str(), "terminal.maintain" | "terminal.clear_prompt")
+                }
                 Service::Node => s == "run.inspect",
             });
         let hello = Hello {

@@ -47,6 +47,7 @@ methods! {
     "terminal.mouse" => ("input kind=mouse: epoch:u64be action:u8 button:u8 modifiers:u8 col:u16be row:u16be x:u8 y:u8", "Report on the active viewport mouse route; requires terminal.input", "Written: encoded byte count, zero if ignored", false),
     "terminal.paste" => ("paste PANE [--bracketed] | paste-status PANE | ack-paste PANE GENERATION", "Insert validated text or acknowledge an interruption; never replays", "Staged, Written, PasteStopped, PasteState or Accepted", false),
     "terminal.maintain" => ("terminal PANE clear|purge|reset", "Review a shared view clear, history purge or full emulator reset; requires terminal.input and the exact frame. No PTY input or signal", "Status at the new frame; never retry an unknown result", false),
+    "terminal.clear_prompt" => ("terminal PANE clear-above", "Erase only visible rows above an OSC 133 prompt; requires terminal.input and the exact primary frame", "Status or refusal if no safe boundary; no PTY input", false),
     "terminal.resize" => ("resize PANE COLS ROWS", "Acquire size independently of input; change PTY geometry", "Status; program event on change", false),
     "pane.capture" => ("capture PANE | evidence task:ID", "Read a visible text cut without taking control", "Snapshot", false),
     "viewport.v1" => ("viewport {target, after}", "Read styled damage from a frame or request a full cut", "Viewport plus binary rows or Unchanged", false),

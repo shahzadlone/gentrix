@@ -59,7 +59,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
-  gentrix terminal PANE clear|purge|reset  (shared effect; interactive review)\n\
+  gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {

@@ -744,6 +744,7 @@ impl Owner {
                 let next = frame.next()?;
                 match operation {
                     Maintenance::Clear => self.terminal.clear_view(),
+                    Maintenance::ClearAbovePrompt => self.terminal.clear_above_prompt(),
                     Maintenance::Purge => self.terminal.purge_history(),
                     Maintenance::Reset => self.terminal.reset(),
                 }

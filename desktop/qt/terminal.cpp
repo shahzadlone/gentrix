@@ -423,7 +423,9 @@ private:
                 updateMode();
             });
         }
-        if (!observer && gx_supports_maintenance(view)) {
+        const bool maintain = !observer && gx_supports_maintenance(view);
+        const bool clearAbove = !observer && gx_supports_prompt_clear(view);
+        if (maintain || clearAbove) {
             menu->addSeparator();
             auto add = [this, menu](const QString &label, const QString &name, uint8_t operation) {
                 auto *action = menu->addAction(label + "…", this, [this, operation, label, cut = *shown] {
@@ -433,9 +435,13 @@ private:
                 action->setEnabled(writable() && !review->isChecked() && shown == frame.frame &&
                                    (!alternate || operation == GX_RESET));
             };
-            add("Clear view", "clearView", GX_CLEAR);
-            add("Purge retained history", "purgeHistory", GX_PURGE);
-            add("Reset terminal", "resetTerminal", GX_RESET);
+            if (clearAbove)
+                add("Clear above prompt", "clearAbovePrompt", GX_CLEAR_ABOVE);
+            if (maintain) {
+                add("Clear view", "clearView", GX_CLEAR);
+                add("Purge retained history", "purgeHistory", GX_PURGE);
+                add("Reset terminal", "resetTerminal", GX_RESET);
+            }
         }
         menu->popup(event->globalPos());
     }
@@ -461,6 +467,9 @@ private:
         const QString scope = operation == GX_CLEAR
             ? "Move visible text, including any prompt, into bounded history. Older rows may be lost. "
               "Unfinished input stays in the program even when you can no longer see it."
+            : operation == GX_CLEAR_ABOVE
+            ? "Erase only visible rows above the marked shell prompt. These rows will not be added to history. "
+              "Keep the prompt and input in place. Without a current OSC 133 prompt boundary nothing is cleared."
             : operation == GX_PURGE
             ? "Permanently remove retained rows above this screen. The visible grid and terminal modes stay as they are."
             : "Discard both screens, retained history and partial escape sequences. Restore emulator defaults. "
@@ -619,10 +628,12 @@ private:
                 change.applied = true;
             if (change.applied && frame.frame > change.cut)
                 result = change.operation == GX_CLEAR ? "View cleared" :
+                         change.operation == GX_CLEAR_ABOVE ? "Cleared above prompt" :
                          change.operation == GX_PURGE ? "Retained history purged" : "Terminal reset";
             else if (frame.maintenance > 1)
                 result = frame.maintenance == 2 ? "Not applied · Terminal changed" :
                          frame.maintenance == 3 ? "Not applied · Terminal busy or sequence incomplete" :
+                         frame.maintenance == 4 && change.operation == GX_CLEAR_ABOVE ? "Not applied · No safe OSC 133 prompt boundary" :
                          frame.maintenance == 4 ? "Not supported by this host or screen" : "Terminal change refused";
             else if (frame.state != GX_WRITER)
                 result = change.applied ? "Applied · Updated display unavailable" : "Terminal change unconfirmed · Not retried";

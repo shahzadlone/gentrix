@@ -228,7 +228,8 @@ class Runtime(LocalDesk):
         self.assertEqual(json.loads(self.cli('address', 'label:' + longest))['target']['pane'], pane)
 
     def test_terminal_review_preserves_the_unsubmitted_shell_draft(self):
-        pane = self.cli('open', '--', '/bin/sh', '-i')
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'echo prior-output; export PS1="\x1b]133;A\x07gx-ready> \x1b]133;B\x07"; exec /bin/sh -i')
         self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
         self.cli('send', pane, data=b'echo keep')
         self.cli('wait-output', pane, '3', '--screen', 'echo keep')
@@ -259,8 +260,12 @@ class Runtime(LocalDesk):
 
         review('reset', confirm=False)
         self.assertEqual(self.status(pane), initial)
-        review('clear', race=True)
+        review('clear-above', race=True)
         self.assertIn('keep-', self.cli('capture', pane))
+        self.assertIn('prior-output', self.cli('capture', pane))
+        review('clear-above')
+        self.assertEqual(self.cli('capture', pane), '\ngx-ready> echo keep-')
+        self.assertNotIn('prior-output', self.cli('history', pane))
         review('clear')
         self.assertEqual(self.cli('capture', pane), '')
         self.assertIn('keep-', self.cli('history', pane))

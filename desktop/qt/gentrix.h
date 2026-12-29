@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 enum { GX_ABI = 8, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
-enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3 };
+enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -83,6 +83,7 @@ bool gx_key(GxView *view, const uint8_t *data, size_t len);
 bool gx_mouse(GxView *view, const uint8_t *data, size_t len);
 bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
 bool gx_supports_maintenance(const GxView *view);
+bool gx_supports_prompt_clear(const GxView *view);
 // Accepted only with an idle writer. Wait for maintenance or loss of writer;
 // observing a newer screen alone does not prove that the change applied.
 bool gx_maintain(GxView *view, uint64_t frame, uint8_t action);

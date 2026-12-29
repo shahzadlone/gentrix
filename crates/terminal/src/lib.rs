@@ -158,6 +158,24 @@ impl Terminal {
         self.erase_primary(b"\x1b[22J\x1b[H")
     }
 
+    /// Erase whole rows strictly above a verified OSC 133 prompt. CUP
+    /// uses physical coordinates only with origin mode off. Don't save and
+    /// restore via DECSC: that would overwrite the program's saved cursor.
+    pub fn clear_above_prompt(&mut self) -> io::Result<()> {
+        let cursor = self.cursor()?;
+        if !cursor.visible || cursor.pending_wrap {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let start = self.vt.prompt_start(cursor.y)?;
+        let (cols, _) = self.vt.size()?;
+        let control = format!(
+            "\x1b[{start};{cols}H\x1b[1J\x1b[{};{}H",
+            cursor.y + 1,
+            cursor.x + 1
+        );
+        self.erase_primary(control.as_bytes())
+    }
+
     pub fn purge_history(&mut self) -> io::Result<()> {
         self.erase_primary(b"\x1b[3J")
     }

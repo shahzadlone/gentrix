@@ -116,6 +116,7 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
 #[test]
 fn lost_observer_discards_undispatched_terminal_change() {
     let mut view = GxView::new().unwrap();
+    view.mailbox.maintenance_supported.set(true).unwrap();
     view.mailbox
         .publish(Some(screen(1)), Some((GX_WRITER, String::new())));
     take(&mut view);
@@ -133,6 +134,12 @@ fn terminal_changes_exclude_inflight_input_and_require_a_receipt() {
     let m = Arc::clone(&view.mailbox);
     m.publish(Some(screen(0)), Some((GX_WRITER, String::new())));
     take(&mut view);
+    // SAFETY: live view before and after independent feature negotiation.
+    assert!(!unsafe { gx_maintain(&mut view, 0, 1) });
+    m.maintenance_supported.set(true).unwrap();
+    m.prompt_clear_supported.set(false).unwrap();
+    // SAFETY: the base capability doesn't authorize prompt clearing.
+    assert!(!unsafe { gx_maintain(&mut view, 0, 4) });
     // SAFETY: live view on the calling thread; no borrowed buffers escape.
     let clear = |v: &mut GxView, cut| unsafe { gx_maintain(v, cut, 1) };
     assert!(send(&mut view, b"x"));

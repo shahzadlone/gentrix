@@ -76,6 +76,7 @@ unsafe extern "C" {
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
     fn gentrix_vt_ground(vt: Handle, ground: *mut bool) -> c_int;
+    fn gentrix_vt_prompt_boundary(vt: Handle, start: u16, cursor: u16) -> c_int;
     fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
     fn ghostty_render_state_new(allocator: *const c_void, state: *mut Handle) -> c_int;
     fn ghostty_render_state_update(state: Handle, vt: Handle) -> c_int;
@@ -145,8 +146,17 @@ fn check(result: c_int) -> io::Result<()> {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+enum Prompt {
+    #[default]
+    Absent,
+    Drawing(u16),
+    Editing(u16),
+}
+
 #[derive(Default)]
 struct Replies {
+    prompt: Prompt,
     bytes: Vec<u8>,
     error: Option<io::ErrorKind>,
 }
@@ -159,6 +169,18 @@ impl Replies {
     fn status(&self) -> io::Result<()> {
         self.error.map_or(Ok(()), |kind| Err(kind.into()))
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn gentrix_vt_marker(context: *mut c_void, phase: u8, row: u16) {
+    // SAFETY: same synchronous context as the write_pty callback. No
+    // pointer or guest string is retained after returning to the parser.
+    let replies = unsafe { &mut *context.cast::<Replies>() };
+    replies.prompt = match (phase, replies.prompt) {
+        (1, _) => Prompt::Drawing(row),
+        (2, Prompt::Drawing(start)) if row >= start => Prompt::Editing(start),
+        _ => Prompt::Absent,
+    };
 }
 
 unsafe extern "C" fn reply(_: Handle, context: *mut c_void, data: *const u8, len: usize) {
@@ -354,6 +376,7 @@ impl Terminal {
     ) -> io::Result<()> {
         self.render.get_mut().current = false;
         self.mouse.get_mut().mode = None;
+        self.replies.prompt = Prompt::Absent;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
             gentrix_vt_resize(
@@ -458,7 +481,17 @@ impl Terminal {
     }
 
     pub(super) fn take_replies(&mut self) -> Vec<u8> {
-        mem::take(&mut self.replies).bytes
+        self.replies.error = None;
+        mem::take(&mut self.replies.bytes)
+    }
+
+    pub(super) fn prompt_start(&self, cursor: u16) -> io::Result<u16> {
+        let Prompt::Editing(start) = self.replies.prompt else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        // SAFETY: read-only row queries on the live parser.
+        check(unsafe { gentrix_vt_prompt_boundary(self.handle.as_ptr(), start, cursor) })?;
+        Ok(start)
     }
 
     pub(super) fn size(&self) -> io::Result<(u16, u16)> {

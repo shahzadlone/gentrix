@@ -328,8 +328,13 @@ impl Resource {
     pub fn supports(self, method: &str) -> bool {
         match method {
             "view.focus" | "view.selection" | "view.location" | "view.read" => true,
-            "terminal.input" | "terminal.key" | "terminal.mouse" | "terminal.resize"
-            | "terminal.maintain" | "run.signal" => self == Self::Terminal,
+            "terminal.input"
+            | "terminal.key"
+            | "terminal.mouse"
+            | "terminal.resize"
+            | "terminal.maintain"
+            | "terminal.clear_prompt"
+            | "run.signal" => self == Self::Terminal,
             _ => false,
         }
     }
@@ -400,6 +405,7 @@ record!(OutputProgress {
 #[serde(rename_all = "snake_case")]
 pub enum Maintenance {
     Clear,
+    ClearAbovePrompt,
     Purge,
     Reset,
 }

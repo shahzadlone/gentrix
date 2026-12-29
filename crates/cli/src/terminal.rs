@@ -10,6 +10,10 @@ pub fn review(mut client: Client, target: Target, name: &str) -> io::Result<()> 
             Maintenance::Clear,
             "Clear the primary view, including any prompt. Contents scroll into bounded history; older rows may be lost.",
         ),
+        "clear-above" => (
+            Maintenance::ClearAbovePrompt,
+            "Erase visible rows above a shell-marked prompt in place, without saving them to history. Requires a current OSC 133 boundary.",
+        ),
         "purge" => (
             Maintenance::Purge,
             "Permanently discard retained history. Leave the visible grid and modes alone.",
@@ -20,7 +24,12 @@ pub fn review(mut client: Client, target: Target, name: &str) -> io::Result<()> 
         ),
         _ => return Err(invalid()),
     };
-    if !client.supports("terminal.maintain") || !client.supports("terminal.input") {
+    let capability = if operation == Maintenance::ClearAbovePrompt {
+        "terminal.clear_prompt"
+    } else {
+        "terminal.maintain"
+    };
+    if !client.supports(capability) || !client.supports("terminal.input") {
         return Err(io::Error::other(
             "Terminal maintenance is unavailable on this host; nothing changed",
         ));
@@ -65,6 +74,11 @@ pub fn review(mut client: Client, target: Target, name: &str) -> io::Result<()> 
         Ok(Ok(status)) => status,
         Err(_) | Ok(Err(Refusal::Unknown)) => {
             return Err(io::Error::other("Terminal change unconfirmed; not retried"));
+        }
+        Ok(Err(Refusal::Unsupported)) if operation == Maintenance::ClearAbovePrompt => {
+            return Err(io::Error::other(
+                "No safe OSC 133 prompt boundary; nothing cleared",
+            ));
         }
         Ok(Err(reason)) => {
             return Err(io::Error::other(format!(

@@ -56,6 +56,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('operation.pending', names)
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
         self.assertNotIn('terminal.maintain', names)
+        self.assertNotIn('terminal.clear_prompt', names)
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(3)
             sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))
@@ -66,7 +67,7 @@ class Upgrade(runtime.LocalDesk):
             with sock.makefile('rb') as reader:
                 size = int.from_bytes(reader.read(4), 'big')
                 self.assertEqual(json.loads(reader.read(size)), {'refused': 'unsupported'})
-        for operation in ('clear', 'purge', 'reset'):
+        for operation in ('clear', 'clear-above', 'purge', 'reset'):
             self.cli('terminal', pane, operation, failure='unavailable on this host')
         self.assertEqual(self.status(pane), initial)
         old = sp.check_output([self.bin / 'previous-client', 'capture', pane], cwd=self.root,

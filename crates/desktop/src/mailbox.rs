@@ -68,6 +68,7 @@ pub(super) struct Mailbox {
     state: Mutex<State>,
     ready: Condvar,
     pub maintenance_supported: OnceLock<bool>,
+    pub prompt_clear_supported: OnceLock<bool>,
 }
 
 impl Mailbox {
@@ -92,6 +93,7 @@ impl Mailbox {
             }),
             ready: Condvar::new(),
             maintenance_supported: OnceLock::new(),
+            prompt_clear_supported: OnceLock::new(),
         })
     }
 
