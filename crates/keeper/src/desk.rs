@@ -58,7 +58,7 @@ pub struct State {
     pub layout: Layout,
     // A reserved tab cannot change membership, park or recover until the
     // pending preflight or allocation finishes. No mutex spans spawn or I/O.
-    pending: BTreeSet<TabId>,
+    pub(super) pending: BTreeSet<TabId>,
     launching: BTreeMap<TabId, PaneId>,
     decisions: BTreeMap<OperationId, ([u8; 32], Result<Decision, Refusal>)>,
     editing: BTreeMap<OperationId, [u8; 32]>,
@@ -509,7 +509,7 @@ impl Keeper {
         id: TabId,
         expected: Revision,
         scope: ReviewScope,
-        slot: &mut Option<end::Review>,
+        slot: &mut Option<Approval>,
     ) -> Result<Outcome, Refusal> {
         let jobs: Vec<_> = {
             let s = self.state.lock().unwrap();
@@ -527,7 +527,7 @@ impl Keeper {
             jobs[0].check_park()?;
         }
         let (review, outcome) = end::Review::issue(id, expected, scope, &jobs)?;
-        *slot = Some(review);
+        *slot = Some(Approval::Edit(review));
         Ok(outcome)
     }
     pub fn change(&self, request: Edit, review: Option<end::Review>) -> Result<Outcome, Refusal> {

@@ -46,7 +46,7 @@ class Events(LocalDesk):
         return json.loads(self.cli('events', *args))
 
     def test_negotiated_description_and_authority(self):
-        rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'run.stop', 'pane.close', 'future', 'storage.status'])
+        rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'run.stop', 'pane.close', 'run.emergency', 'future', 'storage.status'])
         info = rpc(describe={})['description']
         self.assertEqual(info['limits'], dict(control=65536, input=512, outstanding=1))
         self.assertEqual([m['capability'] for m in info['methods']],
@@ -65,6 +65,9 @@ class Events(LocalDesk):
         self.assertEqual(rpc(review_close=dict(tab=tab, expected='1', pane=pane)), {'refused': 'denied'})
         close = dict(request, change=dict(close=change['stop']))
         self.assertEqual(rpc(edit=close), {'refused': 'denied'})
+        target = dict(instance=info['instance'], pane=pane, run='5' * 32, attempt='6' * 32, occupant='1')
+        self.assertEqual(rpc(review_emergency=dict(target=target, tab=None, hold=None)), {'refused': 'denied'})
+        self.assertEqual(rpc(emergency_stop=dict(review=OP)), {'refused': 'denied'})
         self.cli('inspect', OP, failure='Missing')
         unscoped = self.connect(['tab.edit', 'tab.end'])
         with self.assertRaises(EOFError):
@@ -77,6 +80,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['shell.directory']['blocked'])
         self.assertTrue(methods['run.stop']['blocked'])
         self.assertTrue(methods['pane.close']['blocked'])
+        self.assertFalse(methods['run.emergency']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 

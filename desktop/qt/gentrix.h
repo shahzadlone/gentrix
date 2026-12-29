@@ -63,6 +63,8 @@ int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
 int gx_review_end(const uint8_t *tab, size_t len);
 // [Tab, PaneId] selects one job. Removal never asks for a signal.
 int gx_review_pane(const uint8_t *data, size_t len, bool remove);
+// EmergencyTarget. A single-use review ID, not a durable operation ID.
+int gx_review_emergency(const uint8_t *data, size_t len);
 
 // Called on one client thread. Only GX_WRITER and GX_TEMP_WRITER request
 // initial input. GX_IDLE waits for an explicit request. Address is a pane

@@ -716,6 +716,8 @@ fn main() -> io::Result<()> {
                 request.action,
                 Action::ReviewEnd { .. }
                     | Action::ReviewStop { .. }
+                    | Action::ReviewEmergency(_)
+                    | Action::EmergencyStop { .. }
                     | Action::ReviewClose { .. }
                     | Action::Edit(Edit {
                         change: Change::End { .. } | Change::Stop { .. } | Change::Close { .. },

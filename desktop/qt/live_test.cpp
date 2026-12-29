@@ -5553,6 +5553,70 @@ private slots:
         QCOMPARE(rail->currentRow(), 1);
     }
 
+    void emergencyStop()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[0]));
+        auto *terminal = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!terminal->findChild<QAction *>("stopFromPane")->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        for (int i : {0, 1, 2}) {
+            const bool temporary = i == 2;
+            auto *open = desk->findChild<QPushButton *>(temporary ? "temporaryShells" : "openActivity");
+            QTRY_VERIFY(open && open->isEnabled());
+            open->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *list = QApplication::activeModalWidget();
+            if (temporary) {
+                auto *rows = list->findChild<QTreeWidget *>("temporaryRows");
+                QTRY_COMPARE(rows->topLevelItemCount(), 1);
+                rows->setCurrentItem(rows->topLevelItem(0));
+            } else {
+                list->findChild<QLineEdit *>("activityQuery")->setText(panes[i]);
+                QTRY_VERIFY(list->findChild<QPlainTextEdit *>("activityPreview")->toPlainText().contains(panes[i]));
+            }
+            auto *start = list->findChild<QPushButton *>("emergencyStop");
+            QTRY_VERIFY(start && start->isEnabled() && start->isVisible());
+            start->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != list);
+            auto *dialog = QApplication::activeModalWidget();
+            auto *confirm = dialog->findChild<QPushButton *>("endConfirm");
+            auto *saved = dialog->findChild<QCheckBox *>("endSaved");
+            auto *status = dialog->findChild<QLabel *>("endStatus");
+            auto *release = dialog->findChild<QPushButton *>("stopInspect");
+            QVERIFY(confirm && !confirm->isEnabled() && saved && status);
+            QCOMPARE(bool(release), i == 0);
+            if (release) {
+                QVERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                release->click();
+            }
+            QTRY_VERIFY2_WITH_TIMEOUT(saved->isEnabled(), qPrintable(status->text()), 3000);
+            auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+            QCOMPARE(members->topLevelItemCount(), 1);
+            QCOMPARE(members->topLevelItem(0)->text(0), panes[i]);
+            QTRY_VERIFY(dialog->findChild<QPushButton *>("endCancel")->hasFocus());
+            if (!capture.isEmpty() && i == 1)
+                QVERIFY(dialog->grab().save(capture + ".emergency.png", "PNG"));
+            saved->click();
+            confirm->click();
+            QTRY_VERIFY2_WITH_TIMEOUT(status->text().contains("does not prove exit"), qPrintable(status->text()), 3000);
+            QVERIFY(status->text().contains("gentrix emergency-inspect") && status->text().contains(panes[i]));
+            QVERIFY(!confirm->isEnabled());
+            if (!capture.isEmpty() && temporary)
+                QVERIFY(dialog->grab().save(capture + ".emergency-result.png", "PNG"));
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), list);
+            QTest::keyClick(list, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        }
+    }
+
     void removeSplit()
     {
         auto desk = makeDesk({}, false);
@@ -8414,6 +8478,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});
+    }
+    if (test.panes.size() == 4 && test.panes.first() == "--emergency") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "emergencyStop"});
     }
     if (test.panes.size() == 3 && test.panes.first() == "--remove") {
         test.panes.removeFirst();

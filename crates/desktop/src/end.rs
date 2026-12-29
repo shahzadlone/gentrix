@@ -2,7 +2,7 @@
 //! only the reviewed facts and the operation ID it must explicitly acknowledge.
 use gentrix_client::Client;
 use gentrix_protocol::{
-    Action, CONTROL_MAX, Edit, Member, OperationId, Outcome, PaneId, Refusal, ReviewId,
+    Action, CONTROL_MAX, Edit, EmergencyTarget, Member, Outcome, PaneId, Refusal, ReviewId,
     ReviewScope, StopState, Tab, decode,
 };
 use serde_json::{Value, json};
@@ -55,7 +55,7 @@ fn send(socket: &mut UnixStream, record: Value) -> io::Result<()> {
 
 fn acknowledged(
     socket: &mut UnixStream,
-    operation: OperationId,
+    operation: impl std::fmt::Display,
     deadline: Instant,
 ) -> io::Result<bool> {
     let line = format!("{operation}\n");
@@ -142,6 +142,43 @@ fn refused(socket: &mut UnixStream, reason: Refusal) -> io::Result<()> {
     send(socket, json!({"refused": reason}))
 }
 
+fn consent(
+    socket: &mut UnixStream,
+    id: impl std::fmt::Display,
+    members: impl IntoIterator<Item = Member>,
+) -> io::Result<bool> {
+    let mut preview = json!({"operation": id.to_string()});
+    preview["members"] = members
+        .into_iter()
+        .map(|m| {
+            let s = m.status;
+            json!({"pane": s.target.pane, "pid": s.pid, "program": m.executable,
+               "frame": s.frame, "exit": s.exit})
+        })
+        .collect();
+    send(socket, preview)?;
+    acknowledged(socket, id, Instant::now() + Duration::from_secs(60))
+}
+
+fn emergency(mut socket: UnixStream, scope: EmergencyTarget) -> io::Result<()> {
+    socket.set_nonblocking(true)?;
+    let mut client = Client::connect()?;
+    let (review, member) = match client.review_emergency(scope) {
+        Ok(data) => data,
+        Err(reason) => return refused(&mut socket, reason),
+    };
+    if !consent(&mut socket, review, [member])? {
+        return Ok(());
+    }
+    match client.emergency_stop(scope, review) {
+        Ok(receipt) => send(
+            &mut socket,
+            json!({"operation": review, "emergency": receipt}),
+        ),
+        Err(reason) => refused(&mut socket, reason),
+    }
+}
+
 fn run(mut socket: UnixStream, tab: Tab, scope: ReviewScope) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     let mut client = Client::connect()?;
@@ -150,18 +187,7 @@ fn run(mut socket: UnixStream, tab: Tab, scope: ReviewScope) -> io::Result<()> {
         Err(reason) => return refused(&mut socket, reason),
     };
     let operation = Client::operation_id()?;
-    let mut preview = json!({"operation": operation});
-    preview["members"] = members
-        .into_iter()
-        .map(|m| {
-            let s = m.status;
-            json!({"pane": s.target.pane, "pid": s.pid, "program": m.executable,
-                   "frame": s.frame, "exit": s.exit})
-        })
-        .collect();
-    send(&mut socket, preview)?;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    if !acknowledged(&mut socket, operation, deadline)? {
+    if !consent(&mut socket, operation, members)? {
         return Ok(());
     }
 
@@ -213,15 +239,37 @@ fn start(tab: Tab, scope: ReviewScope) -> Option<i32> {
     if !scope.applicable(&tab) {
         return None;
     }
+    worker(move |socket| run(socket, tab, scope))
+}
+
+fn worker(task: impl FnOnce(UnixStream) -> io::Result<()> + Send + 'static) -> Option<i32> {
     let (fd, socket) = UnixStream::pair().ok()?;
     fd.set_nonblocking(true).ok()?;
     thread::Builder::new()
         .name("gx-end".into())
         .spawn(move || {
-            let _ = run(socket, tab, scope);
+            let _ = task(socket);
         })
         .ok()?;
     Some(fd.into_raw_fd())
+}
+
+/// # Safety
+/// The caller supplies the displayed EmergencyTarget as a readable slice
+/// and owns the returned nonblocking review socket.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_review_emergency(data: *const u8, len: usize) -> i32 {
+    panic::catch_unwind(|| {
+        if data.is_null() || len == 0 || len > CONTROL_MAX {
+            return None;
+        }
+        // SAFETY: the caller supplies this bounded slice for the call only.
+        let scope: EmergencyTarget = decode(unsafe { slice::from_raw_parts(data, len) }).ok()?;
+        worker(move |socket| emergency(socket, scope))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
 }
 
 /// # Safety
@@ -272,6 +320,7 @@ pub unsafe extern "C" fn gx_review_end(tab: *const u8, len: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gentrix_protocol::OperationId;
     use std::net::Shutdown;
 
     #[test]

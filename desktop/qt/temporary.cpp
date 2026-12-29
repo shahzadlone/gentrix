@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "temporary.h"
+#include "park.h"
 #include "fetch.h"
 
 #include <QDialog>
@@ -93,6 +94,8 @@ public:
         box->addWidget(rows, 1);
         auto *actions = new QHBoxLayout;
         actions->addWidget(refresh);
+        emergency->setVisible(!readOnly);
+        actions->addWidget(emergency);
         actions->addStretch();
         join->setText(readOnly ? "View selected · Read only" : "Open selected shell");
         actions->addWidget(join);
@@ -113,7 +116,7 @@ public:
         box->addLayout(form);
         box->addWidget(closeButton, 0, Qt::AlignRight);
 
-        for (auto *action : {start, join})
+        for (auto *action : {start, join, emergency})
             action->installEventFilter(this);
         connect(refresh, &QPushButton::clicked, this, &TemporaryReview::load);
         connect(closeButton, &QPushButton::clicked, this, &TemporaryReview::reject);
@@ -123,6 +126,14 @@ public:
         connect(start, &QPushButton::clicked, this, &TemporaryReview::submit);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
             join->setEnabled(rows->isEnabled() && !selected().isEmpty());
+            emergency->setEnabled(!this->readOnly && join->isEnabled());
+        });
+        connect(emergency, &QPushButton::clicked, this, [this] {
+            const auto session = selected();
+            if (this->readOnly || session.isEmpty() || !rows->isEnabled())
+                return;
+            const QJsonObject scope{{"target", session["target"]}, {"tab", QJsonValue::Null}, {"hold", QJsonValue::Null}};
+            reviewEmergency(this, scope, session["name"].toString());
         });
         connect(join, &QPushButton::clicked, this, [this] {
             const auto session = selected();
@@ -206,6 +217,7 @@ private:
         refresh->setEnabled(!value);
         rows->setEnabled(!value);
         join->setEnabled(!value && !selected().isEmpty());
+        emergency->setEnabled(!readOnly && join->isEnabled());
         name->setEnabled(!value && eligible);
         start->setEnabled(name->isEnabled() && validName(name->text()));
         closeButton->setEnabled(!sending);
@@ -294,6 +306,7 @@ private:
     QLineEdit *name = new QLineEdit;
     QPushButton *refresh = button("temporaryRefresh", "Refresh");
     QPushButton *join = button("temporaryJoin", {});
+    QPushButton *emergency = button("emergencyStop", "Emergency stop…");
     QPushButton *start = button("temporaryStart", "Start temporary /bin/sh");
     QPushButton *closeButton = button("temporaryClose", "Close");
 };

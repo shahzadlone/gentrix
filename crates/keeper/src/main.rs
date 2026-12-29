@@ -1,5 +1,6 @@
 mod desk;
 use desk::State;
+mod emergency;
 mod end;
 mod events;
 mod job;
@@ -18,6 +19,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+enum Approval {
+    Edit(end::Review),
+    Emergency(Box<emergency::Challenge>),
+}
 struct Keeper {
     instance: Instance,
     state: Mutex<State>,
@@ -231,7 +236,7 @@ impl Keeper {
     fn handle(
         &self,
         attached: &mut Option<Attachment>,
-        review: &mut Option<end::Review>,
+        review: &mut Option<Approval>,
         action: Action,
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
@@ -260,6 +265,25 @@ impl Keeper {
             | Action::Split { .. } => {
                 return self.open(action);
             }
+            Action::ReviewEmergency(scope) => {
+                *review = None;
+                let (challenge, preview) = self.review_emergency(scope)?;
+                *review = Some(Approval::Emergency(Box::new(challenge)));
+                return Ok(preview);
+            }
+            Action::EmergencyStop { review: id } => {
+                let Some(Approval::Emergency(challenge)) = review.take() else {
+                    return Err(Refusal::Denied);
+                };
+                return self.emergency_stop(*challenge, id);
+            }
+            Action::InspectEmergency {
+                keeper,
+                pane,
+                review,
+            } => {
+                return self.inspect_emergency(keeper, pane, review);
+            }
             Action::ReviewEnd {
                 tab,
                 expected,
@@ -284,7 +308,13 @@ impl Keeper {
                 *review = None;
                 return self.review_end(tab, expected, ReviewScope::Finished(pane), review);
             }
-            Action::Edit(request) => return self.change(request, review.take()),
+            Action::Edit(request) => {
+                let prior = match review.take() {
+                    Some(Approval::Edit(prior)) => Some(prior),
+                    _ => None,
+                };
+                return self.change(request, prior);
+            }
             Action::Tabs {} => {
                 let state = self.state.lock().unwrap();
                 return Ok(Outcome::Tabs {

@@ -37,6 +37,7 @@ methods! {
     "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
     "run.stop" => ("stop TAB REV PANE", "Interactive review; request SIGTERM only for one verified live leader. The pane stays open", "Changed with one stop result, not proof of exit", true),
+    "run.emergency" => ("emergency-stop TAB REV PANE | emergency-stop temporary:PANE | emergency-inspect KEEPER PANE REVIEW", "Explicit interactive SIGTERM request independent of storage. No layout or hold change", "Volatile latest emergency receipt for this job, not proof of exit", false),
     "pane.close" => ("close-pane TAB REV PANE", "Irreversible interactive review of one finished split after exit and EOF. No signal", "Changed with closed pane; closed event", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
@@ -79,7 +80,8 @@ impl Channel {
         instance: Instance,
         fault: Option<StorageFault>,
     ) -> io::Result<Outcome> {
-        let interactive = |s: &str| matches!(s, "tab.end" | "run.stop" | "pane.close");
+        let interactive =
+            |s: &str| matches!(s, "tab.end" | "run.stop" | "pane.close" | "run.emergency");
         let review = self.methods.iter().any(|s| interactive(s)) && self.review_client()?;
         let methods = self
             .methods

@@ -58,6 +58,10 @@ pub enum Activity {
         revision: Revision,
         pane: PaneId,
     },
+    Emergency {
+        review: ReviewId,
+        stop: Stop,
+    },
     Signal {
         operation: OperationId,
         revision: Revision,

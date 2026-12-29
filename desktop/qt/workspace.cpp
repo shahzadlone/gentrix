@@ -1615,11 +1615,21 @@ public:
         activity->setFocusPolicy(Qt::TabFocus);
         activity->setToolTip("Filter local program exits, open output and tab placement");
         connect(activity, &QPushButton::clicked, this, [this] {
-            if (!this->fence.composing)
-                openActivity(activity->window(), snapshot["layout"].toObject()["instance"].toObject(),
-                             this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
-                    travel({std::move(ticket), filter}, Direction::Jump);
-                });
+            if (this->fence.composing)
+                return;
+            std::function<QWidget *(const Ticket &)> control;
+            if (!this->readOnly) {
+                control = [this](const Ticket &ticket) -> QWidget * {
+                    if (locate(snapshot["layout"].toObject(), ticket.pane()) != ticket)
+                        return nullptr;
+                    auto *page = byId.value(ticket.tab, cached.value(ticket.tab));
+                    return page ? page->findChild<QWidget *>(ticket.pane()) : nullptr;
+                };
+            }
+            openActivity(activity->window(), snapshot["layout"].toObject()["instance"].toObject(),
+                         this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
+                travel({std::move(ticket), filter}, Direction::Jump);
+            }, std::move(control));
         });
         auto *reminders = new QLabel;
         reminders->setObjectName("launchReminders");

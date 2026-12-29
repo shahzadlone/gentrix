@@ -912,12 +912,77 @@ signal.pause()
     def review(self, tab, scope, prompt=b'[Cancel]', command='end', options=()):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        proc = sp.Popen([BIN / 'gentrix', command, tab['id'], tab['revision'], *options, scope],
+        placement = [tab['id'], tab['revision']] if tab else []
+        proc = sp.Popen([BIN / 'gentrix', command, *placement, *options, scope],
                         stdin=slave, stderr=slave, stdout=sp.PIPE, env=self.env, cwd=self.root)
         os.close(slave)
         self.addCleanup(stop, proc)
         message = until(master, prompt)
         return master, proc, message
+
+    def test_emergency_fences_concurrent_reviews_even_when_handler_is_silent(self):
+        os.mkfifo(self.root / 'observed')
+        events = os.open(self.root / 'observed', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, events)
+        job = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import signal
+def record(*_):
+    with open('signals', 'a') as f: f.write('x')
+    with open('observed', 'w') as f: f.write('x')
+signal.signal(signal.SIGTERM, record)
+print('ready', flush=True)
+while True: signal.pause()
+''')
+        self.cli('wait-output', job, '3', '--screen', 'ready')
+        tab, = self.tabs()
+        target = self.status(job)['target']
+        keeper = target['instance']['keeper']
+        budget = self.cli('journal')
+        self.cli('emergency-stop', tab['id'], '1', job, failure='interactive')
+        fd, cancelled, text = self.review(tab, job, command='emergency-stop')
+        self.assertIn(b'Only the latest emergency receipt', text)
+        os.write(fd, f'stop {job}\n'.encode())
+        self.assertNotEqual(cancelled.wait(timeout=3), 0)
+        self.assertFalse((self.root / 'signals').exists())
+        fd, stale, _ = self.review(tab, job, command='emergency-stop')
+        # A round trip through a fresh writer must invalidate the review
+        # even when it submits no bytes and produces no new output.
+        master, writer = self.attach(job)
+        until(master, b'ready')
+        os.write(master, b'\x1d')
+        self.assertEqual(writer.wait(timeout=3), 0)
+        os.write(fd, f'emergency {job}\n'.encode())
+        self.assertNotEqual(stale.wait(timeout=3), 0)
+        self.assertEqual(self.cli('journal'), budget)
+        normal, old, _ = self.review(tab, job, command='stop')
+        slow, second, _ = self.review(tab, job, command='emergency-stop')
+        fd, winner, _ = self.review(tab, job, command='emergency-stop')
+        os.write(fd, f'emergency {job}\n'.encode())
+        receipt = json.loads(winner.communicate(timeout=4)[0])
+        self.assertEqual(receipt['emergency']['state'], 'requested')
+        until(events, b'x')
+        self.assertFalse(receipt['emergency']['durable'])
+        self.assertEqual(self.cli('journal'), budget)
+        for channel, proc, command in [(normal, old, 'stop'), (slow, second, 'emergency')]:
+            os.write(channel, f'{command} {job}\n'.encode())
+            self.assertNotEqual(proc.wait(timeout=3), 0)
+        self.assertEqual(self.tabs(), [tab])
+        key = receipt['emergency']['review']
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('emergency-inspect', keeper, job, key)), receipt)
+        self.cli('emergency-inspect', OP, job, key, failure='Stale')
+        self.cli('emergency-inspect', keeper, job, OP, failure='Missing')
+        self.cli('inspect', key, failure='Missing')
+        self.assertEqual((self.root / 'signals').read_text(), 'x')
+        self.assertIsNone(self.status(job)['exit'])
+        fd, proc, _ = self.review(tab, job, command='emergency-stop')
+        stop(self.node)
+        os.write(fd, f'emergency {job}\n'.encode())
+        self.assertNotEqual(proc.wait(timeout=3), 0)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('emergency-inspect', keeper, job, key)), receipt)
+        self.assertEqual((self.root / 'signals').read_text(), 'x')
 
     def test_close_finished_root_keeps_draft_history_and_receipt_after_retirement(self):
         from events import Events

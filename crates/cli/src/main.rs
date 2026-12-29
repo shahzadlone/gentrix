@@ -70,6 +70,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix stop TAB REV PANE           (interactive SIGTERM review; leaves the pane open)\n\
+  gentrix emergency-stop TAB REV PANE | emergency-stop temporary:PANE  (interactive; volatile only)\n\
+  gentrix emergency-inspect KEEPER PANE REVIEW\n\
   gentrix close-pane TAB REV PANE     (interactive; finished splits only)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
@@ -424,6 +426,34 @@ fn run() -> io::Result<()> {
             println!("{}", target.pane);
         }
         ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
+        ("emergency-stop", args) => tabs::emergency(&mut client, args)?,
+        ("emergency-inspect", [keeper, pane, review]) => {
+            if !client.supports("run.emergency") {
+                return Err(io::Error::other("Unsupported: run.emergency"));
+            }
+            let keeper = keeper.parse().map_err(io::Error::other)?;
+            let pane = pane.parse().map_err(io::Error::other)?;
+            let review = review.parse().map_err(io::Error::other)?;
+            let outcome = tabs::checked(
+                &mut client,
+                Action::InspectEmergency {
+                    keeper,
+                    pane,
+                    review,
+                },
+            )
+            .map_err(|e| {
+                io::Error::other(format!(
+                    "{e}: no verified emergency receipt. Do not assume no signal was sent"
+                ))
+            })?;
+            if !matches!(&outcome, Outcome::Emergency(r) if !r.durable && r.review == review && r.scope.target.pane == pane
+                && r.scope.target.instance == client.instance() && client.instance().keeper == keeper)
+            {
+                return Err(invalid());
+            }
+            print_outcome(outcome)?;
+        }
         ("temporary", []) => {
             let sessions = client.temporaries()?;
             println!(

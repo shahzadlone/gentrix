@@ -54,6 +54,8 @@ pub struct Job {
     pub task: TaskId,
     pub purpose: Option<String>,
     pub parked: RwLock<bool>,
+    // One volatile receipt per physical job, independent of catalog capacity.
+    pub emergency: Mutex<Option<EmergencyReceipt>>,
     tx: mpsc::SyncSender<Command>,
     wake: UnixStream,
     done: Arc<Watch>,
@@ -109,12 +111,16 @@ impl Job {
                 task,
                 purpose,
                 parked: RwLock::new(false),
+                emergency: Mutex::new(None),
                 tx,
                 wake,
                 done,
             },
             start,
         ))
+    }
+    pub fn last_emergency(&self) -> Option<ReviewId> {
+        self.emergency.lock().unwrap().as_ref().map(|r| r.review)
     }
     pub fn status(&self) -> Result<Status, Refusal> {
         match self.request(

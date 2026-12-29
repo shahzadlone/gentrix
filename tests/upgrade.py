@@ -71,6 +71,8 @@ class Upgrade(runtime.LocalDesk):
         source = json.loads(self.cli('address', pane))['tab']
         self.assertNotIn('run.stop', names)
         self.assertNotIn('pane.close', names)
+        self.assertNotIn('run.emergency', names)
+        self.cli('emergency-stop', source, '1', pane, failure='Unsupported')
         self.cli('close-pane', source, '1', pane, failure='Unsupported')
         self.cli('wait-close', '--pane', pane, '0', failure='Unsupported')
         self.cli('stop', source, '1', pane, failure='Unsupported')
@@ -98,7 +100,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'run.stop', 'pane.close'):
+        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'run.stop', 'pane.close', 'run.emergency'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

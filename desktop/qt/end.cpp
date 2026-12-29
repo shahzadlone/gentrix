@@ -29,10 +29,12 @@ class EndDialog final : public QDialog {
 public:
     EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
               PaneReview effect = PaneReview::Stop)
-        : QDialog(parent), tab(tab), pane(leaf ? leaf->objectName() : QString()), removing(effect == PaneReview::Remove)
+        : QDialog(parent), tab(tab), removing(effect == PaneReview::Remove), emergency(effect == PaneReview::Emergency),
+          pane(emergency ? tab["target"].toObject()["pane"].toString() : leaf ? leaf->objectName() : QString())
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle(removing ? "Remove finished pane?" : leaf ? "Stop one job?" : "End parked tab now?");
+        setWindowTitle(emergency ? "Emergency stop · No durable record" : removing ? "Remove finished pane?" :
+                       leaf ? "Stop one job?" : "End parked tab now?");
         setObjectName("endDialog");
         resize(800, 440);
         deskStyle(this, R"(
@@ -47,7 +49,14 @@ public:
         auto *box = new QVBoxLayout(this);
         auto *path = new QLabel("Local · " + QSysInfo::machineHostName() + " / " + space + "\nTab "
                                 + tab["id"].toString() + " · Revision " + tab["revision"].toString());
-        if (leaf)
+        if (emergency) {
+            const auto version = tab["tab"].toObject();
+            const auto place = version.isEmpty() ? QString("Temporary shell") : "Tab " + version["tab"].toString() +
+                               " · Revision " + version["revision"].toString();
+            path->setText("Local · " + QSysInfo::machineHostName() + " / " + space + "\n" + place + "\nPane " + pane +
+                          " · Run " + tab["target"].toObject()["run"].toString() +
+                          (tab["hold"].isString() ? "\nParked · Hold stays in place: " + tab["hold"].toString() : QString()));
+        } else if (leaf)
             path->setText(path->text() + "\nPane " + pane + (removing ? " · Only this pane will be removed." :
                           " · This pane stays open. Other jobs are not included."));
         path->setTextFormat(Qt::PlainText);
@@ -61,7 +70,10 @@ public:
         members->header()->setStretchLastSection(false);
         members->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(members, 1);
-        auto *warning = new QLabel(removing ?
+        auto *warning = new QLabel(emergency ?
+            "Emergency stop requests SIGTERM for this process only. Unsaved work can be lost. "
+            "No durable record. Only the latest emergency receipt for this job stays on this keeper. "
+            "The layout does not change. This is not a forced kill." : removing ?
             "This permanently removes the finished pane from the shared tab in every window. "
             "Other panes stay open. No signal is sent and no files are deleted. Cancel and park the tab to keep this layout." : leaf ?
             "Stopping this job may lose unfinished input and unsaved work. Gentrix requests SIGTERM only for "
@@ -89,9 +101,13 @@ public:
             confirm->setText("Remove pane");
             saved->setText("I saved any output I need. I understand this cannot be undone.");
             status->setText("Checking this job’s exit, output and control grants…");
-        } else if (leaf) {
-            confirm->setText("Request SIGTERM");
-            saved->setText("I checked this job and saved the work I need.");
+        } else if (leaf || emergency) {
+            confirm->setText(emergency ? "Request emergency stop" : "Request SIGTERM");
+            saved->setText(emergency ? "I checked this job and accept that there is no durable receipt." :
+                                       "I checked this job and saved the work I need.");
+            status->setText("Checking the exact job and control grants…");
+        }
+        if (leaf && !removing) {
             status->setText("Release input to this pane and check the job before confirming. No signal will be sent yet. "
                             "If you cancel after release, choose Resume input to type again.");
             auto *check = new QPushButton("Release input and inspect");
@@ -135,10 +151,11 @@ public:
 private:
     void begin()
     {
-        const auto scope = pane.isEmpty() ? QJsonDocument(tab) : QJsonDocument(QJsonArray{tab, pane});
+        const auto scope = emergency || pane.isEmpty() ? QJsonDocument(tab) : QJsonDocument(QJsonArray{tab, pane});
         const auto bytes = scope.toJson(QJsonDocument::Compact);
         const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
-        fd = pane.isEmpty() ? gx_review_end(data, bytes.size()) : gx_review_pane(data, bytes.size(), removing);
+        fd = emergency ? gx_review_emergency(data, bytes.size()) : pane.isEmpty() ? gx_review_end(data, bytes.size()) :
+             gx_review_pane(data, bytes.size(), removing);
         if (fd < 0) {
             lost();
             return;
@@ -178,15 +195,26 @@ private:
         disconnectReview();
         saved->setEnabled(false);
         confirm->setEnabled(false);
-        status->setText(message + (sent ? "\nOperation " + operation : QString()));
+        status->setText(message + (sent ? lookup() : QString()));
         cancel->setText("Close");
         cancel->setEnabled(true);
         cancel->setFocus();
     }
 
+    QString lookup() const
+    {
+        if (!emergency)
+            return "\nOperation " + operation;
+        const auto keeper = tab["target"].toObject()["instance"].toObject()["keeper"].toString();
+        return "\nVolatile · gentrix emergency-inspect " + keeper + " " + pane + " " + operation;
+    }
+
     void lost()
     {
-        if (removing)
+        if (emergency)
+            finish(sent ? "Emergency result unknown. Do not repeat. Inspect this keeper and check exit separately."
+                        : "Emergency review expired or unavailable. No signal sent.");
+        else if (removing)
             finish(sent ? "Removal result unknown. Use gentrix inspect with this operation before taking further action."
                         : "Review expired or unavailable. No removal requested.");
         else if (pane.isEmpty())
@@ -205,7 +233,7 @@ private:
         cancel->setEnabled(false);
         saved->setEnabled(false);
         confirm->setEnabled(false);
-        status->setText("Waiting for the keeper · Operation " + operation);
+        status->setText("Waiting for the keeper" + lookup());
         const auto ack = operation.toLatin1() + '\n';
         if (::send(fd, ack.constData(), ack.size(), MSG_NOSIGNAL) != ack.size() || ::shutdown(fd, SHUT_WR)) {
             lost();
@@ -234,6 +262,11 @@ private:
             line.clear();
             if (data["refused"].isString()) {
                 const auto reason = data["refused"].toString();
+                if (emergency) {
+                    finish((sent ? "Emergency stop refused: " : "Emergency review blocked: ") + reason +
+                           ". Check the job, its children and input or size control in other windows.");
+                    return;
+                }
                 if (removing) {
                     finish((sent ? "Removal refused: " : "Review blocked: ") + reason +
                            ". Only a finished split with drained output and no control grants can be removed. "
@@ -246,7 +279,16 @@ private:
             } else if (!sent && operation.isEmpty()) {
                 showScope(data);
             } else if (sent && data["operation"].toString() == operation) {
-                showResult(data["changed"].toObject());
+                if (emergency) {
+                    const auto receipt = data["emergency"].toObject();
+                    if (receipt["scope"] != tab || receipt["review"] != operation || receipt["durable"].toBool(true))
+                        return lost();
+                    const auto state = receipt["state"].toString();
+                    members->topLevelItem(0)->setText(4, state);
+                    finish("Emergency signal: " + state + ". No durable record. This does not prove exit. Check the original job.");
+                } else {
+                    showResult(data["changed"].toObject());
+                }
             } else {
                 lost();
             }
@@ -270,7 +312,8 @@ private:
             new QTreeWidgetItem(members, {row["pane"].toString(), row["program"].toString("—"),
                                  QString::number(row["pid"].toInt()), row["frame"].toString(), state});
         }
-        status->setText("Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.");
+        status->setText(QString("Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.")
+                        + (emergency ? lookup() : QString()));
         saved->setEnabled(true);
     }
 
@@ -309,8 +352,8 @@ private:
     }
 
     const QJsonObject tab;
+    const bool removing, emergency;
     const QString pane;
-    const bool removing;
     int fd = -1;
     QSocketNotifier *watch = nullptr;
     QTimer deadline;
@@ -328,6 +371,11 @@ private:
 void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space)
 {
     new EndDialog(parent, tab, space);
+}
+
+void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf)
+{
+    new EndDialog(parent, scope, space, leaf, PaneReview::Emergency);
 }
 
 void reviewPane(QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect)

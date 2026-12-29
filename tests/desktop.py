@@ -1645,6 +1645,30 @@ with open("release") as gate:
             finally:
                 runtime.stop(self.node)
 
+    def test_emergency_review_with_blocked_storage_targets_one_open_held_or_temporary_job(self):
+        live = self.cli('open', '--', '/bin/cat')
+        held = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('tabs'))['layout']['tabs'][1]
+        self.cli('park', tab['id'], '1', 'unlimited')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        with self.review_install(True) as desktop:
+            (self.root / 'state/gentrix/layouts').chmod(0o750)
+            self.cli('saved', failure='StorageBlocked')
+            temporary = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'access', runtime.OP, 'Repair'))
+            pane = temporary['target']['pane']
+            address = 'temporary:' + pane
+            self.cli('send', address, data=b'''exec /usr/bin/python3 -c 'import signal;signal.signal(15,signal.SIG_DFL);print(123*45,flush=True);signal.pause()'\n''')
+            self.cli('wait-output', address, '3', '--screen', '5535')
+            sp.run([desktop, '--emergency', live, held, pane], cwd=self.root, env=env, timeout=25, check=True)
+            for key in [live, held, address]:
+                self.assertEqual(json.loads(self.cli('wait', key, '3'))['exit'], -15)
+            self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+            self.cli('journal', failure='StorageBlocked')
+
     def test_remove_finished_split_requires_review_and_preserves_the_other_writer(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

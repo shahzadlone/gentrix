@@ -500,6 +500,119 @@ pub(super) fn park_tabs(client: &mut Client, args: &[String]) -> io::Result<()> 
     Ok(())
 }
 
+pub(super) fn emergency(client: &mut Client, args: &[String]) -> io::Result<()> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !client.supports("run.emergency") {
+        return Err(io::Error::other("Unsupported: run.emergency"));
+    }
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err(io::Error::other(
+            "Emergency stop needs an interactive terminal; cancelled",
+        ));
+    }
+    let scope = match args {
+        [temporary] => {
+            let pane: PaneId = temporary
+                .strip_prefix("temporary:")
+                .ok_or_else(invalid)?
+                .parse()
+                .map_err(io::Error::other)?;
+            let session = client
+                .temporaries()?
+                .into_iter()
+                .find(|s| s.target.pane == pane)
+                .ok_or_else(|| io::Error::other("Missing temporary terminal"))?;
+            eprintln!(
+                "Temporary shell {:?} · launch {}",
+                session.name, session.operation
+            );
+            EmergencyTarget {
+                target: session.target,
+                tab: None,
+                hold: None,
+            }
+        }
+        [tab, revision, id] => {
+            let tab = TabVersion {
+                tab: tab.parse().map_err(io::Error::other)?,
+                revision: Revision(revision.parse().map_err(|_| invalid())?),
+            };
+            let id: PaneId = id.parse().map_err(io::Error::other)?;
+            let (layout, _) = tabs(client)?;
+            let current = layout
+                .tabs
+                .iter()
+                .find(|t| t.id == tab.tab && t.revision == tab.revision && t.end.is_none())
+                .ok_or_else(|| io::Error::other("Stale tab"))?;
+            let target = current
+                .targets()
+                .find(|t| t.pane == id)
+                .ok_or_else(|| io::Error::other("Stale pane"))?;
+            eprintln!(
+                "Tab {} · revision {} · Space {}",
+                tab.tab,
+                tab.revision.0,
+                current.space.unwrap_or(layout.space)
+            );
+            let hold = current.hold.map(|h| h.operation);
+            if let Some(hold) = hold {
+                eprintln!("Parked · hold {hold} stays in place. Recovery cannot undo a stop.");
+            }
+            EmergencyTarget {
+                target,
+                tab: Some(tab),
+                hold,
+            }
+        }
+        _ => return Err(invalid()),
+    };
+    let (review, member) = client.review_emergency(scope).map_err(|reason| {
+        io::Error::other(format!(
+            "Review blocked: {reason:?}. Check children, input and size control. No signal sent."
+        ))
+    })?;
+    let target = scope.target;
+    let pane = target.pane;
+    let inspect = format!(
+        "gentrix emergency-inspect {} {pane} {review}",
+        target.instance.keeper
+    );
+    eprintln!(
+        "Emergency stop · pane {pane} · run {} · PID {} · {:?} · frame {}",
+        target.run,
+        member.status.pid,
+        member.executable.unwrap(),
+        member.status.frame.0
+    );
+    eprintln!(
+        "Request SIGTERM for this one leader. Unsaved work can be lost. No forced kill, layout change or durable record."
+    );
+    eprintln!(
+        "Only the latest emergency receipt for this job survives on this keeper. If uncertain do not repeat. Inspect: {inspect}"
+    );
+    eprint!("To confirm within 60 seconds, type emergency {pane} [Cancel]: ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().take(64).read_line(&mut answer)?;
+    if answer != format!("emergency {pane}\n") {
+        return Err(io::Error::other("cancelled"));
+    }
+    let receipt = client.emergency_stop(scope, review).map_err(|reason| {
+        io::Error::other(format!(
+            "Emergency stop: {reason:?}. Do not repeat. Inspect: {inspect}"
+        ))
+    })?;
+    eprintln!(
+        "Volatile signal result only. Check exit separately with gentrix wait {}{pane} 0 --exit.",
+        if scope.tab.is_some() {
+            ""
+        } else {
+            "temporary:"
+        }
+    );
+    print_outcome(Outcome::Emergency(receipt))
+}
+
 fn confirm(
     client: &mut Client,
     tab: TabId,

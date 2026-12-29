@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Evidence {
-    member: Member,
+    pub(super) member: Member,
     file: Option<(u64, u64)>,
 }
 
@@ -19,7 +19,7 @@ pub struct Review {
     revision: Revision,
     change: Change,
     expires: Revision,
-    members: Vec<Evidence>,
+    members: Vec<(Evidence, Option<ReviewId>)>,
 }
 
 impl Evidence {
@@ -90,21 +90,22 @@ impl Review {
         let members: Vec<_> = jobs
             .iter()
             .map(|job| {
+                let prior = job.last_emergency();
                 let status = job.status()?;
                 if matches!(scope, ReviewScope::Finished(_))
                     && (status.exit.is_none() || !status.eof)
                 {
                     return Err(Refusal::Busy);
                 }
-                Evidence::observe(status)
+                Ok((Evidence::observe(status)?, prior))
             })
             .collect::<Result<_, _>>()?;
-        if matches!(scope, ReviewScope::Job(_)) && members[0].member.status.exit.is_some() {
+        if matches!(scope, ReviewScope::Job(_)) && members[0].0.member.status.exit.is_some() {
             return Err(Refusal::Exited);
         }
         let reply = Outcome::Review {
             review,
-            members: members.iter().map(|e| e.member.clone()).collect(),
+            members: members.iter().map(|(e, _)| e.member.clone()).collect(),
         };
         let expires = Revision(desk::clock()?.0 + 60_000);
         Ok((
@@ -134,14 +135,16 @@ impl Review {
         }
         // Check everyone before signalling anyone. All job gates are held and
         // the placement reserved; output/exit can still race individual sends.
-        for (job, prior) in jobs.iter().zip(&self.members) {
-            if Evidence::observe(job.status()?)? != *prior {
+        for (job, (prior, emergency)) in jobs.iter().zip(&self.members) {
+            // Emergency control does not edit a tab revision. It must still
+            // invalidate an earlier review, even if the handler was silent.
+            if job.last_emergency() != *emergency || Evidence::observe(job.status()?)? != *prior {
                 return Err(Refusal::Stale);
             }
         }
         if matches!(self.change, Change::Close { .. }) {
             // Closing is strictly a layout operation. Never enter the signal loop.
-            let status = &self.members[0].member.status;
+            let status = &self.members[0].0.member.status;
             return status
                 .exit
                 .filter(|_| status.eof)
@@ -150,7 +153,7 @@ impl Review {
         }
         let mut stops = Vec::with_capacity(jobs.len());
         let mut blocked = false;
-        for (job, prior) in jobs.iter().zip(self.members) {
+        for (job, (prior, _)) in jobs.iter().zip(self.members) {
             let state = if prior.member.status.exit.is_some() {
                 StopState::Exited
             } else if blocked {

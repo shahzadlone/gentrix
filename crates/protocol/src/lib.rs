@@ -568,6 +568,15 @@ pub enum Action {
     MoveTabs(MoveTabs),
     TransferPane(TransferPane),
     ParkTabs(ParkTabs),
+    ReviewEmergency(EmergencyTarget),
+    EmergencyStop {
+        review: ReviewId,
+    },
+    InspectEmergency {
+        keeper: KeeperId,
+        pane: PaneId,
+        review: ReviewId,
+    },
     ReviewEnd {
         tab: TabId,
         expected: Revision,
@@ -697,6 +706,7 @@ pub enum Outcome {
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
+    Emergency(EmergencyReceipt),
     MovedTabs(MovedTabs),
     TransferredPane(Box<TransferredPane>),
     ParkedTabs(ParkedTabs),

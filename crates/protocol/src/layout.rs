@@ -35,6 +35,20 @@ record!(Stop {
     state: StopState
 });
 
+// A missing tab denotes a temporary shell, never a wildcard. A parked
+// target must name the hold. No layout change or journal slot is implied.
+record!(EmergencyTarget {
+    target: Target,
+    tab: Option<TabVersion>,
+    hold: Option<OperationId>
+});
+record!(EmergencyReceipt {
+    scope: EmergencyTarget,
+    review: ReviewId,
+    state: StopState,
+    durable: bool
+});
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {

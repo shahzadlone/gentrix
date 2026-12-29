@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "activity.h"
+#include "park.h"
 
 #include "desk.h"
 #include "fetch.h"
@@ -30,7 +31,9 @@ class Program final : public QTreeWidgetItem {
 public:
     Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
             const QJsonObject &program)
-        : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject())
+        : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject()),
+          stoppable(!tab.contains("operation") && !tab["end"].isString() && program["exit"].isNull() && !program["eof"].toBool()),
+          hold(tab["hold"].toObject()["operation"].toString())
     {
         const bool closed = tab.contains("operation");
         const QString placement = closed ? "Pane removed" : active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
@@ -49,7 +52,7 @@ public:
         setText(5, ticket.tab.left(10));
         setData(0, Qt::UserRole, ticket.task);
         const auto size = program["size"].toObject();
-        details = "Leader: " + leader + " · Output " + output.toLower() + " · Tab: " + placement +
+        details = "Leader: " + leader + " · Output " + output.toLower() + " · Placement: " + placement +
             QString(" · Grid: %1 × %2").arg(size["cols"].toInt()).arg(size["rows"].toInt()) +
             "\nLocal · " + space + " · Space: " + ticket.space +
             "\ntask:" + ticket.task + "\nTab: " + ticket.tab + " · Revision: " + ticket.revision +
@@ -64,13 +67,16 @@ public:
 
     const Ticket ticket;
     const bool active;
+    const bool stoppable;
+    const QString hold;
     Group group;
     QString details;
 };
 
 class Activity final : public QDialog {
 public:
-    Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump)
+    Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
+             std::function<QWidget *(const Ticket &)> control)
         : QDialog(parent), instance(instance)
     {
         setObjectName("taskActivity");
@@ -119,11 +125,26 @@ public:
         go->setObjectName("activityJump");
         auto *close = new QPushButton("Close");
         close->setObjectName("activityClose");
-        for (auto *button : {refresh, copy, close, observer, go}) {
+        emergency->setObjectName("emergencyStop");
+        emergency->setToolTip("Review a single SIGTERM request without a durable receipt, even when storage is blocked");
+        emergency->setVisible(bool(control));
+        if (control) {
+            connect(emergency, &QPushButton::clicked, this, [this, control = std::move(control)] {
+                const auto *item = current();
+                if (!loaded || !item || !item->stoppable)
+                    return;
+                const auto &ticket = item->ticket;
+                const QJsonObject version{{"tab", ticket.tab}, {"revision", ticket.revision}};
+                const QJsonObject scope{{"target", ticket.target}, {"tab", version},
+                                        {"hold", item->hold.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(item->hold)}};
+                reviewEmergency(this, scope, item->text(3), item->active ? control(ticket) : nullptr);
+            });
+        }
+        for (auto *button : {refresh, copy, emergency, close, observer, go}) {
             button->setAutoDefault(false);
             actions->addWidget(button);
         }
-        actions->insertStretch(2);
+        actions->insertStretch(3);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Activity::read);
@@ -295,6 +316,7 @@ private:
         copy->setEnabled(item);
         go->setEnabled(item && item->active);
         observer->setEnabled(go->isEnabled());
+        emergency->setEnabled(loaded && item && item->stoppable);
         if (!loaded)
             preview->clear();
         else if (item)
@@ -313,12 +335,13 @@ private:
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");
     QPushButton *observer = new QPushButton("View in new window");
+    QPushButton *emergency = new QPushButton("Emergency stop…");
     QPushButton *go = new QPushButton("Jump");
 };
 } // namespace
 
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
-                  std::function<void(Ticket)> jump)
+                  std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control)
 {
-    new Activity(parent, instance, keys, std::move(jump));
+    new Activity(parent, instance, keys, std::move(jump), std::move(control));
 }

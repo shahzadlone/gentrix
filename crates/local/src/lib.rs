@@ -385,6 +385,9 @@ fn method(action: &Action) -> &'static str {
         Action::Initialize(_) => "space.initialize",
         Action::Split { .. } => "pane.split",
         Action::Tabs {} => "tab.inspect",
+        Action::ReviewEmergency(_)
+        | Action::EmergencyStop { .. }
+        | Action::InspectEmergency { .. } => "run.emergency",
         Action::ReviewEnd { .. }
         | Action::Edit(Edit {
             change: Change::End { .. },
@@ -660,11 +663,13 @@ impl Channel {
                 let transfer = supports("pane.transfer");
                 let stop = supports("run.stop");
                 let close = supports("pane.close");
-                (!arrange || !transfer || !stop || !close)
+                let emergency = supports("run.emergency");
+                (!arrange || !transfer || !stop || !close || !emergency)
                     && events.iter().any(|e| match e.activity {
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
                         Activity::Signal { .. } => !stop,
+                        Activity::Emergency { .. } => !emergency,
                         Activity::Closed { .. } => !close,
                         _ => false,
                     })
@@ -792,6 +797,7 @@ impl Peer {
                         | "viewport.echo"
                         | "run.resources"
                         | "run.stop"
+                        | "run.emergency"
                 ),
                 Service::Node => s == "run.inspect",
             });

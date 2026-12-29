@@ -83,6 +83,63 @@ impl Client {
         }
         Ok(*location)
     }
+    /// The approval is meaningful only on this connection. Never fall back
+    /// here from a refused or uncertain durable operation.
+    pub fn review_emergency(
+        &mut self,
+        scope: EmergencyTarget,
+    ) -> Result<(ReviewId, Member), Refusal> {
+        if !self.supports("run.emergency") {
+            return Err(Refusal::Unsupported);
+        }
+        if scope.target.instance != self.instance() {
+            return Err(Refusal::Stale);
+        }
+        match self
+            .request(Action::ReviewEmergency(scope))
+            .map_err(|_| Refusal::Unknown)?
+        {
+            Outcome::Refused(reason) => Err(reason),
+            Outcome::Review {
+                review,
+                mut members,
+            } if members.len() == 1 => {
+                let member = members.pop().unwrap();
+                let s = &member.status;
+                if s.target != scope.target
+                    || s.exit.is_some()
+                    || s.eof
+                    || member.executable.is_none()
+                    || s.grants.writer.owner.is_some()
+                    || s.grants.size.owner.is_some()
+                {
+                    return Err(Refusal::Unknown);
+                }
+                Ok((review, member))
+            }
+            _ => Err(Refusal::Unknown),
+        }
+    }
+
+    pub fn emergency_stop(
+        &mut self,
+        scope: EmergencyTarget,
+        review: ReviewId,
+    ) -> Result<EmergencyReceipt, Refusal> {
+        match self
+            .request(Action::EmergencyStop { review })
+            .map_err(|_| Refusal::Unknown)?
+        {
+            Outcome::Refused(reason) => Err(reason),
+            Outcome::Emergency(receipt)
+                if receipt.review == review && receipt.scope == scope && !receipt.durable =>
+            {
+                Ok(receipt)
+            }
+            _ => Err(Refusal::Unknown),
+        }
+    }
+
     pub fn wait(&mut self, target: Target, millis: u32) -> io::Result<Status> {
         let Outcome::Status(status) = self.checked(Action::Wait { target, millis })? else {
             return Err(unexpected());

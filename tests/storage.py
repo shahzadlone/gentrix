@@ -383,6 +383,47 @@ class Storage(ReceiptDesk):
         self.assertEqual(json.loads(self.cli('inspect', op))['opened'], child['target'])
         self.cli('finish-review', op, failure='Conflict')
 
+    def test_emergency_stop_survives_storage_loss_and_repair_without_a_durable_write(self):
+        from layout import Layout
+        root = self.cli('open', '--', '/bin/cat')
+        other = self.cli('split', root, 'right', '1', '--', '/bin/cat')
+        held = json.loads(self.cli('tabs'))['layout']['tabs'][0]
+        self.cli('park', held['id'], '2', 'unlimited')
+        saved = self.cli('saved')
+        before = self.cli('journal')
+        snap = json.loads(self.cli('events'))
+        owner = snap['snapshot']['layout']['instance']
+        tab, = snap['snapshot']['layout']['tabs']
+        self.layouts.chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        temporary = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'access', OP, 'Rescue'))
+        address = 'temporary:' + temporary['target']['pane']
+        self.cli('send', address, data=b'''exec /usr/bin/python3 -c 'import signal;signal.signal(15,signal.SIG_DFL);print(123*45,flush=True);signal.pause()'\n''')
+        self.cli('wait-output', address, '3', '--screen', '5535')
+        for scope, pane, key in [(None, temporary['target']['pane'], address), (tab, root, root)]:
+            fd, proc, prompt = Layout.review(self, scope, key, command='emergency-stop')
+            self.assertIn(b'hold' if scope else b'Temporary shell', prompt)
+            os.write(fd, f'emergency {pane}\n'.encode())
+            receipt = json.loads(proc.communicate(timeout=4)[0])['emergency']
+            self.assertFalse(receipt['durable'])
+            self.assertEqual(receipt['state'], 'requested')
+            self.assertEqual(receipt['scope']['target']['pane'], pane)
+            self.assertEqual(receipt['scope']['hold'], tab['hold']['operation'] if scope else None)
+            self.assertEqual(json.loads(self.cli('wait', key, '3'))['exit'], -15)
+            self.assertEqual(json.loads(self.cli('emergency-inspect', owner['keeper'], pane, receipt['review']))['emergency'], receipt)
+        self.assertIsNone(self.status(other)['exit'])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], snap['snapshot']['layout'])
+        batch = json.loads(self.cli('events', '--after', snap['resume']))['events']
+        actions = [e['activity']['emergency'] for e in batch if 'emergency' in e['activity']]
+        self.assertEqual(actions, [dict(review=receipt['review'], stop=dict(pane=root, state='requested'))])
+        self.layouts.chmod(0o700)
+        self.restart()
+        self.assertEqual(self.cli('saved'), saved)
+        self.assertEqual(self.cli('journal'), before)
+        self.cli('recover', tab['id'], '3', tab['hold']['operation'])
+        self.cli('send', other, data=b'survived\n')
+        self.cli('wait-output', other, '3', '--screen', 'survived')
+
     def test_temporary_open_requires_reviewed_scope_profile_and_storage_fault(self):
         current = json.loads(self.cli('temporary'))
         owner = current['instance']
@@ -570,6 +611,14 @@ class Storage(ReceiptDesk):
         self.cli('project-add', self.root, token, failure='Exhausted')
         self.cli('recover', tab['id'], '1', hold, failure='Stale')
         self.cli('recover', tab['id'], '2', OP, failure='Conflict')
+        emergency_tab = json.loads(self.cli('tabs'))['layout']['tabs'][-1]
+        job = emergency_tab['root']['pane']
+        fd, proc, _ = Layout.review(self, emergency_tab, job, command='emergency-stop')
+        os.write(fd, f'emergency {job}\n'.encode())
+        emergency = json.loads(proc.communicate(timeout=4)[0])['emergency']
+        self.assertFalse(emergency['durable'])
+        self.assertEqual(emergency['scope']['hold'], group)
+        self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15)
         self.assertEqual(json.loads(self.cli('journal'))['journal'], full)
         self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], original['target'])
         self.assertEqual(self.cli('open', '--operation', OP, '--', '/bin/sh', '-i'), first)
