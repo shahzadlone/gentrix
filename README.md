@@ -159,7 +159,9 @@ python3 -B tests/desktop.py
 target/debug/gentrix-qt
 ```
 
-Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** adds one next to the focused pane. The miniatures show the actual split tree; dragging a divider changes only this view. **Parked** recovers a held layout. These controls currently support host shells only.
+Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** previews all four placements beside the focused pane. Select or change the side, then **Open host shell**. Cancel leaves the layout and jobs alone. **Parked** recovers a held layout. These launch controls currently support host shells only.
+
+Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls or a tab for **Balance all splits**. These changes do not resize the underlying PTYs.
 
 Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If updates pause, use **Refresh** to reconnect to the same keeper. A replacement keeper needs a new window.
 

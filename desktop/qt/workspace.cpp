@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "arrange.h"
 #include "gentrix.h"
 #include "park.h"
 #include "profile.h"
@@ -99,6 +100,25 @@ public:
         copy->setShortcut(QKeySequence::Copy);
         copy->setShortcutContext(Qt::WidgetShortcut);
         button->addAction(copy);
+        resizePair = new QAction("Resize beside active pane", button);
+        resizePair->setShortcut(QKeySequence(Qt::Key_R));
+        resizePair->setShortcutContext(Qt::WidgetShortcut);
+        button->addAction(resizePair);
+        connect(resizePair, &QAction::triggered, this, [this] {
+            button->click();
+            if (auto *parent = qobject_cast<QSplitter *>(leaves.value(current)->parentWidget()))
+                parent->handle(1)->setFocus();
+        });
+        balance = new QAction("Balance all splits", button);
+        balance->setObjectName("balanceSplits");
+        button->addAction(balance);
+        connect(balance, &QAction::triggered, this, [this] {
+            for (auto *split : findChildren<QSplitter *>()) {
+                const int span = split->orientation() == Qt::Horizontal ? split->width() : split->height();
+                split->setSizes({span, span});
+            }
+            updateMap();
+        });
         connect(copy, &QAction::triggered, this, [this] {
             const auto task = tasks.value(current);
             if (!task.isEmpty())
@@ -165,10 +185,7 @@ public:
             if (!leaf)
                 continue;
             const bool horizontal = side == "left" || side == "right";
-            auto *split = new QSplitter(horizontal ? Qt::Horizontal : Qt::Vertical);
-            split->setAccessibleName(horizontal ? "Horizontal split" : "Vertical split");
-            split->setChildrenCollapsible(false);
-            split->setHandleWidth(6);
+            auto *split = makeDivider(horizontal ? Qt::Horizontal : Qt::Vertical, this);
             const bool hadFocus = leaf->isAncestorOf(QApplication::focusWidget());
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget())) {
                 parent->replaceWidget(parent->indexOf(leaf), split);
@@ -179,7 +196,8 @@ public:
             auto *added = add(child, claimAll || child == claimPane);
             split->insertWidget(side == "left" || side == "above" ? 0 : 1, added);
             added->show();
-            split->setSizes({1, 1});
+            const int span = horizontal ? width() : height();
+            split->setSizes({span, span});
             dividers.insert(child, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
             leaf->show();
@@ -202,27 +220,20 @@ public:
 
     // Replay the committed branch order, borrowing proportions from this
     // window when available. Off-space previews require no new PTY views.
-    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page, const QString &highlight = {})
+    QIcon preview(const QString &side) const { return diagram(tree, true, this, current, side); }
+
+    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page,
+                         const QString &highlight = {}, const QString &proposed = {})
     {
-        QPixmap map(highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
+        QPixmap map(!proposed.isEmpty() ? QSize(192, 104) : highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
         map.fill(Qt::transparent);
         QPainter painter(&map);
         const auto root = paneId(tab["root"]);
         const auto active = !highlight.isEmpty() ? highlight : page ? page->current : root;
         QHash<QString, QRectF> cells;
         cells.insert(root, map.rect());
-        for (const auto &value : tab["splits"].toArray()) {
-            const auto branch = value.toObject();
-            const auto id = paneId(branch["target"]);
-            const auto anchor = branch["anchor"].toString();
-            const auto side = branch["side"].toString();
+        const auto divide = [&cells](const QString &anchor, const QString &id, const QString &side, double fraction) {
             auto a = cells.value(anchor), b = a;
-            double fraction = 0.5;
-            if (auto *split = page ? page->dividers.value(id) : nullptr) {
-                const auto sizes = split->sizes();
-                if (sizes.size() == 2 && sizes[0] + sizes[1])
-                    fraction = double(sizes[0]) / (sizes[0] + sizes[1]);
-            }
             if (side == "left" || side == "right") {
                 a.setWidth(a.width() * fraction);
                 b.setLeft(a.right());
@@ -234,15 +245,35 @@ public:
                 std::swap(a, b);
             cells.insert(anchor, a);
             cells.insert(id, b);
+        };
+        for (const auto &value : tab["splits"].toArray()) {
+            const auto branch = value.toObject();
+            const auto id = paneId(branch["target"]);
+            double fraction = 0.5;
+            if (auto *split = page ? page->dividers.value(id) : nullptr) {
+                const auto sizes = split->sizes();
+                if (sizes.size() == 2 && sizes[0] + sizes[1])
+                    fraction = double(sizes[0]) / (sizes[0] + sizes[1]);
+            }
+            divide(branch["anchor"].toString(), id, branch["side"].toString(), fraction);
         }
+        // Only a drawing cell: no pane identity, reservation or PTY yet.
+        if (!proposed.isEmpty())
+            divide(active, {}, proposed, 0.5);
         painter.setPen(QPen(QColor("#0b0b0b"), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
             const auto rect = it.value();
             if (rect.width() <= 2 || rect.height() <= 2)
                 continue;
-            painter.fillRect(rect.adjusted(1, 1, -1, -1),
-                             it.key() == active ? QColor("#39e265") : QColor("#66776d"));
-            if (detailed && rect.width() >= 15 && rect.height() >= 12) {
+            const bool fresh = it.key().isEmpty();
+            const bool selected = proposed.isEmpty() ? it.key() == active : fresh;
+            painter.fillRect(rect.adjusted(1, 1, -1, -1), selected ? QColor("#39e265") : QColor("#66776d"));
+            if (fresh) {
+                const auto center = rect.center();
+                const auto r = qMin(8.0, qMin(rect.width(), rect.height()) / 3);
+                painter.drawLine(center - QPointF(r, 0), center + QPointF(r, 0));
+                painter.drawLine(center - QPointF(0, r), center + QPointF(0, r));
+            } else if (detailed && rect.width() >= 15 && rect.height() >= 12) {
                 const auto center = rect.center();
                 painter.drawLine(center + QPointF(-5, -3), center + QPointF(-2, 0));
                 painter.drawLine(center + QPointF(-2, 0), center + QPointF(-5, 3));
@@ -281,8 +312,11 @@ private:
         button->setText(title);
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
+        resizePair->setEnabled(!dividers.isEmpty());
+        balance->setEnabled(!dividers.isEmpty());
         button->setToolTip("Local · Tab " + id + "\nPane " + current +
-                           (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy"));
+                           (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
+                           (dividers.isEmpty() ? QString() : "\nR on tab to resize · Right-click to balance"));
         button->setAccessibleDescription(QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current));
     }
 
@@ -292,7 +326,7 @@ private:
     QHash<QString, QSplitter *> dividers;
     QJsonObject tree;
     QHash<QString, QString> tasks;
-    QAction *copy = nullptr;
+    QAction *copy = nullptr, *resizePair = nullptr, *balance = nullptr;
     qsizetype outstanding = 0;
     bool failed = false;
     bool detailed = false;
@@ -431,7 +465,8 @@ public:
         create = button("New tab");
         create->setToolTip("Open a plain shell on this host");
         split = button("Split");
-        split->setMenu(new QMenu(split));
+        split->setObjectName("splitPane");
+        split->setToolTip("Preview a new pane beside the current terminal");
         park = button("Park tab");
         park->setObjectName("parkTab");
         park->setToolTip("Review all terminals before parking this tab");
@@ -476,17 +511,25 @@ public:
             run({"open", "--space", currentSpace});
         });
         connect(reload, &QPushButton::clicked, this, [this] { run({"tabs"}); });
-        connect(split->menu(), &QMenu::aboutToShow, this, [this] {
-            auto *menu = split->menu();
-            menu->clear();
-            const auto *page = active();
-            if (!page)
+        connect(split, &QPushButton::clicked, this, [this] {
+            auto *page = active();
+            if (!page || this->fence.composing)
                 return;
-            for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
-                const QStringList args{"split", page->current, side, page->revision};
-                auto *item = menu->addAction("Host shell · " + side);
-                connect(item, &QAction::triggered, this, [this, args] { run(args); });
+            const auto layout = snapshot["layout"].toObject();
+            const auto target = locate(layout, page->current);
+            QString project;
+            for (const auto &v : layout["tasks"].toArray()) {
+                const auto binding = v.toObject();
+                if (binding["task"].toString() == target.task) {
+                    project = binding["project"].toString();
+                    break;
+                }
             }
+            chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
+                        page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
+                        [this, pane = page->current, revision = page->revision](const QString &side) {
+                run({"split", pane, side, revision});
+            });
         });
         connect(pages, &QStackedWidget::currentChanged, this, [this] { controls(); });
         qApp->installEventFilter(this);

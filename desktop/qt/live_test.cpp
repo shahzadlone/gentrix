@@ -21,6 +21,7 @@
 #include <QMenu>
 #include <QSplitter>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QtTest>
 
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
@@ -204,6 +205,7 @@ private slots:
     void workspacePath()
     {
         auto desk = makeDesk({}, false);
+        desk->resize(1360, 780);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(desk->findChild<QWidget *>(sibling));
@@ -221,19 +223,107 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".desk.png", "PNG"));
-        auto *menu = [&]() -> QMenu * {
-            for (auto *b : desk->findChildren<QPushButton *>())
-                if (b->accessibleName() == "Split")
-                    return b->menu();
-            return nullptr;
-        }();
-        QVERIFY(menu);
-        menu->popup(desk->mapToGlobal(QPoint(25, 25)));
-        QTRY_COMPARE(menu->actions().size(), 4);
-        auto *below = menu->actions().last();
-        QCOMPARE(below->text(), QString("Host shell · below"));
-        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(below).center());
-        QTRY_VERIFY(!menu->isVisible());
+        auto *seam = split->handle(1);
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTest::keyClick(right, Qt::Key_F6);
+        auto *current = qobject_cast<QPushButton *>(QApplication::focusWidget());
+        QVERIFY(current && current->isChecked() && rail && seam);
+        QTest::keyClick(current, Qt::Key_R);
+        QTRY_VERIFY(seam->hasFocus());
+        QVERIFY(seam->accessibleDescription().contains("from left"));
+        QTest::keyClick(seam, Qt::Key_Return);
+        const auto centered = split->sizes();
+        QVERIFY(qAbs(centered[0] - centered[1]) <= 1);
+        const auto map = [](const QIcon &icon) { return icon.pixmap(36, 24).toImage(); };
+        const auto initial = map(current->icon());
+        const auto railMap = [rail, map] { return map(rail->currentItem()->icon()); };
+        QCOMPARE(initial, railMap());
+        QTest::keyClick(seam, Qt::Key_Right);
+        const auto step = split->sizes()[0] - centered[0];
+        QVERIFY(step > 0);
+        QTest::keyClick(seam, Qt::Key_Left, Qt::ShiftModifier);
+        QVERIFY(split->sizes()[0] > centered[0] && split->sizes()[0] < centered[0] + step);
+        QTest::keyClick(seam, Qt::Key_End);
+        const auto limit = split->sizes();
+        QVERIFY(limit[1] >= split->widget(1)->minimumSizeHint().width());
+        QTest::keyClick(seam, Qt::Key_Right);
+        QCOMPARE(split->sizes(), limit);
+        QTest::keyClick(seam, Qt::Key_Home);
+        QVERIFY(split->sizes()[0] < centered[0] && split->sizes()[0] >= split->widget(0)->minimumSizeHint().width());
+        QTest::mouseDClick(seam, Qt::LeftButton);
+        QCOMPARE(split->sizes(), centered);
+        const auto drag = [seam] {
+            QTest::mousePress(seam, Qt::LeftButton);
+            QTest::mouseMove(seam, seam->rect().center() + QPoint(110, 0));
+        };
+        drag();
+        QVERIFY(split->sizes()[0] > centered[0]);
+        QVERIFY(initial != map(current->icon()));
+        QCOMPARE(railMap(), map(current->icon()));
+        QTest::keyClick(seam, Qt::Key_Escape);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(split->sizes(), centered);
+        QCOMPARE(railMap(), initial);
+        QVERIFY(right->hasFocus());
+        drag();
+        QEvent lost(QEvent::UngrabMouse);
+        QApplication::sendEvent(seam, &lost);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(split->sizes(), centered);
+        QCOMPARE(map(current->icon()), initial);
+        drag();
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        const auto resized = split->sizes();
+        QVERIFY(resized[0] > centered[0]);
+        QCOMPARE(railMap(), map(current->icon()));
+        QTest::keyClick(seam, Qt::Key_Escape);
+        QCOMPARE(split->sizes(), resized);
+        QVERIFY(right->hasFocus());
+
+        auto *place = desk->findChild<QPushButton *>("splitPane");
+        QVERIFY(place && place->isEnabled());
+        QTest::mouseClick(place, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), QString("splitPlacement"));
+        QVERIFY(dialog->findChild<QLabel *>("splitTarget")->text().contains(sibling));
+        auto *open = dialog->findChild<QPushButton *>("splitOpen");
+        QVERIFY(open && !open->isEnabled());
+        const auto side = [dialog](const QString &id) { return dialog->findChild<QToolButton *>(id); };
+        const auto boundary = qRound(192.0 * resized[0] / (resized[0] + resized[1]));
+        const auto near = boundary + 5;
+        for (const auto &id : {QString("left"), QString("right"), QString("above"), QString("below")}) {
+            auto *item = side(id);
+            QVERIFY(item);
+            const auto image = item->icon().pixmap(192, 104).toImage();
+            const auto fresh = [&image](int x, int y) { return image.pixelColor(x, y) == QColor("#39e265"); };
+            QVERIFY(!fresh(5, 5));
+            QCOMPARE(fresh(near, 5), id == "left" || id == "above");
+            QCOMPARE(fresh(186, 96), id == "right" || id == "below");
+            QCOMPARE(fresh(near, 96), id == "left" || id == "below");
+            QTest::mouseClick(item, Qt::LeftButton);
+            QVERIFY(item->isChecked() && open->isEnabled());
+            QCOMPARE(split->sizes(), resized);
+        }
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".split.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right->hasFocus());
+        QCOMPARE(desk->findChildren<QSplitter *>().size(), 1);
+        QCOMPARE(split->sizes(), resized);
+        QCOMPARE(right->document()->firstBlock().text(), QString("right-side"));
+        QTest::mouseClick(place, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *below = dialog->findChild<QToolButton *>("below");
+        QVERIFY(below);
+        below->setFocus();
+        QTest::keyClick(below, Qt::Key_Space);
+        QTest::mouseClick(dialog->findChild<QPushButton *>("splitOpen"), Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_COMPARE(desk->findChildren<QSplitter *>().size(), 2);
         auto *nested = qobject_cast<QSplitter *>(split->widget(1));
         QVERIFY(nested);
@@ -244,10 +334,20 @@ private slots:
         QVERIFY(child);
         QTRY_VERIFY(child->testAttribute(Qt::WA_InputMethodEnabled));
         QCOMPARE(desk->focusWidget(), child);
-        // Offscreen has no window manager to reactivate the parent of a popup.
-        desk->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(child->hasFocus());
+        auto *row = nested->handle(1);
+        row->setFocus();
+        QTest::keyClick(row, Qt::Key_Up);
+        QVERIFY(nested->sizes()[0] < nested->sizes()[1]);
+        QCOMPARE(split->sizes(), resized);
+        QTest::keyClick(row, Qt::Key_Escape);
+        QVERIFY(child->hasFocus());
+        auto *balance = current->findChild<QAction *>("balanceSplits");
+        QVERIFY(balance && balance->isEnabled());
+        balance->trigger();
+        for (auto *branch : {split, nested})
+            QVERIFY(qAbs(branch->sizes()[0] - branch->sizes()[1]) <= 1);
+        QCOMPARE(railMap(), map(current->icon()));
         QTest::keyClick(child, Qt::Key_F6);
         auto *tab = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(tab && tab->isChecked());
@@ -259,6 +359,22 @@ private slots:
         QTest::keyClicks(child, "echo hello $GENTRIX_TASK");
         QTest::keyClick(child, Qt::Key_Return);
         QTRY_VERIFY(child->toPlainText().contains("\nhello " + ref + "\n"));
+        QTest::mouseClick(place, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QTest::mouseClick(dialog->findChild<QToolButton *>("above"), Qt::LeftButton);
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                     {"split", sibling, "above", "3", "--", "/bin/cat"});
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        const auto external = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        QTest::mouseClick(dialog->findChild<QPushButton *>("splitOpen"), Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(external));
+        QCOMPARE(desk->findChildren<QSplitter *>().size(), 3);
+        QVERIFY(child->isVisible());
         QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
         QVERIFY(!desk->isVisible());
     }
@@ -318,7 +434,11 @@ private slots:
         QTRY_VERIFY(strip->findChild<QPushButton *>());
         auto *tab = strip->findChild<QPushButton *>();
         QCOMPARE(tab->iconSize(), QSize(64, 36));
-        QVERIFY(tab->text().contains("3 panes"));
+        const auto *page = desk->findChild<QWidget *>(tab->accessibleName());
+        QVERIFY(page);
+        const auto count = page->findChildren<QPlainTextEdit *>().size();
+        QVERIFY(count > 1);
+        QVERIFY(tab->text().contains(QString("%1 panes").arg(count)));
         QTest::mouseClick(rollback, Qt::LeftButton);
         QTRY_VERIFY(apply->isEnabled());
         QCOMPARE(contents(), text + "# revised");

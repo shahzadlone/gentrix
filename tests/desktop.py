@@ -129,6 +129,11 @@ os.write(1, b'\r\nmodes confirmed')
         self.assertIn('modes confirmed', self.cli('capture', probe))
         self.assertIn('right-side', self.cli('capture', sibling))
         self.assertNotIn('right-side', self.cli('capture', panes[0]))
+        tab = json.loads(self.cli('tabs'))['layout']['tabs'][0]
+        self.assertEqual([(b['anchor'], b['side']) for b in tab['splits']],
+                         [(panes[0], 'right'), (sibling, 'below'), (sibling, 'above')])
+        self.assertEqual(self.status(sibling)['grants']['size']['generation'], '0')
+        self.assertEqual(self.status(tab['splits'][-1]['target']['pane'])['grants']['writer']['generation'], '0')
         profile_env = dict(env, XDG_CONFIG_HOME=str(self.root / 'private profile'))
         sp.run([binary, '--profile'], cwd=self.root, env=profile_env, timeout=25, check=True)
         self.assertNotIn('park_seconds', self.cli('capture', panes[0]))

@@ -1,0 +1,254 @@
+#include "arrange.h"
+
+#include <QAction>
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDir>
+#include <QGridLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPushButton>
+#include <QSysInfo>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace {
+// Only the private widget geometry changes. In particular no pointer move
+// acquires a grant or sends a resize to a program.
+class Seam final : public QSplitterHandle {
+public:
+    Seam(Qt::Orientation axis, QSplitter *split, QWidget *page)
+        : QSplitterHandle(axis, split), page(page)
+    {
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(horizontal() ? "Column divider" : "Row divider");
+        setContextMenuPolicy(Qt::ActionsContextMenu);
+        auto action = [this](const QString &title, int delta) {
+            auto *item = new QAction(title, this);
+            addAction(item);
+            connect(item, &QAction::triggered, this, [this, delta] {
+                if (delta)
+                    step(delta);
+                else
+                    center();
+            });
+        };
+        action(horizontal() ? "Move left" : "Move up", -3);
+        action("Center pair", 0);
+        action(horizontal() ? "Move right" : "Move down", 3);
+        connect(split, &QSplitter::splitterMoved, this, [this] { describe(); });
+    }
+
+private:
+    bool horizontal() const { return orientation() == Qt::Horizontal; }
+    int coordinate(QPoint p) const { return horizontal() ? p.x() : p.y(); }
+    int extent() const
+    {
+        return horizontal() ? splitter()->width() - width() : splitter()->height() - height();
+    }
+    void describe()
+    {
+        const int total = extent();
+        if (!isVisible() || total <= 0)
+            return;
+        const auto position = QString("%1% from %2").arg(qRound(100.0 * coordinate(pos()) / total))
+            .arg(horizontal() ? "left" : "top");
+        setAccessibleDescription(position + ". Arrows resize, Shift for fine steps, Home and End for limits, Enter to center. Escape returns to the pane.");
+        setToolTip(accessibleName() + " · " + accessibleDescription());
+    }
+    void place(int value)
+    {
+        const int span = extent();
+        if (span > 0) {
+            const int margin = (span + 9) / 10;
+            // QSplitter also enforces the minimum of each entire subtree.
+            moveSplitter(qBound(margin, value, span - margin));
+        }
+    }
+    void center() { place(extent() / 2); }
+    void step(int percent) { place(coordinate(pos()) + qRound(extent() * percent / 100.0)); }
+    void cancel()
+    {
+        if (!dragging)
+            return;
+        dragging = false;
+        moveSplitter(start);
+    }
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::WindowDeactivate:
+        case QEvent::FocusOut:
+        case QEvent::UngrabMouse:
+        case QEvent::TouchCancel:
+        case QEvent::Hide:
+            cancel();
+            break;
+        case QEvent::Show:
+        case QEvent::FocusIn:
+        case QEvent::Move:
+        case QEvent::Resize:
+            describe();
+            break;
+        default: break;
+        }
+        return QSplitterHandle::event(event);
+    }
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton)
+            return;
+        setFocus(Qt::MouseFocusReason);
+        start = coordinate(pos());
+        origin = coordinate(event->globalPosition().toPoint());
+        dragging = true;
+    }
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (dragging)
+            place(start + coordinate(event->globalPosition().toPoint()) - origin);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            dragging = false;
+    }
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            dragging = false;
+            center();
+        }
+    }
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (key->key() == Qt::Key_Escape) {
+            cancel();
+            page->setFocus();
+            return;
+        }
+        if (dragging)
+            return;
+        const int delta = key->modifiers().testFlag(Qt::ShiftModifier) ? 1 : 3;
+        const int k = key->key();
+        if (k == (horizontal() ? Qt::Key_Left : Qt::Key_Up))
+            step(-delta);
+        else if (k == (horizontal() ? Qt::Key_Right : Qt::Key_Down))
+            step(delta);
+        else if (k == Qt::Key_Home)
+            place(0);
+        else if (k == Qt::Key_End)
+            place(extent());
+        else if (k == Qt::Key_Enter || k == Qt::Key_Return)
+            center();
+        else
+            QSplitterHandle::keyPressEvent(key);
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto color = hasFocus() ? "#39e265" : underMouse() ? "#8faca0" : "#435048";
+        painter.fillRect(horizontal() ? rect().adjusted(2, 0, -2, 0) : rect().adjusted(0, 2, 0, -2), QColor(color));
+    }
+    QWidget *page;
+    int start = 0, origin = 0;
+    bool dragging = false;
+};
+
+class Divider final : public QSplitter {
+public:
+    Divider(Qt::Orientation axis, QWidget *page) : QSplitter(axis), page(page)
+    {
+        setAccessibleName(axis == Qt::Horizontal ? "Horizontal split" : "Vertical split");
+        setChildrenCollapsible(false);
+        setHandleWidth(8);
+    }
+private:
+    QSplitterHandle *createHandle() override { return new Seam(orientation(), this, page); }
+    QWidget *page;
+};
+} // namespace
+
+QSplitter *makeDivider(Qt::Orientation axis, QWidget *page)
+{
+    return new Divider(axis, page);
+}
+
+void chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
+                 const QString &project, const std::function<QIcon(const QString &)> &preview,
+                 std::function<void(QString)> launch)
+{
+    auto *dialog = new QDialog(parent->window());
+    QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Split pane");
+    dialog->setObjectName("splitPlacement");
+    auto *box = new QVBoxLayout(dialog);
+    box->setContentsMargins(18, 16, 18, 16);
+    box->setSpacing(10);
+    auto label = [box](const QString &text) {
+        auto *line = new QLabel(text);
+        line->setTextFormat(Qt::PlainText);
+        line->setWordWrap(true);
+        box->addWidget(line);
+        return line;
+    };
+    auto *heading = label("Split · Local · " + QSysInfo::machineHostName() + " / " + space);
+    heading->setStyleSheet("font-size: 17px; font-weight: 600");
+    label("Tab " + tab + "\nPane " + pane)->setObjectName("splitTarget");
+    label("Choose where to open. The + marks the new pane.");
+    auto *grid = new QGridLayout;
+    box->addLayout(grid);
+    auto *group = new QButtonGroup(dialog);
+    auto *choice = label("Select a side to continue.");
+    choice->setObjectName("splitChoice");
+    auto *actions = new QHBoxLayout;
+    box->addLayout(actions);
+    actions->addStretch();
+    auto *cancel = new QPushButton("Cancel");
+    cancel->setDefault(true);
+    actions->addWidget(cancel);
+    auto *open = new QPushButton("Open host shell");
+    open->setAutoDefault(false);
+    open->setEnabled(false);
+    open->setObjectName("splitOpen");
+    open->setStyleSheet("QPushButton:enabled { background: #39e265; color: #0b0b0b; font-weight: 600; } QPushButton:focus { border: 2px solid white; }");
+    actions->addWidget(open);
+    int i = 0;
+    const auto path = project.isEmpty() ? QDir::homePath() : "Project " + project;
+    for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
+        auto *item = new QToolButton;
+        item->setObjectName(side);
+        item->setCheckable(true);
+        item->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        item->setText(side.left(1).toUpper() + side.mid(1));
+        item->setIconSize(QSize(192, 104));
+        item->setIcon(preview(side));
+        item->setStyleSheet(R"(
+            QToolButton { background: #1c1c1c; border: 1px solid #393939; border-radius: 8px; padding: 7px; }
+            QToolButton:hover { background: #282828; }
+            QToolButton:checked { color: #39e265; background: #10271a; border-color: #39e265; }
+            QToolButton:focus { border-color: white; }
+        )");
+        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        group->addButton(item);
+        grid->addWidget(item, i / 2, i % 2);
+        ++i;
+        QObject::connect(item, &QToolButton::toggled, dialog, [choice, open, path, side](bool checked) {
+            if (checked) {
+                choice->setText("New pane · " + side + " · " + path);
+                open->setEnabled(true);
+            }
+        });
+    }
+    QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+    QObject::connect(open, &QPushButton::clicked, dialog, [dialog, group, launch = std::move(launch)] {
+        const auto side = group->checkedButton()->objectName();
+        dialog->accept();
+        launch(side);
+    });
+    dialog->open();
+}
