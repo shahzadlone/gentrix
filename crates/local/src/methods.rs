@@ -36,6 +36,7 @@ methods! {
     "tab.inspect" => ("tabs | parked | park-review TAB REV", "Read live layout and holds; park-review also observes jobs and paste status", "Tabs", false),
     "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
+    "run.stop" => ("stop TAB REV PANE", "Interactive review; request SIGTERM only for one verified live leader. The pane stays open", "Changed with one stop result, not proof of exit", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
     "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
@@ -77,11 +78,12 @@ impl Channel {
         instance: Instance,
         fault: Option<StorageFault>,
     ) -> io::Result<Outcome> {
-        let review = self.methods.iter().any(|s| s == "tab.end") && self.review_client()?;
+        let interactive = |s: &str| matches!(s, "tab.end" | "run.stop");
+        let review = self.methods.iter().any(|s| interactive(s)) && self.review_client()?;
         let methods = self
             .methods
             .iter()
-            .filter(|s| review || *s != "tab.end")
+            .filter(|s| review || !interactive(s))
             .map(|s| describe(s, fault))
             .collect();
         Ok(Outcome::Description(Box::new(Description {

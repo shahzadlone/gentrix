@@ -78,7 +78,7 @@ impl Review {
     pub fn issue(
         tab: TabId,
         revision: Revision,
-        hold: OperationId,
+        scope: StopScope,
         jobs: &[Arc<Job>],
     ) -> Result<(Self, Outcome), Refusal> {
         let review = ReviewId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap();
@@ -86,6 +86,9 @@ impl Review {
             .iter()
             .map(|job| Evidence::observe(job.status()?))
             .collect::<Result<_, _>>()?;
+        if matches!(scope, StopScope::Job(_)) && members[0].member.status.exit.is_some() {
+            return Err(Refusal::Exited);
+        }
         let reply = Outcome::Review {
             review,
             members: members.iter().map(|e| e.member.clone()).collect(),
@@ -96,7 +99,7 @@ impl Review {
                 tab,
                 revision,
                 expires,
-                change: Change::End { hold, review },
+                change: scope.confirmed(review),
                 members,
             },
             reply,

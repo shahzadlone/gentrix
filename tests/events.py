@@ -46,7 +46,7 @@ class Events(LocalDesk):
         return json.loads(self.cli('events', *args))
 
     def test_negotiated_description_and_authority(self):
-        rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'future', 'storage.status'])
+        rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'run.stop', 'future', 'storage.status'])
         info = rpc(describe={})['description']
         self.assertEqual(info['limits'], dict(control=65536, input=512, outstanding=1))
         self.assertEqual([m['capability'] for m in info['methods']],
@@ -55,12 +55,23 @@ class Events(LocalDesk):
         cli = json.loads(self.cli('describe'))
         self.assertEqual(cli['instance'], info['instance'])
         self.assertIn('tab.end', [m['capability'] for m in cli['methods']])
+        self.assertIn('run.stop', [m['capability'] for m in cli['methods']])
+        pane, tab = '2' * 32, '3' * 32
+        self.assertEqual(rpc(review_stop=dict(tab=tab, expected='1', pane=pane)), {'refused': 'denied'})
+        change = dict(stop=dict(pane=pane, review='4' * 32))
+        request = dict(instance=cli['instance'], operation=OP, tab=tab, expected='1', change=change)
+        self.assertEqual(rpc(edit=request), {'refused': 'denied'})
+        self.cli('inspect', OP, failure='Missing')
+        unscoped = self.connect(['tab.edit', 'tab.end'])
+        with self.assertRaises(EOFError):
+            unscoped(edit=request)
         (self.root / 'state/gentrix/layouts').chmod(0o750)
         self.cli('open', failure='StorageBlocked')
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
+        self.assertTrue(methods['run.stop']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 

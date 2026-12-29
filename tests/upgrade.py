@@ -69,6 +69,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('tab.park_many', names)
         self.assertNotIn('pane.transfer', names)
         source = json.loads(self.cli('address', pane))['tab']
+        self.assertNotIn('run.stop', names)
+        self.cli('stop', source, '1', pane, failure='Unsupported')
         self.cli('move-pane-review', source, '1', pane, 'new', failure='Unsupported')
         self.cli('move-pane', original['boot'], original['keeper'], '1', source, '1', pane,
                  'keep', 'new', '2' * 32, '--operation', runtime.OP, failure='Unsupported')
@@ -93,7 +95,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory'):
+        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'run.stop'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

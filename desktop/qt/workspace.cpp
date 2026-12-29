@@ -88,7 +88,7 @@ struct PaneLink final : QObject {
     Page *page = nullptr;
     QWidget *leaf = nullptr;
     QToolButton *grip = nullptr;
-    QAction *lift = nullptr, *move = nullptr;
+    QAction *lift = nullptr, *move = nullptr, *stop = nullptr;
     QRect bounds;
     bool minimized = false;
 };
@@ -337,6 +337,7 @@ public:
             if (link->grip) {
                 link->grip->setEnabled(movable);
                 link->move->setEnabled(movable);
+                link->stop->setEnabled(allowed);
             }
         }
     }
@@ -912,6 +913,8 @@ public:
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
+    std::function<void(const QJsonObject &, QWidget *)> stopRequested;
+    QAction *stopAction() const { return links.value(current)->stop; }
     TabButton *button = nullptr;
     QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers, transferPane;
     QPointer<QDialog> placement;
@@ -1173,6 +1176,13 @@ private:
             link->lift->setObjectName("floatFromPane");
             connect(link->lift, &QAction::triggered, link, [link] { link->page->toggleFloat(link->leaf); });
             if (link->grip) {
+                link->stop = new QAction("Review Stop job…", leaf->focusProxy());
+                link->stop->setObjectName("stopFromPane");
+                connect(link->stop, &QAction::triggered, link, [link] {
+                    auto *page = link->page;
+                    if (page && link->leaf->isVisible() && !page->fence.composing)
+                        page->stopRequested(page->tree, link->leaf);
+                });
                 link->move = new QAction("Move pane to tab…", leaf->focusProxy());
                 link->move->setObjectName("moveFromPane");
                 connect(link->move, &QAction::triggered, link, [link, pane] { link->page->transfer(pane, {}); });
@@ -1705,6 +1715,13 @@ private:
                 active()->renameTab();
         }});
         if (active()) {
+            if (auto *stop = active()->stopAction()) {
+                items.append({"run.stop", stop->text(), "Review a request to stop just this job. Its pane stays open.",
+                              {}, stop->isEnabled(), false, [current, stop = QPointer<QAction>(stop)] {
+                    if (current() && stop && stop->isEnabled())
+                        stop->trigger();
+                }});
+            }
             for (const auto &[id, action, detail] : active()->paneCommands()) {
                 if (!action)
                     continue;
@@ -2612,6 +2629,12 @@ private:
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
                 page->visibilityChanged = [this] { controls(); };
+                page->stopRequested = [this](const QJsonObject &tab, QWidget *leaf) {
+                    if (busy || readOnly || storageBlocked || !active() || active()->id != tab["id"].toString() ||
+                        active()->revision != tab["revision"].toString() || QApplication::activeModalWidget())
+                        return;
+                    reviewStop(leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString());
+                };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {

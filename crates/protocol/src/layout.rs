@@ -162,12 +162,63 @@ pub enum Change {
         hold: OperationId,
         review: ReviewId,
     },
+    Stop {
+        pane: PaneId,
+        review: ReviewId,
+    },
     Move {
         source: SpaceId,
         destination: SpaceId,
         layout: Revision,
     },
 }
+
+// A live job review can never authorize ending a tab (or the reverse).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StopScope {
+    Parked(OperationId),
+    Job(PaneId),
+}
+
+impl StopScope {
+    pub fn request(self, tab: TabId, expected: Revision) -> Action {
+        match self {
+            Self::Parked(hold) => Action::ReviewEnd {
+                tab,
+                expected,
+                hold,
+            },
+            Self::Job(pane) => Action::ReviewStop {
+                tab,
+                expected,
+                pane,
+            },
+        }
+    }
+
+    pub fn confirmed(self, review: ReviewId) -> Change {
+        match self {
+            Self::Parked(hold) => Change::End { hold, review },
+            Self::Job(pane) => Change::Stop { pane, review },
+        }
+    }
+
+    pub fn applicable(self, tab: &Tab) -> bool {
+        tab.end.is_none()
+            && match self {
+                Self::Parked(hold) => tab.hold.is_some_and(|h| h.operation == hold),
+                Self::Job(pane) => tab.hold.is_none() && tab.targets().any(|t| t.pane == pane),
+            }
+    }
+
+    pub fn targets(self, tab: &Tab) -> impl Iterator<Item = Target> + '_ {
+        tab.targets().filter(move |t| match self {
+            Self::Parked(_) => true,
+            Self::Job(pane) => t.pane == pane,
+        })
+    }
+}
+
 // Every member is reviewed at a specific revision. One move preserves the
 // request order in its receipt, but never rewrites a viewer's private order.
 record!(TabVersion {

@@ -909,15 +909,121 @@ signal.pause()
         self.cli('inspect', last['hold']['operation'], failure='Stale')
         self.assertEqual(json.loads(self.cli('list')), [])
 
-    def review(self, tab, hold, prompt=b'[Cancel]'):
+    def review(self, tab, scope, prompt=b'[Cancel]', command='end', options=()):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        proc = sp.Popen([BIN / 'gentrix', 'end', tab['id'], tab['revision'], hold],
+        proc = sp.Popen([BIN / 'gentrix', command, tab['id'], tab['revision'], *options, scope],
                         stdin=slave, stderr=slave, stdout=sp.PIPE, env=self.env, cwd=self.root)
         os.close(slave)
         self.addCleanup(stop, proc)
         message = until(master, prompt)
         return master, proc, message
+
+    def test_stop_scope_survives_exit_and_preserves_the_other_writer(self):
+        from events import Events
+        first = self.cli('open', '--', '/bin/sh', '-i')
+        job = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        self.cli('send', job, data=b'kept')
+        self.cli('wait-output', job, '3', '--screen', 'kept')
+        tab, = self.tabs()
+        master, user = self.attach(first)
+        until(master, b'gx-ready>')
+        os.write(master, b'echo sibling')
+        until(master, b'sibling')
+        grants = self.status(first)['grants']
+        confirm = f'stop {job}\n'.encode()
+        self.cli('stop', tab['id'], tab['revision'], job, data=confirm, failure='interactive')
+        _, owned, _ = self.review(tab, first, b'Conflict', 'stop')
+        self.assertNotEqual(owned.wait(timeout=3), 0)
+        for text in [b'\n', f'stop {first}\n'.encode(), f"end {tab['id']}\n".encode()]:
+            fd, proc, msg = self.review(tab, job, command='stop')
+            self.assertIn(job.encode(), msg)
+            self.assertNotIn(first.encode(), msg)
+            self.assertIn(b'pane stays open', msg)
+            os.write(fd, text)
+            self.assertNotEqual(proc.wait(timeout=3), 0)
+            self.assertIsNone(self.status(job)['exit'])
+        before = json.loads(self.cli('events', '--tab', tab['id']))['resume']
+        legacy = Events.connect(self, ['tab.inspect', 'events.subscribe'])
+        cursor = legacy(observe=dict(tab=tab['id']))['observation']['cursor']
+        fd, proc, _ = self.review(tab, job, command='stop', options=['--operation', OP])
+        os.write(fd, confirm)
+        out = proc.communicate(timeout=4)[0]
+        self.assertEqual(proc.returncode, 0)
+        receipt = json.loads(out)
+        result = dict(pane=job, state='requested')
+        self.assertEqual(receipt['changed']['stops'], [result])
+        self.assertEqual(self.status(first)['grants'], grants)
+        os.write(master, b'-after > proof\n')
+        until(master, b'gx-ready>')
+        self.assertEqual((self.root / 'proof').read_text(), 'sibling-after\n')
+        os.write(master, b'\x1d')
+        self.assertEqual(user.wait(timeout=3), 0)
+        self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15)
+        self.assertEqual(self.cli('capture', job), 'kept')
+        self.assertEqual(self.tabs(), [dict(tab, revision='3')])
+        self.cli('wait-close', tab['id'], '0', failure='timed out')
+        self.assertEqual(legacy(events=dict(after=cursor, millis=0)), {'refused': 'unsupported'})
+        batch = json.loads(self.cli('events', '--after', before))['events']
+        signals = [e['activity']['signal'] for e in batch if 'signal' in e['activity']]
+        self.assertEqual(signals, [dict(operation=OP, revision='3', stop=result)])
+        _, exited, _ = self.review(self.tabs()[0], job, b'Exited', 'stop')
+        self.assertNotEqual(exited.wait(timeout=3), 0)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('inspect', OP)), receipt)
+        self.assertEqual(self.tabs(), [dict(tab, revision='3')])
+
+    def test_stop_rechecks_membership_output_grants_and_hold(self):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'below', '1', '--', '/bin/cat')
+        foreign = self.cli('open', '--', '/bin/cat')
+        tab = self.tabs()[0]
+        _, wrong, _ = self.review(tab, foreign, b'Stale', 'stop')
+        self.assertNotEqual(wrong.wait(timeout=3), 0)
+        for action in ['output', 'authority', 'park']:
+            fd, proc, _ = self.review(tab, right, command='stop')
+            if action == 'output':
+                self.cli('send', right, data=b'changed')
+                self.cli('wait-output', right, '3', '--screen', 'changed')
+            elif action == 'authority':
+                self.cli('resize', right, '101', '36')
+            else:
+                self.cli('park', tab['id'], '2', 'unlimited')
+            os.write(fd, f'stop {right}\n'.encode())
+            self.assertNotEqual(proc.wait(timeout=3), 0)
+            self.assertTrue(all(s['exit'] is None for s in json.loads(self.cli('list'))))
+        held, = self.tabs('parked')
+        _, proc, _ = self.review(held, right, b'Stale', 'stop')
+        self.assertNotEqual(proc.wait(timeout=3), 0)
+        self.assertEqual(self.tabs('parked'), [held])
+
+    def test_stop_signal_receipt_is_not_exit_or_permission_to_repeat(self):
+        job = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import signal
+def record(*_):
+    with open('signals', 'a') as f: f.write('x')
+    print('handled', flush=True)
+signal.signal(signal.SIGTERM, record)
+print('ready', flush=True)
+while True: signal.pause()
+''')
+        self.cli('wait-output', job, '3', '--screen', 'ready')
+        tab, = self.tabs()
+        fd, proc, _ = self.review(tab, job, command='stop', options=['--operation', OP])
+        os.write(fd, f'stop {job}\n'.encode())
+        result = json.loads(proc.communicate(timeout=4)[0])
+        self.assertEqual(result['changed']['stops'], [dict(pane=job, state='requested')])
+        self.cli('wait-output', job, '3', '--screen', 'handled')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('inspect', OP)), result)
+        fd, proc, _ = self.review(self.tabs()[0], job, command='stop', options=['--operation', OP])
+        os.write(fd, f'stop {job}\n'.encode())
+        self.assertNotEqual(proc.wait(timeout=3), 0)
+        self.assertEqual((self.root / 'signals').read_text(), 'x')
+        self.assertIsNone(self.status(job)['exit'])
+        self.assertEqual(self.tabs(), [dict(tab, revision='2')])
 
     def test_end_is_reviewed_and_signal_is_not_exit(self):
         left = self.cli('open', '--', '/bin/cat')
@@ -983,6 +1089,9 @@ signal.pause()
         self.assertEqual(self.tabs('parked'), [tab])
         self.cli('recover', tab['id'], '3', hold)
         self.cli('send', left, data=b'still alive\n')
+        _, blocked, _ = self.review(self.tabs()[0], right, b'Denied', 'stop')
+        self.assertNotEqual(blocked.wait(timeout=4), 0)
+        self.assertIsNone(self.status(right)['exit'])
 
     def test_revision_race(self):
         self.cli('open', '--', '/bin/cat')

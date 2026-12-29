@@ -573,6 +573,11 @@ pub enum Action {
         expected: Revision,
         hold: OperationId,
     },
+    ReviewStop {
+        tab: TabId,
+        expected: Revision,
+        pane: PaneId,
+    },
     List {},
     Inspect {
         operation: OperationId,

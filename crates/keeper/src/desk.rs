@@ -492,21 +492,25 @@ impl Keeper {
         &self,
         id: TabId,
         expected: Revision,
-        hold: OperationId,
+        scope: StopScope,
         slot: &mut Option<end::Review>,
     ) -> Result<Outcome, Refusal> {
         let jobs: Vec<_> = {
             let s = self.state.lock().unwrap();
             let tab = s.tab(id)?;
-            if tab.revision != expected
-                || tab.hold.map(|h| h.operation) != Some(hold)
-                || s.pending.contains(&id)
-            {
+            if tab.revision != expected || !scope.applicable(tab) || s.pending.contains(&id) {
                 return Err(Refusal::Stale);
             }
-            tab.targets().map(|t| s.jobs[&t.pane].clone()).collect()
+            s.capacity()?;
+            scope
+                .targets(tab)
+                .map(|t| s.jobs[&t.pane].clone())
+                .collect()
         };
-        let (review, outcome) = end::Review::issue(id, expected, hold, &jobs)?;
+        if matches!(scope, StopScope::Job(_)) {
+            jobs[0].check_park()?;
+        }
+        let (review, outcome) = end::Review::issue(id, expected, scope, &jobs)?;
         *slot = Some(review);
         Ok(outcome)
     }
@@ -516,6 +520,11 @@ impl Keeper {
         }
         let op = request.operation;
         let fingerprint = digest(&Action::Edit(request));
+        let scope = match request.change {
+            Change::End { hold, .. } => Some(StopScope::Parked(hold)),
+            Change::Stop { pane, .. } => Some(StopScope::Job(pane)),
+            _ => None,
+        };
         let jobs: Vec<_> = {
             let mut s = self.state.lock().unwrap();
             if let Some(result) = s.previous(op, Some(fingerprint)) {
@@ -566,9 +575,9 @@ impl Keeper {
                     .insert(op, (fingerprint, result.clone().map(Decision::Tab)));
                 return result.map(Outcome::Changed);
             }
-            if let Change::End { hold, .. } = request.change {
+            if let Some(scope) = scope {
                 let tab = s.tab(request.tab)?;
-                if tab.revision != request.expected || tab.hold.map(|h| h.operation) != Some(hold) {
+                if tab.revision != request.expected || !scope.applicable(tab) {
                     s.decisions.insert(op, (fingerprint, Err(Refusal::Stale)));
                     return Err(Refusal::Stale);
                 }
@@ -580,21 +589,25 @@ impl Keeper {
                 return Err(Refusal::Conflict);
             }
             s.editing.insert(op, fingerprint);
-            s.tab(request.tab)?
-                .targets()
-                .map(|t| s.jobs[&t.pane].clone())
-                .collect()
+            if let Some(StopScope::Job(pane)) = scope {
+                vec![s.jobs[&pane].clone()]
+            } else {
+                s.tab(request.tab)?
+                    .targets()
+                    .map(|t| s.jobs[&t.pane].clone())
+                    .collect()
+            }
         };
         // Hold every gate through publication. Readers and the parser keep running.
         let mut gates = fence(&jobs);
-        let preflight = if matches!(request.change, Change::Park { .. }) {
+        let preflight = if matches!(request.change, Change::Park { .. } | Change::Stop { .. }) {
             jobs.iter().try_for_each(|job| job.check_park())
         } else {
             Ok(())
         };
         let prepared = preflight.and_then(|()| {
             let now = clock()?;
-            let stops = if matches!(request.change, Change::End { .. }) {
+            let stops = if scope.is_some() {
                 review.ok_or(Refusal::Denied)?.apply(request, now, &jobs)?
             } else {
                 Vec::new()
@@ -609,12 +622,14 @@ impl Keeper {
                 .iter_mut()
                 .find(|t| t.id == request.tab)
                 .unwrap();
-            let mut changed = if stops
-                .iter()
-                .any(|s| matches!(s.state, StopState::Blocked | StopState::Unknown))
+            let single = matches!(scope, Some(StopScope::Job(_)));
+            let mut changed = if single
+                || stops
+                    .iter()
+                    .any(|s| matches!(s.state, StopState::Blocked | StopState::Unknown))
             {
-                // Preserve a recovery path for survivors. A partial signal is
-                // neither a committed tab end nor permission to repeat it.
+                // Fence older reviews even on an uncertain signal. A single
+                // stop never closes the pane; a partial End retains the hold.
                 tab.revision = tab.revision.next()?;
                 Changed {
                     instance: self.instance,
@@ -631,15 +646,21 @@ impl Keeper {
             for gate in &mut gates {
                 **gate = changed.hold.is_some() || tab.end.is_some();
             }
-            self.feed.publish(
-                tab.id,
+            let activity = if single {
+                Activity::Signal {
+                    operation: op,
+                    revision: changed.revision,
+                    stop: changed.stops[0],
+                }
+            } else {
                 Activity::Changed {
                     operation: op,
                     revision: changed.revision,
                     hold: changed.hold,
                     ended: tab.end.is_some(),
-                },
-            );
+                }
+            };
+            self.feed.publish(tab.id, activity);
             s.layout.revision.0 += 1;
             Ok(changed)
         });

@@ -53,6 +53,11 @@ pub enum Activity {
         hold: Option<Hold>,
         ended: bool,
     },
+    Signal {
+        operation: OperationId,
+        revision: Revision,
+        stop: Stop,
+    },
     Program(Program),
 }
 record!(Event {

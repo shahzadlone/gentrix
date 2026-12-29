@@ -485,7 +485,9 @@ impl Writer {
                 // Never run these through durable intent or publication.
                 return call(peer, action, &[]);
             }
-            Action::ReviewEnd { .. } | Action::Cancel { .. } if self.fault.get().is_some() => {
+            Action::ReviewEnd { .. } | Action::ReviewStop { .. } | Action::Cancel { .. }
+                if self.fault.get().is_some() =>
+            {
                 return Err(Refusal::StorageBlocked);
             }
             Action::Allocation { request, check } => {
@@ -694,8 +696,9 @@ fn main() -> io::Result<()> {
             if matches!(
                 request.action,
                 Action::ReviewEnd { .. }
+                    | Action::ReviewStop { .. }
                     | Action::Edit(Edit {
-                        change: Change::End { .. },
+                        change: Change::End { .. } | Change::Stop { .. },
                         ..
                     })
             ) && !client.review_client()?

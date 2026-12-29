@@ -390,6 +390,11 @@ fn method(action: &Action) -> &'static str {
             change: Change::End { .. },
             ..
         }) => "tab.end",
+        Action::ReviewStop { .. }
+        | Action::Edit(Edit {
+            change: Change::Stop { .. },
+            ..
+        }) => "run.stop",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
@@ -647,10 +652,12 @@ impl Channel {
             Outcome::Events { events, .. } => {
                 let arrange = supports("pane.arrange");
                 let transfer = supports("pane.transfer");
-                (!arrange || !transfer)
+                let stop = supports("run.stop");
+                (!arrange || !transfer || !stop)
                     && events.iter().any(|e| match e.activity {
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
+                        Activity::Signal { .. } => !stop,
                         _ => false,
                     })
             }
@@ -773,6 +780,7 @@ impl Peer {
                         | "viewport.title"
                         | "viewport.echo"
                         | "run.resources"
+                        | "run.stop"
                 ),
                 Service::Node => s == "run.inspect",
             });

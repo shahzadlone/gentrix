@@ -580,6 +580,8 @@ class Storage(ReceiptDesk):
         self.cli('wait', other, '3')
         recover = ('recover', tab['id'], '2', '--operation', 'a' * 32, hold)
         result = self.cli(*recover)
+        _, denied, _ = Layout.review(self, dict(tab, revision='3'), first, b'Journal exhausted', 'stop')
+        self.assertNotEqual(denied.wait(timeout=3), 0)
         self.restart()
         self.assertEqual(self.cli(*recover), result)
         self.assertEqual(json.loads(self.cli('inspect', 'a' * 32)), json.loads(result))

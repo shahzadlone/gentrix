@@ -504,34 +504,60 @@ fn confirm(
     client: &mut Client,
     tab: TabId,
     expected: Revision,
-    hold: OperationId,
+    scope: StopScope,
 ) -> io::Result<Change> {
     use std::io::{BufRead, IsTerminal, Write};
+    if matches!(scope, StopScope::Job(_)) && !client.supports("run.stop") {
+        return Err(io::Error::other("Unsupported: run.stop"));
+    }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(io::Error::other(
-            "End needs an interactive terminal; cancelled",
+            "Stop or End needs an interactive terminal; cancelled",
         ));
     }
-    let Outcome::Review { review, members } = checked(
-        client,
-        Action::ReviewEnd {
-            tab,
-            expected,
-            hold,
-        },
-    )
-    .map_err(|e| {
-        io::Error::other(format!(
-            "review unavailable ({e}); recover and inspect the jobs first"
-        ))
-    })?
+    if matches!(scope, StopScope::Job(_)) {
+        let Outcome::Journal(budget) = checked(client, Action::Journal {})? else {
+            return Err(invalid());
+        };
+        if budget.ordinary_remaining == 0 {
+            return Err(io::Error::other("Journal exhausted; no stop sent"));
+        }
+    }
+    let Outcome::Review { review, members } = checked(client, scope.request(tab, expected))
+        .map_err(|e| {
+            io::Error::other(format!(
+                "review unavailable ({e}); inspect the jobs and control grants first"
+            ))
+        })?
     else {
         return Err(invalid());
     };
-    eprintln!(
-        "End parked tab {tab} at revision {}? This cannot be undone.",
-        expected.0
-    );
+    let phrase = match scope {
+        StopScope::Parked(_) => {
+            eprintln!(
+                "End parked tab {tab} at revision {}? This cannot be undone.",
+                expected.0
+            );
+            format!("end {tab}")
+        }
+        StopScope::Job(pane) => {
+            let [member] = members.as_slice() else {
+                return Err(invalid());
+            };
+            if member.status.target.pane != pane
+                || member.status.target.instance != client.instance()
+                || member.executable.is_none()
+                || member.status.exit.is_some()
+            {
+                return Err(invalid());
+            }
+            eprintln!(
+                "Stop one job in tab {tab} at revision {}? This cannot be undone. The pane stays open.",
+                expected.0
+            );
+            format!("stop {pane}")
+        }
+    };
     for m in members {
         let s = m.status;
         let pane = s.target.pane;
@@ -549,14 +575,14 @@ fn confirm(
     eprintln!(
         "Check each pane first. Unsaved work and unfinished input can be lost. No files will be removed by Gentrix."
     );
-    eprint!("If you verified the work is saved, type end {tab} within 60 seconds [Cancel]: ");
+    eprint!("If you verified the work is saved, type {phrase} within 60 seconds [Cancel]: ");
     io::stderr().flush()?;
     let mut answer = String::new();
     io::stdin().lock().take(64).read_line(&mut answer)?;
-    if answer != format!("end {tab}\n") {
+    if answer != format!("{phrase}\n") {
         return Err(io::Error::other("cancelled"));
     }
-    Ok(Change::End { hold, review })
+    Ok(scope.confirmed(review))
 }
 
 pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()> {
@@ -581,7 +607,13 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
                 client,
                 tab,
                 expected,
-                hold.parse().map_err(io::Error::other)?,
+                StopScope::Parked(hold.parse().map_err(io::Error::other)?),
+            )?,
+            ("stop", [pane]) => confirm(
+                client,
+                tab,
+                expected,
+                StopScope::Job(pane.parse().map_err(io::Error::other)?),
             )?,
             ("recover", [hold]) => Change::Recover {
                 hold: hold.parse().map_err(io::Error::other)?,
@@ -599,6 +631,15 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     };
     eprintln!("operation {operation}");
     let outcome = checked(client, Action::Edit(request))?;
+    if let Change::Stop { pane, .. } = change
+        && !matches!(&outcome, Outcome::Changed(c) if c.instance == request.instance && c.tab == tab
+            && Ok(c.revision) == expected.next() && c.hold.is_none() && c.destination.is_none()
+            && matches!(c.stops.as_slice(), [stop] if stop.pane == pane))
+    {
+        return Err(io::Error::other(
+            "Stop result unknown; inspect the operation before proceeding",
+        ));
+    }
     println!("{}", serde_json::to_string(&outcome)?);
     Ok(())
 }

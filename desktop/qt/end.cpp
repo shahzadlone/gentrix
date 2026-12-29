@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "park.h"
+#include "terminal.h"
 #include "gentrix.h"
 
 #include <QCheckBox>
@@ -10,6 +11,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 #include <QSocketNotifier>
 #include <QSysInfo>
@@ -25,11 +27,11 @@ namespace {
 
 class EndDialog final : public QDialog {
 public:
-    EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space)
-        : QDialog(parent), tab(tab)
+    EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr)
+        : QDialog(parent), tab(tab), pane(leaf ? leaf->objectName() : QString())
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle("End parked tab now?");
+        setWindowTitle(leaf ? "Stop one job?" : "End parked tab now?");
         setObjectName("endDialog");
         resize(800, 440);
         deskStyle(this, R"(
@@ -44,6 +46,8 @@ public:
         auto *box = new QVBoxLayout(this);
         auto *path = new QLabel("Local · " + QSysInfo::machineHostName() + " / " + space + "\nTab "
                                 + tab["id"].toString() + " · Revision " + tab["revision"].toString());
+        if (leaf)
+            path->setText(path->text() + "\nPane " + pane + " · This pane stays open. Other jobs are not included.");
         path->setTextFormat(Qt::PlainText);
         path->setWordWrap(true);
         box->addWidget(path);
@@ -55,9 +59,12 @@ public:
         members->header()->setStretchLastSection(false);
         members->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(members, 1);
-        auto *warning = new QLabel("This cannot be undone. Unfinished input and unsaved work can be lost. "
-                                   "Gentrix requests SIGTERM only for the active leaders listed above. "
-                                   "It does not force a kill or delete files.");
+        auto *warning = new QLabel(leaf ?
+            "Stopping this job may lose unfinished input and unsaved work. Gentrix requests SIGTERM only for "
+            "the reviewed process. It does not force a kill." :
+            "This cannot be undone. Unfinished input and unsaved work can be lost. "
+            "Gentrix requests SIGTERM only for the active leaders listed above. "
+            "It does not force a kill or delete files.");
         warning->setObjectName("endWarning");
         warning->setWordWrap(true);
         box->addWidget(warning);
@@ -74,6 +81,31 @@ public:
         cancel->setObjectName("endCancel");
         cancel->setDefault(true);
         buttons->addWidget(cancel);
+        if (leaf) {
+            confirm->setText("Request SIGTERM");
+            saved->setText("I checked this job and saved the work I need.");
+            status->setText("Release input to this pane and check the job before confirming. No signal will be sent yet. "
+                            "If you cancel after release, choose Resume input to type again.");
+            auto *check = new QPushButton("Release input and inspect");
+            check->setObjectName("stopInspect");
+            check->setAutoDefault(false);
+            buttons->addWidget(check);
+            connect(check, &QPushButton::clicked, this, [this, check, leaf = QPointer<QWidget>(leaf)] {
+                check->hide();
+                cancel->setFocus();
+                if (!leaf || !canDrainPane(leaf))
+                    return finish("Cannot release control. Check size control and the live terminal. No signal sent.");
+                status->setText("Checking input delivery and releasing this pane’s writer…");
+                drainPane(leaf, [self = QPointer<EndDialog>(this)](bool released) {
+                    if (!self || !self->isVisible())
+                        return;
+                    if (!released)
+                        return self->finish("Release not confirmed. Inspect this job before resuming. No signal sent.");
+                    self->status->setText("Checking the same pane and foreground job…");
+                    self->begin();
+                });
+            });
+        }
         confirm->setObjectName("endConfirm");
         confirm->setAutoDefault(false);
         confirm->setEnabled(false);
@@ -86,8 +118,19 @@ public:
         connect(&deadline, &QTimer::timeout, this, &EndDialog::lost);
         cancel->setFocus();
         open();
-        const auto bytes = QJsonDocument(tab).toJson(QJsonDocument::Compact);
-        fd = gx_review_end(reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size());
+        if (!leaf)
+            begin();
+    }
+
+    ~EndDialog() override { disconnectReview(); }
+
+private:
+    void begin()
+    {
+        const auto scope = pane.isEmpty() ? QJsonDocument(tab) : QJsonDocument(QJsonArray{tab, pane});
+        const auto bytes = scope.toJson(QJsonDocument::Compact);
+        const auto start = pane.isEmpty() ? gx_review_end : gx_review_stop;
+        fd = start(reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size());
         if (fd < 0) {
             lost();
             return;
@@ -97,9 +140,6 @@ public:
         deadline.start(60000);
     }
 
-    ~EndDialog() override { disconnectReview(); }
-
-private:
     void disconnectReview()
     {
         deadline.stop();
@@ -138,8 +178,12 @@ private:
 
     void lost()
     {
-        finish(sent ? "End result unknown. Use gentrix inspect with this operation before taking further action."
-                    : "Review expired or unavailable. No End sent. Recover and inspect the work first.");
+        if (pane.isEmpty())
+            finish(sent ? "End result unknown. Use gentrix inspect with this operation before taking further action."
+                        : "Review expired or unavailable. No End sent. Recover and inspect the work first.");
+        else
+            finish(sent ? "Stop result unknown. Inspect this operation before taking further action."
+                        : "Review expired or unavailable. No signal sent. Inspect this job before resuming.");
     }
 
     void submit()
@@ -178,8 +222,10 @@ private:
             const auto data = QJsonDocument::fromJson(line).object();
             line.clear();
             if (data["refused"].isString()) {
-                finish((sent ? "End refused: " : "Review blocked: ") + data["refused"].toString()
-                       + ". Refresh and inspect the original work.");
+                const auto reason = data["refused"].toString();
+                const auto prefix = !sent ? "Review blocked: " : pane.isEmpty() ? "End refused: " : "Stop refused: ";
+                finish(prefix + reason + (pane.isEmpty() ? ". Refresh and inspect the original work." :
+                       ". Inspect the original job, its children and control grants. Use Resume input if needed."));
             } else if (!sent && operation.isEmpty()) {
                 showScope(data);
             } else if (sent && data["operation"].toString() == operation) {
@@ -195,7 +241,8 @@ private:
     {
         const auto rows = data["members"].toArray();
         operation = data["operation"].toString();
-        if (operation.size() != 32 || rows.size() != 1 + tab["splits"].toArray().size()) {
+        if (operation.size() != 32 || (pane.isEmpty() ? rows.size() != 1 + tab["splits"].toArray().size() :
+                                       rows.size() != 1 || rows.first().toObject()["pane"] != pane)) {
             lost();
             return;
         }
@@ -226,12 +273,19 @@ private:
             }
             item->setText(4, stop["state"].toString());
         }
+        if (!pane.isEmpty()) {
+            const auto state = members->topLevelItem(0)->text(4);
+            finish("Signal: " + state + ". The pane stays open. This does not prove exit. Check gentrix wait "
+                   + pane + " 0 --exit. Use Resume input if the job is still running.");
+            return;
+        }
         const QString state = changed["hold"].isObject() ? "Partial result. Tab remains parked. Inspect each pane."
                                                           : "Tab ended.";
         finish(state + " A requested signal does not prove exit. Use gentrix wait for each pane.");
     }
 
     const QJsonObject tab;
+    const QString pane;
     int fd = -1;
     QSocketNotifier *watch = nullptr;
     QTimer deadline;
@@ -249,4 +303,9 @@ private:
 void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space)
 {
     new EndDialog(parent, tab, space);
+}
+
+void reviewStop(QWidget *leaf, const QJsonObject &tab, const QString &space)
+{
+    new EndDialog(leaf->window(), tab, space, leaf);
 }

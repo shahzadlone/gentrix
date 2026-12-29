@@ -1,4 +1,5 @@
 """Drive the native Qt integration against disposable local PTYs, never the user desk."""
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -1625,6 +1626,70 @@ with open("release") as gate:
         self.assertEqual(held['id'], home)
         self.assertEqual(self.status(local)['grants']['writer']['generation'], '0')
 
+    @contextmanager
+    def review_install(self, installed):
+        # Exercise real peer identity. Never exempt the test binary at the node.
+        desktop = runtime.BIN / 'gentrix-qt-test'
+        if not installed:
+            yield desktop
+            return
+        with tempfile.TemporaryDirectory(dir=runtime.BIN.parent) as installation:
+            runtime.stop(self.node)
+            root = Path(installation)
+            for name in ['gentrix', 'gentrix-node', 'gentrix-keeper']:
+                (root / name).hardlink_to(runtime.BIN / name)
+            (root / 'gentrix-qt').hardlink_to(desktop)
+            self.node = self.service(root / 'gentrix-node')
+            try:
+                yield root / 'gentrix-qt'
+            finally:
+                runtime.stop(self.node)
+
+    def review_stop(self, mode):
+        first = self.cli('open', '--', '/bin/sh', '-i')
+        job = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        before = self.status(job)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        with self.review_install(mode != 'denied') as desktop:
+            args = [desktop, '--stop', mode, first, job, tab['id']]
+            if mode == 'disconnect':
+                ui = sp.Popen(args, cwd=self.root, env=env, stdout=sp.PIPE)
+                self.addCleanup(runtime.stop, ui)
+                runtime.until(ui.stdout.fileno(), b'review-ready')
+                runtime.stop(self.node)
+                (self.root / 'node-stopped').touch()
+                self.assertEqual(ui.wait(timeout=12), 0)
+                self.node = self.service(desktop.parent / 'gentrix-node')
+            else:
+                sp.run(args, cwd=self.root, env=env, timeout=25, check=True)
+            current, = json.loads(self.cli('tabs'))['layout']['tabs']
+            self.assertEqual(current, dict(tab, revision='3' if mode == 'approved' else '2'))
+            self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
+            self.assertIsNone(self.status(first)['exit'])
+            self.assertEqual(self.status(job)['target'], before['target'])
+            self.assertEqual(self.status(job)['grants']['size'], before['grants']['size'])
+            if mode == 'approved':
+                self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15)
+                self.assertEqual((self.root / 'proof').read_text(), 'sibling-alive\n')
+            else:
+                self.assertIsNone(self.status(job)['exit'])
+            self.assertEqual(self.cli('capture', job), 'private-change' if mode == 'stale' else 'private')
+
+    def test_stop_preserves_sibling_draft_and_leaves_output_open(self):
+        self.review_stop('approved')
+
+    def test_stop_after_new_writer_fails_closed(self):
+        self.review_stop('stale')
+
+    def test_stop_after_disconnect_stays_unknown(self):
+        self.review_stop('disconnect')
+
+    def test_uninstalled_client_cannot_stop_a_live_job(self):
+        self.review_stop('denied')
+
     def review_end(self, mode):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
@@ -1634,18 +1699,7 @@ with open("release") as gate:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        # Exercise both uninstalled and installed client identities. The node
-        # never grants the test executable a special review exemption.
-        with tempfile.TemporaryDirectory(dir=runtime.BIN.parent) as installation:
-            desktop = runtime.BIN / 'gentrix-qt-test'
-            if mode != 'denied':
-                runtime.stop(self.node)
-                root = Path(installation)
-                for name in ['gentrix', 'gentrix-node', 'gentrix-keeper']:
-                    (root / name).hardlink_to(runtime.BIN / name)
-                (root / 'gentrix-qt').hardlink_to(desktop)
-                desktop = root / 'gentrix-qt'
-                self.node = self.service(root / 'gentrix-node')
+        with self.review_install(mode != 'denied') as desktop:
             command = [desktop, '--end', mode, left, right, tab, hold]
             if mode == 'disconnect':
                 ui = sp.Popen(command, cwd=self.root, env=env, stdout=sp.PIPE)
@@ -1654,7 +1708,7 @@ with open("release") as gate:
                 runtime.stop(self.node)
                 (self.root / 'node-stopped').touch()
                 self.assertEqual(ui.wait(timeout=10), 0)
-                self.node = self.service(root / 'gentrix-node')
+                self.node = self.service(desktop.parent / 'gentrix-node')
             else:
                 sp.run(command, cwd=self.root, env=env, timeout=25, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
@@ -1668,8 +1722,6 @@ with open("release") as gate:
                 self.assertEqual(current['hold'] is None, mode == 'stale')
             self.assertEqual(self.status(right)['exit'], 23)
             self.assertEqual(self.cli('capture', right), 'final')
-            if mode != 'denied':
-                runtime.stop(self.node)
 
     def test_desktop_end_distinguishes_signal_from_exit(self):
         self.review_end('approved')

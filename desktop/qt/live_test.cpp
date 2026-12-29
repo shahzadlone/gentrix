@@ -5553,6 +5553,118 @@ private slots:
         QCOMPARE(rail->currentRow(), 1);
     }
 
+    void stopJob()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *leaf = desk->findChild<QWidget *>(panes[2]);
+        auto *target = leaf->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled) && target->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo sibling");
+        QTRY_VERIFY(origin->toPlainText().contains("echo sibling"));
+        target->setFocus();
+        QTest::keyClicks(target, "private");
+        QTRY_COMPARE(target->document()->firstBlock().text(), "private");
+        auto *action = leaf->findChild<QAction *>("stopFromPane");
+        QVERIFY(action && action->isEnabled());
+        QWidget *dialog = nullptr;
+        QPushButton *inspect = nullptr, *confirm = nullptr, *cancel = nullptr;
+        QLabel *status = nullptr;
+        QCheckBox *saved = nullptr;
+        const auto open = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            const QPoint point(6, 6);
+            QContextMenuEvent event(QContextMenuEvent::Keyboard, point, target->viewport()->mapToGlobal(point));
+            QApplication::sendEvent(target->viewport(), &event);
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu && menu->actions().contains(action));
+            menu->setActiveAction(action);
+            QTest::keyClick(menu, Qt::Key_Return);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = QApplication::activeModalWidget();
+            inspect = dialog->findChild<QPushButton *>("stopInspect");
+            cancel = dialog->findChild<QPushButton *>("endCancel");
+            confirm = dialog->findChild<QPushButton *>("endConfirm");
+            saved = dialog->findChild<QCheckBox *>("endSaved");
+            status = dialog->findChild<QLabel *>("endStatus");
+            QTRY_VERIFY(cancel && cancel->hasFocus() && cancel->isDefault());
+            QVERIFY(inspect && inspect->isEnabled() && !confirm->isEnabled() && !saved->isEnabled());
+        };
+        open();
+        QTest::keyClick(cancel, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && target->testAttribute(Qt::WA_InputMethodEnabled));
+        open();
+        inspect->click();
+        QTRY_VERIFY_WITH_TIMEOUT(saved->isEnabled() || cancel->text() == "Close", 3000);
+        if (panes[0] == "denied") {
+            QVERIFY2(status->text().contains("blocked"), qPrintable(status->text()));
+            QVERIFY(!saved->isEnabled() && !confirm->isEnabled());
+            cancel->click();
+            return;
+        }
+        QVERIFY2(saved->isEnabled(), qPrintable(status->text()));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && !target->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *resume = leaf->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(resume->isVisible() && resume->isEnabled());
+        resume->click();
+        QTRY_VERIFY(target->testAttribute(Qt::WA_InputMethodEnabled));
+        open();
+        inspect->click();
+        QTRY_VERIFY(saved->isEnabled());
+        auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+        QCOMPARE(members->topLevelItemCount(), 1);
+        QCOMPARE(members->topLevelItem(0)->text(0), panes[2]);
+        QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
+        if (!capture.isEmpty() && panes[0] == "approved")
+            QVERIFY(dialog->grab().save(capture + ".stop-job.png", "PNG"));
+        saved->click();
+        QVERIFY(confirm->isEnabled());
+        if (panes[0] == "disconnect") {
+            QFile notify;
+            QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+            notify.write("review-ready\n");
+            notify.flush();
+            QTRY_VERIFY(QFile::exists("node-stopped"));
+        } else if (panes[0] == "stale") {
+            QProcess writer;
+            writer.start(QCoreApplication::applicationDirPath() + "/gentrix", {"send", panes[2]});
+            writer.write("-change");
+            writer.closeWriteChannel();
+            QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
+            QTRY_VERIFY(target->toPlainText().contains("private-change"));
+        }
+        confirm->click();
+        QTRY_VERIFY(cancel->isEnabled() && status->text().contains("Operation "));
+        QVERIFY(!confirm->isEnabled());
+        if (panes[0] == "disconnect") {
+            QVERIFY(status->text().contains("result unknown"));
+        } else if (panes[0] == "stale") {
+            QVERIFY(status->text().contains("Stop refused"));
+        } else {
+            QVERIFY(status->text().contains("does not prove exit") && status->text().contains("stays open"));
+            QCOMPARE(members->topLevelItem(0)->text(4), "requested");
+        }
+        cancel->click();
+        if (panes[0] != "approved")
+            return;
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(leaf->isVisible() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "-alive > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+        QCOMPARE(target->document()->firstBlock().text(), "private");
+    }
+
     void shelfEnd()
     {
         auto desk = makeDesk({}, false);
@@ -8217,6 +8329,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});
+    }
+    if (test.panes.size() == 5 && test.panes.first() == "--stop") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "stopJob"});
     }
     if (test.panes.size() == 6 && test.panes.first() == "--end") {
         test.panes.removeFirst();

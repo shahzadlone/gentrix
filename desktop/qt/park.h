@@ -21,5 +21,6 @@ struct ParkScope {
 using ParkConfirmed = std::function<void(const ParkScope &, const QString &)>;
 
 void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space);
+void reviewStop(QWidget *leaf, const QJsonObject &tab, const QString &space);
 
 void reviewPark(QWidget *parent, ParkScope scope, ParkConfirmed confirm);

@@ -86,7 +86,7 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
         if (changed["destination"].isString())
             result += "\nDestination: " + changed["destination"].toString();
         if (changed.contains("stops")) {
-            result += "\nEnd outcomes at review time, not proof of exit:";
+            result += "\nSignal outcomes at review time, not proof of exit:";
             for (const auto &member : changed["stops"].toArray()) {
                 const auto stop = member.toObject();
                 result += "\n" + stop["pane"].toString() + " · " + stop["state"].toString();

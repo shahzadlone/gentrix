@@ -2,8 +2,8 @@
 //! only the reviewed facts and the operation ID it must explicitly acknowledge.
 use gentrix_client::Client;
 use gentrix_protocol::{
-    Action, CONTROL_MAX, Change, Edit, Member, OperationId, Outcome, Refusal, ReviewId, StopState,
-    Tab, decode,
+    Action, CONTROL_MAX, Edit, Member, OperationId, Outcome, PaneId, Refusal, ReviewId, StopScope,
+    StopState, Tab, decode,
 };
 use serde_json::{Value, json};
 use std::{
@@ -77,8 +77,11 @@ fn acknowledged(
 fn prepare(
     client: &mut Client,
     tab: &Tab,
-    hold: OperationId,
+    scope: StopScope,
 ) -> Result<(ReviewId, Vec<Member>), Refusal> {
+    if matches!(scope, StopScope::Job(_)) && !client.supports("run.stop") {
+        return Err(Refusal::Unsupported);
+    }
     let instance = client.instance();
     if tab.targets().any(|target| target.instance != instance) {
         return Err(Refusal::Stale);
@@ -108,18 +111,22 @@ fn prepare(
     let Outcome::Journal(budget) = request(Action::Journal {})? else {
         return Err(Refusal::Unknown);
     };
-    if budget.end_remaining == 0 {
+    let remaining = match scope {
+        StopScope::Job(_) => budget.ordinary_remaining,
+        StopScope::Parked(_) => budget.end_remaining,
+    };
+    if remaining == 0 {
         return Err(Refusal::Exhausted);
     }
-    let Outcome::Review { review, members } = request(Action::ReviewEnd {
-        tab: tab.id,
-        expected: tab.revision,
-        hold,
-    })?
-    else {
+    let Outcome::Review { review, members } = request(scope.request(tab.id, tab.revision))? else {
         return Err(Refusal::Unknown);
     };
-    if !tab.targets().eq(members.iter().map(|m| m.status.target)) {
+    if !scope
+        .targets(tab)
+        .eq(members.iter().map(|m| m.status.target))
+        || matches!(scope, StopScope::Job(_))
+            && !matches!(members.as_slice(), [m] if m.executable.is_some() && m.status.exit.is_none())
+    {
         return Err(Refusal::Unknown);
     }
     Ok((review, members))
@@ -133,10 +140,10 @@ fn refused(socket: &mut UnixStream, reason: Refusal) -> io::Result<()> {
     send(socket, json!({"refused": reason}))
 }
 
-fn run(mut socket: UnixStream, tab: Tab, hold: OperationId) -> io::Result<()> {
+fn run(mut socket: UnixStream, tab: Tab, scope: StopScope) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     let mut client = Client::connect()?;
-    let (review, members) = match prepare(&mut client, &tab, hold) {
+    let (review, members) = match prepare(&mut client, &tab, scope) {
         Ok(review) => review,
         Err(reason) => return refused(&mut socket, reason),
     };
@@ -161,7 +168,7 @@ fn run(mut socket: UnixStream, tab: Tab, hold: OperationId) -> io::Result<()> {
         instance: client.instance(),
         tab: tab.id,
         expected: tab.revision,
-        change: Change::End { hold, review },
+        change: scope.confirmed(review),
     };
     match client.request(Action::Edit(edit))? {
         Outcome::Refused(reason) => refused(&mut socket, reason),
@@ -176,8 +183,8 @@ fn run(mut socket: UnixStream, tab: Tab, hold: OperationId) -> io::Result<()> {
                 || Ok(changed.revision) != tab.revision.next()
                 || changed.destination.is_some()
                 || changed.hold != tab.hold.filter(|_| partial)
-                || !tab
-                    .targets()
+                || !scope
+                    .targets(&tab)
                     .map(|t| t.pane)
                     .eq(changed.stops.iter().map(|s| s.pane))
             {
@@ -192,6 +199,40 @@ fn run(mut socket: UnixStream, tab: Tab, hold: OperationId) -> io::Result<()> {
     }
 }
 
+fn start(tab: Tab, scope: StopScope) -> Option<i32> {
+    if !scope.applicable(&tab) {
+        return None;
+    }
+    let (fd, socket) = UnixStream::pair().ok()?;
+    fd.set_nonblocking(true).ok()?;
+    thread::Builder::new()
+        .name("gx-end".into())
+        .spawn(move || {
+            let _ = run(socket, tab, scope);
+        })
+        .ok()?;
+    Some(fd.into_raw_fd())
+}
+
+/// # Safety
+/// `data` must span `len` readable bytes containing the displayed [Tab, PaneId].
+/// The caller owns the nonblocking review socket.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_review_stop(data: *const u8, len: usize) -> i32 {
+    panic::catch_unwind(|| {
+        if data.is_null() || len == 0 || len > CONTROL_MAX {
+            return None;
+        }
+        // SAFETY: the caller supplies this bounded slice for the call only.
+        let (tab, pane): (Tab, PaneId) =
+            serde_json::from_slice(unsafe { slice::from_raw_parts(data, len) }).ok()?;
+        start(tab, StopScope::Job(pane))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}
+
 /// # Safety
 /// `tab` must span `len` readable bytes for this call. The caller owns the
 /// returned nonblocking socket. No connection or review runs on this thread.
@@ -204,18 +245,7 @@ pub unsafe extern "C" fn gx_review_end(tab: *const u8, len: usize) -> i32 {
         // SAFETY: the caller supplies this bounded slice for the call only.
         let tab: Tab = decode(unsafe { slice::from_raw_parts(tab, len) }).ok()?;
         let hold = tab.hold?.operation;
-        if tab.end.is_some() {
-            return None;
-        }
-        let (fd, socket) = UnixStream::pair().ok()?;
-        fd.set_nonblocking(true).ok()?;
-        thread::Builder::new()
-            .name("gx-end".into())
-            .spawn(move || {
-                let _ = run(socket, tab, hold);
-            })
-            .ok()?;
-        Some(fd.into_raw_fd())
+        start(tab, StopScope::Parked(hold))
     })
     .ok()
     .flatten()

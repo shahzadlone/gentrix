@@ -434,6 +434,8 @@ private:
             menu->addAction(minimize);
         if (auto *move = findChild<QAction *>("moveFromPane", Qt::FindDirectChildrenOnly))
             menu->addAction(move);
+        if (auto *stop = findChild<QAction *>("stopFromPane", Qt::FindDirectChildrenOnly))
+            menu->addAction(stop);
         menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)
             ->setEnabled(!rectangle.active() && !motions && !allPending);
         if (!observer) {

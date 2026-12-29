@@ -68,6 +68,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
+  gentrix stop TAB REV PANE           (interactive SIGTERM review; leaves the pane open)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
@@ -384,7 +385,7 @@ fn run() -> io::Result<()> {
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
         ),
-        ("park" | "recover" | "end" | "move" | "arrange", args) => {
+        ("park" | "recover" | "end" | "stop" | "move" | "arrange", args) => {
             tabs::change(&mut client, command, args)?
         }
         ("open" | "split", args) => {
