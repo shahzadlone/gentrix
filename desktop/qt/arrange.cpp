@@ -198,7 +198,7 @@ void moveDivider(QSplitter *branch, int percent)
     static_cast<Seam *>(branch->handle(1))->step(percent);
 }
 
-void chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
+QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
                  const QString &project, const std::function<QIcon(const QString &)> &preview,
                  std::function<void(QString)> launch, const QString &selected, const KeyTable &keys)
 {
@@ -276,4 +276,5 @@ void chooseSplit(QWidget *parent, const QString &space, const QString &tab, cons
         launch(side);
     });
     dialog->open();
+    return dialog;
 }

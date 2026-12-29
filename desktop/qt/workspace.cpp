@@ -17,6 +17,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -69,8 +70,10 @@ public:
         : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), commit(std::move(commit))
     {
         setObjectName(id);
-        auto *box = new QVBoxLayout(this);
+        canvas = new QWidget(this);
+        box = new QVBoxLayout(canvas);
         box->setContentsMargins(0, 0, 0, 0);
+        box->setSizeConstraint(QLayout::SetNoConstraint);
         current = paneId(tab["root"]);
         box->addWidget(add(current, claimRoot));
         setFocusProxy(leaves[current]);
@@ -128,7 +131,7 @@ public:
         rearrange->setAutoRepeat(false);
         button->addAction(rearrange);
         connect(balance, &QAction::triggered, this, [this] {
-            if (fence.composing || rebuilding || zoomed())
+            if (fence.composing || rebuilding || single())
                 return;
             QHash<QWidget *, QSize> before;
             for (auto *pane : std::as_const(leaves))
@@ -166,21 +169,28 @@ public:
         }, commit);
     }
 
-    bool zoomed() const { return !savedSizes.isEmpty(); }
+    bool zoomed() const { return explicitZoom; }
+    bool single() const { return !savedSizes.isEmpty(); }
 
     void setZoom(bool enabled)
     {
-        if (enabled == zoomed() || dividers.isEmpty())
+        if (enabled == explicitZoom || dividers.isEmpty())
+            return;
+        explicitZoom = enabled;
+        project(compact || explicitZoom);
+        updateMap();
+    }
+
+    void project(bool enabled)
+    {
+        if (enabled == single() || dividers.isEmpty())
             return;
         if (enabled) {
             // Capture first: hiding a subtree can change its neighbors' sizes.
+            fullSize = canvas->size();
             for (auto *split : std::as_const(dividers))
                 savedSizes.insert(split, split->sizes());
-            auto *child = leaves.value(current);
-            while (auto *parent = qobject_cast<QSplitter *>(child->parentWidget())) {
-                parent->widget(1 - parent->indexOf(child))->hide();
-                child = parent;
-            }
+            isolate(leaves.value(current));
         } else {
             for (auto *split : std::as_const(dividers)) {
                 split->widget(0)->show();
@@ -196,7 +206,6 @@ public:
             }
             savedSizes.clear();
         }
-        updateMap();
     }
 
     bool arrange(const QString &command)
@@ -208,7 +217,7 @@ public:
             setZoom(!zoomed());
             return true;
         }
-        if (command == "pane.equalize" && !zoomed()) {
+        if (command == "pane.equalize" && !single()) {
             balance->trigger();
             return true;
         }
@@ -217,7 +226,7 @@ public:
         const bool reverse = direction == "left" || direction == "up";
         auto *origin = leaves.value(current);
         if (command.startsWith("resize.")) {
-            if (zoomed())
+            if (single())
                 return false;
             for (auto *node = origin->parentWidget(); node != this; node = node->parentWidget()) {
                 auto *branch = qobject_cast<QSplitter *>(node);
@@ -230,33 +239,19 @@ public:
         }
         if (!command.startsWith("pane."))
             return false;
-        if (direction == "next" || direction == "previous") {
-            // Tree order, not creation order or hash order.
-            QList<QWidget *> ordered;
-            auto visit = [&ordered](auto &&self, QWidget *node) -> void {
-                if (auto *split = qobject_cast<QSplitter *>(node)) {
-                    self(self, split->widget(0));
-                    self(self, split->widget(1));
-                } else {
-                    ordered.append(node);
-                }
-            };
-            visit(visit, layout()->itemAt(0)->widget());
+        if (direction == "next" || direction == "previous" ||
+            (compact && (horizontal || direction == "up" || direction == "down"))) {
             const auto count = ordered.size();
-            const auto next = (ordered.indexOf(origin) + (direction == "next" ? 1 : -1) + count) % count;
-            const bool single = zoomed();
-            setZoom(false);
-            ordered[next]->setFocus();
-            if (single)
-                setZoom(true);
+            const auto next = (ordered.indexOf(origin) + (direction == "previous" || reverse ? -1 : 1) + count) % count;
+            focusLeaf(ordered[next]);
             return true;
         }
         if (!horizontal && direction != "up" && direction != "down")
             return false;
         // Restore the logical rectangles synchronously before choosing a
         // neighbor, then reapply zoom before the next paint.
-        const bool single = zoomed();
-        setZoom(false);
+        const bool restore = zoomed();
+        project(false);
         const auto bounds = [this, horizontal](QWidget *leaf) {
             const auto p = leaf->mapTo(this, QPoint());
             return horizontal ? QRect(p, leaf->size()) : QRect(p.y(), p.x(), leaf->height(), leaf->width());
@@ -286,8 +281,9 @@ public:
             if (leaves.value(current) == winner)
                 previousEdge = Edge{origin, horizontal, from, bounds(winner)};
         }
-        if (single)
-            setZoom(true);
+        if (restore)
+            project(true);
+        updateMap();
         return winner != nullptr;
     }
 
@@ -344,9 +340,14 @@ public:
         bool rewrite = !tree.isEmpty() && tree["root"] != tab["root"];
         for (int i = 0; !rewrite && i < old.size(); ++i)
             rewrite = old.at(i) != branches.at(i);
-        const bool restoreZoom = zoomed() && (rewrite || old.size() != branches.size());
-        if (restoreZoom)
-            setZoom(false);
+        const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
+        if (changed && single()) {
+            // Expand offscreen at the last full size before editing branches.
+            canvas->resize(canvas->size().expandedTo(fullSize));
+            project(false);
+            if (leaves.contains(claimPane))
+                explicitZoom = false;
+        }
 
         const auto ensure = [&](const QJsonObject &target) {
             const auto id = paneId(target);
@@ -364,14 +365,14 @@ public:
         if (rewrite) {
             for (auto it = dividers.cbegin(); it != dividers.cend(); ++it)
                 shares.insert(it.key(), logicalSizes(it.value()));
-            auto *previous = layout()->itemAt(0)->widget();
-            layout()->removeWidget(previous);
+            auto *previous = box->itemAt(0)->widget();
+            box->removeWidget(previous);
             for (auto *leaf : std::as_const(leaves))
                 leaf->setParent(this);
             if (!dividers.isEmpty())
                 delete previous;
             dividers.clear();
-            layout()->addWidget(first);
+            box->addWidget(first);
             first->show();
         }
         tree = tab;
@@ -384,7 +385,7 @@ public:
             const bool horizontal = side == "left" || side == "right";
             auto *split = makeDivider(horizontal ? Qt::Horizontal : Qt::Vertical, this,
                 [this](QSplitter *changed) {
-                    if (rebuilding || zoomed() || fence.composing)
+                    if (rebuilding || single() || fence.composing)
                         return;
                     for (auto *pane : std::as_const(leaves))
                         if (changed->isAncestorOf(pane))
@@ -393,7 +394,7 @@ public:
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
                 parent->replaceWidget(parent->indexOf(leaf), split);
             else
-                delete layout()->replaceWidget(leaf, split);
+                delete box->replaceWidget(leaf, split);
             split->addWidget(leaf);
             auto *added = ensure(branch["target"].toObject());
             split->insertWidget(targetFirst(side) ? 0 : 1, added);
@@ -422,10 +423,14 @@ public:
         if (rebuilding && focused)
             (prior ? prior.data() : leaves.value(current))->setFocus();
         rebuilding = false;
-        if (restoreZoom && !leaves.contains(claimPane))
-            setZoom(true);
-        else
-            updateMap();
+        if (changed) {
+            ordered.clear();
+            required = measure(box->itemAt(0)->widget());
+            canvas->resize(size().expandedTo(required).expandedTo(compact ? fullSize : QSize()));
+            box->activate();
+            fit();
+        }
+        updateMap();
     }
 
     void select(const QString &pane)
@@ -434,7 +439,7 @@ public:
             if (pane != current)
                 setZoom(false);
             button->click();
-            leaf->setFocus();
+            focusLeaf(leaf);
         }
     }
 
@@ -513,11 +518,101 @@ public:
     std::function<void()> focused;
     QPushButton *button = nullptr;
     QPointer<QAction> rearrange;
+    QPointer<QDialog> placement;
+
+    QSize minimumSizeHint() const override { return {360, 200}; }
+
+protected:
+    void resizeEvent(QResizeEvent *) override
+    {
+        if (!rebuilding)
+            fit();
+    }
 
 private:
+    QSize measure(QWidget *node)
+    {
+        auto *split = qobject_cast<QSplitter *>(node);
+        if (!split) {
+            ordered.append(node);
+            return node->minimumSizeHint().expandedTo(QSize(340, 156));
+        }
+        const auto a = measure(split->widget(0)), b = measure(split->widget(1));
+        if (split->orientation() == Qt::Horizontal)
+            return {a.width() + b.width() + split->handleWidth(), qMax(a.height(), b.height())};
+        return {qMax(a.width(), b.width()), a.height() + b.height() + split->handleWidth()};
+    }
+
+    void isolate(QWidget *child)
+    {
+        while (auto *parent = qobject_cast<QSplitter *>(child->parentWidget())) {
+            parent->widget(1 - parent->indexOf(child))->hide();
+            // The child hide posts a layout request. Retire the seam now,
+            // before a narrow view can paint or route another pointer press.
+            parent->refresh();
+            child = parent;
+        }
+    }
+
+    void focusLeaf(QWidget *leaf)
+    {
+        if (single()) {
+            for (auto *node = leaf; node != canvas; node = node->parentWidget())
+                node->show();
+        }
+        leaf->setFocus();
+        if (single())
+            isolate(leaf);
+    }
+
+    void fit()
+    {
+        const bool next = !dividers.isEmpty() && (width() < required.width() || height() < required.height());
+        const bool transition = next != compact;
+        compact = next;
+        if (transition && placement)
+            placement->reject();
+        if (compact && !single())
+            project(true);
+        if (compact && !pager) {
+            pager = new QWidget(this);
+            pager->setObjectName("panePager");
+            auto *row = new QHBoxLayout(pager);
+            row->setContentsMargins(0, 0, 0, 4);
+            position = new QLabel;
+            row->addWidget(position, 1);
+            for (const auto &step : {QString("previous"), QString("next")}) {
+                auto *button = new QToolButton;
+                button->setObjectName("pane." + step);
+                button->setText(step == "next" ? "Next pane" : "Previous pane");
+                button->setFocusPolicy(Qt::TabFocus);
+                button->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 4px; padding: 5px; }"
+                                      "QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
+                row->addWidget(button);
+                connect(button, &QToolButton::clicked, this, [this, step] {
+                    if (!fence.composing)
+                        arrange("pane." + step);
+                });
+            }
+        }
+        int top = 0;
+        if (pager) {
+            pager->setVisible(compact);
+            if (compact) {
+                top = pager->sizeHint().height();
+                pager->setGeometry(0, 0, width(), top);
+            }
+        }
+        canvas->setGeometry(0, top, width(), qMax(1, height() - top));
+        if (!compact)
+            project(explicitZoom);
+        if (transition)
+            updateMap();
+    }
+
     QList<int> logicalSizes(QSplitter *split) const
     {
-        auto sizes = zoomed() ? savedSizes.value(split) : split->sizes();
+        auto sizes = single() ? savedSizes.value(split) : split->sizes();
         if (sizes.size() == 2 && split->property("targetFirst").toBool())
             sizes.swapItemsAt(0, 1);
         return sizes;
@@ -561,12 +656,14 @@ private:
         if (zoomed())
             title += " · Zoomed";
         button->setText(title);
+        if (compact && position)
+            position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
         zoom->setEnabled(!dividers.isEmpty());
         zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
-        resizePair->setEnabled(!dividers.isEmpty() && !zoomed());
-        balance->setEnabled(!dividers.isEmpty() && !zoomed());
+        resizePair->setEnabled(!dividers.isEmpty() && !single());
+        balance->setEnabled(!dividers.isEmpty() && !single());
         button->setToolTip("Local · Tab " + id + "\nPane " + current +
                            (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                            (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
@@ -587,6 +684,12 @@ private:
     QHash<QString, QWidget *> leaves;
     QHash<QString, QSplitter *> dividers;
     QHash<QSplitter *, QList<int>> savedSizes;
+    QWidget *canvas, *pager = nullptr;
+    QVBoxLayout *box;
+    QLabel *position = nullptr;
+    QList<QWidget *> ordered;
+    QSize required, fullSize;
+    bool compact = false, explicitZoom = false;
     QJsonObject tree;
     QHash<QString, QString> tasks;
     QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr, *balance = nullptr;
@@ -910,7 +1013,7 @@ private:
                 break;
             }
         }
-        chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
+        page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
                     page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
                     [this, pane = page->current, revision = page->revision](const QString &side) {
             run({"split", pane, side, revision});

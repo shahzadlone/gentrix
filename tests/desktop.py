@@ -334,6 +334,28 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
                                     'leader z': 'pane.zoom', 'leader k': 'palette'})
 
+    def test_stacked_panes_keep_the_original_tree_focus_and_writers(self):
+        left = self.cli('open', '--', '/bin/cat')
+        top = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')
+        before = [self.status(p) for p in (left, top, bottom)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--stacked', left, top, bottom],
+               env=env, cwd=self.root, timeout=30, check=True)
+        layout, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(layout['revision'], '4')
+        extra = layout['splits'][-1]['target']['pane']
+        self.assertEqual(self.status(extra)['grants']['writer']['generation'], '0')
+        for old, expected in zip(before, ['left', 'highsafe', 'low']):
+            pane = old['target']['pane']
+            current = self.status(pane)
+            self.assertEqual((current['target'], current['pid']), (old['target'], old['pid']))
+            self.assertEqual(current['grants']['writer']['generation'], '1')
+            self.assertEqual(current['grants']['size'], old['grants']['size'])
+            self.assertEqual(self.cli('capture', pane), expected)
+
     def test_private_rail_resize_fold_and_narrow_actions(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

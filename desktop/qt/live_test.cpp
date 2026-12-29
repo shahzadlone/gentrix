@@ -143,6 +143,115 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void stackedPanes()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1420, 860);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto screen = [&](int i) { return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>(); };
+        auto *left = screen(0), *top = screen(1), *bottom = screen(2);
+        auto *root = qobject_cast<QSplitter *>(left->parentWidget()->parentWidget());
+        auto *branch = qobject_cast<QSplitter *>(top->parentWidget()->parentWidget());
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *balance = tab->findChild<QAction *>("balanceSplits");
+        QTRY_VERIFY(left->isVisible() && top->isVisible() && bottom->isVisible());
+        QTRY_VERIFY(bottom->testAttribute(Qt::WA_InputMethodEnabled));
+        root->setSizes({580, 420});
+        branch->setSizes({350, 650});
+        const auto columns = root->sizes(), rows = branch->sizes();
+        left->setFocus();
+        QTest::keyClicks(left, "left");
+        QTRY_COMPARE(left->document()->firstBlock().text(), "left");
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(left, Qt::Key_S, chord);
+        QTest::keyClick(left, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(left->textCursor().selectedText(), "t");
+        bottom->setFocus();
+        QTest::keyClicks(bottom, "low");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "low");
+        const auto icon = [tab] { return tab->icon().pixmap(36, 24).toImage(); };
+        const auto original = icon();
+        QTest::mouseClick(desk->findChild<QPushButton *>("splitPane"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QTest::mouseClick(dialog->findChild<QToolButton *>("right"), Qt::LeftButton);
+        desk->resize(590, 630);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *pager = desk->findChild<QWidget *>("panePager");
+        QVERIFY(pager && pager->isVisible());
+        auto *label = pager->findChild<QLabel *>();
+        auto *next = pager->findChild<QToolButton *>("pane.next");
+        auto *previous = pager->findChild<QToolButton *>("pane.previous");
+        QCOMPARE(desk->width(), 590);
+        QTRY_VERIFY(bottom->hasFocus() && bottom->isVisible() && !top->isVisible() && !left->isVisible());
+        QCOMPARE(label->text(), "Pane 3 of 3");
+        QVERIFY(!root->handle(1)->isVisible() && !branch->handle(1)->isVisible());
+        QCOMPARE(original, icon());
+        QVERIFY(!balance->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".stacked.png", "PNG"));
+        QTest::mouseClick(next, Qt::LeftButton);
+        QVERIFY(left->hasFocus() && !bottom->isVisible() && !top->isVisible());
+        QVERIFY(!root->handle(1)->isVisible());
+        QCOMPARE(left->textCursor().selectedText(), "t");
+        QVERIFY(icon() != original);
+        QTest::mouseClick(previous, Qt::LeftButton);
+        QVERIFY(bottom->hasFocus() && !left->isVisible());
+        auto leader = [](QWidget *target, Qt::Key key) {
+            QTest::keyClick(target, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(target, key);
+        };
+        leader(bottom, Qt::Key_BracketLeft);
+        QVERIFY(top->hasFocus() && !left->isVisible() && !bottom->isVisible());
+        QTest::keyClicks(top, "high");
+        leader(top, Qt::Key_BracketRight);
+        QVERIFY(bottom->hasFocus() && !top->isVisible());
+        desk->resize(1420, 860);
+        QTRY_VERIFY(!pager->isVisible() && top->isVisible() && left->isVisible());
+        QVERIFY(bottom->hasFocus() && balance->isEnabled());
+        QCOMPARE(root->sizes(), columns);
+        QCOMPARE(branch->sizes(), rows);
+        QCOMPARE(icon(), original);
+        leader(bottom, Qt::Key_Z);
+        QVERIFY(tab->text().contains("Zoomed"));
+        desk->resize(590, 630);
+        QTRY_VERIFY(pager->isVisible());
+        QTest::mouseClick(previous, Qt::LeftButton);
+        desk->resize(1420, 860);
+        QTRY_VERIFY(!pager->isVisible() && top->hasFocus() && !left->isVisible() && !bottom->isVisible());
+        QVERIFY(tab->text().contains("Zoomed"));
+        QTest::keyClick(top, Qt::Key_Escape);
+        QTRY_VERIFY(left->isVisible() && bottom->isVisible());
+        desk->resize(590, 630);
+        QTRY_VERIFY(pager->isVisible());
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                     {"split", panes[0], "below", "3", "--", "/bin/cat"});
+        QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        const auto added = QString::fromUtf8(client.readAllStandardOutput()).trimmed();
+        QTRY_VERIFY(desk->findChild<QWidget *>(added));
+        QCOMPARE(label->text(), "Pane 3 of 4");
+        QVERIFY(top->hasFocus() && !bottom->isVisible() && !left->isVisible());
+        auto *reader = desk->findChild<QWidget *>(added)->findChild<QPlainTextEdit *>();
+        QVERIFY(!reader->isVisible());
+        QTest::mouseClick(previous, Qt::LeftButton);
+        QTRY_VERIFY(reader->isVisible() && reader->hasFocus() && !reader->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::mouseClick(next, Qt::LeftButton);
+        QTRY_VERIFY(top->hasFocus());
+        desk->resize(1420, 860);
+        QTRY_VERIFY(top->isVisible() && left->isVisible() && bottom->isVisible() && reader->isVisible());
+        QCOMPARE(left->textCursor().selectedText(), "t");
+        QCOMPARE(root->sizes(), columns);
+        QCOMPARE(branch->sizes(), rows);
+        QTest::keyClicks(top, "safe");
+        QTRY_COMPARE(top->document()->firstBlock().text(), "highsafe");
+    }
+
     void privateRail()
     {
         auto desk = makeDesk({}, false);
@@ -3362,6 +3471,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if (test.panes.size() == 4 && test.panes.first() == "--stacked") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "stackedPanes"});
     }
     if (test.panes.size() == 2 && test.panes.first() == "--rail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
