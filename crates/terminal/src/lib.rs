@@ -226,7 +226,11 @@ impl Terminal {
                 });
             }
         }
-        text.truncate(keep);
+        // The next physical row continues this text. Even unstyled trailing
+        // blanks occupy columns inside that logical line.
+        if !wrapped {
+            text.truncate(keep);
+        }
         Ok(StyledRow {
             text,
             wrapped,

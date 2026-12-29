@@ -17,6 +17,7 @@
 #include <QTreeWidget>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QPushButton>
@@ -133,6 +134,126 @@ private slots:
         QTRY_COMPARE(a->document()->findBlockByNumber(2).text(), QString("a"));
         QTest::keyClick(a, Qt::Key_W, chord);
         QVERIFY(!desk->isVisible());
+    }
+
+    void terminalFind()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *pane = desk->findChild<QWidget *>(panes.last());
+        auto *screen = pane->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "EdGe");
+        screen->setFocus();
+        auto *hint = pane->findChild<QLabel *>("hint");
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(screen, Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_G);
+        auto *query = pane->findChild<QLineEdit *>("findQuery");
+        auto *count = pane->findChild<QLabel *>("findCount");
+        auto *scope = pane->findChild<QLabel *>("findScope");
+        QVERIFY(query && query->hasFocus() && count && scope);
+        QTest::keyClicks(query, " edge");
+        QTRY_COMPARE(count->text(), "1 / 3");
+        QCOMPARE(screen->textCursor().selectionStart(), screen->document()->findBlockByNumber(63).position() + 79);
+        QTest::keyClick(query, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), " EDGE");
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "2 / 3");
+        QTest::keyClick(query, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), " EdGe");
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "1 / 3");
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "3 / 3");
+        QTest::keyClick(query, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), " edge");
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "1 / 3");
+        query->setText("hardbreak");
+        QCOMPARE(count->text(), "No match");
+        QVERIFY(!screen->textCursor().hasSelection());
+        query->setText("y界é");
+        QCOMPARE(count->text(), "1 / 1");
+        QTest::keyClick(query, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), "y界é");
+        query->setText(" edge");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".find.png", "PNG"));
+        QVERIFY(screen->cursorRect(QTextCursor(screen->document()->findBlockByNumber(63))).top() >= 0);
+        const auto anchor = screen->verticalScrollBar()->value();
+        const auto selection = screen->textCursor().selectedText();
+        auto release = [](const QString &file) {
+            QFile gate(file);
+            QVERIFY(gate.open(QIODevice::WriteOnly));
+        };
+        release("flood");
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QCOMPARE(screen->verticalScrollBar()->value(), anchor);
+        QCOMPARE(screen->textCursor().selectedText(), selection);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(screen->hasFocus() && !screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(screen, Qt::Key_F3);
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), " EdGe");
+        auto cursor = screen->textCursor();
+        cursor.setPosition(cursor.selectionEnd() + 1);
+        cursor.setPosition(cursor.position() + 10, QTextCursor::KeepAnchor);
+        screen->setTextCursor(cursor);
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), "hard\nbreak");
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->toPlainText().contains("after-flood"));
+        QCOMPARE(screen->document()->blockCount(), 24);
+        QTest::keyClick(screen, Qt::Key_F, chord);
+        query = pane->findChild<QLineEdit *>("findQuery");
+        QVERIFY(query && query->hasFocus());
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QVERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(screen, Qt::Key_F, chord);
+        query = pane->findChild<QLineEdit *>("findQuery");
+        QVERIFY(query && query->hasFocus());
+        scope = pane->findChild<QLabel *>("findScope");
+        QTRY_VERIFY_WITH_TIMEOUT(scope->text().contains("Earlier output lost"), 10000);
+        query->setText("after-flood");
+        QCOMPARE(pane->findChild<QLabel *>("findCount")->text(), "1 / 1");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        release("alternate");
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QTest::mouseClick(pane->findChild<QToolButton *>("findOutput"), Qt::LeftButton);
+        scope = pane->findChild<QLabel *>("findScope");
+        QTRY_VERIFY(scope->text().contains("Screen only"));
+        query = pane->findChild<QLineEdit *>("findQuery");
+        query->setText("after-flood");
+        QCOMPARE(pane->findChild<QLabel *>("findCount")->text(), "1 / 1");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->toPlainText().contains("private-alt"));
+        auto reader = makeDesk({panes.last()}, true);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *other = reader->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(other->toPlainText().contains("private-alt"));
+        QTest::keyClick(other, Qt::Key_F, chord);
+        QVERIFY(reader->findChild<QLabel *>("findScope")->text().startsWith("Alternate screen only"));
+        auto *lookup = reader->findChild<QLineEdit *>("findQuery");
+        lookup->setText("after-flood");
+        QCOMPARE(reader->findChild<QLabel *>("findCount")->text(), "No match");
+        lookup->setText("private-alt");
+        QCOMPARE(reader->findChild<QLabel *>("findCount")->text(), "1 / 1");
+        reader->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
     void styleAndModePath()
@@ -1808,6 +1929,8 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 2 && test.panes.first() == "--find")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});

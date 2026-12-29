@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::collections::btree_map::{BTreeMap, Entry};
 
 const DEFAULTS: &[(&str, &str)] = &[
+    ("ctrl+shift+f", "terminal.find"),
     ("alt+shift+left", "split.left"),
     ("alt+shift+right", "split.right"),
     ("alt+shift+up", "split.up"),
@@ -61,7 +62,12 @@ fn physical(key: &str) -> String {
 fn implemented(action: &str) -> bool {
     matches!(
         action,
-        "leader" | "leader.send" | "palette" | "settings.open" | "navigation.back"
+        "leader"
+            | "leader.send"
+            | "palette"
+            | "settings.open"
+            | "navigation.back"
+            | "terminal.find"
     ) || matches!(
         action.split_once('.'),
         Some((

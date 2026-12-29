@@ -1,0 +1,105 @@
+//! Read history only on demand. Never splice an older page into a newer grid.
+use super::GxView;
+use gentrix_client::Client;
+use gentrix_protocol::{Action, Outcome, Refusal, Revision, Target};
+use std::{
+    io::{self, Read, Write},
+    os::{fd::IntoRawFd, unix::net::UnixStream},
+    panic, thread,
+    time::Duration,
+};
+
+const MAX_BYTES: usize = 8 << 20;
+const MAX_ROWS: u32 = 16_384;
+
+fn load(mut socket: UnixStream, target: Target, frame: Revision) -> io::Result<()> {
+    socket.set_nonblocking(true)?;
+    let mut client = Client::connect()?;
+    if client.instance() != target.instance {
+        return Ok(());
+    }
+    let mut metadata = None;
+    let mut start = 0;
+    let mut body = vec![b'['];
+    loop {
+        // The reader sends nothing. Closing the socket cancels between pages.
+        match socket.read(&mut [0]) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+            _ => return Ok(()),
+        }
+        let reply = client.request(Action::History {
+            target,
+            frame: Some(frame),
+            start,
+            count: 64,
+        })?;
+        if let Outcome::Refused(Refusal::Gap) = reply {
+            return socket.write_all(b"changed");
+        }
+        let Outcome::History {
+            frame: observed,
+            retained,
+            gap,
+            start: offset,
+            rows,
+        } = reply
+        else {
+            return Ok(());
+        };
+        if observed != frame
+            || start != offset
+            || retained > MAX_ROWS
+            || start > retained
+            || rows.len() > 64
+            || rows.len() > (retained - start) as usize
+            || (rows.is_empty() && start != retained)
+            || *metadata.get_or_insert((retained, gap)) != (retained, gap)
+        {
+            return Ok(());
+        }
+        for row in rows {
+            if row.text.contains(['\r', '\n', '\0']) {
+                return Ok(());
+            }
+            if start != 0 {
+                body.push(b',');
+            }
+            serde_json::to_writer(&mut body, &row)?;
+            if body.len() > MAX_BYTES - 2 {
+                return Ok(());
+            }
+            start += 1;
+        }
+        if start == retained {
+            body.push(b']');
+            body.push(if gap { b'~' } else { b'+' });
+            socket.set_nonblocking(false)?;
+            socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+            return socket.write_all(&body);
+        }
+    }
+}
+
+/// # Safety
+/// `view` must be null or live on its Qt thread. The returned descriptor is
+/// owned independently: only a copy of the original target crosses threads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_history(view: *const GxView, frame: u64) -> i32 {
+    panic::catch_unwind(|| {
+        // SAFETY: the live view is borrowed on the caller thread only.
+        let screen = unsafe { view.as_ref() }?.screen.as_ref()?;
+        let target = screen.target;
+        let (fd, writer) = UnixStream::pair().ok()?;
+        fd.set_nonblocking(true).ok()?;
+        thread::Builder::new()
+            .name("gx-history".into())
+            .spawn(move || {
+                let _ = load(writer, target, Revision(frame));
+            })
+            .ok()?;
+        Some(fd.into_raw_fd())
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}

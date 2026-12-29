@@ -16,7 +16,7 @@ class QLabel;
 // a table change, new owner, IME or pointer gesture cancels the pending chord.
 class KeyTable final : public QObject {
 public:
-    enum Result { Pass, Handled, Leader, Literal };
+    enum Result { Pass, Handled, Leader, Literal, Find };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke);
     void install(const QJsonObject &keyboard);
     bool claims(const QKeyEvent &event) const;

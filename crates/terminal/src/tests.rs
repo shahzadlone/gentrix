@@ -343,6 +343,9 @@ fn reflowed_gap_preserves_physical_distance() -> io::Result<()> {
     for y in 0..=4 {
         let row = vt.row(y)?;
         assert_eq!(row.wrapped, y != 4);
+        if row.wrapped {
+            assert_eq!(vt.styled_row(y)?.text, row.text);
+        }
         line.push_str(&row.text);
     }
     assert_eq!(line.trim_end(), format!("gap{}!", " ".repeat(81)));

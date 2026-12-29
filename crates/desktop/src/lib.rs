@@ -1,5 +1,6 @@
 //! Private, single-caller Qt boundary. Only the mailbox is shared with workers.
 mod end;
+mod history;
 mod layout;
 mod mailbox;
 mod session;

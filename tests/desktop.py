@@ -11,6 +11,41 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_find_holds_exact_wraps_and_history_without_writing(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"leader g"="terminal.find"\n')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty, time
+tty.setraw(0)
+def gate(path):
+    while not os.path.exists(path):
+        time.sleep(.01)
+# Cross a 64-row page, a wide-cell spacer, the history/screen boundary,
+# then a soft wrap on the live grid. Hard breaks must not match.
+rows = [f'before {i}' for i in range(63)] + ['x'*79+' EDGE', 'y'*79+'界e\u0301']
+rows += [f'page {i}' for i in range(70)]
+rows += ['z'*79+' EdGe', 'hard', 'break', 'q'*79+' edge'] + [f'active {i}' for i in range(19)]
+os.write(1, '\r\n'.join(rows).encode())
+gate('flood')
+os.write(1, b'\r\nflood'*18000 + b'\r\nafter-flood')
+gate('alternate')
+os.write(1, b'\x1b[?1049h\x1b[Hprivate-alt')
+with open('typed', 'wb') as f:
+    while True:
+        data = os.read(0, 1024)
+        f.write(data)
+        if b'!' in data: break
+os.write(1, b'completed')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--find', pane],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'\x06!')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

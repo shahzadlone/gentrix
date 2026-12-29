@@ -149,6 +149,7 @@ fn action(name: &str) -> bool {
         ))
         | Some(("tab", "picker" | "list" | "close" | "rename"))
         | Some(("task" | "tab", "new"))
+        | Some(("terminal", "find"))
         | Some(("task" | "tab" | "pane", "next" | "previous"))
         | Some(("review" | "terminal" | "preview" | "files" | "settings", "open"))
         | Some(

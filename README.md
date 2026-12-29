@@ -211,6 +211,8 @@ Tabs and splits opened elsewhere appear automatically. They start as views in th
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 
+**Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Type literal text; Enter and Shift+Enter step through matches without sending input. Search ignores case. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step, and Escape again resumes live output. The query and selection stay in this window. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
+
 The desktop displays live palette and RGB colors, text styles and cursor shapes. Arrow keys follow the application's cursor mode. Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics and extended keyboard protocols are not yet supported.
 
 ### Relocatable developer packages

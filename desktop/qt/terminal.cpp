@@ -1,4 +1,5 @@
 #include "terminal.h"
+#include "find.h"
 #include "gentrix.h"
 #include "keys.h"
 
@@ -11,6 +12,7 @@
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -18,6 +20,7 @@
 #include <QSocketNotifier>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QToolButton>
 #include <optional>
 #include <utility>
 
@@ -116,6 +119,11 @@ public:
         connect(review, &QPushButton::toggled, this, [this](bool held) {
             resetInput();
             setCursorWidth(held ? 1 : 0);
+            if (!held && finder) {
+                if (finder->extended())
+                    shown.reset();
+                delete std::exchange(finder, nullptr);
+            }
             updateMode();
             if (!held)
                 present();
@@ -141,6 +149,19 @@ public:
             notifier->setEnabled(false);
         if (view)
             gx_close(view);
+    }
+
+    void findOutput()
+    {
+        if (!shown || !preedit.isEmpty() || selecting)
+            return;
+        review->setChecked(true);
+        if (!finder) {
+            finder = new FindBar(this, view, *shown, alternate);
+            static_cast<QVBoxLayout *>(parentWidget()->layout())->insertWidget(0, finder);
+        }
+        finder->open();
+        updateMode();
     }
 
     bool canDrain() const
@@ -170,6 +191,13 @@ public:
     }
 
 private:
+    QMimeData *createMimeDataFromSelection() const override
+    {
+        auto *data = new QMimeData;
+        data->setText(FindBar::copyText(textCursor()));
+        return data;
+    }
+
     bool writable() const { return !observer && !draining && frame.state == GX_WRITER; }
     bool canRequest() const { return !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
     bool acceptsInput() const
@@ -209,8 +237,10 @@ private:
             else
                 detail = "Waiting for the initial view";
         }
-        if (held)
-            detail = "Output held · Esc to resume  —  " + detail;
+        if (held) {
+            const QString activity = shown && *shown != frame.frame ? "New output" : "Output held";
+            detail = activity + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+        }
         reason->setText(detail);
         setAccessibleDescription(status->text() + ". " + reason->text());
     }
@@ -220,6 +250,7 @@ private:
         // gx_take consumes the wake and replaces the entire borrowed snapshot.
         // Hidden and reviewing views drain too, but don't shape new text.
         const auto state = frame.state;
+        const bool atHead = shown && *shown == frame.frame;
         if (!gx_take(view, &frame))
             return;
         if (frame.state == GX_ERROR || frame.state == GX_FINISHED)
@@ -231,7 +262,8 @@ private:
         const bool answered = requesting && (!canRequest() || !message.isEmpty());
         if (answered)
             requesting = false;
-        if (answered || state != frame.state || message != explanation) {
+        if (answered || state != frame.state || message != explanation ||
+            (atHead && review->isChecked() && *shown != frame.frame)) {
             if (state != frame.state)
                 resetInput();
             explanation = message;
@@ -277,13 +309,7 @@ private:
                 if (!reset && row.changed <= *shown)
                     continue;
                 auto block = document()->findBlockByNumber(int(y));
-                auto text = QString::fromUtf8(reinterpret_cast<const char *>(row.text), row.len);
-                // QTextDocument treats these as structure. Preserve the keeper's
-                // row and UTF-16 coordinates even for a guest printing separators.
-                for (auto &ch : text)
-                    if (ch == QChar::ParagraphSeparator || ch == QChar::LineSeparator ||
-                        ch.unicode() == 0xfdd0 || ch.unicode() == 0xfdd1)
-                        ch = QChar::ReplacementCharacter;
+                const auto text = FindBar::displayText(QString::fromUtf8(reinterpret_cast<const char *>(row.text), row.len));
                 if (block.text() != text) {
                     QTextCursor edit(block);
                     edit.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
@@ -298,10 +324,12 @@ private:
                     const auto &run = row.runs[i];
                     ranges.append({int(run.start), int(run.len), format(run)});
                 }
+                block.setUserState(row.wrapped);
                 block.layout()->setFormats(ranges);
                 document()->markContentsDirty(block.position(), block.length());
             }
             shown = frame.frame;
+            alternate = frame.alternate;
         }
         QTextCursor cursor(document());
         if (frame.cursor_y >= 0) {
@@ -489,7 +517,9 @@ private:
             const auto result = event->isAutoRepeat() ? KeyTable::Pass : fence.keys->press(this, *event);
             if (result != KeyTable::Pass) {
                 down.remove(key);
-                if (result == KeyTable::Leader)
+                if (result == KeyTable::Find)
+                    findOutput();
+                else if (result == KeyTable::Leader)
                     literal = terminalKey(*event, frame.application_cursor);
                 else if (result == KeyTable::Literal) {
                     if (literal.isEmpty() || !acceptsInput())
@@ -503,7 +533,15 @@ private:
         }
         const auto mods = event->modifiers();
         const bool chord = mods == (Qt::ControlModifier | Qt::ShiftModifier);
-        if (chord && key == Qt::Key_C) {
+        if (chord && key == Qt::Key_F && preedit.isEmpty()) {
+            if (!event->isAutoRepeat())
+                findOutput();
+        } else if (finder && key == Qt::Key_F3 && (mods == Qt::NoModifier || mods == Qt::ShiftModifier)) {
+            finder->step(mods == Qt::ShiftModifier);
+        } else if (finder && !finder->isHidden() && key == Qt::Key_Escape) {
+            finder->dismiss();
+            down.remove(key);
+        } else if (chord && key == Qt::Key_C) {
             copy();
         } else if ((chord && key == Qt::Key_S) || (key == Qt::Key_Escape && review->isChecked())) {
             if (!event->isAutoRepeat())
@@ -622,6 +660,8 @@ private:
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
     std::optional<uint64_t> shown;
+    FindBar *finder = nullptr;
+    bool alternate = false;
     QString explanation, preedit;
     QSet<int> down;
     int preeditCursor = 0;
@@ -655,12 +695,20 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     resume->setToolTip("Request a new writer for this terminal · Nothing will be resent");
     auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss));
     layout->addWidget(terminal, 1);
+    auto *find = new QToolButton;
+    find->setObjectName("findOutput");
+    find->setText("Find");
+    find->setAccessibleName("Find in terminal output");
+    find->setToolTip("Find in held output and retained history");
+    find->setStyleSheet("QToolButton { padding: 4px; border: 1px solid #393939; border-radius: 4px; } QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
+    QObject::connect(find, &QToolButton::clicked, terminal, &Terminal::findOutput);
     auto *bar = new QHBoxLayout;
     if (grip)
         bar->addWidget(grip);
     bar->addWidget(status);
     bar->addSpacing(8);
     bar->addWidget(reason, 1);
+    bar->addWidget(find);
     bar->addWidget(review);
     bar->addWidget(copy);
     layout->addLayout(bar);

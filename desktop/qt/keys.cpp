@@ -255,6 +255,8 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
     }
     if (command == "leader.send")
         return Literal;
+    if (command == "terminal.find")
+        return Find;
     if (command.isEmpty())
         message("Unbound leader key · Nothing sent");
     else if (unavailable.contains(command) || !invoke(command))
