@@ -20,6 +20,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix start                    (start or verify local services)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
+  gentrix space-plan | space-new --review TOKEN NAME  (apply new-space preferences)\n\
   gentrix projects | project-review PATH\n\
   gentrix project-add PATH REVIEW [--operation ID]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID]\n\
@@ -177,6 +178,10 @@ fn run() -> io::Result<()> {
         ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("spaces", []) => spaces::list(&mut client)?,
+        ("space-plan", []) => spaces::plan(&client)?,
+        ("space-new", [flag, review, name]) if flag == "--review" => {
+            spaces::reviewed_create(&mut client, review, name)?
+        }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,

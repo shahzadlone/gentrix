@@ -158,7 +158,12 @@ protected:
                 }
                 status->setText("Move refused. Refresh the layout and review again.\n" + reason);
             } else {
-                status->setText("Result unknown. Check the local spaces before trying again.\n" + reply.error);
+                if (reason == "gentrix: New space settings changed; review again")
+                    status->setText("Startup settings changed. Close and review New space again. Nothing was created.");
+                else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not confirmed"))
+                    status->setText(reason);
+                else
+                    status->setText("Result unknown. Check the local spaces before trying again.\n" + reply.error);
             }
             cancel->setText("Close");
             cancel->setFocus();
@@ -186,33 +191,67 @@ private:
 
 class NewSpaceDialog final : public SpaceDialog {
 public:
-    NewSpaceDialog(QWidget *parent, std::function<void(QString)> submit)
-        : SpaceDialog(parent, "newSpace", "Create space", std::move(submit))
+    NewSpaceDialog(QWidget *parent, const QString &keeper, std::function<void(QString, QString)> submit)
+        : SpaceDialog(parent, "newSpace", "Create space",
+                      [this, submit = std::move(submit)](const QString &id) { submit(id, pane); })
     {
         auto *name = new QLineEdit;
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
         fields->addWidget(note("Space name"));
         fields->addWidget(name);
-        status->setText("Creates an empty space on this machine.");
-        connect(name, &QLineEdit::textChanged, this, [this](const QString &text) {
+        auto *policy = note("Checking new-space settings…");
+        policy->setObjectName("spaceStartup");
+        fields->addWidget(policy);
+        const auto validate = [this, name] {
             static const QRegularExpression controls("\\p{Cc}");
+            const auto text = name->text();
             const bool valid = !text.isEmpty() && text == text.trimmed() && text.toUtf8().size() <= 96
                 && !text.contains(controls);
-            confirm->setEnabled(valid);
-            status->setText(valid ? "Creates an empty space on this machine."
-                                  : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
-        });
+            confirm->setEnabled(valid && !review.isEmpty());
+            status->setText(valid || text.isEmpty() ? QString()
+                : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
+        };
+        connect(name, &QLineEdit::textChanged, this, validate);
         connect(confirm, &QPushButton::clicked, this, [this, name] {
-            mutate({"space-new", name->text()}, name, [](const QByteArray &out) {
-                static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\n?\\z");
-                const auto text = QString::fromLatin1(out);
-                return id.match(text).hasMatch() ? text.left(32) : QString();
+            mutate({"space-new", "--review", review, name->text()}, name, [this](const QByteArray &out) {
+                static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\z");
+                const auto data = QJsonDocument::fromJson(out).object();
+                const auto space = data["space"].toString();
+                pane = data["pane"].toString();
+                if (data["mode"].toString() != mode || !id.match(space).hasMatch() ||
+                    (mode == "shell" ? !id.match(pane).hasMatch() : data.contains("pane")))
+                    return QString();
+                return space;
             });
         });
         name->setFocus();
         open();
+        run({"space-plan"}, [this, keeper, policy, validate](const Reply &reply) {
+            const auto data = QJsonDocument::fromJson(reply.output).object();
+            mode = data["mode"].toString();
+            policy->setText("Cannot verify startup on this machine. Refresh the desk and try again.");
+            if (!reply.success || keeper.isEmpty() || data["instance"].toObject()["keeper"].toString() != keeper)
+                return;
+            if (mode == "shell")
+                policy->setText("Opens one Plain shell on Host.\nProgram: " + data["program"].toString()
+                                + "\nDirectory: " + data["cwd"].toString());
+            else if (mode == "empty")
+                policy->setText("Creates an empty space on this machine.");
+            else if (mode == "unavailable")
+                policy->setText(data["tool"].toString() + " · " + data["environment"].toString()
+                                + " unavailable. Creates an empty space without a substitute.");
+            else if (mode == "rejected")
+                policy->setText("Profile rejected. Creates an empty space without launching a tool.");
+            else
+                return;
+            review = data["review"].toString();
+            validate();
+        });
     }
+
+private:
+    QString mode, review, pane;
 };
 
 class MoveDialog final : public SpaceDialog {
@@ -406,9 +445,9 @@ void SpaceDrop::release(const QString &tab, QPoint global)
     review(tab, id);
 }
 
-void newSpace(QWidget *parent, std::function<void(QString)> submit)
+void newSpace(QWidget *parent, const QString &keeper, std::function<void(QString, QString)> submit)
 {
-    new NewSpaceDialog(parent, std::move(submit));
+    new NewSpaceDialog(parent, keeper, std::move(submit));
 }
 
 void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,

@@ -37,6 +37,18 @@ pub(super) fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
     };
     Ok(fault)
 }
+pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
+    Ok(Launch {
+        operation: Client::operation_id()?,
+        instance,
+        program: shell(),
+        cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
+        args: Vec::new(),
+        purpose: None,
+        size: Size { cols: 80, rows: 24 },
+    })
+}
+
 pub fn desk(client: &mut Client) -> io::Result<()> {
     let (layout, now) = tabs(client)?;
     let fault = storage(client)?;
@@ -54,17 +66,8 @@ pub fn desk(client: &mut Client) -> io::Result<()> {
         return Ok(());
     }
     config::check_host(true)?;
-    let operation = Client::operation_id()?;
-    let launch = Launch {
-        operation,
-        instance: client.instance(),
-        program: env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
-        cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
-        args: Vec::new(),
-        purpose: None,
-        size: Size { cols: 80, rows: 24 },
-    };
-    eprintln!("startup operation {operation}");
+    let launch = home_shell(client.instance())?;
+    eprintln!("startup operation {}", launch.operation);
     match checked(client, Action::Initialize(launch))? {
         Outcome::Opened(_) | Outcome::Unchanged {} => list(client, false),
         _ => Err(invalid()),

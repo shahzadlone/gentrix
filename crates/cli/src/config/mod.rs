@@ -62,10 +62,14 @@ fn active() -> io::Result<Active> {
     Active::read(&Source::load(&store::default_path()?)?)
 }
 
-pub(super) fn check_host(startup: bool) -> io::Result<()> {
-    let active = active()?;
+pub(super) fn workspace() -> io::Result<Value> {
+    let mut active = active()?;
     active.valid()?;
-    let workspace = &active.value.intent["workspace"];
+    Ok(active.value.intent["workspace"].take())
+}
+
+pub(super) fn check_host(startup: bool) -> io::Result<()> {
+    let workspace = workspace()?;
     if workspace["environment"] != "Host" || (startup && workspace["startup"] != "Plain shell") {
         return Err(error(
             "configured startup tool or environment not supported; nothing started",

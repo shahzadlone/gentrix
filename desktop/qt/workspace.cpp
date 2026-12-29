@@ -679,7 +679,9 @@ public:
         shortcut->setAutoRepeat(false);
         shortcut->setEnabled(!readOnly);
         connect(addSpace, &QPushButton::clicked, this, [this] {
-            newSpace(list->window(), [this](QString id) { enterAfterChange(id, {}); });
+            newSpace(list->window(), keeper, [this](const QString &space, const QString &pane) {
+                run({"tabs"}, pane, visit, {}, false, space);
+            });
         });
         const auto reviewMove = [this](const QString &tab, const QString &initial) {
             if (!move->isEnabled() || !byId.contains(tab) || this->fence.composing)

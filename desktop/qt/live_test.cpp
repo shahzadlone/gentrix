@@ -17,6 +17,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QPushButton>
 #include <QMenu>
 #include <QSplitter>
@@ -1311,6 +1312,70 @@ private slots:
         QTRY_VERIFY(QFile::exists("Tree A/work/here"));
     }
 
+    void spaceStartup()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *create = desk->findChild<QPushButton *>("newSpace");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(create->isEnabled());
+        auto writePolicy = [](const QByteArray &environment) {
+            QFile file(".config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            const auto data = "schema=1\n[workspace]\nauto_start=true\nenvironment=\"" + environment + "\"\n";
+            QCOMPARE(file.write(data), data.size());
+        };
+        auto open = [create](const QString &name, const QString &summary) {
+            QTest::mouseClick(create, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), name);
+            QTRY_VERIFY(dialog->findChild<QPushButton *>("newSpaceConfirm")->isEnabled());
+            QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains(summary));
+        };
+        open("Not created", "Plain shell on Host");
+        auto *dialog = QApplication::activeModalWidget();
+        writePolicy("Bay");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("newSpaceConfirm"), Qt::LeftButton);
+        QTRY_VERIFY(dialog->findChild<QLabel *>("newSpaceStatus")->text().contains("settings changed"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QCOMPARE(rail->count(), 1);
+        writePolicy("Host");
+        open("Build", "Program: /bin/sh");
+        dialog = QApplication::activeModalWidget();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".startup.png", "PNG"));
+        QTest::mouseClick(dialog->findChild<QPushButton *>("newSpaceConfirm"), Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 1);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *stack = desk->findChild<QStackedWidget *>();
+        QTRY_VERIFY(stack->currentWidget());
+        auto *shell = stack->currentWidget()->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(shell && shell->hasFocus() && shell->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(shell->toPlainText().contains("gx-ready>"));
+        QTest::keyClicks(shell, "echo $$ pre");
+        QTRY_VERIFY(shell->toPlainText().contains("$$ pre"));
+        writePolicy("Bay");
+        open("Isolated", "Bay unavailable");
+        QTest::mouseClick(QApplication::activeModalWidget()->findChild<QPushButton *>("newSpaceConfirm"), Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 2);
+        QVERIFY(rail->currentItem()->text().contains("Empty"));
+        writePolicy("Host");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        for (int row : {0, 2, 1})
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(row)).center());
+        QTRY_VERIFY(shell->hasFocus());
+        QTest::keyClicks(shell, "served > new-space");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
+    }
+
     void dragTabToSpace()
     {
         auto desk = makeDesk({}, false);
@@ -1418,6 +1483,8 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("newSpaceConfirm");
         QVERIFY(name && save && !save->isEnabled());
         QTest::keyClicks(name, "Home");
+        QTRY_VERIFY(save->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("empty space"));
         QTest::mouseClick(save, Qt::LeftButton);
         QTRY_VERIFY(name->isEnabled());
         QCOMPARE(name->text(), "Home");
@@ -1620,6 +1687,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
+    if (test.panes.size() == 2 && test.panes.first() == "--startup")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceStartup"});
     if (test.panes.size() == 3 && test.panes.first() == "--transfer") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dragTabToSpace"});

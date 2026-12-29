@@ -1,19 +1,83 @@
 use super::*;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 pub fn create(client: &mut Client, args: &[String]) -> io::Result<()> {
     let (operation, [name]) = operation(args)? else {
         return Err(invalid());
     };
+    println!("{}", create_empty(client, operation, name)?);
+    Ok(())
+}
+
+fn create_empty(client: &mut Client, operation: OperationId, name: &str) -> io::Result<SpaceId> {
     let action = Action::CreateSpace {
         operation,
         instance: client.instance(),
-        name: name.clone(),
+        name: name.into(),
     };
     eprintln!("operation {operation}");
     let Outcome::CreatedSpace(created) = tabs::checked(client, action)? else {
         return Err(invalid());
     };
-    println!("{}", created.space);
+    Ok(created.space)
+}
+
+// Bind the displayed startup policy to the executing keeper and the actual
+// launch inputs. The operation ID is deliberately not part of the preview.
+fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
+    let mut plan = json!({"instance":instance, "mode":"empty"});
+    let mut launch = None;
+    match config::workspace() {
+        Err(_) => plan["mode"] = json!("rejected"),
+        Ok(settings) if settings["auto_start"] == true => {
+            plan["tool"] = settings["startup"].clone();
+            plan["environment"] = settings["environment"].clone();
+            if settings["startup"] == "Plain shell" && settings["environment"] == "Host" {
+                let shell = tabs::home_shell(instance)?;
+                plan["mode"] = json!("shell");
+                plan["program"] = json!(shell.program);
+                plan["cwd"] = json!(shell.cwd);
+                launch = Some(shell);
+            } else {
+                plan["mode"] = json!("unavailable");
+            }
+        }
+        Ok(_) => {}
+    }
+    plan["review"] = json!(format!("{:x}", Sha256::digest(serde_json::to_vec(&plan)?)));
+    Ok((plan, launch))
+}
+
+pub(super) fn plan(client: &Client) -> io::Result<()> {
+    println!("{}", startup(client.instance())?.0);
+    Ok(())
+}
+
+pub(super) fn reviewed_create(client: &mut Client, review: &str, name: &str) -> io::Result<()> {
+    let (plan, launch) = startup(client.instance())?;
+    if plan["review"] != review {
+        return Err(io::Error::other("New space settings changed; review again"));
+    }
+    // Only a fresh creation can start a tool. Never follow an explicitly
+    // replayed creation receipt, an inspection, or a visit with another open.
+    let operation = Client::operation_id()?;
+    let space = create_empty(client, operation, name)?;
+    let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
+    if let Some(launch) = launch {
+        let id = launch.operation;
+        eprintln!("startup operation {id}");
+        receipt["startupOperation"] = json!(id);
+        match opened(client, Action::OpenIn { launch, space }) {
+            Ok(target) => receipt["pane"] = json!(target.pane),
+            Err(reason) => {
+                return Err(io::Error::other(format!(
+                    "Space {space} created. Shell not confirmed ({reason}). Inspect operation {id}; no retry."
+                )));
+            }
+        }
+    }
+    println!("{receipt}");
     Ok(())
 }
 

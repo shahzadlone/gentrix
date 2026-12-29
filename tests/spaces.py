@@ -41,6 +41,57 @@ class Spaces(LocalDesk):
         other = self.cli('space-new', longest)
         self.assertIn(dict(id=other, name=longest), self.layout()['spaces'])
 
+    def test_startup_requires_review_and_a_fresh_creation(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        plan = lambda: json.loads(self.cli('space-plan'))
+        empty = plan()
+        self.assertEqual(empty['mode'], 'empty')
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        shell = plan()
+        self.assertEqual((shell['mode'], shell['program'], shell['cwd']), ('shell', '/bin/sh', str(self.root)))
+        self.cli('space-new', '--review', empty['review'], 'Stale', failure='settings changed')
+        self.env['SHELL'] = '/bin/bash'
+        self.cli('space-new', '--review', shell['review'], 'Stale', failure='settings changed')
+        self.env['SHELL'] = '/bin/sh'
+        self.assertNotIn('spaces', self.layout())
+        args = ('space-new', '--review', shell['review'], 'Reviewed')
+        created = json.loads(self.cli(*args))
+        tab, = self.layout()['tabs']
+        self.assertEqual((tab['space'], tab['root']['pane']), (created['space'], created['pane']))
+        self.assertEqual(json.loads(self.cli('inspect', created['startupOperation']))['opened'], tab['root'])
+        self.assertEqual(self.cli('space-new', '--operation', created['operation'], 'Reviewed'), created['space'])
+        self.cli(*args, failure='Conflict')
+        self.cli('space-new', 'Manual')
+        self.cli('park', tab['id'], '1')
+        self.cli('desk')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['id'], tab['id'])
+        self.env['SHELL'] = '/missing-shell'
+        broken = ('space-new', '--review', plan()['review'], 'Partial')
+        self.cli(*broken, failure='Shell not confirmed')
+        self.cli(*broken, failure='Conflict')
+        self.assertEqual([s['name'] for s in self.layout()['spaces']], ['Reviewed', 'Manual', 'Partial'])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_unavailable_startup_never_substitutes_a_shell(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        for name, setting, mode in [
+                ('Bay', 'auto_start=true\nenvironment="Bay"', 'unavailable'),
+                ('Browser', 'auto_start=true\nstartup="Browser"', 'unavailable'),
+                ('Agent', 'auto_start=true\nstartup="agent:OMP"', 'unavailable'),
+                ('Disabled', 'auto_start=false\nstartup="Browser"', 'empty'),
+                ('Invalid', 'auto_start=]', 'rejected')]:
+            profile.write_text('schema=1\n[workspace]\n' + setting + '\n')
+            plan = json.loads(self.cli('space-plan'))
+            self.assertEqual(plan['mode'], mode)
+            result = json.loads(self.cli('space-new', '--review', plan['review'], name))
+            self.assertNotIn('startupOperation', result)
+            self.assertEqual(self.layout()['spaces'][-1], dict(id=result['space'], name=name))
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_space_limit_includes_home(self):
         home = self.layout()['space']
         ids = [self.cli('space-new', f'Group {n}') for n in range(63)]

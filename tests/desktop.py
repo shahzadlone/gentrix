@@ -137,6 +137,25 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertIn('private draft', self.cli('capture', active))
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_new_space_starts_only_the_reviewed_host_shell(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--startup', origin],
+               cwd=self.root, env=env, timeout=25, check=True)
+        spaces = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual([s['name'] for s in spaces], ['Home', 'Build', 'Isolated'])
+        self.assertEqual(spaces[2]['tabs'], [])
+        tab, = spaces[1]['tabs']
+        shell, = [s for s in json.loads(self.cli('list')) if s['target']['pane'] != origin]
+        self.assertEqual(json.loads(self.cli('address', shell['target']['pane']))['tab'], tab)
+        self.assertEqual(shell['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'new-space').read_text(), f"{shell['pid']} preserved\n")
+
     def test_drag_reviews_inactive_tab_and_exact_space(self):
         pane = self.cli('open', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')
