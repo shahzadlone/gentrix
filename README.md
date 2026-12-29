@@ -324,6 +324,29 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 `gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target, plus exit, EOF and history counts when verified at that frame. It cannot recover output from a lost keeper. Use `gentrix history task:ID FRAME START COUNT` for earlier rows. Both reads accept `--target JSON` from the original address to reject a changed occupant before reading output.
 
+### Import a Session Map and focus an existing destination
+
+Open **Search → Actions → Import map**. Choose a [portable Session Map v1 file](https://github.com/shahzadlone/session-map/blob/main/docs/reference.md#edit-without-changing-identity). **Preview file** shows what would be added to this device’s library. Check the full entry and parent IDs, especially for matching names. Cancel leaves the library alone. A conflicting ID or Bay target rejects the whole import. If either tree changes, preview again.
+
+The original file stays untouched. The library preserves nesting and sibling ranks. Bay and container references stay visible but unresolved. No picker, checkout, provider, local command, launch approval or conversation history is imported. Use a regular file (not a symlink), up to 4 MiB, 10,000 entries and 64 group levels.
+
+For a **local** entry, choose one private bookmark:
+
+- From the intended terminal, **Review current pane**. Check the workspace, task and run before saving. **Focus terminal** rechecks the original occupant, never acquires input or starts anything. Use **Back** to return. A parked tab must be recovered separately. If work moved to another space, review a replacement explicitly.
+- Paste a scope copied from **Gents sessions** below and choose **Review Gents**. This checks the native identity against the existing runtime. **Inspect Gents** rechecks that exact session in its saved workspace, not the newest conversation in the folder.
+
+**Forget bookmark** removes just the private association. It does not close a pane, erase a session or change the portable map. Listing, importing, inspecting saved IDs and forgetting also work offline:
+
+```sh
+gentrix map preview work.json
+gentrix map import work.json REVIEW
+gentrix map list
+gentrix map inspect ENTRY REV
+gentrix map forget ENTRY REV
+```
+
+Use the returned library revision for `REV`. For a terminal, take the task ID and target object from `gentrix address PANE`. Run `gentrix map review ENTRY REV terminal TASK TARGET_JSON` or `gentrix map review ENTRY REV gents SPACE SCOPE_JSON`. To approve, repeat with `bind` instead of `review` and append the returned review digest. `gentrix map resolve ENTRY REV` only returns verified metadata; it cannot move keyboard focus in another window. Treat the JSON arguments, local paths and IDs as private.
+
 ### Inspect an existing Gents session
 
 **Search → Actions → Gents sessions → Read sessions** runs an optional local, read-only check. Select a row and **Inspect exact session** before copying its private scope. The session state, agent availability and request count are independent. A missing latest request means unknown. This does not open a conversation, run a model, continue the latest session, answer a question or connect a terminal to an agent.

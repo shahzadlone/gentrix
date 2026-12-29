@@ -3172,6 +3172,109 @@ private slots:
         plainRetained(screen, true);
     }
 
+    void sessionMap()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const bool native = panes.size() == 3;
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *left = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        left->setFocus();
+        QTest::keyClicks(left, "echo original");
+        QTRY_VERIFY(left->toPlainText().contains("echo original"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto open = [&](QWidget *origin) {
+            QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+            field->setText("import map");
+            QTest::keyClick(field, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "mapDialog");
+            QTRY_VERIFY(modal()->findChild<QPushButton *>("mapRefresh")->isEnabled());
+        };
+        const auto press = [&](const QString &name) {
+            QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>(name) && modal()->findChild<QPushButton *>(name)->isEnabled());
+            QTest::keyClick(modal()->findChild<QPushButton *>(name), Qt::Key_Space);
+        };
+        const auto select = [&] {
+            auto *tree = modal()->findChild<QTreeWidget *>("mapTree");
+            QTRY_COMPARE(tree->topLevelItemCount(), 2);
+            auto *group = tree->topLevelItem(1);
+            QCOMPARE(group->text(0), "Work / API");
+            QCOMPARE(group->childCount(), 2);
+            QCOMPARE(group->child(0)->text(3), QString(32, 'c'));
+            QCOMPARE(group->child(1)->text(3), QString(32, 'b'));
+            tree->setCurrentItem(group->child(1));
+        };
+        open(left);
+        auto *map = modal();
+        if (!native) {
+            map->findChild<QLineEdit *>("mapPath")->setText(panes[3]);
+            for (bool apply : {false, true}) {
+                press("mapPreview");
+                QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
+                const auto *tree = modal()->findChild<QTreeWidget *>("mapCandidate");
+                QCOMPARE(tree->topLevelItemCount(), 2);
+                QCOMPARE(tree->topLevelItem(1)->child(1)->text(4), QString(32, 'a'));
+                press(apply ? "mapImport" : "mapCancel");
+                QTRY_VERIFY(modal() == map);
+                if (!apply)
+                    QCOMPARE(map->findChild<QTreeWidget *>("mapTree")->topLevelItemCount(), 0);
+            }
+        }
+        select();
+        if (native)
+            map->findChild<QPlainTextEdit *>("mapScope")->setPlainText(panes[2]);
+        press(native ? "mapGents" : "mapTerminal");
+        QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
+        const auto text = modal()->findChild<QPlainTextEdit *>("mapProof")->toPlainText();
+        QVERIFY2(text.contains(native ? "first" : panes[1]), qPrintable(text));
+        press("mapConfirm");
+        QTRY_VERIFY(modal() == map && map->findChild<QPushButton *>("mapForget")->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(map->grab().save(capture + (native ? ".map-gents.png" : ".map.png"), "PNG"));
+        if (native) {
+            press("mapInspect");
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+            auto *rows = modal()->findChild<QTreeWidget *>("gentsRows");
+            QCOMPARE(rows->topLevelItemCount(), 1);
+            QCOMPARE(rows->currentItem()->text(0), "first");
+            QVERIFY(modal()->findChild<QPushButton *>("gentsCopy")->isEnabled());
+            QVERIFY(!modal()->findChild<QPlainTextEdit *>("gentsDetails")->toPlainText().contains("never-display"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(modal() == map);
+            QTest::keyClick(map, Qt::Key_Escape);
+            return;
+        }
+        QTest::keyClick(map, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *right = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        right->setFocus();
+        QTest::keyClicks(right, "echo separate");
+        QTRY_VERIFY(right->toPlainText().contains("echo separate"));
+        open(right);
+        select();
+        press("mapFocus");
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(left->hasFocus());
+        QTest::keyClicks(left, "-intact > receipt");
+        QTest::keyClick(left, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("receipt"));
+        desk->findChild<QPushButton *>("navigateBack")->click();
+        QTRY_VERIFY(right->hasFocus());
+        QVERIFY(right->toPlainText().contains("echo separate"));
+    }
+
     void gentsSessions()
     {
         auto desk = makeDesk({}, false);
@@ -9652,6 +9755,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
+    if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")

@@ -19,6 +19,7 @@
 #include "fetch.h"
 #include "recovery.h"
 #include "search.h"
+#include "session_map.h"
 #include "shelf.h"
 #include "spaces.h"
 #include "start_folder.h"
@@ -1771,6 +1772,20 @@ private:
                       {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
             if (current())
                 showOperation(pages->window(), owner, ticket);
+        }});
+        items.append({"map", "Import map", "Preview a Session Map or focus a saved local bookmark without starting a program.",
+                      {}, !layout.isEmpty(), false, [this, current, ticket, space, owner = layout["instance"].toObject()] {
+            auto origin = ticket;
+            origin.space = space;
+            if (current())
+                showSessionMap(pages->window(), owner, origin, [this, current](Ticket destination) {
+                    if (current()) {
+                        travel({std::move(destination), filter}, Direction::Jump);
+                    } else {
+                        notice->setText("The original desk changed. Review the bookmark again.");
+                        notice->show();
+                    }
+                });
         }});
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session by native identity. Read-only.",
                       {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {

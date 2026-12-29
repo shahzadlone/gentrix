@@ -34,7 +34,7 @@ QString repair(const QString &issue)
 
 class Work final : public QDialog {
 public:
-    Work(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
+    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified) : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Work · Local Gents sessions");
@@ -85,6 +85,10 @@ public:
         select();
         open();
         list->setFocus();
+        if (!verified.isEmpty()) {
+            scope = verified["sessions"].toArray().at(0).toObject()["scope"].toObject();
+            present(verified, true);
+        }
     }
 
 private:
@@ -121,42 +125,45 @@ private:
         rows->clear();
         select();
         status->setText("Reading local Gents metadata…");
-        fetch(this, args, [this, exact](const QJsonObject &data) {
-            list->setEnabled(true);
-            const auto sessions = data["sessions"].toArray();
-            if (!data["sessions"].isArray() || data["exact"] != exact ||
-                (exact && (sessions.size() != 1 || sessions.first().toObject()["scope"] != scope))) {
-                status->setText(repair(data["refused"].toString()));
-                list->setFocus();
-                return;
-            }
-            QTreeWidgetItem *match = nullptr;
-            for (const auto &value : sessions) {
-                const auto entry = value.toObject();
-                const auto key = entry["scope"].toObject();
-                auto *row = new QTreeWidgetItem(rows, {key["sessionId"].toString(), entry["state"].toString(),
-                    entry["agent"].toString(), entry["requestCount"].toString(), key["createdAt"].toString()});
-                row->setData(0, Qt::UserRole, key);
-                if (key == scope)
-                    match = row;
-            }
-            rows->setCurrentItem(match);
-            const auto prefix = "Gents rc8 · Runtime: " + data["readiness"].toString() + " · ";
-            if (exact) {
-                status->setText(prefix + "Exact session verified · Snapshot only");
-                details->setPlainText(identity() + "\nLatest observed request: " +
-                    sessions.first().toObject()["latestRequest"].toString("unknown") +
-                    "\nRequest counts do not establish turn completion, pending approvals or cost.");
-                copy->setEnabled(true);
-                inspect->setFocus();
-            } else {
-                status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
-                    : !scope.isEmpty() && !match ? "Original session not found. Select a session explicitly."
-                    : "Select an existing session to inspect it."));
-                if (sessions.isEmpty() || (!scope.isEmpty() && !match)) list->setFocus();
-                else rows->setFocus();
-            }
-        });
+        fetch(this, args, [this, exact](const QJsonObject &data) { present(data, exact); });
+    }
+
+    void present(const QJsonObject &data, bool exact)
+    {
+        list->setEnabled(true);
+        const auto sessions = data["sessions"].toArray();
+        if (!data["sessions"].isArray() || data["exact"] != exact ||
+            (exact && (sessions.size() != 1 || sessions.first().toObject()["scope"] != scope))) {
+            status->setText(repair(data["refused"].toString()));
+            list->setFocus();
+            return;
+        }
+        QTreeWidgetItem *match = nullptr;
+        for (const auto &value : sessions) {
+            const auto entry = value.toObject();
+            const auto key = entry["scope"].toObject();
+            auto *row = new QTreeWidgetItem(rows, {key["sessionId"].toString(), entry["state"].toString(),
+                entry["agent"].toString(), entry["requestCount"].toString(), key["createdAt"].toString()});
+            row->setData(0, Qt::UserRole, key);
+            if (key == scope)
+                match = row;
+        }
+        rows->setCurrentItem(match);
+        const auto prefix = "Gents rc8 · Runtime: " + data["readiness"].toString() + " · ";
+        if (exact) {
+            status->setText(prefix + "Exact session verified · Snapshot only");
+            details->setPlainText(identity() + "\nLatest observed request: " +
+                sessions.first().toObject()["latestRequest"].toString("unknown") +
+                "\nRequest counts do not establish turn completion, pending approvals or cost.");
+            copy->setEnabled(true);
+            inspect->setFocus();
+        } else {
+            status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
+                : !scope.isEmpty() && !match ? "Original session not found. Select a session explicitly."
+                : "Select an existing session to inspect it."));
+            if (sessions.isEmpty() || (!scope.isEmpty() && !match)) list->setFocus();
+            else rows->setFocus();
+        }
     }
 
     const QJsonObject instance;
@@ -170,7 +177,7 @@ private:
 };
 } // namespace
 
-void showGents(QWidget *parent, const QJsonObject &instance)
+void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified)
 {
-    new Work(parent, instance);
+    new Work(parent, instance, verified);
 }

@@ -22,13 +22,15 @@ inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJ
         client->setStandardInputFile(QProcess::nullDevice());
     client->setStandardErrorFile(QProcess::nullDevice());
     QObject::connect(owner, &QObject::destroyed, client, &QProcess::kill);
-    QObject::connect(client, &QProcess::readyReadStandardOutput, client, [client] {
-        if (client->bytesAvailable() > 2 * 1024 * 1024)
+    // A full portable map may be 4 MiB before its per-row review labels.
+    const auto limit = (args.value(0) == "map" ? 8 : 2) * 1024 * 1024;
+    QObject::connect(client, &QProcess::readyReadStandardOutput, client, [client, limit] {
+        if (client->bytesAvailable() > limit)
             client->kill();
     });
     QObject::connect(client, &QProcess::finished, client, &QObject::deleteLater);
-    QObject::connect(client, &QProcess::finished, owner, [client, done](int code, QProcess::ExitStatus state) {
-        const auto body = state == QProcess::NormalExit && client->bytesAvailable() <= 2 * 1024 * 1024
+    QObject::connect(client, &QProcess::finished, owner, [client, done, limit](int code, QProcess::ExitStatus state) {
+        const auto body = state == QProcess::NormalExit && client->bytesAvailable() <= limit
             ? QJsonDocument::fromJson(client->readAllStandardOutput()).object() : QJsonObject();
         // Inspect also prints a typed refusal on an unsuccessful exit.
         done(!code || (body.size() == 1 && body["refused"].isString()) ? body : QJsonObject());

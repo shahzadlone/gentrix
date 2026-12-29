@@ -6,6 +6,7 @@ mod focus;
 mod folder;
 mod guide;
 mod health;
+mod map;
 mod output;
 mod private;
 mod projects;
@@ -51,6 +52,10 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix route [report | details | review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
   gentrix route saved | route forget ID REV  (private workspace matches, no launch)\n\
+  gentrix map list | map preview FILE | map import FILE REVIEW | map inspect ENTRY REV | map forget ENTRY REV\n\
+  gentrix map review ENTRY REV terminal TASK TARGET_JSON | map review ENTRY REV gents SPACE SCOPE_JSON\n\
+  gentrix map bind ENTRY REV terminal TASK TARGET_JSON REVIEW | map bind ENTRY REV gents SPACE SCOPE_JSON REVIEW\n\
+  gentrix map resolve ENTRY REV  (review, bind and resolve accept --instance BOOT KEEPER)\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
@@ -286,6 +291,13 @@ fn run() -> io::Result<()> {
     {
         return config::routes::local(rest);
     }
+    if command == "map"
+        && !rest
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "review" | "bind" | "resolve"))
+    {
+        return map::offline(rest);
+    }
     if command == "guide" {
         return guide::run(rest);
     }
@@ -329,7 +341,7 @@ fn run() -> io::Result<()> {
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
             | "events" | "recovery-review" | "recovery-shell" | "route" | "describe" | "gents"
-            | "park-review" | "move-pane-review",
+            | "park-review" | "move-pane-review" | "map",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -404,6 +416,7 @@ fn run() -> io::Result<()> {
             reminders::finish(&mut client, op, Some(token), options)?
         }
         ("describe", args) => describe::run(&mut client, args)?,
+        ("map", args) => map::run(&mut client, args)?,
         ("gents", args) => {
             let pin: Option<Box<GentsScope>> = match args {
                 [verb] if verb == "list" => None,

@@ -47,6 +47,11 @@ impl Record {
         })
     }
 
+    pub fn identity(&self) -> io::Result<(u64, u64)> {
+        let m = self.dir.metadata()?;
+        Ok((m.dev(), m.ino()))
+    }
+
     fn damaged(&self) -> io::Error {
         io::Error::other(format!(
             "Private {} damaged or unsupported; no changes made",

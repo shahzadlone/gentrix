@@ -2,7 +2,7 @@
 //! provider credentials, implicit session creation or terminal binding.
 use super::*;
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GentsScope {
     pub installation: String,

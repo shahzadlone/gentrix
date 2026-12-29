@@ -119,6 +119,40 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(list(self.runtime.iterdir()), [])
         self.assertEqual(self.status(pane)['target']['instance'], owner)
 
+    def test_two_private_map_bookmarks_and_no_latest_session_fallback(self):
+        import bookmarks
+        self.configure(CLI)
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        space = json.loads(self.cli('address', pane))['space']
+        for name in ['first', 'latest']:
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'never-display-' + name,
+                       '--no-wait', '--session-id', name)
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        first, latest = [json.dumps(scopes[name]) for name in ['first', 'latest']]
+        rev = bookmarks.imported(self)
+        a, b = bookmarks.FIRST, bookmarks.SECOND
+        self.cli('map', 'review', a, rev, 'gents', 'e' * 32, first, failure='workspace unavailable')
+        args = [b, rev, 'gents', space]
+        token = json.loads(self.cli('map', 'review', *args, latest))['review']
+        self.cli('map', 'bind', *args, first, token, failure='changed')
+        self.cli('map', 'bind', *args, latest, token)
+        bookmarks.window(self, pane, first)
+        library = json.loads(self.cli('map', 'list'))
+        self.assertNotIn('nodeDid', str(library))
+        self.assertEqual(library['bindings'], {a: 'gents', b: 'gents'})
+        for row, name in [(b, 'latest'), (a, 'first')]:
+            result = json.loads(self.cli('map', 'resolve', row, library['revision']))
+            self.assertTrue(result['gents']['exact'])
+            session, = result['gents']['sessions']
+            self.assertEqual(session['scope'], scopes[name])
+            self.assertEqual(self.query('sessions', 'show', name)['request_count'], 1)
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        runtime.stop(self.server)
+        self.cli('map', 'resolve', a, library['revision'], failure='RuntimeUnavailable')
+        self.assertEqual(json.loads(self.cli('map', 'inspect', a, library['revision']))['binding'],
+                         {'gents': {'space': space, 'scope': scopes['first']}})
+        self.assertEqual(json.loads(self.cli('map', 'list')), library)
+
     def test_stall_does_not_block_terminal_or_start_more_readers(self):
         self.configure(CLI)
         pane = self.cli('open', '--', '/bin/cat')
