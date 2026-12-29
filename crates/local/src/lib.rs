@@ -343,6 +343,7 @@ fn method(action: &Action) -> &'static str {
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
+        Action::Destinations {} => "task.search",
         Action::Processes { .. } => "run.processes",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
@@ -472,6 +473,7 @@ impl Channel {
                 Outcome::Tabs { layout, .. } => Some(&mut layout.tasks),
                 Outcome::Saved(Some(s)) => Some(&mut s.layout.tasks),
                 Outcome::Observation(s) => Some(&mut s.layout.tasks),
+                Outcome::Destinations { layout, .. } => Some(&mut layout.tasks),
                 Outcome::Located(l) => {
                     l.project = None;
                     None

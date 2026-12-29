@@ -194,6 +194,44 @@ class Projects(LocalDesk):
         self.assertEqual(self.projects()[0]['state'], 'available')
         self.assertNotEqual(self.cli(*launch), pane)
 
+    def test_search_is_passive_and_evidence_is_bound_to_the_original_task(self):
+        root = self.root / 'Project folder'
+        root.mkdir()
+        project = self.add(root)
+        space = self.cli('space-new', 'Group')
+        left = self.cli('project-open', project, space)
+        right = self.cli('split', left, 'right', '1', '--purpose', 'Builder', '--', '/bin/cat')
+        other = self.cli('open', '--purpose', 'Builder', '--', '/bin/cat')
+        self.cli('send', right, data=b'only-in-terminal\n')
+        before = self.status(right)
+        layout = self.layout()
+        by_name = json.loads(self.cli('search', 'builder'))
+        self.assertEqual(by_name['layout'], layout)
+        self.assertEqual([r['target']['pane'] for r in by_name['results']], [right, other])
+        self.assertNotIn('only-in-terminal', str(by_name))
+        self.assertNotIn('Builder', self.cli('saved'))
+        dest = by_name['results'][0]
+        self.assertEqual((dest['root'], dest['spaceName']), (str(root), 'Group'))
+        for key in [project, 'project FOLDER', space, 'Group']:
+            hits = json.loads(self.cli('search', key))['results']
+            self.assertEqual([r['target']['pane'] for r in hits], [left, right])
+        ref = 'task:' + dest['task']
+        for key in [right, ref, dest['target']['run']]:
+            self.assertEqual(json.loads(self.cli('search', key))['results'], [dest])
+        self.assertEqual(json.loads(self.cli('search', 'absent'))['results'], [])
+        self.assertEqual(self.status(right)['grants'], before['grants'])
+        self.cli('park', dest['tab'], '2', 'unlimited')
+        self.assertTrue(json.loads(self.cli('search', ref))['results'][0]['parked'])
+        sealed = self.status(right)['grants']
+        cut = json.loads(self.cli('evidence', ref))
+        self.assertEqual(cut['target'], before['target'])
+        self.assertIn('only-in-terminal', cut['text'])
+        self.assertEqual(self.status(right)['grants'], sealed)
+        self.restart(cold=True)
+        self.assertEqual(json.loads(self.cli('search'))['results'], [])
+        self.cli('evidence', ref, failure='Missing')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_competing_aliases_add_one_project(self):
         root = self.root / 'repository'
         root.mkdir()

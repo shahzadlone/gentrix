@@ -475,6 +475,106 @@ private slots:
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void taskNavigation()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1220, 640);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QVERIFY(search && back && forward && rail);
+        QTRY_VERIFY(search->isEnabled());
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        const auto originId = panes[0], rightId = panes[2], task = panes[3];
+        auto *origin = desk->findChild<QWidget *>(originId)->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo $$ original");
+        QTRY_VERIFY(origin->toPlainText().contains("$$ original"));
+        QTest::keyClick(origin, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(origin, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(origin->textCursor().selectedText(), "l");
+        QTest::mouseClick(search, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *results = dialog->findChild<QTreeWidget *>("searchResults");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        QVERIFY(query && results && preview && jump);
+        QTRY_COMPARE(results->topLevelItemCount(), 3);
+        QTest::keyClicks(query, "Same");
+        QCOMPARE(results->topLevelItem(1)->text(0), results->topLevelItem(2)->text(0));
+        QVERIFY(!results->topLevelItem(1)->isHidden() && !results->topLevelItem(2)->isHidden());
+        results->setCurrentItem(results->topLevelItem(2));
+        QVERIFY(preview->toPlainText().contains(rightId));
+        QVERIFY(preview->toPlainText().contains("Other"));
+        QVERIFY(!preview->toPlainText().contains("retained-on-right"));
+        QVERIFY(origin->isVisible());
+        QVERIFY(!desk->findChild<QWidget *>(rightId));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".search.png", "PNG"));
+        query->setText("not in this desk");
+        QVERIFY(!jump->isEnabled());
+        query->setText("task:" + task);
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(rightId));
+        QTest::mouseClick(jump, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled());
+        QCOMPARE(rail->currentRow(), 1);
+        auto *right = desk->findChild<QWidget *>(rightId)->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(right->hasFocus());
+        QTRY_VERIFY(right->toPlainText().contains("retained-on-right"));
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+
+        // Supersede an in-flight Back before Qt can deliver its child reply.
+        QTest::mouseClick(back, Qt::LeftButton);
+        QTest::keyClick(right, Qt::Key_Left);
+        QTRY_VERIFY(back->isEnabled());
+        QVERIFY(right->isVisible() && !forward->isEnabled());
+        QTest::mouseClick(back, Qt::LeftButton);
+        QTRY_VERIFY(origin->hasFocus());
+        QCOMPARE(origin->textCursor().selectedText(), "l");
+        QTest::keyClick(origin, Qt::Key_Escape);
+        QTest::keyClicks(origin, "-draft > ticket");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("ticket"));
+        QTest::mouseClick(forward, Qt::LeftButton);
+        QTRY_VERIFY(right->hasFocus());
+        QTest::mouseClick(search, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QLineEdit *>("searchQuery")->text(), "task:" + task);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QTest::mouseClick(back, Qt::LeftButton);
+        QTRY_VERIFY(origin->isVisible() && forward->isEnabled());
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        client.setArguments({"address", rightId});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        const auto dest = QJsonDocument::fromJson(client.readAllStandardOutput()).object();
+        client.setArguments({"park", dest["tab"].toString(), dest["tabRevision"].toString(), "unlimited"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        QTRY_VERIFY(rail->item(1)->text().contains("Empty") && forward->isEnabled());
+        QTest::mouseClick(forward, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *evidence = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("retainedOutput");
+        QVERIFY(evidence && evidence->isReadOnly());
+        QTRY_VERIFY(evidence->toPlainText().contains("retained-on-right"));
+        QCOMPARE(rail->currentRow(), 0);
+        QVERIFY(origin->isVisible());
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+    }
+
     void projectAdoption()
     {
         auto desk = makeDesk({}, false);
@@ -749,6 +849,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 5 && test.panes.first() == "--search") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
+    }
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if (test.panes.size() == 3 && test.panes.first() == "--spaces") {

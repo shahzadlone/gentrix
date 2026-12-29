@@ -3,6 +3,7 @@
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
+#include "search.h"
 #include "spaces.h"
 #include "terminal.h"
 
@@ -28,6 +29,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <ctime>
+#include <optional>
 #include <utility>
 #include <unistd.h>
 
@@ -200,13 +202,13 @@ public:
 
     // Replay the committed branch order, borrowing proportions from this
     // window when available. Off-space previews require no new PTY views.
-    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page)
+    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page, const QString &highlight = {})
     {
-        QPixmap map(mapSize(detailed));
+        QPixmap map(highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
         map.fill(Qt::transparent);
         QPainter painter(&map);
         const auto root = paneId(tab["root"]);
-        const auto active = page ? page->current : root;
+        const auto active = !highlight.isEmpty() ? highlight : page ? page->current : root;
         QHash<QString, QRectF> cells;
         cells.insert(root, map.rect());
         for (const auto &value : tab["splits"].toArray()) {
@@ -298,6 +300,41 @@ private:
 
 // Layout commands use the installed sibling CLI asynchronously. The terminal
 // stream stays on the native Rust bridge; no polling or shell interpolation.
+struct Visit {
+    Ticket ticket;
+    QString filter;
+};
+
+enum class Direction { Jump, Back, Forward };
+struct Travel {
+    Visit from, to;
+    Direction direction;
+};
+
+Ticket locate(const QJsonObject &layout, const QString &pane)
+{
+    for (const auto &value : layout["tabs"].toArray()) {
+        const auto tab = value.toObject();
+        auto target = tab["root"].toObject();
+        if (paneId(target) != pane) {
+            for (const auto &branch : tab["splits"].toArray()) {
+                target = branch.toObject()["target"].toObject();
+                if (paneId(target) == pane)
+                    break;
+            }
+        }
+        if (paneId(target) != pane)
+            continue;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto binding = v.toObject();
+            if (binding["run"] == target["run"])
+                return {tab["space"].toString(layout["space"].toString()), tab["id"].toString(),
+                        binding["task"].toString(), target, tab["revision"].toString()};
+        }
+    }
+    return {};
+}
+
 class Workspace final : public QObject {
 public:
     Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence, bool readOnly, Strip strip)
@@ -317,6 +354,32 @@ public:
         host->setTextFormat(Qt::PlainText);
         host->setWordWrap(true);
         column->addWidget(host);
+        search = new QPushButton("Search");
+        search->setObjectName("searchTasks");
+        search->setToolTip("Preview and jump to a task · Ctrl+Shift+P");
+        column->addWidget(search);
+        auto *find = new QShortcut(QKeySequence("Ctrl+Shift+P"), search, search, &QPushButton::click);
+        find->setAutoRepeat(false);
+        auto *history = new QHBoxLayout;
+        back = new QPushButton("Back");
+        back->setObjectName("navigateBack");
+        forward = new QPushButton("Forward");
+        forward->setObjectName("navigateForward");
+        history->addWidget(back);
+        history->addWidget(forward);
+        column->addLayout(history);
+        connect(search, &QPushButton::clicked, this, [this] {
+            if (this->fence.composing)
+                return;
+            searchTasks(search->window(), keeper, filter, [this](const QJsonObject &tab, const QString &pane) {
+                const auto id = tab["id"].toString();
+                return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
+            }, [this](Ticket ticket, QString query) {
+                travel({std::move(ticket), std::move(query)}, Direction::Jump);
+            });
+        });
+        connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
+        connect(forward, &QPushButton::clicked, this, [this] { travel(future.last(), Direction::Forward); });
         column->addWidget(new QLabel("Spaces"));
         list = new QListWidget;
         list->setObjectName("spaceList");
@@ -516,7 +579,10 @@ private:
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
         create->setEnabled(canEdit);
-        list->setEnabled(ready && !busy);
+        list->setEnabled(ready && (!busy || navigating));
+        search->setEnabled(ready && !busy);
+        back->setEnabled(ready && !busy && !past.isEmpty());
+        forward->setEnabled(ready && !busy && !future.isEmpty());
         addSpace->setEnabled(canEdit);
         move->setEnabled(canEdit && active() && list->count() > 1);
         split->setEnabled(canEdit && active());
@@ -578,7 +644,7 @@ private:
 
     void enter(QListWidgetItem *item)
     {
-        if (busy || !item)
+        if ((busy && !navigating) || !item)
             return;
         const auto id = item->data(Qt::UserRole).toString();
         if (id != currentSpace) {
@@ -587,6 +653,69 @@ private:
         } else if (active()) {
             active()->setFocus();
         }
+    }
+
+    void travel(const Visit &dest, Direction direction)
+    {
+        Ticket origin;
+        if (active())
+            origin = locate(snapshot["layout"].toObject(), active()->current);
+        else
+            origin.space = currentSpace;
+        // Review and history are never writer requests. Obtain a fresh cut
+        // before either selecting the pane or consuming a history entry.
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{{origin, filter}, dest, direction});
+    }
+
+    void arrive(const Travel &route)
+    {
+        const auto &ticket = route.to.ticket;
+        const auto layout = snapshot["layout"].toObject();
+        auto found = ticket;
+        QString unavailable;
+        if (!ticket.tab.isEmpty()) {
+            found = locate(layout, ticket.pane());
+            if (found.tab != ticket.tab || found.task != ticket.task || found.target != ticket.target)
+                unavailable = "The original task is no longer in this layout.";
+            else if (route.direction == Direction::Jump && found != ticket)
+                unavailable = "The preview changed. Search again to review its new location.";
+            else {
+                for (const auto &v : layout["tabs"].toArray()) {
+                    const auto tab = v.toObject();
+                    if (tab["id"].toString() != ticket.tab)
+                        continue;
+                    if (tab.contains("end"))
+                        unavailable = "The original tab has ended.";
+                    else if (tab["hold"].isObject())
+                        unavailable = "The original tab is parked. Recover it before returning.";
+                    break;
+                }
+            }
+        }
+        if (route.direction == Direction::Back)
+            past.removeLast();
+        if (route.direction == Direction::Forward)
+            future.removeLast();
+        if (!unavailable.isEmpty()) {
+            present(snapshot, {}, {}, false);
+            showEvidence(search->window(), ticket, unavailable);
+            return;
+        }
+        if (route.direction == Direction::Jump)
+            future.clear();
+        if (found != route.from.ticket) {
+            auto &stack = route.direction == Direction::Back ? future : past;
+            if (stack.size() == 64)
+                stack.removeFirst();
+            stack.append(route.from);
+        }
+        filter = route.to.filter;
+        currentSpace = found.space;
+        if (!found.tab.isEmpty())
+            lastTab[currentSpace] = found.tab;
+        present(snapshot, {}, {}, true);
+        if (auto *page = byId.value(found.tab))
+            page->select(found.pane());
     }
 
     void parkTab(const QString &id, const QString &rev, const QString &duration)
@@ -614,7 +743,7 @@ private:
     }
     void error(QString message)
     {
-        busy = false;
+        busy = navigating = false;
         if (releasing) {
             releasing->setEnabled(true);
             releasing = nullptr;
@@ -625,11 +754,13 @@ private:
         controls();
     }
     void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
-             const QString &recovered = {}, bool automatic = false, const QString &destination = {})
+             const QString &recovered = {}, bool automatic = false, const QString &destination = {},
+             const std::optional<Travel> &route = {})
     {
         if (busy)
             return;
         busy = true;
+        navigating = route.has_value();
         controls();
         auto *proc = new QProcess(this);
         proc->setWorkingDirectory(QDir::homePath());
@@ -640,9 +771,13 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic, destination,
-                issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
-            busy = false;
+            busy = navigating = false;
+            if (route && (intent != visit || interacting())) {
+                controls();
+                return;
+            }
             const auto out = proc->readAllStandardOutput();
             const auto diagnostic = QString::fromUtf8(proc->readAllStandardError()).trimmed();
             if (code || status != QProcess::NormalExit) {
@@ -685,6 +820,11 @@ private:
             }
             refresh.stop();
             snapshot = data;
+            if (route) {
+                arrive(*route);
+                watch();
+                return;
+            }
             const bool entering = !destination.isEmpty() && intent == visit;
             if (entering)
                 currentSpace = destination;
@@ -795,6 +935,10 @@ private:
         }
         controls();
     }
+    QPushButton *search, *back, *forward;
+    QList<Visit> past, future;
+    QString filter;
+    bool navigating = false;
     QListWidget *list;
     QPushButton *addSpace, *move;
     QJsonObject snapshot;

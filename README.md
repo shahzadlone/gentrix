@@ -114,6 +114,10 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
+**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. The map highlights the exact destination, not the last active split. **Jump** rechecks the selection and does not request a writer. **Back** and **Forward** keep private return points in this window. A parked or ended destination shows the original task’s read-only terminal snapshot when available, never a new run.
+
+`gentrix search [QUERY]` returns the live layout and matching destinations, without terminal contents. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target. It cannot recover output from a lost keeper.
+
 ### Adopt an existing directory
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

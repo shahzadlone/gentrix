@@ -10,6 +10,25 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_search_and_return_to_existing_split(self):
+        origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Other')
+        left = self.cli('open', '--space', space, '--purpose', 'Same', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--purpose', 'Same', '--', '/bin/cat')
+        task = json.loads(self.cli('address', right))['task']
+        self.cli('send', right, data=b'retained-on-right\n')
+        before = [self.status(p) for p in (origin, left, right)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--search', origin, left, right, task],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'ticket').read_text(), f"{before[0]['pid']} original-draft\n")
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        for pane, original in zip((left, right), before[1:]):
+            self.assertEqual(self.status(pane)['grants'], original['grants'])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_adopt_only_launches_the_selected_project_on_request(self):
         active = self.cli('open', '--', '/bin/cat')
         first, second = (self.root / f'Tree {label}/work' for label in 'AB')

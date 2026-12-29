@@ -2,6 +2,7 @@ mod config;
 mod events;
 mod projects;
 mod screen;
+mod search;
 mod spaces;
 mod tabs;
 use gentrix_client::Client;
@@ -23,6 +24,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID]\n\
   gentrix open [--operation ID] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
+  gentrix search [QUERY] | evidence task:ID\n\
   gentrix tabs | parked | saved | storage | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
@@ -237,6 +239,9 @@ fn run() -> io::Result<()> {
                 return Err(io::Error::other(format!("{reason:?}")));
             }
         }
+        ("search", []) => search::list(&mut client, "")?,
+        ("search", [query]) => search::list(&mut client, query)?,
+        ("evidence", [task]) => search::evidence(&mut client, task)?,
         ("address", [value]) => {
             let location = client.resolve(selector(value, true)?)?;
             println!("{}", serde_json::to_string(&location)?);

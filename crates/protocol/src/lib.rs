@@ -271,6 +271,7 @@ pub enum Action {
         millis: u32,
     },
     Resolve(Selector),
+    Destinations {},
     Processes {
         target: Target,
     },
@@ -435,6 +436,10 @@ pub enum Outcome {
     Status(Status),
     Inventory(Vec<Status>),
     Located(Box<Location>),
+    Destinations {
+        layout: Box<Layout>,
+        purposes: Vec<(TaskId, String)>,
+    },
     Processes(Box<ProcessTree>),
     Viewport(Box<Viewport>),
     Snapshot {

@@ -226,6 +226,20 @@ impl Keeper {
                     .cancel()?;
                 return Ok(Outcome::Accepted {});
             }
+            Action::Destinations {} => {
+                // Live-only labels and bindings describe one cut. Never copy
+                // purposes into the checkpoint or attach a terminal to search.
+                let state = self.state.lock().unwrap();
+                let purposes = state
+                    .jobs
+                    .values()
+                    .filter_map(|job| job.purpose.as_ref().map(|label| (job.task, label.clone())))
+                    .collect();
+                return Ok(Outcome::Destinations {
+                    layout: Box::new(state.layout.clone()),
+                    purposes,
+                });
+            }
             Action::Resolve(selector) => {
                 let location = self.state.lock().unwrap().resolve(selector)?;
                 return Ok(Outcome::Located(Box::new(location)));
