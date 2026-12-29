@@ -169,6 +169,7 @@ public:
             setCursorWidth(held ? 1 : 0);
             if (!held) {
                 motions.reset();
+                copyNotice.clear();
                 stopSelection();
                 clearRectangle();
                 allPending = false;
@@ -404,9 +405,10 @@ private:
         auto *menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->addAction("Copy", this, &Terminal::copyOutput)->setEnabled(copyButton->isEnabled());
-        menu->addAction("Copy with preview…", this, &Terminal::previewCopy)->setEnabled(copyButton->isEnabled());
         menu->addAction(alternate ? "Select alternate screen" : "Select all retained output",
                         this, &Terminal::selectOutput);
+        menu->addAction("Capture output…", this, &Terminal::previewCopy)
+            ->setEnabled(!allPending && (!motions || motions->ready()));
         menu->addAction("Find in output…", this, &Terminal::findOutput);
         menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)
             ->setEnabled(!rectangle.active() && !motions && !allPending);
@@ -578,7 +580,7 @@ private:
                 detail = activity + QString(" · Rectangle %1×%2 · Arrows extend · Alt+P preview · Esc clears")
                     .arg(area.width()).arg(area.height());
             } else {
-                detail = activity + " · Alt+K keyboard copy · Ctrl+A all · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
+                detail = activity + " · Alt+K keyboard copy · Ctrl+A all · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P capture"
                          + (finder && !finder->isHidden() ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
             }
             if (finder && !finder->loading() && finder->isHidden()) {
@@ -702,6 +704,8 @@ private:
             }
             shown = frame.frame;
             shownColumns = frame.cols;
+            shownRows = int(frame.count);
+            shownCursor = {frame.cursor_x, frame.cursor_y};
             alternate = frame.alternate;
         }
         QTextCursor cursor(document());
@@ -725,8 +729,13 @@ private:
 
     void previewCopy()
     {
-        if (shown && review->isChecked())
-            Selection::preview(this, *shown, alternate, rectangle);
+        if (!shown || !preedit.isEmpty() || selecting || allPending || (motions && !motions->ready()))
+            return;
+        review->setChecked(true);
+        if (finder)
+            finder->cancelPattern();
+        Selection::preview(this, {view, *shown, shownRows, shownCursor, alternate,
+                                  finder ? finder->coverage() : QString()}, rectangle);
     }
 
     void clearRectangle()
@@ -1332,6 +1341,8 @@ private:
     FindQuery lastQuery;
     bool allPending = false;
     bool alternate = false;
+    int shownRows = 0;
+    QPoint shownCursor;
     QString explanation, preedit;
     QHash<quint64, quint16> down; // zero for local gestures with no guest release
     int preeditCursor = 0;
@@ -1364,7 +1375,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     review->setToolTip("Hold output and use Shift + arrows to select · Ctrl + Shift + S");
     auto *copy = new QPushButton("Copy…");
     copy->setObjectName("previewCopy");
-    copy->setToolTip("Preview the selection · Alt+P in Review · Ctrl+Shift+C copies exact text directly");
+    copy->setToolTip("Preview the selection · Alt+P in Review captures output even without a selection");
     copy->setEnabled(false);
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");

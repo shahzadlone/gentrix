@@ -1,9 +1,13 @@
 #include "selection.h"
+#include "find.h"
+#include "history.h"
 #include "rectangle.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
+#include <QJsonObject>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -11,6 +15,7 @@
 #include <QPushButton>
 #include <QTextBlock>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace Selection {
 namespace {
@@ -70,13 +75,19 @@ QString extract(const QTextCursor &selection, QList<int> *seams)
 }
 
 class Preview final : public QDialog {
+    enum Scope { Selected, Grid, Before, Retained };
+    struct Text {
+        QString content;
+        QList<int> seams;
+    };
+
 public:
-    Preview(QPlainTextEdit *screen, quint64 frame, bool alternate, const Rectangle &rectangle)
-        : QDialog(screen), original(rectangle.active() ? rectangle.text() : extract(screen->textCursor(), &seams))
+    Preview(QPlainTextEdit *screen, Cut held, const Rectangle &rectangle)
+        : QDialog(screen), cut(std::move(held))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("copyPreview");
-        setWindowTitle("Copy terminal selection");
+        setWindowTitle("Capture terminal output");
         setStyleSheet(R"(
             QCheckBox:focus { outline: 1px solid #39e265; }
             QCheckBox:disabled { color: #888; }
@@ -88,16 +99,52 @@ public:
         auto *box = new QVBoxLayout(this);
         const auto area = rectangle.bounds();
         const auto selection = screen->textCursor();
-        const auto range = rectangle.active()
+        range = rectangle.active()
             ? QString("rows %1–%2 · columns %3–%4 · whole clusters")
                 .arg(area.top() + 1).arg(area.bottom() + 1).arg(area.left() + 1).arg(area.right() + 1)
             : QString("rows %1–%2").arg(screen->document()->findBlock(selection.selectionStart()).blockNumber() + 1)
                 .arg(screen->document()->findBlock(selection.selectionEnd()).blockNumber() + 1);
-        auto *heading = new QLabel(QString("%1\n%2 · held frame %3 · %4")
-            .arg(screen->accessibleName(), alternate ? "Alternate screen" : "Terminal output")
-            .arg(frame).arg(range));
+        auto *heading = new QLabel(QString("%1\n%2 · held frame %3")
+            .arg(screen->accessibleName(), cut.alternate ? "Alternate screen only" : "Terminal output")
+            .arg(cut.frame));
         heading->setTextFormat(Qt::PlainText);
         box->addWidget(heading);
+        scope = new QComboBox;
+        scope->setObjectName("copyScope");
+        scope->setAccessibleName("Output to capture");
+        if (rectangle.active() || selection.hasSelection()) {
+            selected.content = rectangle.active() ? rectangle.text() : extract(selection, &selected.seams);
+            scope->addItem(rectangle.active() ? "Rectangle" : "Selection", Selected);
+        }
+        scope->addItem("Screen grid", Grid);
+        if (cut.cursor.y() >= 0)
+            scope->addItem("Screen before program cursor", Before);
+        if (!cut.alternate)
+            scope->addItem("Retained history + screen", Retained);
+        box->addWidget(scope);
+        coverage = new QLabel;
+        coverage->setObjectName("copyCoverage");
+        coverage->setWordWrap(true);
+        box->addWidget(coverage);
+
+        // Freeze the original grid and its cursor, independently of both the
+        // movable Review cursor and any later frame published by the reader.
+        auto *doc = screen->document();
+        const int preceding = doc->blockCount() - cut.rows;
+        const auto first = doc->findBlockByNumber(preceding);
+        QTextCursor heldGrid(first);
+        heldGrid.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+        grid.content = extract(heldGrid, &grid.seams);
+        if (cut.cursor.y() >= 0) {
+            auto row = first;
+            for (int i = 0; i < cut.cursor.y(); ++i, row = row.next())
+                before += row.length() - int(more(row));
+            before += cut.cursor.x();
+        }
+        if (preceding) {
+            history = QTextCursor(doc);
+            history.setPosition(first.position(), QTextCursor::KeepAnchor);
+        }
         contents = new QPlainTextEdit;
         contents->setObjectName("copyText");
         contents->setAccessibleName("Text to copy");
@@ -112,11 +159,9 @@ public:
             connect(check, &QCheckBox::clicked, this, &Preview::render);
             return check;
         };
-        physical = option("copyPhysical", QString("Insert line breaks at soft wraps (%1)").arg(seams.size()));
-        physical->setEnabled(!seams.isEmpty());
+        physical = option("copyPhysical", {});
         clean = option("copyClean", "Remove trailing spaces from each line · keep indentation");
         newline = option("copyNewline", "End with a line break");
-        newline->setChecked(original.endsWith('\n'));
         receipt = new QLabel;
         receipt->setObjectName("copySummary");
         box->addWidget(receipt);
@@ -133,11 +178,93 @@ public:
         });
         box->addWidget(buttons);
         cancel->setFocus();
-        resize(650, 410);
-        render();
+        resize(650, 490);
+        connect(scope, &QComboBox::currentIndexChanged, this, &Preview::choose);
+        choose();
     }
 
 private:
+    void choose()
+    {
+        delete std::exchange(reader, nullptr);
+        const auto choice = Scope(scope->currentData().toInt());
+        const auto &source = choice == Selected ? selected : grid;
+        original = source.content;
+        seams = source.seams;
+        if (choice == Selected) {
+            coverage->setText(range + (cut.coverage.isEmpty() ? QString() : " · " + cut.coverage));
+        } else if (choice == Grid) {
+            coverage->setText(QString("All %1 grid rows · No history").arg(cut.rows) +
+                              (cut.cursor.y() < 0 ? " · Program cursor hidden" : ""));
+        } else if (choice == Before) {
+            original.truncate(before);
+            while (!seams.isEmpty() && seams.last() >= before)
+                seams.removeLast();
+            coverage->setText(QString("Grid start to row %1 · Cursor cell excluded · No history")
+                              .arg(cut.cursor.y() + 1));
+        } else {
+            if (!history.isNull()) {
+                retained.content = extract(history, &retained.seams);
+                history = {};
+                finishHistory();
+            }
+            if (!loaded) {
+                original.clear();
+                seams.clear();
+                reader = HistoryRead::start(this, cut.view, cut.frame);
+                if (reader) {
+                    coverage->setText("Reading retained rows for this frame…");
+                    connect(reader, &HistoryRead::finished, this, &Preview::readHistory);
+                } else {
+                    coverage->setText("History unavailable · Choose Screen grid for visible rows only");
+                }
+            } else {
+                original = retained.content;
+                seams = retained.seams;
+                coverage->setText(cut.coverage + " · Not a recording");
+            }
+        }
+        adjust();
+    }
+
+    void readHistory(const QJsonArray &rows, const QString &description, bool available)
+    {
+        reader = nullptr;
+        if (!available) {
+            coverage->setText(description + " · Choose Screen grid to copy only that scope");
+            return;
+        }
+        cut.coverage = description;
+        for (const auto &entry : rows) {
+            const auto row = entry.toObject();
+            retained.content += FindBar::displayText(row["text"].toString());
+            if (row["wrapped"].toBool())
+                retained.seams.append(retained.content.size());
+            else
+                retained.content += '\n';
+        }
+        finishHistory();
+        choose();
+    }
+
+    void finishHistory()
+    {
+        for (int seam : grid.seams)
+            retained.seams.append(retained.content.size() + seam);
+        retained.content += grid.content;
+        loaded = true;
+    }
+
+    void adjust()
+    {
+        physical->setText(QString("Insert line breaks at soft wraps (%1)").arg(seams.size()));
+        physical->setEnabled(!seams.isEmpty());
+        physical->setChecked(false);
+        clean->setChecked(false);
+        newline->setChecked(original.endsWith('\n'));
+        render();
+    }
+
     void render()
     {
         const bool trim = clean->isChecked(), split = physical->isChecked();
@@ -167,7 +294,7 @@ private:
             }
             append(start, original.size());
         }
-        if (newline->isChecked() && !output.endsWith('\n'))
+        if (!original.isEmpty() && newline->isChecked() && !output.endsWith('\n'))
             output += '\n';
         else if (!newline->isChecked())
             while (output.endsWith('\n'))
@@ -179,9 +306,16 @@ private:
         confirm->setEnabled(!output.isEmpty());
     }
 
+    Cut cut;
+    QString range, original, output;
+    QTextCursor history;
+    Text selected, grid, retained;
+    int before = 0;
+    bool loaded = false;
+    HistoryRead *reader = nullptr;
+    QComboBox *scope;
+    QLabel *coverage;
     QList<int> seams;
-    const QString original;
-    QString output;
     QPlainTextEdit *contents;
     QCheckBox *physical, *clean, *newline;
     QPushButton *confirm;
@@ -221,11 +355,9 @@ QTextCursor expand(QTextCursor hit, Unit unit)
 
 QString text(const QTextCursor &selection) { return extract(selection, nullptr); }
 
-void preview(QPlainTextEdit *screen, quint64 frame, bool alternate, const Rectangle &rectangle)
+void preview(QPlainTextEdit *screen, Cut cut, const Rectangle &rectangle)
 {
-    if (!rectangle.active() && !screen->textCursor().hasSelection())
-        return;
-    auto *dialog = new Preview(screen, frame, alternate, rectangle);
+    auto *dialog = new Preview(screen, std::move(cut), rectangle);
     QObject::connect(dialog, &QDialog::finished, screen, [screen] { screen->setFocus(); });
     dialog->open();
 }

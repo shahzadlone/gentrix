@@ -10,7 +10,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
-class QSocketNotifier;
+class HistoryRead;
 class QToolButton;
 
 struct FindQuery {
@@ -27,7 +27,7 @@ public:
     ~FindBar() override;
     void open(const FindQuery &lastQuery);
     void cancelPattern();
-    bool loading() const { return fd >= 0; }
+    bool loading() const { return reader != nullptr; }
     bool cancelled() const { return interrupted; }
     QString coverage() const { return description; }
     void dismiss();
@@ -41,8 +41,7 @@ signals:
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
-    void stop();
-    void readHistory();
+    void readHistory(const QJsonArray &rows, const QString &coverage);
     void index(const QString &description);
     void search();
     void match();
@@ -58,10 +57,9 @@ private:
     QLineEdit *query;
     QToolButton *next, *previous;
     QLabel *count, *scope;
-    QSocketNotifier *notifier = nullptr;
-    QByteArray pending;
+    HistoryRead *reader = nullptr;
     QString description, text;
     QList<int> seams;
-    int fd = -1, historyRows = 0, hits = 0, current = 0, offset = -1;
+    int historyRows = 0, hits = 0, current = 0, offset = -1;
     bool composing = false, interrupted = false;
 };

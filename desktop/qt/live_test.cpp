@@ -898,6 +898,117 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("finished"));
     }
 
+    void captureScopes()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(screen->document()->lastBlock().text(), "END");
+        screen->setFocus();
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        const QString grid = "more1234567\nab界éY\nTAIL\nEND";
+        const QString full = "early\n0123456789" + grid;
+        auto *clipboard = QApplication::clipboard();
+        clipboard->setText("untouched");
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_Home);
+        QTest::keyClick(screen, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().selectedText(), "a");
+        QWidget *dialog = nullptr;
+        QComboBox *scope = nullptr;
+        QPlainTextEdit *text = nullptr;
+        QLabel *coverage = nullptr;
+        QPushButton *confirm = nullptr;
+        auto open = [&](bool byMenu = false) {
+            if (byMenu) {
+                const auto point = screen->viewport()->rect().center();
+                QContextMenuEvent context(QContextMenuEvent::Keyboard, point, screen->viewport()->mapToGlobal(point));
+                QApplication::sendEvent(screen->viewport(), &context);
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                QVERIFY(menu);
+                for (auto *action : menu->actions())
+                    if (action->text() == "Capture output…")
+                        menu->setActiveAction(action);
+                QTest::keyClick(menu, Qt::Key_Return);
+            } else {
+                QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
+            }
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = QApplication::activeModalWidget();
+            scope = dialog->findChild<QComboBox *>("copyScope");
+            text = dialog->findChild<QPlainTextEdit *>("copyText");
+            coverage = dialog->findChild<QLabel *>("copyCoverage");
+            confirm = dialog->findChild<QPushButton *>("copyConfirm");
+            QVERIFY(scope && text && coverage && confirm);
+        };
+        auto back = [&] {
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+        };
+        open();
+        QCOMPARE(scope->currentText(), "Selection");
+        QCOMPARE(text->toPlainText(), "a");
+        scope->setCurrentText("Screen grid");
+        QCOMPARE(text->toPlainText(), grid);
+        scope->setCurrentText("Screen before program cursor");
+        QCOMPARE(text->toPlainText(), "more1234567\nab界é");
+        scope->setCurrentText("Retained history + screen");
+        QVERIFY(!confirm->isEnabled());
+        scope->setCurrentText("Screen grid");
+        QCOMPARE(text->toPlainText(), grid);
+        scope->setCurrentText("Retained history + screen");
+        QTRY_COMPARE(text->toPlainText(), full);
+        QVERIFY(coverage->text().contains("2 history rows"));
+        auto *physical = dialog->findChild<QCheckBox *>("copyPhysical");
+        QTest::keyClick(physical, Qt::Key_Space);
+        QCOMPARE(text->toPlainText(), "early\n0123456789\nmore123456\n7\nab界éY\nTAIL\nEND");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        back();
+        QCOMPARE(clipboard->text(), "untouched");
+        QCOMPARE(screen->document()->blockCount(), 5);
+        QCOMPARE(screen->textCursor().selectedText(), "a");
+
+        QTest::keyClick(screen, Qt::Key_F, chord);
+        auto *query = desk->findChild<QLineEdit *>("findQuery");
+        QTRY_COMPARE(screen->document()->blockCount(), 7);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QCOMPARE(screen->textCursor().selectedText(), "a");
+        open();
+        QFile gate("alternate");
+        QVERIFY(gate.open(QIODevice::WriteOnly));
+        gate.close();
+        QTRY_VERIFY(hint->text().contains("New output"));
+        scope->setCurrentText("Screen before program cursor");
+        QCOMPARE(text->toPlainText(), "more1234567\nab界é");
+        scope->setCurrentText("Retained history + screen");
+        QCOMPARE(text->toPlainText(), full);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".capture.png", "PNG"));
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        back();
+        QCOMPARE(clipboard->text(), full);
+        QCOMPARE(screen->textCursor().selectedText(), "a");
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "alt");
+        open(true);
+        QCOMPARE(scope->count(), 1);
+        QCOMPARE(scope->currentText(), "Screen grid");
+        QVERIFY(coverage->text().contains("cursor hidden"));
+        QCOMPARE(text->toPlainText(), "alt\n\n\n\n");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        back();
+        QCOMPARE(clipboard->text(), full);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("done"));
+    }
+
     void keyboardCopy()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -1325,6 +1436,28 @@ private slots:
         QTest::keyClick(screen, Qt::Key_C, chord);
         QVERIFY(QApplication::clipboard()->text().startsWith("flood\n"));
         QVERIFY(QApplication::clipboard()->text().endsWith("after-flood"));
+        auto captureHistory = [&] {
+            QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *preview = QApplication::activeModalWidget();
+            auto *choice = preview->findChild<QComboBox *>("copyScope");
+            choice->setCurrentText("Retained history + screen");
+            auto *note = preview->findChild<QLabel *>("copyCoverage");
+            auto *contents = preview->findChild<QPlainTextEdit *>("copyText");
+            if (screen->document()->blockCount() > 24) {
+                QVERIFY(note->text().contains("Earlier output lost"));
+                QCOMPARE(contents->toPlainText(), QApplication::clipboard()->text());
+            } else {
+                QTRY_VERIFY(note->text().contains("Output changed"));
+                QVERIFY(!preview->findChild<QPushButton *>("copyConfirm")->isEnabled());
+                QVERIFY(contents->toPlainText().isEmpty());
+            }
+            QTest::keyClick(preview, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+        };
+        captureHistory();
         QTest::keyClick(screen, Qt::Key_Escape);
         QTest::keyClick(screen, Qt::Key_S, chord);
         release("alternate");
@@ -1334,6 +1467,7 @@ private slots:
         QTest::keyClick(screen, Qt::Key_C, chord);
         QVERIFY(QApplication::clipboard()->text().endsWith("after-flood"));
         QVERIFY(!QApplication::clipboard()->text().contains("private-alt"));
+        captureHistory();
         QTest::mouseClick(pane->findChild<QToolButton *>("findOutput"), Qt::LeftButton);
         scope = pane->findChild<QLabel *>("findScope");
         QTRY_VERIFY(scope->text().contains("Screen only"));
@@ -3761,6 +3895,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
+    if (test.panes.size() == 2 && test.panes.first() == "--capture")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "captureScopes"});
     if (test.panes.size() == 2 && test.panes.first() == "--motions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "keyboardCopy"});
     if (test.panes.size() == 2 && test.panes.first() == "--selection")

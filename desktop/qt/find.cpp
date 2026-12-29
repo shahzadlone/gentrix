@@ -1,4 +1,5 @@
 #include "find.h"
+#include "history.h"
 #include "rectangle.h"
 
 #include <QApplication>
@@ -8,21 +9,17 @@
 #include <QHBoxLayout>
 #include <QInputMethodEvent>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QScrollBar>
-#include <QSocketNotifier>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <cerrno>
-#include <unistd.h>
 #include <utility>
 
 // QTextDocument interprets these as structure. Keep one UTF-16 unit per
@@ -117,9 +114,8 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     next->setEnabled(false);
     if (alternate) {
         index("Alternate screen only");
-    } else if ((fd = gx_history(view, frame)) >= 0) {
-        notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-        connect(notifier, &QSocketNotifier::activated, this, &FindBar::readHistory);
+    } else if ((reader = HistoryRead::start(this, view, frame))) {
+        connect(reader, &HistoryRead::finished, this, &FindBar::readHistory);
     } else {
         index("Screen only · History unavailable");
     }
@@ -128,15 +124,6 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
 FindBar::~FindBar()
 {
     cancelPattern();
-    stop();
-}
-
-void FindBar::stop()
-{
-    if (fd >= 0) {
-        notifier->setEnabled(false);
-        ::close(std::exchange(fd, -1));
-    }
 }
 
 void FindBar::open(const FindQuery &lastQuery)
@@ -158,9 +145,8 @@ void FindBar::open(const FindQuery &lastQuery)
 
 void FindBar::dismiss()
 {
-    if (fd >= 0) {
-        stop();
-        pending = {};
+    if (reader) {
+        delete std::exchange(reader, nullptr);
         interrupted = true;
         index("Screen only · History loading cancelled");
     }
@@ -190,44 +176,13 @@ bool FindBar::eventFilter(QObject *object, QEvent *event)
     return true;
 }
 
-void FindBar::readHistory()
+void FindBar::readHistory(const QJsonArray &rows, const QString &coverage)
 {
-    char bytes[32768];
-    for (;;) {
-        const auto n = ::read(fd, bytes, sizeof(bytes));
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-            return;
-        if (n <= 0 || pending.size() + n > 8 * 1024 * 1024) {
-            if (n != 0)
-                pending.clear();
-            break;
-        }
-        pending.append(bytes, n);
-    }
-    stop();
-    auto data = std::exchange(pending, QByteArray());
-    if (data == "changed") {
-        index("Screen only · Output changed before history loaded");
-        return;
-    }
-    const bool gap = data.endsWith('~');
-    if (!gap && !data.endsWith('+')) {
-        index("Screen only · History unavailable");
-        return;
-    }
-    data.chop(1);
-    const auto doc = QJsonDocument::fromJson(data);
-    if (!doc.isArray()) {
-        index("Screen only · History unavailable");
-        return;
-    }
-    const auto rows = doc.array();
+    reader = nullptr;
     historyRows = rows.size();
     if (historyRows) {
         QString prefix;
-        prefix.reserve(data.size());
+        prefix.reserve(historyRows * 80);
         for (const auto &row : rows) {
             prefix += row.toObject()["text"].toString();
             prefix += '\n';
@@ -259,7 +214,7 @@ void FindBar::readHistory()
         screen->verticalScrollBar()->setValue(top + historyRows);
         screen->horizontalScrollBar()->setValue(left);
     }
-    index(QString("Screen + %1 history rows").arg(historyRows) + (gap ? " · Earlier output lost" : ""));
+    index(coverage);
 }
 
 void FindBar::index(const QString &coverage)
@@ -285,7 +240,7 @@ void FindBar::cancelPattern()
 void FindBar::search()
 {
     cancelPattern();
-    if (fd >= 0)
+    if (reader)
         return;
     const auto needle = query->text();
     // A Select All request needs the pinned blocks, not a second copy of

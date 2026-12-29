@@ -182,6 +182,28 @@ os.write(1, b'\r\nfinished')
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(), b'!')
 
+    def test_capture_pins_grid_cursor_selection_and_history_across_screen_switch(self):
+        pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+os.write(1, 'early\r\n0123456789more1234567\r\nab界e\u0301Y\r\nTAIL\r\nEND\x1b[3;6H'.encode())
+while not os.path.exists('alternate'):
+    time.sleep(.01)
+os.write(1, b'\x1b[?1049h\x1b[?25l\x1b[Halt')
+with open('typed', 'wb') as log:
+    while True:
+        data = os.read(0, 64)
+        log.write(data)
+        if b'!' in data: break
+os.write(1, b'done')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--capture', pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
     def test_keyboard_copy_tracks_cells_and_never_writes_pending_motion(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty
