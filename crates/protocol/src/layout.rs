@@ -1,6 +1,26 @@
 use super::*;
 
-identity!(TabId, SpaceId);
+identity!(TabId, SpaceId, ReviewId);
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Member {
+    pub status: Status,
+    pub executable: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StopState {
+    Exited,
+    Requested,
+    Blocked,
+    Unknown,
+}
+record!(Stop {
+    pane: PaneId,
+    state: StopState
+});
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +60,8 @@ pub struct Tab {
     /// Each branch replaces one leaf with a pair of children in insertion order.
     pub splits: Vec<Branch>,
     pub hold: Option<Hold>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<OperationId>,
 }
 impl Tab {
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
@@ -61,6 +83,7 @@ pub struct Layout {
 pub enum Change {
     Park { seconds: Option<u32> },
     Recover { hold: OperationId },
+    End { hold: OperationId, review: ReviewId },
 }
 record!(Edit {
     operation: OperationId,
@@ -69,7 +92,16 @@ record!(Edit {
     expected: Revision,
     change: Change
 });
-record!(Changed { instance: Instance, tab: TabId, revision: Revision, hold: Option<Hold> });
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Changed {
+    pub instance: Instance,
+    pub tab: TabId,
+    pub revision: Revision,
+    pub hold: Option<Hold>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<Stop>,
+}
 
 /// Read-only evidence. Stored layout never confers live execution authority.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]

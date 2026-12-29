@@ -15,6 +15,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix split PANE left|right|above|below REV [--operation ID] [-- /absolute/program args...]\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
+  gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix list | inspect OPERATION | cancel OPERATION\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
@@ -61,7 +62,7 @@ fn run() -> io::Result<()> {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("saved", []) => tabs::saved(&mut client)?,
-        ("park" | "recover", args) => tabs::change(&mut client, command, args)?,
+        ("park" | "recover" | "end", args) => tabs::change(&mut client, command, args)?,
         ("open" | "split", args) => {
             let (placement, args) = match (command.as_str(), args) {
                 ("open", args) => (None, args),

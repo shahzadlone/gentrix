@@ -1,5 +1,6 @@
 mod desk;
 use desk::State;
+mod end;
 mod job;
 mod pty;
 use gentrix_core::{Phase, Reservation};
@@ -96,10 +97,11 @@ impl Keeper {
     fn run(&self, mut channel: Channel) -> io::Result<()> {
         channel.accept(Role::Node, self.instance)?;
         let mut attached = None;
+        let mut review = None;
         loop {
             let (request, bytes) = channel.next_request()?;
             let response = self
-                .handle(&mut attached, request.action, bytes)
+                .handle(&mut attached, &mut review, request.action, bytes)
                 .unwrap_or_else(Outcome::Refused);
             channel.respond(request.call_id, response)?;
         }
@@ -107,12 +109,21 @@ impl Keeper {
     fn handle(
         &self,
         attached: &mut Option<Attachment>,
+        review: &mut Option<end::Review>,
         action: Action,
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
             Action::Open(_) | Action::Split { .. } => return self.open(action),
-            Action::Edit(request) => return self.change(request),
+            Action::ReviewEnd {
+                tab,
+                expected,
+                hold,
+            } => {
+                *review = None;
+                return self.review_end(tab, expected, hold, review);
+            }
+            Action::Edit(request) => return self.change(request, review.take()),
             Action::Tabs {} => {
                 let state = self.state.lock().unwrap();
                 return Ok(Outcome::Tabs {

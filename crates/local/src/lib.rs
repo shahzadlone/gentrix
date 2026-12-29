@@ -190,7 +190,7 @@ fn launch(service: Service) -> io::Result<()> {
     Ok(())
 }
 
-fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
+fn credentials(stream: &UnixStream) -> io::Result<libc::ucred> {
     let mut cred = libc::ucred {
         pid: 0,
         uid: 0,
@@ -213,6 +213,10 @@ fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
     if len as usize != size_of::<libc::ucred>() || cred.uid != uid() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    Ok(cred)
+}
+fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
+    let cred = credentials(stream)?;
     if let Some(service) = expected {
         let peer = fs::metadata(format!("/proc/{}/exe", cred.pid))?;
         let expected = fs::metadata(service.exe()?)?;
@@ -307,6 +311,7 @@ pub const METHODS: &[&str] = &[
     "pane.split",
     "tab.inspect",
     "tab.edit",
+    "tab.end",
     "layout.saved",
     "run.inspect",
     "view.attach",
@@ -322,6 +327,11 @@ fn method(action: &Action) -> &'static str {
         Action::Open(_) => "run.open",
         Action::Split { .. } => "pane.split",
         Action::Tabs {} => "tab.inspect",
+        Action::ReviewEnd { .. }
+        | Action::Edit(Edit {
+            change: Change::End { .. },
+            ..
+        }) => "tab.end",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
@@ -357,6 +367,16 @@ pub struct Channel {
     methods: Vec<String>,
 }
 impl Channel {
+    /// Only the installed interactive CLI implements the end-review ceremony.
+    /// This prevents accidental control from other wire clients, not attacks
+    /// by programs with unrestricted access to the same user's account.
+    pub fn review_client(&self) -> io::Result<bool> {
+        let cred = credentials(&self.stream)?;
+        let peer = fs::metadata(format!("/proc/{}/exe", cred.pid))?;
+        let cli = fs::metadata(env::current_exe()?.with_file_name("gentrix"))?;
+        Ok((peer.dev(), peer.ino()) == (cli.dev(), cli.ino()))
+    }
+
     fn new(stream: UnixStream) -> io::Result<Self> {
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         stream.set_write_timeout(Some(Duration::from_secs(10)))?;

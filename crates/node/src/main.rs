@@ -46,10 +46,10 @@ fn lookup(
     if let Some(receipt) = record.receipt {
         let result =
             decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
-        match result {
+        match &result {
             Outcome::Opened(t) if t.instance == instance => (),
             Outcome::Changed(c) if c.instance == instance => (),
-            Outcome::Refused(e) if definitive(e) => (),
+            Outcome::Refused(e) if definitive(*e) => (),
             _ => return Err(io::ErrorKind::InvalidData.into()),
         }
         Ok(Decision::Known(result))
@@ -66,6 +66,8 @@ fn definitive(reason: Refusal) -> bool {
             | Refusal::Stale
             | Refusal::Invalid
             | Refusal::Exhausted
+            | Refusal::Exited
+            | Refusal::Denied
     )
 }
 
@@ -275,6 +277,18 @@ fn main() -> io::Result<()> {
         client.accept(Role::Client, instance)?;
         loop {
             let (request, bytes) = client.next_request()?;
+            if matches!(
+                request.action,
+                Action::ReviewEnd { .. }
+                    | Action::Edit(Edit {
+                        change: Change::End { .. },
+                        ..
+                    })
+            ) && !client.review_client()?
+            {
+                client.respond(request.call_id, Outcome::Refused(Refusal::Denied))?;
+                continue;
+            }
             let outcome = writer
                 .execute(&mut peer, request.action, &bytes)
                 .unwrap_or_else(Outcome::Refused);

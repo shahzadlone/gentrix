@@ -2,10 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import pty
+import subprocess as sp
 import time
 import unittest
 
-from runtime import LocalDesk, OP, stop, until
+from runtime import BIN, LocalDesk, OP, stop, until
 
 
 class Layout(LocalDesk):
@@ -93,6 +95,75 @@ class Layout(LocalDesk):
         self.assertEqual(saved['checkpoint']['layout']['tabs'], [last])
         self.cli('inspect', last['hold']['operation'], failure='Stale')
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    def review(self, tab, hold, prompt=b'[Cancel]'):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        proc = sp.Popen([BIN / 'gentrix', 'end', tab['id'], tab['revision'], hold],
+                        stdin=slave, stderr=slave, stdout=sp.PIPE, env=self.env, cwd=self.root)
+        os.close(slave)
+        self.addCleanup(stop, proc)
+        message = until(master, prompt)
+        return master, proc, message
+
+    def test_end_is_reviewed_and_signal_is_not_exit(self):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
+        self.cli('wait', right, '3')
+        tab, = self.tabs()
+        self.cli('park', tab['id'], '2', 'unlimited')
+        tab, = self.tabs()
+        hold = tab['hold']['operation']
+        confirm = f"end {tab['id']}\n".encode()
+        self.cli('end', tab['id'], '3', hold, data=confirm, failure='interactive')
+        fd, proc, msg = self.review(tab, hold)
+        self.assertIn(left.encode(), msg)
+        self.assertIn(right.encode(), msg)
+        os.write(fd, b'\n')
+        self.assertNotEqual(proc.wait(timeout=4), 0)
+        self.assertIsNone(self.status(left)['exit'])
+        fd, proc, _ = self.review(tab, hold)
+        self.cli('recover', tab['id'], '3', hold)
+        os.write(fd, confirm)
+        self.assertNotEqual(proc.wait(timeout=4), 0)
+        self.assertIsNone(self.status(left)['exit'])
+        self.cli('park', tab['id'], '4', 'unlimited')
+        tab, = self.tabs()
+        fd, proc, _ = self.review(tab, tab['hold']['operation'])
+        os.write(fd, confirm)
+        out, _ = proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(out)['changed']['stops'],
+                         [{'pane': left, 'state': 'requested'}, {'pane': right, 'state': 'exited'}])
+        self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], -15)
+        self.assertEqual(self.status(right)['exit'], 23)
+        self.assertEqual(self.cli('capture', right), 'final')
+        self.assertEqual(self.tabs('parked'), [])
+        self.cli('recover', tab['id'], '6', tab['hold']['operation'], failure='Exited')
+
+    def test_new_descendant_blocks_all_members(self):
+        left = self.cli('open', '--', '/bin/cat')
+        os.mkfifo(self.root / 'trigger')
+        right = self.cli('split', left, 'left', '1', '--', '/bin/sh', '-c',
+                         'read start < trigger; sleep 30 & echo child-ready; wait')
+        tab, = self.tabs()
+        self.cli('park', tab['id'], '2')
+        tab, = self.tabs()
+        hold = tab['hold']['operation']
+        fd, proc, _ = self.review(tab, hold)
+        watcher, _ = self.attach(right, '--read-only')
+        with (self.root / 'trigger').open('w') as trigger:
+            trigger.write('go\n')
+        until(watcher, b'child-ready')
+        os.write(fd, f"end {tab['id']}\n".encode())
+        self.assertNotEqual(proc.wait(timeout=4), 0)
+        _, denied, _ = self.review(tab, hold, b'review unavailable')
+        self.assertNotEqual(denied.wait(timeout=4), 0)
+        self.assertIsNone(self.status(left)['exit'])
+        self.assertIsNone(self.status(right)['exit'])
+        self.assertEqual(self.tabs('parked'), [tab])
+        self.cli('recover', tab['id'], '3', hold)
+        self.cli('send', left, data=b'still alive\n')
 
     def test_revision_race(self):
         self.cli('open', '--', '/bin/cat')

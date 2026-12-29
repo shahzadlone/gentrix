@@ -213,6 +213,11 @@ pub enum Action {
     Tabs {},
     Saved {},
     Edit(Edit),
+    ReviewEnd {
+        tab: TabId,
+        expected: Revision,
+        hold: OperationId,
+    },
     List {},
     Inspect {
         operation: OperationId,
@@ -279,6 +284,10 @@ pub enum Outcome {
     },
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
+    Review {
+        review: ReviewId,
+        members: Vec<Member>,
+    },
     Attached {
         view: ViewId,
         grants: Grants,

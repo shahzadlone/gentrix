@@ -29,8 +29,12 @@ pub struct Job {
     wake: UnixStream,
     done: Arc<Watch>,
 }
+enum Order {
+    Client(Action),
+    Stop(crate::end::Evidence),
+}
 struct Command {
-    action: Action,
+    order: Order,
     bytes: Vec<u8>,
     reply: mpsc::Sender<Outcome>,
 }
@@ -118,10 +122,24 @@ impl Job {
                 }
             }
         }
+        self.submit(Order::Client(action), bytes)
+    }
+
+    pub fn stop(&self, evidence: crate::end::Evidence) -> StopState {
+        match self.submit(Order::Stop(evidence), Vec::new()) {
+            Ok(Outcome::Accepted {}) => StopState::Requested,
+            Ok(Outcome::Refused(Refusal::Stale | Refusal::Denied)) | Err(Refusal::Busy) => {
+                StopState::Blocked
+            }
+            _ => StopState::Unknown,
+        }
+    }
+
+    fn submit(&self, order: Order, bytes: Vec<u8>) -> Result<Outcome, Refusal> {
         let (reply, rx) = mpsc::channel();
         self.tx
             .try_send(Command {
-                action,
+                order,
                 bytes,
                 reply,
             })
@@ -267,8 +285,12 @@ impl Owner {
                     let Ok(cmd) = rx.try_recv() else { break };
                     if self.sync_until.is_some()
                         && matches!(
-                            cmd.action,
-                            Action::Capture { .. } | Action::Watch { .. } | Action::History { .. }
+                            cmd.order,
+                            Order::Client(
+                                Action::Capture { .. }
+                                    | Action::Watch { .. }
+                                    | Action::History { .. }
+                            )
                         )
                     {
                         deferred.push(cmd);
@@ -291,10 +313,37 @@ impl Owner {
         }
     }
     fn respond(&mut self, cmd: Command) {
-        let result = self
-            .apply(cmd.action, &cmd.bytes)
-            .unwrap_or_else(Outcome::Refused);
+        let result = match cmd.order {
+            Order::Client(action) => self.apply(action, &cmd.bytes),
+            Order::Stop(evidence) => self.stop(evidence),
+        }
+        .unwrap_or_else(Outcome::Refused);
         let _ = cmd.reply.send(result);
+    }
+
+    fn stop(&self, expected: crate::end::Evidence) -> Result<Outcome, Refusal> {
+        let fd = self.pidfd.as_ref().ok_or(Refusal::Stale)?;
+        if self.sync_until.is_some()
+            || !self.replies.is_empty()
+            || crate::end::Evidence::observe(self.status())? != expected
+        {
+            return Err(Refusal::Stale);
+        }
+        // SAFETY: signal only our original pidfd, never a numeric PID or
+        // mutable foreground group. Continue parsing and waiting on success.
+        if unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd.as_raw_fd(),
+                libc::SIGTERM,
+                std::ptr::null::<libc::siginfo_t>(),
+                0u32,
+            )
+        } < 0
+        {
+            return Err(Refusal::Denied);
+        }
+        Ok(Outcome::Accepted {})
     }
 
     // A client can request a new cut mid-update. Wait for DEC 2026 release

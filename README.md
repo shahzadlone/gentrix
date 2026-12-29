@@ -76,6 +76,8 @@ Review `gentrix list` and disconnect writers and size controllers first. `gentri
 
 The default is 600 seconds. Set `navigation.park_seconds` in a schema 1 `~/.config/gentrix/gentrix.toml` (or under `XDG_CONFIG_HOME`), or append `90`, `5m`, `2h` or `unlimited` to one park command. Expired holds appear under `needsReview`: this prototype cannot verify unsaved terminal work and **never kills it on a timer**. `gentrix saved` shows a dated read-only layout checkpoint. `interrupted` means a different keeper, not a live attachment. No program, keystroke, screen contents or writer permission is restored from it.
 
+`gentrix end TAB REV HOLD_OPERATION` reviews the entire parked tab in a terminal. Enter cancels. Only confirm after inspecting each job and saving your work. The review expires after a minute. A changed frame, a stale hold, an unverified foreground process or a detected child blocks the request. Gentrix can request SIGTERM on the reviewed leaders only, never a forced kill. `requested` is **not** proof of exit: use `wait` on each pane. A partial result lists individual outcomes and keeps the hold for inspection.
+
 ### Native Linux client
 
 With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets and Test development packages, CMake 3.22+ and a C++20 compiler:

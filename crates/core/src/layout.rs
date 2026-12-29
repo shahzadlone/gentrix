@@ -30,6 +30,9 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
             }
             local.insert(b.target.pane);
         }
+        if tab.end.is_some() && tab.hold.is_some() {
+            return Err(Refusal::Invalid);
+        }
         if let Some(h) = tab.hold
             && h.deadline_ms != deadline(h.accepted_ms, h.seconds)?
         {
@@ -49,7 +52,7 @@ pub fn check_split(tab: &Tab, p: Placement) -> Result<(), Refusal> {
     if tab.id != p.tab || tab.revision != p.expected || !tab.targets().any(|t| t == p.anchor) {
         return Err(Refusal::Stale);
     }
-    if tab.hold.is_some() {
+    if tab.hold.is_some() || tab.end.is_some() {
         return Err(Refusal::Busy);
     }
     tab.revision.next()?;
@@ -76,6 +79,9 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
     {
         return Err(Refusal::Stale);
     }
+    if tab.end.is_some() {
+        return Err(Refusal::Exited);
+    }
     let revision = tab.revision.next()?;
     let hold = match (request.change, tab.hold) {
         (Change::Park { seconds }, None) => Some(Hold {
@@ -85,6 +91,10 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
             deadline_ms: deadline(now, seconds)?,
         }),
         (Change::Recover { hold }, Some(current)) if current.operation == hold => None,
+        (Change::End { hold, .. }, Some(current)) if current.operation == hold => {
+            tab.end = Some(request.operation);
+            None
+        }
         _ => return Err(Refusal::Conflict),
     };
     tab.revision = revision;
@@ -94,5 +104,6 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
         tab: tab.id,
         revision,
         hold,
+        stops: Vec::new(),
     })
 }

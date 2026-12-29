@@ -139,6 +139,65 @@ pub fn placement(
     }
     Err(io::Error::other("split anchor unavailable"))
 }
+fn confirm(
+    client: &mut Client,
+    tab: TabId,
+    expected: Revision,
+    hold: OperationId,
+) -> io::Result<Change> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err(io::Error::other(
+            "End needs an interactive terminal; cancelled",
+        ));
+    }
+    let Outcome::Review { review, members } = checked(
+        client,
+        Action::ReviewEnd {
+            tab,
+            expected,
+            hold,
+        },
+    )
+    .map_err(|e| {
+        io::Error::other(format!(
+            "review unavailable ({e}); recover and inspect the jobs first"
+        ))
+    })?
+    else {
+        return Err(invalid());
+    };
+    eprintln!(
+        "End parked tab {tab} at revision {}? This cannot be undone.",
+        expected.0
+    );
+    for m in members {
+        let s = m.status;
+        let pane = s.target.pane;
+        match m.executable {
+            Some(name) => eprintln!(
+                "  {pane} · PID {} · {:?} · frame {} · active",
+                s.pid, name, s.frame.0
+            ),
+            None => eprintln!("  {pane} · already exited ({:?}), output drained", s.exit),
+        }
+    }
+    eprintln!(
+        "SIGTERM will be requested only for the listed active leaders. It does not prove exit."
+    );
+    eprintln!(
+        "Check each pane first. Unsaved work and unfinished input can be lost. No files will be removed by Gentrix."
+    );
+    eprint!("If you verified the work is saved, type end {tab} within 60 seconds [Cancel]: ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().take(64).read_line(&mut answer)?;
+    if answer != format!("end {tab}\n") {
+        return Err(io::Error::other("cancelled"));
+    }
+    Ok(Change::End { hold, review })
+}
+
 pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()> {
     let [id, revision, options @ ..] = args else {
         return Err(invalid());
@@ -153,6 +212,12 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
         ("park", [value]) => Change::Park {
             seconds: duration(value)?,
         },
+        ("end", [hold]) => confirm(
+            client,
+            tab,
+            expected,
+            hold.parse().map_err(io::Error::other)?,
+        )?,
         ("recover", [hold]) => Change::Recover {
             hold: hold.parse().map_err(io::Error::other)?,
         },

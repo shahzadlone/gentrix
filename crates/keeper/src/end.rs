@@ -1,0 +1,144 @@
+//! A review exists only on the connection that requested it. No implicit
+//! process-group expansion, forced kill, or promotion of a signal to an exit.
+use super::*;
+use std::os::unix::fs::MetadataExt;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Evidence {
+    member: Member,
+    file: Option<(u64, u64)>,
+}
+
+pub struct Review {
+    tab: TabId,
+    revision: Revision,
+    change: Change,
+    expires: Revision,
+    members: Vec<Evidence>,
+}
+
+impl Evidence {
+    pub fn observe(status: Status) -> Result<Self, Refusal> {
+        if status.grants.writer.owner.is_some() || status.grants.size.owner.is_some() {
+            return Err(Refusal::Conflict);
+        }
+        if status.exit.is_some() && status.eof {
+            return Ok(Self {
+                member: Member {
+                    status,
+                    executable: None,
+                },
+                file: None,
+            });
+        }
+        let pid = status.pid;
+        if status.exit.is_some()
+            || status.eof
+            || status.foreground != Some(pid as i32)
+            || status.reply_gap
+        {
+            return Err(Refusal::Denied);
+        }
+        // A foreground leader alone is not evidence that there are no
+        // background jobs. Missing process facts always block approval.
+        let path = std::path::PathBuf::from(format!("/proc/{pid}"));
+        let info = fs::read_to_string(path.join("status")).map_err(|_| Refusal::Denied)?;
+        let ignored = info
+            .lines()
+            .find_map(|s| s.strip_prefix("SigIgn:"))
+            .and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
+            .ok_or(Refusal::Denied)?;
+        if ignored & (1 << (libc::SIGTERM - 1)) != 0 {
+            return Err(Refusal::Denied);
+        }
+        for thread in fs::read_dir(path.join("task")).map_err(|_| Refusal::Denied)? {
+            let children = thread.map_err(|_| Refusal::Denied)?.path().join("children");
+            if !fs::read(children).map_err(|_| Refusal::Denied)?.is_empty() {
+                return Err(Refusal::Denied);
+            }
+        }
+        let exe = path.join("exe");
+        let name = fs::read_link(&exe).map_err(|_| Refusal::Denied)?;
+        let file = fs::metadata(exe).map_err(|_| Refusal::Denied)?;
+        let name = name.to_str().ok_or(Refusal::Denied)?;
+        if name.ends_with(" (deleted)") {
+            return Err(Refusal::Denied);
+        }
+        Ok(Self {
+            member: Member {
+                status,
+                executable: Some(name.to_owned()),
+            },
+            file: Some((file.dev(), file.ino())),
+        })
+    }
+}
+
+impl Review {
+    pub fn issue(
+        tab: TabId,
+        revision: Revision,
+        hold: OperationId,
+        jobs: &[Arc<Job>],
+    ) -> Result<(Self, Outcome), Refusal> {
+        let review = ReviewId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap();
+        let members: Vec<_> = jobs
+            .iter()
+            .map(|job| Evidence::observe(job.status()?))
+            .collect::<Result<_, _>>()?;
+        let reply = Outcome::Review {
+            review,
+            members: members.iter().map(|e| e.member.clone()).collect(),
+        };
+        let expires = Revision(desk::clock()?.0 + 60_000);
+        Ok((
+            Self {
+                tab,
+                revision,
+                expires,
+                change: Change::End { hold, review },
+                members,
+            },
+            reply,
+        ))
+    }
+    pub fn apply(
+        self,
+        request: Edit,
+        now: Revision,
+        jobs: &[Arc<Job>],
+    ) -> Result<Vec<Stop>, Refusal> {
+        if self.tab != request.tab
+            || self.revision != request.expected
+            || self.change != request.change
+            || now >= self.expires
+            || self.members.len() != jobs.len()
+        {
+            return Err(Refusal::Stale);
+        }
+        // Check everyone before signalling anyone. The tab gate is held and
+        // the placement reserved; output/exit can still race individual sends.
+        for (job, prior) in jobs.iter().zip(&self.members) {
+            if Evidence::observe(job.status()?)? != *prior {
+                return Err(Refusal::Stale);
+            }
+        }
+        let mut stops = Vec::with_capacity(jobs.len());
+        let mut blocked = false;
+        for (job, prior) in jobs.iter().zip(self.members) {
+            let state = if prior.member.status.exit.is_some() {
+                StopState::Exited
+            } else if blocked {
+                StopState::Blocked
+            } else {
+                job.stop(prior)
+            };
+            blocked |= matches!(state, StopState::Blocked | StopState::Unknown);
+            stops.push(Stop {
+                pane: job.target.pane,
+                state,
+            });
+        }
+        Ok(stops)
+    }
+}

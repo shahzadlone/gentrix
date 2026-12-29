@@ -56,7 +56,7 @@ impl State {
             if fingerprint.is_some_and(|f| f != *prior) {
                 return Some(Err(Refusal::Conflict));
             }
-            return Some(receipt.map(Outcome::Changed));
+            return Some(receipt.clone().map(Outcome::Changed));
         }
         if self.editing.contains(&op) {
             return Some(Err(Refusal::Busy));
@@ -137,6 +137,7 @@ impl State {
                 revision: Revision(1),
                 splits: Vec::new(),
                 hold: None,
+                end: None,
             });
         }
         self.jobs.insert(target.pane, Arc::new(job));
@@ -144,7 +145,29 @@ impl State {
     }
 }
 impl Keeper {
-    pub fn change(&self, request: Edit) -> Result<Outcome, Refusal> {
+    pub fn review_end(
+        &self,
+        id: TabId,
+        expected: Revision,
+        hold: OperationId,
+        slot: &mut Option<end::Review>,
+    ) -> Result<Outcome, Refusal> {
+        let jobs: Vec<_> = {
+            let s = self.state.lock().unwrap();
+            let tab = s.tab(id)?;
+            if tab.revision != expected
+                || tab.hold.map(|h| h.operation) != Some(hold)
+                || s.pending.contains(&id)
+            {
+                return Err(Refusal::Stale);
+            }
+            tab.targets().map(|t| s.jobs[&t.pane].clone()).collect()
+        };
+        let (review, outcome) = end::Review::issue(id, expected, hold, &jobs)?;
+        *slot = Some(review);
+        Ok(outcome)
+    }
+    pub fn change(&self, request: Edit, review: Option<end::Review>) -> Result<Outcome, Refusal> {
         if request.instance != self.instance {
             return Err(Refusal::Stale);
         }
@@ -156,6 +179,14 @@ impl Keeper {
                 return result;
             }
             s.capacity()?;
+            if let Change::End { hold, .. } = request.change {
+                let tab = s.tab(request.tab)?;
+                if tab.revision != request.expected || tab.hold.map(|h| h.operation) != Some(hold) {
+                    s.decisions.insert(op, (fingerprint, Err(Refusal::Stale)));
+                    return Err(Refusal::Stale);
+                }
+                tab.revision.next()?;
+            }
             if s.tab(request.tab).is_err() || !s.pending.insert(request.tab) {
                 s.decisions
                     .insert(op, (fingerprint, Err(Refusal::Conflict)));
@@ -181,22 +212,48 @@ impl Keeper {
         } else {
             Ok(())
         };
+        let prepared = preflight.and_then(|()| {
+            let now = clock()?;
+            let stops = if matches!(request.change, Change::End { .. }) {
+                review.ok_or(Refusal::Denied)?.apply(request, now, &jobs)?
+            } else {
+                Vec::new()
+            };
+            Ok((now, stops))
+        });
         let mut s = self.state.lock().unwrap();
-        let receipt = preflight.and_then(|()| {
+        let receipt = prepared.and_then(|(now, stops)| {
             let tab = s
                 .layout
                 .tabs
                 .iter_mut()
                 .find(|t| t.id == request.tab)
                 .unwrap();
-            let changed = edit(tab, request, clock()?)?;
-            *gate = changed.hold.is_some();
+            let mut changed = if stops
+                .iter()
+                .any(|s| matches!(s.state, StopState::Blocked | StopState::Unknown))
+            {
+                // Preserve a recovery path for survivors. A partial signal is
+                // neither a committed tab end nor permission to repeat it.
+                tab.revision = tab.revision.next()?;
+                Changed {
+                    instance: self.instance,
+                    tab: tab.id,
+                    revision: tab.revision,
+                    hold: tab.hold,
+                    stops: Vec::new(),
+                }
+            } else {
+                edit(tab, request, now)?
+            };
+            changed.stops = stops;
+            *gate = changed.hold.is_some() || tab.end.is_some();
             s.layout.revision.0 += 1;
             Ok(changed)
         });
         s.pending.remove(&request.tab);
         s.editing.remove(&op);
-        s.decisions.insert(op, (fingerprint, receipt));
+        s.decisions.insert(op, (fingerprint, receipt.clone()));
         receipt.map(Outcome::Changed)
     }
 }
