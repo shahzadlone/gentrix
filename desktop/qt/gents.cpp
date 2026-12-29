@@ -23,6 +23,8 @@ QString repair(const QString &issue)
         return "The selected runtime home is missing or not private. Check its owner and permissions.";
     if (issue == "runtime_unavailable")
         return "Local Gents unavailable. Check the running node and client identity. Nothing was started or paired.";
+    if (issue == "queue_changed")
+        return "The queue changed during inspection. Refresh to see the current order. No old position was reused.";
     if (issue == "request_unavailable")
         return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
     if (issue == "identity_changed" || issue == "session_unavailable")
@@ -53,7 +55,8 @@ QString visibleMessage(const QString &text)
     return result;
 }
 
-void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id, const QString &created)
+void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id,
+                 const QString &created, const QString &document)
 {
     auto *dialog = new QDialog(owner);
     dialog->setWindowTitle("Work · Private Gents message");
@@ -81,9 +84,14 @@ void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &gu
     box->addWidget(close, 0, Qt::AlignRight);
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
-    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
+    QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
     const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
-    fetch(dialog, QStringList{"gents", "message", pin, id, created} + guard, [key, status, body](const QJsonObject &data) {
+    QStringList args{"gents", "message", pin, id, created};
+    if (!document.isEmpty()) {
+        args << "--document" << document;
+        key["documentId"] = document;
+    }
+    fetch(dialog, args + guard, [key, status, body](const QJsonObject &data) {
         if (data["key"] != key || !data["content"].isString() || !data["lifecycle"].isString()) {
             status->setText(repair(data["refused"].toString()));
             return;
@@ -97,24 +105,32 @@ void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &gu
 
 class Requests final : public QDialog {
 public:
-    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin)
-        : QDialog(parent), scope(scope), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
-          args(QStringList{"gents", "requests", pin} + guard)
+    enum View { History, Queue };
+    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view)
+        : QDialog(parent), scope(scope), queued(view == Queue), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
+          args(QStringList{"gents", queued ? "queue" : "requests", pin} + guard)
     {
-        setWindowTitle("Work · Physical Gents requests");
-        setObjectName("gentsRequests");
+        setWindowTitle(queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
+        setObjectName(queued ? "gentsQueue" : "gentsRequests");
         setAttribute(Qt::WA_DeleteOnClose);
         resize(910, 440);
         auto *box = new QVBoxLayout(this);
-        auto *note = new QLabel("Session: " + scope["sessionId"].toString() + " · Read-only snapshot\n"
-            "Newest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed.");
+        auto *note = new QLabel("Session: " + scope["sessionId"].toString() + " · Read-only snapshot\n" +
+            (queued ? "Pending user messages in Gents order. Groups show compatible neighbors, not an edit grant. Excludes running turns and approvals."
+                    : "Newest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed."));
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
         rows->setObjectName("gentsRequestRows");
-        rows->setAccessibleName("Physical requests for this exact session");
+        rows->setAccessibleName(queued ? "Pending user messages in native queue order" : "Physical requests for this exact session");
         rows->setRootIsDecorated(false);
-        rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries"});
+        if (queued) {
+            rows->setHeaderLabels({"Created", "Position", "Group", "Document ID", "Request ID"});
+            rows->header()->moveSection(1, 0);
+            rows->header()->moveSection(2, 1);
+        } else {
+            rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries"});
+        }
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
@@ -142,7 +158,7 @@ public:
         connect(message, &QPushButton::clicked, this, [this] {
             const auto *row = rows->currentItem();
             if (row && row->isSelected())
-                readMessage(this, this->scope, guard, row->text(4), row->text(0));
+                readMessage(this, this->scope, guard, row->text(4), row->text(0), queued ? row->text(3) : QString());
         });
         open();
         load();
@@ -154,43 +170,57 @@ private:
         const auto *item = rows->currentItem();
         const auto original = item ? item->text(4) : QString();
         const auto created = item ? item->text(0) : QString();
+        const auto document = queued && item ? item->text(3) : QString();
         message->setEnabled(false);
         rows->clear();
         refresh->setEnabled(false);
-        status->setText("Checking session identity and request metadata…");
-        fetch(this, args, [this, original, created](const QJsonObject &data) {
+        status->setText(queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
+        fetch(this, args, [this, original, created, document](const QJsonObject &data) {
             refresh->setEnabled(true);
-            if (data["scope"] != scope || !data["requests"].isArray() || !data["sessionCount"].isString() || !data["limited"].isBool()) {
+            const auto records = data[queued ? "entries" : "requests"];
+            if (data["scope"] != scope || !records.isArray() ||
+                (!queued && (!data["sessionCount"].isString() || !data["limited"].isBool()))) {
                 status->setText(repair(data["refused"].toString()));
                 refresh->setFocus();
                 return;
             }
             QTreeWidgetItem *match = nullptr;
-            const auto requests = data["requests"].toArray();
+            const auto requests = records.toArray();
             for (const auto &value : requests) {
                 const auto request = value.toObject();
-                auto *row = new QTreeWidgetItem(rows, {request["createdAt"].toString(), request["lifecycle"].toString(),
-                    request["admission"].toString(), request["origin"].toString("unknown"), request["requestId"].toString(),
-                    request["claimedAt"].toString("unknown"), request["retries"].toString("unknown")});
-                if (row->text(4) == original && row->text(0) == created)
+                QStringList cells{request["createdAt"].toString()};
+                if (queued) {
+                    const int group = request["group"].toInt();
+                    cells << QString::number(rows->topLevelItemCount() + 1) << (group ? QString::number(group) : "Read only")
+                          << request["documentId"].toString() << request["requestId"].toString();
+                } else {
+                    cells << request["lifecycle"].toString() << request["admission"].toString() << request["origin"].toString("unknown")
+                          << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown");
+                }
+                auto *row = new QTreeWidgetItem(rows, cells);
+                if (row->text(4) == original && row->text(0) == created && (!queued || row->text(3) == document))
                     match = row;
             }
             rows->setCurrentItem(match);
-            const auto count = data["sessionCount"].toString();
-            auto message = requests.isEmpty() ? QString("No matching physical requests returned.")
-                : QString("Physical requests shown: %1.").arg(requests.size());
-            if (data["limited"].toBool())
-                message += " Older requests omitted.";
-            message += " Separate session count: " + count + ". These observations are not a transcript or a delivery receipt.";
+            QString summary;
+            if (queued) {
+                summary = requests.isEmpty() ? "No pending user messages." : QString("Pending: %1. Positions can change. This is not a delivery receipt.").arg(requests.size());
+            } else {
+                summary = requests.isEmpty() ? QString("No matching physical requests returned.") : QString("Physical requests shown: %1.").arg(requests.size());
+                if (data["limited"].toBool())
+                    summary += " Older requests omitted.";
+                summary += " Separate session count: " + data["sessionCount"].toString() + ". These observations are not a transcript or a delivery receipt.";
+            }
             if (!original.isEmpty() && !match)
-                message += " Selected request no longer in this window.";
-            status->setText(message);
+                summary += " Selected request no longer in this window.";
+            status->setText(summary);
             if (requests.isEmpty() || (!original.isEmpty() && !match)) refresh->setFocus();
             else rows->setFocus();
         });
     }
 
     const QJsonObject scope;
+    const bool queued;
     const QStringList guard, args;
     QPushButton *message = new QPushButton("Read private message");
     QTreeWidget *rows = new QTreeWidget;
@@ -234,16 +264,18 @@ public:
         copy->setObjectName("gentsCopy");
         auto *close = new QPushButton("Close");
         history->setObjectName("gentsHistory");
-        for (auto *button : {list, inspect, history, copy, close}) {
+        queue->setObjectName("gentsPending");
+        for (auto *button : {list, inspect, history, queue, copy, close}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
-        bar->insertStretch(4);
+        bar->insertStretch(5);
         layout->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
-        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded()); });
+        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History); });
+        connect(queue, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::Queue); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
@@ -268,6 +300,7 @@ private:
         inspect->setEnabled(row);
         copy->setEnabled(false);
         history->setEnabled(false);
+        queue->setEnabled(false);
         details->clear();
         if (!row)
             return;
@@ -326,6 +359,7 @@ private:
                 "\nRequest counts do not establish turn completion, pending approvals or cost.");
             copy->setEnabled(true);
             history->setEnabled(true);
+            queue->setEnabled(true);
             inspect->setFocus();
         } else {
             status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
@@ -344,6 +378,7 @@ private:
     QPushButton *list = new QPushButton("Read sessions");
     QPushButton *inspect = new QPushButton("Inspect exact session");
     QPushButton *history = new QPushButton("Request history…");
+    QPushButton *queue = new QPushButton("Pending queue…");
     QPushButton *copy = new QPushButton("Copy scope JSON");
 };
 } // namespace

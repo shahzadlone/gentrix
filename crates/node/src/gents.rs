@@ -2,6 +2,7 @@
 //! reader per node, outside both the catalog writer and terminal owner.
 mod history;
 mod message;
+mod queue;
 mod reader;
 
 use gentrix_protocol::{GentsIssue::*, *};
@@ -78,13 +79,15 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
     let run = || {
         let scope = match &action {
             Action::GentsList {} => None,
-            Action::GentsShow(s) => Some(s.as_ref()),
+            Action::GentsShow(s) | Action::GentsQueue(s) => Some(s.as_ref()),
             Action::GentsRequests {
                 scope,
                 limit: 1..=GENTS_REQUEST_LIMIT,
             } => Some(scope.as_ref()),
             Action::GentsMessage(key)
-                if identifier(&key.request_id) && identifier(&key.created_at) =>
+                if identifier(&key.request_id)
+                    && identifier(&key.created_at)
+                    && key.document_id.as_deref().is_none_or(identifier) =>
             {
                 Some(&key.scope)
             }
@@ -94,6 +97,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         let reader = Reader::open(client, &mut cache)?;
         let mut view = read(&reader, scope)?;
         match action {
+            Action::GentsQueue(scope) => {
+                let page = queue::read(&reader, *scope)?;
+                Ok(Outcome::GentsQueue(Box::new(page)))
+            }
             Action::GentsRequests { limit, .. } => {
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
                 let page = history::requests(&reader, session, limit)?;

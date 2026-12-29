@@ -58,6 +58,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('operation.pending', names)
         self.assertIn('gents.requests', names)
         self.assertIn('gents.message', names)
+        self.assertIn('gents.queue', names)
         self.assertNotIn('events.follow', names)
         self.assertNotIn('program.reports', names)
         self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})

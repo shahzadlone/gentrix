@@ -370,6 +370,9 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.requests'])(**message)
         self.assertEqual(self.connect(['gents.message'])(**message), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.read', 'gents.requests'])(gents_queue=scope)
+        self.assertEqual(self.connect(['gents.queue'])(gents_queue=scope), {'refused': 'denied'})
 
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',

@@ -742,6 +742,7 @@ fn main() -> io::Result<()> {
                 Action::GentsList {}
                     | Action::GentsShow(_)
                     | Action::GentsRequests { .. }
+                    | Action::GentsQueue(_)
                     | Action::GentsMessage(_)
             ) {
                 let outcome = if !client.review_client()? {

@@ -9,6 +9,8 @@ import socket
 import subprocess as sp
 import time
 import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 import runtime
 
@@ -32,6 +34,9 @@ class Gents(runtime.LocalDesk):
                           'llama-cpp', '--inference-url', 'http://127.0.0.1:8080/v1', '--model-name', 'local',
                           '--openai-wire-api', 'chat-completions', live=False)
         self.assertEqual(init['tool_ceiling'], 'meta-only')
+        self.start_server(0)
+
+    def start_server(self, runnable):
         self.server = sp.Popen([CLI, 'runtime', 'server', '--p2p-transport', 'none', '--tool-ceiling', 'meta-only',
                                 '--bash-mode', 'off', '--store-memory', 'desktop'], env=self.env, cwd=self.root,
                                stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
@@ -44,8 +49,7 @@ class Gents(runtime.LocalDesk):
             except sp.CalledProcessError:
                 pass
             else:
-                if status['node_readiness'].get('process_state') == 'ready':
-                    self.assertEqual(status['runnable_agent_count'], 0)
+                if status['node_readiness'].get('process_state') == 'ready' and status['runnable_agent_count'] == runnable:
                     break
             time.sleep(.1)
         else:
@@ -242,6 +246,112 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(self.query('sessions', 'show', 'first')['request_count'], 2)
         runtime.stop(self.server)
         self.assertEqual(json.loads(read(failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+
+    def test_physical_queue_limit_cross_session_and_empty_after_interrupt(self):
+        self.configure(CLI)
+        def send(session):
+            return self.query('utils', 'debug', 'request', 'submit', '--session-id', session, '--no-wait',
+                              '--content', 'private-dupe')['request_id']
+        single = send('other')
+        first = send('queue')
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        a, b = scopes['queue'], scopes['other']
+        def observe(scope, **kw):
+            return json.loads(self.cli('gents', 'queue', json.dumps(scope), **kw))
+        self.assertEqual(observe(dict(b, agentDid=a['agentDid'] + 'x'), failure='IdentityChanged'),
+                         {'refused': 'identity_changed'})
+        other, = observe(b)['entries']
+        self.assertEqual(other['requestId'], single)
+        self.query('utils', 'debug', 'request', 'interrupt', single, '--node-did', b['nodeDid'], '--output', 'json')
+        self.assertEqual(observe(b), {'scope': b, 'entries': []})
+        row, = observe(a)['entries']
+        self.assertEqual(row['requestId'], first)
+        self.assertEqual(set(row), {'requestId', 'createdAt', 'documentId', 'group'})
+        message = ('gents', 'message', json.dumps(a), first, row['createdAt'], '--document')
+        self.assertEqual(json.loads(self.cli(*message, other['documentId'], failure='IdentityChanged')),
+                         {'refused': 'identity_changed'})
+        self.assertEqual(json.loads(self.cli(*message, row['documentId']))['content'], 'private-dupe')
+        ids = {send('queue') for _ in range(63)} | {first}
+        page = observe(a)
+        self.assertNotIn('private-dupe', str(page))
+        self.assertEqual({e['requestId'] for e in page['entries']}, ids)
+        expected = self.query('utils', 'debug', 'request', 'pending', '--session-id', 'queue',
+                              '--node-did', a['nodeDid'], '--output', 'json')['entries']
+        self.assertEqual([e['documentId'] for e in page['entries']], [e['request_doc_id'] for e in expected])
+        self.assertEqual({e['group'] for e in page['entries']}, {1})
+        send('queue')
+        self.assertEqual(observe(a, failure='Limit'), {'refused': 'limit'})
+
+    def running_agent(self):
+        # The published issuer applies signed queue edits through an active
+        # agent worker. Keep inference in its own scratch home on loopback.
+        base = Path(os.environ['GENTRIX_TEST_GENTS_MODEL']).resolve()
+        for path, digest in [('ll/llama-server', '67a1301576e257d73878a8a4a04270d25951866c8de632059a116799a6a008b7'),
+                             ('q.gguf', '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db')]:
+            with (base / path).open('rb') as f:
+                self.assertEqual(hashlib.file_digest(f, 'sha256').hexdigest(), digest)
+        home = self.root / 'inference'
+        home.mkdir(mode=0o700)
+        model = sp.Popen([base / 'll/llama-server', '--model', base / 'q.gguf', '--alias', 'local', '--host', '127.0.0.1',
+                          '--port', '8080', '--ctx-size', '12288', '--parallel', '1', '--threads', '4', '--threads-batch',
+                          '4', '--seed', '2', '--temp', '0', '--predict', '128', '--no-webui'], cwd=home,
+                         env=dict(PATH='/usr/bin', HOME=str(home), LD_LIBRARY_PATH=str(base / 'll')),
+                         stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        self.addCleanup(runtime.stop, model)
+        end = time.monotonic() + 15
+        while True:
+            self.assertIsNone(model.poll())
+            self.assertLess(time.monotonic(), end, 'llama-server did not become ready')
+            try:
+                with urlopen('http://127.0.0.1:8080/health', timeout=1) as response:
+                    if json.load(response)['status'] == 'ok':
+                        break
+            except HTTPError as error:
+                error.close()
+                if error.code != 503:
+                    raise
+            except OSError:
+                pass
+            time.sleep(.1)
+        runtime.stop(self.server)
+        self.start_server(1)
+        return model
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_refresh_after_signed_reorder_drops_both_superseded_origins(self):
+        self.configure(CLI)
+        model = self.running_agent()
+        model.send_signal(signal.SIGSTOP)
+        _, status = os.waitpid(model.pid, os.WUNTRACED)
+        self.assertTrue(os.WIFSTOPPED(status))
+        def submit(text):
+            return self.query('utils', 'debug', 'request', 'submit', '--session-id', 'ordered', '--no-wait',
+                              '--content', text)['request_id']
+        active = submit('working')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = json.dumps(session['scope'])
+        deadline = time.monotonic() + 6
+        while True:
+            rows = json.loads(self.cli('gents', 'requests', scope))['requests']
+            if any(r['requestId'] == active and r['lifecycle'] == 'processing' for r in rows):
+                break
+            self.assertLess(time.monotonic(), deadline, rows)
+        pair = {submit('two identical messages') for _ in range(2)}
+        before = json.loads(self.cli('gents', 'queue', scope))['entries']
+        self.assertEqual({e['requestId'] for e in before}, pair)
+        self.assertEqual([e['group'] for e in before], [1, 1])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-queue', json.dumps(owner), self.cli('gents', 'show', scope),
+                CLI, ENDPOINT, *[e['documentId'] for e in before]], cwd=self.root, env=env, timeout=30, check=True)
+        after = json.loads(self.cli('gents', 'queue', scope))['entries']
+        self.assertTrue(pair.isdisjoint(e['requestId'] for e in after))
+        statuses = {r['requestId']: r['lifecycle'] for r in json.loads(self.cli('gents', 'requests', scope))['requests']}
+        self.assertEqual([statuses[i] for i in pair], ['superseded', 'superseded'])
+        self.assertEqual(statuses[active], 'processing')
+        self.assertEqual([statuses[r['requestId']] for r in after], ['pending', 'pending'])
 
     def stopped_reader(self):
         threads = Path(f'/proc/{self.node.pid}/task')

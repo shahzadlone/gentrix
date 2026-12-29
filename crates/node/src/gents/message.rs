@@ -15,27 +15,30 @@ struct Matches {
 }
 
 #[derive(Deserialize)]
-struct Record {
+pub(super) struct Record {
     #[serde(rename = "_docID")]
-    doc: String,
+    pub doc: String,
     node_did: String,
     agent_did: String,
     requester_did: String,
     session_id: String,
-    request_id: String,
-    created_at: String,
-    lifecycle_state: String,
+    pub request_id: String,
+    pub created_at: String,
+    pub lifecycle_state: String,
 }
 
-fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue> {
-    let scope = &key.scope;
+pub(super) fn records(
+    reader: &Reader,
+    scope: &GentsScope,
+    ids: &[&str],
+) -> Result<Vec<Record>, GentsIssue> {
     let filter = json!({
         "node_did":{"_eq":scope.node_did}, "agent_did":{"_eq":scope.agent_did},
         "requester_did":{"_eq":scope.requester_did}, "session_id":{"_eq":scope.session_id},
-        "request_id":{"_eq":key.request_id},
+        "request_id":{"_in":ids},
     })
     .to_string();
-    let mut found: Matches = reader.query(
+    let found: Matches = reader.query(
         &[
             "utils",
             "data",
@@ -48,7 +51,7 @@ fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue>
             "--filter",
             &filter,
             "--limit",
-            "2",
+            &(ids.len() + 1).to_string(),
             "--field",
             "_docID",
             "--field",
@@ -74,21 +77,33 @@ fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue>
     {
         return Err(InvalidResponse);
     }
-    if found.returned_count != 1 {
+    if found.returned_count != ids.len() {
         return Err(RequestUnavailable);
     }
-    let r = found.results.pop().ok_or(RequestUnavailable)?;
-    if r.node_did != scope.node_did
-        || r.agent_did != scope.agent_did
-        || r.requester_did != scope.requester_did
-        || r.session_id != scope.session_id
-        || r.request_id != key.request_id
+    for r in &found.results {
+        if r.node_did != scope.node_did
+            || r.agent_did != scope.agent_did
+            || r.requester_did != scope.requester_did
+            || r.session_id != scope.session_id
+        {
+            return Err(IdentityChanged);
+        }
+        if !identifier(&r.doc) || !identifier(&r.lifecycle_state) || !identifier(&r.created_at) {
+            return Err(InvalidResponse);
+        }
+    }
+    Ok(found.results)
+}
+
+fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue> {
+    let r = records(reader, &key.scope, &[&key.request_id])?
+        .pop()
+        .ok_or(RequestUnavailable)?;
+    if r.request_id != key.request_id
         || r.created_at != key.created_at
+        || key.document_id.as_ref().is_some_and(|id| id != &r.doc)
     {
         return Err(IdentityChanged);
-    }
-    if !identifier(&r.doc) || !identifier(&r.lifecycle_state) {
-        return Err(InvalidResponse);
     }
     Ok(r)
 }

@@ -253,6 +253,7 @@ impl Keeper {
             | Action::GentsList {}
             | Action::GentsShow(_)
             | Action::GentsRequests { .. }
+            | Action::GentsQueue(_)
             | Action::GentsMessage(_)
             | Action::Projects {}
             | Action::ReviewProject { .. }

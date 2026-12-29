@@ -66,6 +66,24 @@ pub struct GentsHistory {
 
 pub const GENTS_REQUEST_LIMIT: u8 = 64;
 
+/// Physical order from the issuer. Groups are contiguous and snapshot-local;
+/// they are neither edit authorizations nor stable identities.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQueueEntry {
+    pub document_id: String,
+    pub request_id: String,
+    pub created_at: String,
+    pub group: Option<u8>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQueue {
+    pub scope: GentsScope,
+    pub entries: Vec<GentsQueueEntry>,
+}
+
 /// Reading content requires a separate capability and an exact physical request.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -73,6 +91,8 @@ pub struct GentsMessageKey {
     pub scope: GentsScope,
     pub request_id: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -92,6 +112,7 @@ pub enum GentsIssue {
     RuntimeUnavailable,
     SessionUnavailable,
     RequestUnavailable,
+    QueueChanged,
     IdentityChanged,
     InvalidResponse,
     TimedOut,

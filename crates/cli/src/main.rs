@@ -68,7 +68,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
-  gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
+  gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]  (physical pending order, no text)\n\
+  gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -442,11 +443,19 @@ fn run() -> io::Result<()> {
             let action = match args {
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
-                [verb, value, id, stamp] if verb == "message" => {
+                [verb, value] if verb == "queue" => {
+                    Action::GentsQueue(serde_json::from_str(value)?)
+                }
+                [verb, value, id, stamp, rest @ ..] if verb == "message" => {
                     Action::GentsMessage(Box::new(GentsMessageKey {
                         scope: serde_json::from_str(value)?,
                         request_id: id.clone(),
                         created_at: stamp.clone(),
+                        document_id: match rest {
+                            [] => None,
+                            [flag, doc] if flag == "--document" => Some(doc.clone()),
+                            _ => return Err(invalid()),
+                        },
                     }))
                 }
                 [verb, value, rest @ ..] if verb == "requests" => {
@@ -468,30 +477,30 @@ fn run() -> io::Result<()> {
                 }
                 _ => return Err(invalid()),
             };
-            let exact = matches!(action, Action::GentsShow(_));
-            let history = matches!(action, Action::GentsRequests { .. });
-            let message = matches!(action, Action::GentsMessage(_));
+            let verb = args[0].as_str();
             match client.request(action)? {
-                Outcome::GentsMessage(body) if message => {
-                    let [_, value, id, stamp] = args else {
-                        unreachable!()
-                    };
-                    if body.key.request_id != *id
-                        || body.key.created_at != *stamp
-                        || body.key.scope != serde_json::from_str::<GentsScope>(value)?
+                Outcome::GentsQueue(queue) if verb == "queue" => {
+                    if queue.scope != serde_json::from_str::<GentsScope>(&args[1])? {
+                        return Err(invalid());
+                    }
+                    println!("{}", serde_json::to_string(&queue)?);
+                }
+                Outcome::GentsMessage(body) if verb == "message" => {
+                    if body.key.request_id != args[2]
+                        || body.key.created_at != args[3]
+                        || body.key.document_id.as_ref() != args.get(5)
+                        || body.key.scope != serde_json::from_str::<GentsScope>(&args[1])?
                     {
                         return Err(invalid());
                     }
                     print_message(&body)?;
                 }
-                Outcome::GentsHistory(page) if history => {
+                Outcome::GentsHistory(page) if verb == "requests" => {
                     println!("{}", serde_json::to_string(&page)?)
                 }
                 Outcome::Gents(view)
-                    if !history
-                        && !message
-                        && view.exact == exact
-                        && (!exact || view.sessions.len() == 1) =>
+                    if (verb == "list" && !view.exact)
+                        || (verb == "show" && view.exact && view.sessions.len() == 1) =>
                 {
                     println!("{}", serde_json::to_string(&view)?);
                 }

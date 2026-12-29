@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "scene.h"
 #include "lifecycle.h"
+#include "palette.h"
 #include "search.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -3276,6 +3277,71 @@ private slots:
         QVERIFY(right->toPlainText().contains("echo separate"));
     }
 
+    void gentsQueue()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *work = QApplication::activeModalWidget();
+        auto *pending = work->findChild<QPushButton *>("gentsPending");
+        QVERIFY(pending && pending->isEnabled());
+        pending->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsQueue");
+        auto *queue = QApplication::activeModalWidget();
+        auto *rows = queue->findChild<QTreeWidget *>("gentsRequestRows");
+        auto *refresh = queue->findChild<QPushButton *>("gentsRequestRefresh");
+        auto *message = queue->findChild<QPushButton *>("gentsReadMessage");
+        auto *summary = queue->findChild<QLabel *>("gentsRequestStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        for (int i = 0; i < 2; ++i) {
+            auto *row = rows->topLevelItem(i);
+            QCOMPARE(row->text(1), QString::number(i + 1));
+            QCOMPARE(row->text(2), "1");
+            QCOMPARE(row->text(3), panes[5 + i]);
+        }
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(message->isEnabled());
+        refresh->click();
+        QVERIFY(!message->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(3) == panes[6]);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(queue->grab().save(capture + ".queue.png", "PNG"));
+        message->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsMessage");
+        auto *body = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("gentsMessageBody");
+        QTRY_COMPARE_WITH_TIMEOUT(body->toPlainText(), "two identical messages", 9000);
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), queue);
+        // A different client reorders the pair while the window stays open.
+        QProcess issuer;
+        issuer.start(panes[3], {"utils", "debug", "request", "reorder-pending", "--graphql", panes[4], "--output", "json",
+                               "--session-id", scope["sessionId"].toString(), "--node-did", scope["nodeDid"].toString(),
+                               "--expected-request-doc-id", panes[5], "--expected-request-doc-id", panes[6],
+                               "--request-doc-id", panes[6], "--request-doc-id", panes[5]});
+        QVERIFY(issuer.waitForFinished(8000));
+        QCOMPARE(issuer.exitCode(), 0);
+        const auto receipt = QJsonDocument::fromJson(issuer.readAllStandardOutput()).object();
+        QCOMPARE(receipt["outcome"].toString(), "applied");
+        const auto replacements = receipt["request_doc_ids"].toArray();
+        QCOMPARE(replacements.size(), 2);
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        for (int i = 0; i < 2; ++i)
+            QCOMPARE(rows->topLevelItem(i)->text(3), replacements[i].toString());
+        QVERIFY(rows->selectedItems().isEmpty() && !message->isEnabled());
+        QVERIFY(summary->text().contains("no longer"));
+        queue->close();
+        work->close();
+    }
+
     void gentsSessions()
     {
         auto desk = makeDesk({}, false);
@@ -3300,7 +3366,8 @@ private slots:
         auto *inspect = work->findChild<QPushButton *>("gentsInspect");
         auto *copy = work->findChild<QPushButton *>("gentsCopy");
         auto *history = work->findChild<QPushButton *>("gentsHistory");
-        QVERIFY(!history->isEnabled());
+        auto *pending = work->findChild<QPushButton *>("gentsPending");
+        QVERIFY(!history->isEnabled() && !pending->isEnabled());
         auto *rows = work->findChild<QTreeWidget *>("gentsRows");
         auto *status = work->findChild<QLabel *>("gentsStatus");
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
@@ -3375,7 +3442,7 @@ private slots:
                 QVERIFY(work->grab().save(capture + ".gents.png", "PNG"));
             list->click();
             QTRY_COMPARE(rows->topLevelItemCount(), 2);
-            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled());
+            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled() && !pending->isEnabled());
             QCOMPARE(rows->currentItem()->text(0), scope["sessionId"].toString());
         }
         QTest::keyClick(work, Qt::Key_Escape);
@@ -9967,6 +10034,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
     if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map")
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
+    if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")
