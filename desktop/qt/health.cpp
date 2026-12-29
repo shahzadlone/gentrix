@@ -117,6 +117,29 @@ public:
         usage->addStretch();
         tabs->addTab(disk, "Disk use");
         connect(measure, &QPushButton::clicked, this, &Health::measureDisk);
+        auto *memory = new QWidget;
+        auto *cacheLayout = new QVBoxLayout(memory);
+        auto *about = new QLabel("Shared across this keeper’s open, parked and temporary terminals. "
+                                 "Taking a sample does not read terminal text or extend cache lifetime.");
+        about->setWordWrap(true);
+        cacheLayout->addWidget(about);
+        sample->setObjectName("healthSample");
+        sample->setAutoDefault(false);
+        cacheLayout->addWidget(sample, 0, Qt::AlignLeft);
+        cache->setObjectName("healthCache");
+        cache->setTextFormat(Qt::PlainText);
+        cache->setWordWrap(true);
+        cache->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        cacheLayout->addWidget(cache);
+        auto *boundary = new QLabel("A bypass means the keeper returned a frame without keeping it for the next update. "
+                                    "The next update may need a full repaint. No history or input is discarded.\n\n"
+                                    "Counts only encoded rows kept for reuse. Excludes the parser, scrollback, rows in transit, "
+                                    "viewer memory and program memory. For a single task use Search → Resources.");
+        boundary->setWordWrap(true);
+        cacheLayout->addWidget(boundary);
+        cacheLayout->addStretch();
+        tabs->addTab(memory, "Viewport cache");
+        connect(sample, &QPushButton::clicked, this, &Health::measureCache);
         box->addWidget(tabs, 1);
         auto *actions = new QHBoxLayout;
         status->setObjectName("healthStatus");
@@ -139,22 +162,52 @@ public:
     }
 
 private:
+    void measureCache()
+    {
+        sample->setEnabled(false);
+        refresh->setEnabled(false);
+        measure->setEnabled(false);
+        cache->setText("Checking keeper cache…");
+        fetch(this, {"cache", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            measure->setEnabled(diskAvailable);
+            const auto used = data["encodedBytes"].toInt(-1);
+            const auto limit = data["budgetBytes"].toInt();
+            const auto idle = data["coldAfterMs"].toInt();
+            bool ok;
+            const auto bypass = data["bypasses"].toString().toULongLong(&ok);
+            if (used < 0 || limit <= 0 || used > limit || idle <= 0 || !ok) {
+                cache->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before measuring." :
+                               "Cache unknown · This keeper may not support cache measurements. Refresh to check again.");
+                return;
+            }
+            cache->setText(QString("Encoded rows: %1 of %2 bytes\nIdle eviction after %3 ms without a viewport read\n"
+                                   "Cache bypasses since keeper start: %4")
+                .arg(locale().toString(used), locale().toString(limit), locale().toString(idle), locale().toString(bypass)));
+            sample->setEnabled(true);
+        });
+    }
+
     void measureDisk()
     {
         measure->setEnabled(false);
         refresh->setEnabled(false);
+        sample->setEnabled(false);
         sizes->setText("Measuring private storage…");
         fetch(this, {"footprint", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [this](const QJsonObject &data) {
             refresh->setEnabled(true);
-            const auto sample = data["footprint"].toObject();
+            sample->setEnabled(data["refused"] != "stale");
+            const auto footprint = data["footprint"].toObject();
             QStringList totals;
             for (const auto &name : {"catalog", "layouts"}) {
-                const auto group = sample[name].toObject();
+                const auto group = footprint[name].toObject();
                 bool lengthOk, allocatedOk;
                 const auto length = group["logicalBytes"].toString().toULongLong(&lengthOk);
                 const auto allocated = group["allocatedBytes"].toString().toULongLong(&allocatedOk);
                 if (!lengthOk || !allocatedOk || group["files"].toInt(-1) < 0) {
+                    diskAvailable = false;
                     sizes->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before measuring." :
                                    "Disk use unknown · Measurement unavailable or incomplete. Refresh Data health before trying again.");
                     return;
@@ -171,6 +224,9 @@ private:
     void read()
     {
         measure->setEnabled(false);
+        diskAvailable = false;
+        sample->setEnabled(false);
+        cache->setText("Cache unknown · Check Data health first.");
         sizes->setText("Disk use unknown · Check Data health first.");
         live->clear();
         saved->clear();
@@ -219,7 +275,10 @@ private:
                 storage += d["emergencyStop"].toBool() ? "\nActivity → Emergency stop requires review and has no durable receipt."
                                                        : "\nThis keeper does not support emergency stop.";
             admission->setText(storage);
-            if (d["storageFault"].isNull()) {
+            cache->setText("Not measured · Take a sample to check the current cache budget.");
+            sample->setEnabled(true);
+            diskAvailable = d["storageFault"].isNull();
+            if (diskAvailable) {
                 sizes->setText("Not measured · Use Measure disk use to take a new sample.");
                 measure->setEnabled(true);
             }
@@ -232,7 +291,9 @@ private:
     const QJsonObject instance;
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
-    QLabel *sizes = new QLabel;
+    QLabel *sizes = new QLabel, *cache = new QLabel;
+    bool diskAvailable = false;
+    QPushButton *sample = new QPushButton("Sample viewport cache");
     QPushButton *measure = new QPushButton("Measure disk use");
     QPushButton *copy = new QPushButton("Copy reviewed JSON"), *refresh = new QPushButton("Refresh");
 };

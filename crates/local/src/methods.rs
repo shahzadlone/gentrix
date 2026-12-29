@@ -51,6 +51,7 @@ methods! {
     "run.processes" => ("jobs PANE [--target JSON]", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
     "run.resources" => ("jobs PANE --resources [--target JSON]", "Sample Linux process ancestry, cumulative CPU ticks and approximate RSS without attaching", "Processes with sample interval, units and completeness flag", false),
     "pane.retention" => ("retention PANE [--target JSON]", "Read scrollback counts, gaps and viewport cache use without reading text or renewing the cache", "Retention for one keeper frame; encoded bytes are not total memory", false),
+    "viewport.cache" => ("cache [--instance BOOT KEEPER]", "Observe the shared encoded viewport budget without reading or refreshing any terminal", "ViewportCache: encoded row bytes, capacity, idle timeout and cache bypasses; not RSS", false),
     "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),
     "terminal.input" => ("send PANE", "Acquire a writer and send exact stdin once; no undo", "Written prefix in bytes", false),
     "terminal.key" => ("input kind=key: action:u8 modifiers:u8 code:u16be text:utf8", "Encode one writer gesture in the program's current mode; requires terminal.input", "Keyed: bytes written and whether to send release", false),

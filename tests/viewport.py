@@ -465,6 +465,10 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         def sample():
             return json.loads(self.cli('retention', task, *pin))
         cold = sample()
+        owner = target['instance']
+        observer, _ = self._connect(target, ['viewport.cache'])
+        usage = observer(viewport_cache={})['viewport_cache']
+        self.assertEqual(usage, dict(encodedBytes=0, budgetBytes=usage['budgetBytes'], coldAfterMs=cold['coldAfterMs'], bypasses='0'))
         self.assertEqual(cold['historyRows'], 1)
         self.assertFalse(cold['historyGap'] or cold['replyGap'])
         self.assertEqual(cold['target'], target)
@@ -482,12 +486,18 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         self.assertEqual(hot['cachedFrame'], cut['frame'])
         self.assertEqual(hot['encodedBytes'], sum(cut['lengths']))
         self.assertGreater(hot['encodedBytes'], 0)
+        expected = dict(usage, encodedBytes=hot['encodedBytes'])
+        self.assertLessEqual(expected['encodedBytes'], expected['budgetBytes'])
+        self.assertEqual(json.loads(self.cli('cache', '--instance', owner['boot'], owner['keeper'])), expected)
+        self.cli('cache', '--instance', owner['boot'], '5' * 32, failure='Stale')
+        self.assertEqual(observer(viewport_cache={})['viewport_cache'], expected)
         # A quiet, bounded event wait lets the actual poll timer expire. No
         # lifecycle change or synthetic terminal frame should wake us early.
         cursor = json.loads(self.cli('events'))['resume']
         idle = json.loads(self.cli('events', '--after', cursor, '--wait', str(hot['coldAfterMs'])))
         self.assertEqual(idle['events'], [])
         self.assertEqual(sample(), dict(cold, evictions='1'))
+        self.assertEqual(observer(viewport_cache={})['viewport_cache'], usage)
         self.assertEqual(self.status(pane), initial)
         self.assertEqual(view('history')['text'], 'private-row')
         self.cli('send', task, data=b'x')
@@ -506,6 +516,29 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         self.assertEqual(alt['cachedFrame'], new['frame'])
         self.assertGreater(int(alt['frame']), int(alt['cachedFrame']))
         self.assertNotIn('private-row', str(alt))
+
+    def test_shared_cache_counts_one_cut_per_pane_not_per_reader(self):
+        targets = [self.status(self.cli('open', '--', '/bin/cat'))['target'] for _ in range(2)]
+        reader, _ = self._connect(targets[0], ['pane.retention'])
+        with self.assertRaises(EOFError):
+            reader(viewport_cache={})
+        cuts = []
+        for target in targets:
+            self.cli('send', target['pane'], data=b'private-row')
+            self.cli('wait-output', target['pane'], '3', '--screen', 'private-row')
+            cut, _ = self.connect_view(target, mapped=True)()
+            cuts.append(sum(cut['lengths']))
+            self.connect_view(target)()
+            self.assertEqual(json.loads(self.cli('cache'))['encodedBytes'], sum(cuts))
+        tab = json.loads(self.cli('address', targets[1]['pane']))['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        self.assertEqual(json.loads(self.cli('cache'))['encodedBytes'], sum(cuts))
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        info = self.cli('cache')
+        self.assertEqual(json.loads(info)['encodedBytes'], sum(cuts))
+        self.assertNotIn('private-row', info)
+        self.assertNotIn(targets[0]['pane'], info)
 
     def test_damage_is_relative_to_each_observer_and_resize_rebases(self):
         os.mkfifo(self.root / 'ready')

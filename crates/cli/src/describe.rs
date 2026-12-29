@@ -77,6 +77,10 @@ fn example(method: &str, owner: &str, scope: Option<&Scope>, pin: &str) -> Optio
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "viewport.cache" => (
+            format!("cache {owner}"),
+            "Keeper-wide encoded packet budget, not process memory. No terminal read.",
+        ),
         "storage.footprint" => (
             format!("footprint {owner}"),
             "Measures storage metadata, not backup freshness.",

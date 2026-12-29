@@ -484,6 +484,14 @@ record!(Retention {
     cold_after_ms: u32,
     evictions: Revision
 });
+// Aggregate keeper-side row cache. Bypasses count delivered cuts not
+// retained for future diffs, not skipped PTY output or missing history.
+record!(CacheUsage {
+    encoded_bytes: u32,
+    budget_bytes: u32,
+    cold_after_ms: u32,
+    bypasses: Revision
+});
 record!(DiskUse {
     files: u32,
     logical_bytes: Revision,
@@ -539,6 +547,7 @@ pub enum Action {
     Retention {
         target: Target,
     },
+    ViewportCache {},
     Open(Launch),
     Allocation {
         request: Box<Allocation>,
@@ -769,6 +778,7 @@ pub enum Outcome {
     Status(Status),
     Output(OutputProgress),
     Retention(Retention),
+    ViewportCache(CacheUsage),
     Inventory(Vec<Status>),
     Located(Box<Location>),
     Destinations {

@@ -8638,6 +8638,17 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), json);
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".disk.png", "PNG"));
+        tabs->setCurrentIndex(3);
+        auto *sample = dialog->findChild<QPushButton *>("healthSample");
+        auto *cache = dialog->findChild<QLabel *>("healthCache");
+        QVERIFY(sample && sample->isVisible() && sample->isEnabled() && cache && cache->text().contains("Not measured"));
+        sample->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(cache->text().contains("Encoded rows:") && cache->text().contains("bypasses since keeper start:"));
+        QVERIFY(!cache->text().contains(panes[0]) && !cache->text().contains("private-before"));
+        QCOMPARE(preview->toPlainText(), json);
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".cache.png", "PNG"));
         QVERIFY(QFile::setPermissions("state/gentrix/layouts", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ExeGroup));
         refresh->click();
         QVERIFY(!copy->isEnabled() && preview->toPlainText().isEmpty());
@@ -8645,6 +8656,11 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), json);
         QVERIFY(preview->toPlainText().contains("unavailable"));
         QVERIFY(!measure->isEnabled() && sizes->text().contains("unknown") && !sizes->text().contains("bytes allocated"));
+        QVERIFY(cache->text().contains("Not measured") && sample->isEnabled());
+        sample->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(cache->text().contains("Encoded rows:") && !measure->isEnabled());
+        QCOMPARE(QApplication::clipboard()->text(), json);
         tabs->setCurrentIndex(0);
         QVERIFY(saved->text().contains("unknown") && !saved->text().contains("Saved through"));
         QVERIFY(storage->text().contains("Storage blocked: access") && storage->text().contains("Emergency stop"));

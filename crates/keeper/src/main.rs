@@ -245,6 +245,7 @@ impl Keeper {
             | Action::Projects {}
             | Action::ReviewProject { .. }
             | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),
+            Action::ViewportCache {} => return Ok(Outcome::ViewportCache(viewport::usage())),
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
             Action::CreateSpace { .. } => return self.create(action),

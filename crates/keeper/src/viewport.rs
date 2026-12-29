@@ -1,13 +1,69 @@
+#[cfg(test)]
+mod tests;
+
 use gentrix_protocol::*;
 use gentrix_terminal::{StyleRun, Terminal};
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
 // An idle encoded cut is disposable. The parser, its history, and packets
 // already lent to a subscriber are not part of this cache.
 const COLD: Duration = Duration::from_secs(5);
+
+// One pool per keeper process, including held and temporary terminals. The
+// budget covers EVICTABLE mapped row bytes only. An observer may still own
+// a previous packet and each renderer may be building its next cut.
+static CACHE: Budget = Budget::new(8 * VIEW_MAX as u32);
+
+struct Budget {
+    limit: u32,
+    used: AtomicU32,
+    bypasses: AtomicU64,
+}
+
+impl Budget {
+    const fn new(limit: u32) -> Self {
+        Self {
+            limit,
+            used: AtomicU32::new(0),
+            bypasses: AtomicU64::new(0),
+        }
+    }
+
+    // Each job is the only writer of its own charge. The shared counter
+    // conveys no row ownership: readers receive immutable Arc packets.
+    fn replace(&self, old: u32, new: u32) -> bool {
+        if new < old {
+            self.used.fetch_sub(old - new, Relaxed);
+        } else if new > old
+            && self
+                .used
+                .try_update(Relaxed, Relaxed, |used| {
+                    used.checked_add(new - old)
+                        .filter(|&next| next <= self.limit)
+                })
+                .is_err()
+        {
+            self.bypasses.fetch_add(1, Relaxed);
+            return false;
+        }
+        true
+    }
+}
+
+pub(super) fn usage() -> CacheUsage {
+    CacheUsage {
+        encoded_bytes: CACHE.used.load(Relaxed),
+        budget_bytes: CACHE.limit,
+        cold_after_ms: COLD.as_millis() as u32,
+        bypasses: Revision(CACHE.bypasses.load(Relaxed)),
+    }
+}
 
 pub(super) fn paint(r: StyleRun) -> Paint {
     Paint {
@@ -37,23 +93,51 @@ struct Cut {
     expires: Instant,
 }
 
-#[derive(Default)]
 pub(super) struct Projection {
+    budget: &'static Budget,
     pub parsed: Revision,
     pub geometry: Revision,
     cut: Option<Cut>,
     evictions: Revision,
 }
 
+impl Default for Projection {
+    fn default() -> Self {
+        Self::new(&CACHE)
+    }
+}
+
+impl Drop for Projection {
+    fn drop(&mut self) {
+        self.evict();
+    }
+}
+
 impl Projection {
+    fn new(budget: &'static Budget) -> Self {
+        Self {
+            budget,
+            parsed: Revision(0),
+            geometry: Revision(0),
+            cut: None,
+            evictions: Revision(0),
+        }
+    }
+
+    fn evict(&mut self) {
+        if let Some(cut) = self.cut.take() {
+            self.budget.replace(cut.encoded_bytes, 0);
+            self.evictions.0 += 1;
+        }
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.cut.as_ref().map(|c| c.expires)
     }
 
     pub fn expire(&mut self, now: Instant) {
         if self.deadline().is_some_and(|end| end <= now) {
-            self.cut = None;
-            self.evictions.0 += 1;
+            self.evict();
         }
     }
 
@@ -91,6 +175,7 @@ impl Projection {
         if after.is_some_and(|base| base > status.frame) {
             return Err(Refusal::Gap);
         }
+        let mut transient = None;
         let old = self.cut.as_ref();
         if old.is_none_or(|c| c.frame != status.frame) {
             let modes = vt.modes().map_err(|_| Refusal::Offline)?;
@@ -139,7 +224,7 @@ impl Projection {
                     },
                 });
             }
-            self.cut = Some(Cut {
+            let cut = Cut {
                 frame: status.frame,
                 geometry: self.geometry,
                 floor: previous.map_or(status.frame, |c| c.floor),
@@ -153,11 +238,22 @@ impl Projection {
                     alternate: modes.alternate,
                     cursor_shape: modes.cursor_shape,
                 },
-            });
+            };
+            if self
+                .budget
+                .replace(old.map_or(0, |c| c.encoded_bytes), cut.encoded_bytes)
+            {
+                self.cut = Some(cut);
+            } else {
+                // Deliver this diff against the original base. The next read
+                // rebases; no cross-job wait or loss of parser state.
+                self.evict();
+                transient = Some(cut);
+            }
         } else if let Some(cut) = &mut self.cut {
             cut.expires = Instant::now() + COLD;
         }
-        let cut = self.cut.as_ref().unwrap();
+        let cut = transient.as_ref().or(self.cut.as_ref()).unwrap();
         let base = after.filter(|&frame| frame >= cut.floor);
         let packets: Vec<_> = cut
             .rows

@@ -98,6 +98,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('viewport.echo', names)
         self.assertNotIn('run.resources', names)
         self.assertNotIn('pane.retention', names)
+        self.assertNotIn('viewport.cache', names)
+        self.cli('cache', failure='Unsupported')
         task = json.loads(self.cli('address', pane))['task']
         examples = json.loads(self.cli('describe', '--examples', 'task:' + task, '--target', json.dumps(initial['target'])))
         self.assertEqual(examples['description'], description)

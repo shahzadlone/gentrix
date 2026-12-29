@@ -53,7 +53,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
-  gentrix retention PANE [--target JSON]\n\
+  gentrix retention PANE [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]\n\
@@ -314,9 +314,9 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events"
-            | "recovery-review" | "recovery-shell" | "route" | "describe" | "park-review"
-            | "move-pane-review",
+            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
+            | "events" | "recovery-review" | "recovery-shell" | "route" | "describe"
+            | "park-review" | "move-pane-review",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -421,6 +421,14 @@ fn run() -> io::Result<()> {
         ("park-tabs", args) => tabs::park_tabs(&mut client, args)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("health", args) => health::show(&mut client, args)?,
+        ("cache", []) => {
+            let Outcome::ViewportCache(sample) =
+                tabs::checked(&mut client, Action::ViewportCache {})?
+            else {
+                return Err(invalid());
+            };
+            println!("{}", serde_json::to_string(&sample)?);
+        }
         ("footprint", []) => {
             let sample = tabs::checked(&mut client, Action::Footprint {})?;
             if !matches!(sample, Outcome::Footprint { .. }) {

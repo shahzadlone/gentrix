@@ -1,0 +1,109 @@
+use super::*;
+use std::{sync::Barrier, thread};
+
+#[test]
+fn concurrent_jobs_cannot_overbook_the_last_cache_slot() {
+    let budget = Budget::new(11);
+    let gate = Barrier::new(8);
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                gate.wait();
+                let kept = budget.replace(0, 6);
+                gate.wait();
+                let peak = budget.used.load(Relaxed);
+                gate.wait();
+                assert_eq!(peak, 6);
+                if kept {
+                    budget.replace(6, 0);
+                }
+            });
+        }
+    });
+    assert_eq!(budget.bypasses.load(Relaxed), 7);
+    assert_eq!(budget.used.load(Relaxed), 0);
+}
+
+#[test]
+fn growth_under_pressure_preserves_delivery_then_rebases_without_a_viewer_ack() {
+    static POOL: Budget = Budget::new(4096);
+    let mut projection = Projection::new(&POOL);
+    let mut vt = Terminal::new(30, 3).unwrap();
+    let grant = Grant {
+        owner: None,
+        generation: Revision(0),
+    };
+    let render = |projection: &mut Projection, vt: &Terminal, frame, base| {
+        let status = Status {
+            target: Target {
+                instance: Instance {
+                    boot: BootId::new(1).unwrap(),
+                    keeper: KeeperId::new(2).unwrap(),
+                },
+                pane: PaneId::new(3).unwrap(),
+                occupant: Revision(1),
+                run: RunId::new(4).unwrap(),
+                attempt: AttemptId::new(5).unwrap(),
+            },
+            frame: Revision(frame),
+            size: Size { cols: 30, rows: 3 },
+            grants: Grants {
+                writer: grant,
+                size: grant,
+            },
+            pid: 123,
+            foreground: None,
+            exit: None,
+            eof: false,
+            reply_gap: false,
+        };
+        let Outcome::Viewport(view) = projection.render(vt, status, base, None, false).unwrap()
+        else {
+            panic!()
+        };
+        view.validate().unwrap();
+        view
+    };
+    let text = |frame: &Viewport, index: usize| {
+        decode_row(&frame.packets[index], frame.size, frame.frame, true)
+            .unwrap()
+            .1
+            .text
+    };
+    vt.feed(b"retained\r\nfirst\r\nsecond\r\nthird").unwrap();
+    let held = render(&mut projection, &vt, 1, None);
+    let bytes: u32 = held.lengths.iter().sum();
+    assert_eq!(POOL.used.load(Relaxed), bytes);
+    // Other jobs occupy the exact remaining space. Replacing a same-size
+    // cut can still reuse its charge, but growing by one byte cannot.
+    let reserved = POOL.limit - bytes;
+    assert!(POOL.replace(0, reserved));
+    vt.feed(b"\rThird").unwrap();
+    let same = render(&mut projection, &vt, 2, Some(held.frame));
+    assert_eq!(same.base, Some(held.frame));
+    assert_eq!(POOL.bypasses.load(Relaxed), 0);
+    vt.feed(b"!").unwrap();
+    let diff = render(&mut projection, &vt, 3, Some(same.frame));
+    assert_eq!(diff.base, Some(same.frame));
+    assert_eq!(text(&diff, 0), "Third!");
+    assert_eq!(POOL.used.load(Relaxed), reserved);
+    assert_eq!(POOL.bypasses.load(Relaxed), 1);
+    assert!(projection.deadline().is_none());
+    vt.feed(b"?").unwrap();
+    let full = render(&mut projection, &vt, 4, Some(diff.frame));
+    assert_eq!(full.base, None);
+    assert_eq!(text(&full, 2), "Third!?");
+    assert_eq!(POOL.bypasses.load(Relaxed), 2);
+    assert_eq!(vt.history_len().unwrap(), 1);
+    POOL.replace(reserved, 0);
+    let hot = render(&mut projection, &vt, 4, None);
+    assert_eq!(hot.packets, full.packets);
+    assert_eq!(POOL.used.load(Relaxed), hot.lengths.iter().sum::<u32>());
+    vt.feed(b"\r\x1b[K").unwrap();
+    let shorter = render(&mut projection, &vt, 5, Some(hot.frame));
+    assert_eq!(shorter.base, Some(hot.frame));
+    assert!(POOL.used.load(Relaxed) < bytes);
+    drop(projection);
+    assert_eq!(POOL.used.load(Relaxed), 0);
+    assert_eq!(text(&held, 2), "third");
+}
