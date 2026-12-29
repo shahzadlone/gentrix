@@ -81,6 +81,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['pane.arrange_history']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
+        self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
@@ -307,6 +308,25 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
         self.assertEqual(json.loads(self.cli('list')), [])
         self.cli('inspect', OP, failure='LaunchFailed')
+
+        self.cli('open', '--', '/bin/cat')
+        live = json.loads(self.cli('tabs'))['layout']
+        tab, = live['tabs']
+        split = dict(tab=tab['id'], expected=tab['revision'], anchor=tab['root'], side='above')
+        operation = '3' * 32
+        request.update(placement=split, layout=live['revision'], origin='manual',
+                       launch=dict(launch, operation=operation))
+        methods = ['operation.finish', 'shell.directory', 'pane.split', 'shell.split_directory']
+        for missing in methods:
+            rpc = self.connect([m for m in methods if m != missing])
+            with self.assertRaises(EOFError):
+                rpc(allocation=dict(request=request, check=False))
+        self.cli('inspect', operation, failure='Missing')
+        rpc = self.connect(methods)
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)), {'refused': 'stale'})
+        self.cli('inspect', operation, failure='Missing')
+        self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], live)
 
     def test_negotiated_display_limits_before_launch(self):
         rpc = self.connect(['run.open', 'terminal.cell_pixels', 'describe'])
@@ -711,6 +731,14 @@ raise SystemExit(13)
         placement = dict(tab=tab['id'], expected='1', anchor=tab['root'], side='right')
         launch['operation'] = '3' * 32
         self.assertEqual(legacy(split=dict(launch=launch, placement=placement)), {'refused': 'stale'})
+        # A directory pin, even the correct one, cannot stand in for the
+        # anchor's project binding during absence review or dispatch.
+        folder = dict(launch=dict(launch, cwd=str(root), operation='4' * 32), origin='manual',
+                      space=before['space'], layout=before['revision'], placement=placement,
+                      project=None, directory=record['identity'])
+        pinned = self.connect(['operation.finish', 'shell.directory', 'pane.split', 'shell.split_directory'])
+        for check in (True, False):
+            self.assertEqual(pinned(allocation=dict(request=folder, check=check)), {'refused': 'stale'})
         self.assertEqual(legacy(tabs={})['tabs']['layout'], before)
         self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
 

@@ -118,6 +118,129 @@ class Layout(LocalDesk):
         self.assertEqual(json.loads(self.cli('address', pane))['space'], left)
         self.assertEqual(json.loads(self.cli('projects')), [])
 
+    def test_split_inherits_only_the_reviewed_anchor_cwd_and_keeps_draft(self):
+        folder = self.root / 'working folder'
+        folder.mkdir()
+        peer = self.cli('open', '--', '/bin/sh', '-i')
+        pane = self.cli('split', peer, 'right', '1', '--', '/bin/sh', '-i')
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, = layout['tabs']
+        owner, space = layout['instance'], layout['space']
+        place = (pane, 'above', tab['revision'])
+        review = ('directory-review', space, *place)
+        allocate = ('allocate', owner['boot'], owner['keeper'], space, layout['revision'], *place)
+
+        def source(key):
+            address = json.loads(self.cli('address', key))
+            return ('--from', 'task:' + address['task'], '--target', json.dumps(address['target']))
+
+        current, wrong = source(pane), source(peer)
+        fd, _ = self.attach(pane)
+        until(fd, b'gx-ready>')
+        pid = self.status(pane)['pid']
+        os.write(fd, b"cd 'working folder'; echo ready-$$\n")
+        until(fd, f'ready-{pid}'.encode())
+        grants = self.status(pane)['grants']
+        self.cli(*review, *wrong, failure='Stale')
+        preview = json.loads(self.cli(*review, *current, '--instance', owner['boot'], owner['keeper']))
+        anchor = tab['splits'][0]['target']
+        self.assertEqual(preview['placement'], dict(tab=tab['id'], anchor=anchor, expected='2', side='above'))
+        self.assertEqual((preview['leader']['target'], preview['leader']['pid'], preview['cwd']),
+                         (anchor, pid, str(folder)))
+        proof = ('--review', preview['review'])
+        self.cli(*allocate, *wrong, *proof, failure='Stale')
+        os.write(fd, b'cd ..; echo moved-$$\n')
+        until(fd, f'moved-{pid}'.encode())
+        self.cli(*allocate, *current, *proof, failure='Review again')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        os.write(fd, b"cd 'working folder'; echo back-$$\n")
+        until(fd, f'back-{pid}'.encode())
+        os.write(fd, b'echo $$ private-dra')
+        until(fd, b'private-dra')
+        fresh = json.loads(self.cli(*review, *current))
+        child = json.loads(self.cli(*allocate, *current, '--review', fresh['review']))['target']
+        updated, = self.tabs()
+        self.assertEqual(updated['splits'], tab['splits'] + [dict(anchor=pane, side='above', target=child)])
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        status = self.status(child['pane'])
+        self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        self.assertEqual(status['grants']['writer']['generation'], '0')
+        self.assertEqual(self.status(pane)['grants'], grants)
+        os.write(fd, b'ft > proof; exit\n')
+        self.cli('wait', pane, '3')
+        self.assertEqual((folder / 'proof').read_text(), f'{pid} private-draft\n')
+
+    def test_split_directory_review_binds_alias_placement_and_desk(self):
+        folder = self.root / 'chosen folder'
+        folder.mkdir()
+        alias = self.root / 'shortcut'
+        alias.symlink_to(folder)
+        pane = self.cli('open', '--', '/bin/cat')
+        peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, = layout['tabs']
+        owner, space = layout['instance'], layout['space']
+        review = ('directory-review', space)
+        place = (pane, 'left', '2')
+        source = ('--cwd', alias)
+        self.cli(*review, pane, 'left', '1', *source, failure='Stale')
+        preview = json.loads(self.cli(*review, *place, *source))
+        self.assertIsNone(preview['leader'])
+        self.assertEqual(preview['cwd'], str(folder))
+        self.assertEqual(preview['placement'], dict(tab=tab['id'], anchor=tab['root'], expected='2', side='left'))
+        new = json.loads(self.cli(*review, *source))
+        self.assertNotIn('placement', new)
+        scope = ('allocate', owner['boot'], owner['keeper'], space)
+        base = (*scope, preview['layout'])
+        proof = (*source, '--review', preview['review'])
+        self.cli(*base, *place, *source, '--review', new['review'], failure='Review again')
+        self.cli(*base, *proof, failure='Review again')
+        self.cli(*base, peer, 'left', '2', *proof, failure='Review again')
+        self.cli(*base, pane, 'below', '2', *proof, failure='Review again')
+        self.cli(*base, pane, 'left', '1', *proof, failure='Stale')
+        alias.unlink()
+        alias.symlink_to(self.root)
+        self.cli(*base, *place, *proof, failure='Review again')
+        alias.unlink()
+        alias.symlink_to(folder)
+        self.cli('space-new', 'Desk changed')
+        self.cli(*base, *place, *proof, failure='Stale')
+        self.assertEqual(self.tabs(), [tab])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        fresh = json.loads(self.cli(*review, *place, *source))
+        child = json.loads(self.cli(*scope, fresh['layout'], *place, *source, '--review', fresh['review']))['target']
+        updated, = self.tabs()
+        self.assertEqual(updated['splits'], tab['splits'] + [dict(anchor=pane, side='left', target=child)])
+        status = self.status(child['pane'])
+        self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        self.assertEqual(status['grants']['writer']['generation'], '0')
+
+    def test_project_split_refuses_directory_override(self):
+        root = self.root / 'project'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        pane = self.cli('project-open', project, space)
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        layout = json.loads(self.cli('tabs'))['layout']
+        place = (pane, 'below', '1')
+        review = ('directory-review', space, *place)
+        self.cli(*review, '--from', 'task:' + address['task'], '--target', json.dumps(address['target']),
+                 failure='project root')
+        folder = ('--cwd', self.root)
+        self.cli(*review, *folder, failure='project root')
+        token = json.loads(self.cli('directory-review', space, *folder))['review']
+        allocate = ('allocate', owner['boot'], owner['keeper'], space, layout['revision'], *place)
+        self.cli(*allocate, *folder, '--review', token, failure='project root')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        child = json.loads(self.cli(*allocate))['target']['pane']
+        self.assertEqual(json.loads(self.cli('address', child))['project'], project)
+        self.assertEqual(os.readlink(f"/proc/{self.status(child)['pid']}/cwd"), str(root))
+
     def test_desktop_folder_pins_alias_and_offers_existing_leaders_without_adoption(self):
         path = self.root / 'local work'
         alias = self.root / 'shortcut'

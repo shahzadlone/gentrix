@@ -203,7 +203,7 @@ void moveDivider(QSplitter *branch, int percent)
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
                      const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
-                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource)> commit,
+                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
                      const QString &selected, const KeyTable &keys)
 {
     auto *dialog = new QDialog(parent->window());
@@ -274,6 +274,15 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     choice->setObjectName("splitChoice");
     auto *actions = new QHBoxLayout;
     box->addLayout(actions);
+    QPushButton *folder = nullptr;
+    if (project.isEmpty()) {
+        folder = new QPushButton("Choose &folder…");
+        folder->setObjectName("splitFolder");
+        folder->setToolTip("Review the pane’s current directory or choose another host folder.");
+        folder->setAutoDefault(false);
+        folder->setEnabled(false);
+        actions->addWidget(folder);
+    }
     actions->addStretch();
     auto *cancel = new QPushButton("Cancel");
     cancel->setDefault(true);
@@ -314,7 +323,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [dialog, group, content, choice, open, path, best] {
+    const auto describe = [dialog, group, content, choice, open, folder, path, best] {
         auto *button = group->checkedButton();
         if (!button)
             return;
@@ -322,6 +331,8 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (content)
             content->setEnabled(true);
         const bool moving = content && content->currentIndex() > 0;
+        if (folder)
+            folder->setEnabled(!moving);
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
         choice->setText(moving ? "Move · " + where + " · Same job and folder. No new shell." : "New pane · " + where + " · " + path);
         open->setText(moving ? "Review move…" : "Open host shell");
@@ -338,17 +349,20 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         for (auto *button : group->buttons())
             button->setIcon(preview(button->objectName(), percent));
     });
-    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, content, existing, pane, best, commit = std::move(commit)] {
+    const auto submit = [dialog, group, share, content, existing, pane, best, commit = std::move(commit)](bool chooseFolder) {
         const auto side = group->checkedButton()->objectName();
         const bool window = side == "window";
         const SplitPlan plan{pane, window ? best : side, share->value(), window};
         if (content && content->currentIndex() > 0) {
-            commit(plan, existing.at(content->currentIndex() - 1));
+            commit(plan, existing.at(content->currentIndex() - 1), false);
         } else {
             dialog->accept();
-            commit(plan, {});
+            commit(plan, {}, chooseFolder);
         }
-    });
+    };
+    QObject::connect(open, &QPushButton::clicked, parent, [submit] { submit(false); });
+    if (folder)
+        QObject::connect(folder, &QPushButton::clicked, parent, [submit] { submit(true); });
     dialog->open();
     return dialog;
 }

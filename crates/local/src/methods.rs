@@ -89,6 +89,7 @@ methods! {
     "events.follow" => ("events --after CURSOR --wait-change [--explain] [--instance BOOT KEEPER]", "Wait for one nonempty page on an unattached stream; disconnect to cancel. Requires events.subscribe", "Events; Gap requires a new snapshot", false),
     "operation.finish" => ("finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
     "shell.directory" => ("desk [--remember] --cwd PATH | directory-review SPACE FOLDER | allocate BOOT KEEPER SPACE LAYOUT_REV FOLDER --review TOKEN", "Pin a host folder (--cwd PATH or --from task:ID --target JSON) without adopting it. Requires operation.finish and the launch method", "Opened or directory review", true),
+    "shell.split_directory" => ("directory-review SPACE PANE SIDE TAB_REV FOLDER | allocate BOOT KEEPER SPACE LAYOUT_REV PANE SIDE TAB_REV FOLDER --review TOKEN", "Split an unbound tab in a chosen folder or the anchor’s working directory. Requires operation.finish, shell.directory and pane.split", "Opened or directory review with placement", true),
     "operation.cancel" => ("cancel OPERATION", "Cancel a reservation only before dispatch", "Accepted or Conflict", true),
 }
 

@@ -434,7 +434,6 @@ impl Allocation {
                 && (self.placement.is_some() || self.project.is_some()))
             || self.directory.is_some_and(|directory| {
                 self.project.is_some()
-                    || self.placement.is_some()
                     || self.origin == ShellOrigin::SpaceStartup
                     || directory.created_nanos >= 1_000_000_000
             })

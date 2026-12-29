@@ -234,6 +234,22 @@ impl State {
         }
         Ok(())
     }
+    pub(super) fn check_binding(
+        &self,
+        anchor: Target,
+        project: Option<ProjectId>,
+    ) -> Result<(), Refusal> {
+        if !self
+            .layout
+            .tasks
+            .iter()
+            .any(|b| b.run == anchor.run && b.project == project)
+        {
+            return Err(Refusal::Stale);
+        }
+        Ok(())
+    }
+
     pub fn reserve(
         &mut self,
         operation: OperationId,
@@ -249,14 +265,7 @@ impl State {
             let binding = if let Some(p) = placement {
                 let tab = self.tab(id)?;
                 check_split(tab, p)?;
-                if !self
-                    .layout
-                    .tasks
-                    .iter()
-                    .any(|b| b.run == p.anchor.run && b.project == project)
-                {
-                    return Err(Refusal::Stale);
-                }
+                self.check_binding(p.anchor, project)?;
                 tab.space
             } else {
                 if tab_id_in_use(&self.layout, id) {

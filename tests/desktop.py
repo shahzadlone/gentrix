@@ -1824,26 +1824,37 @@ with open("release") as gate:
         self.assertIn('private draft', self.cli('capture', active))
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
-    def new_tab_folder(self, mode):
+    def new_shell_folder(self, mode, *, split=False):
         path = self.root / 'here with spaces'
         path.mkdir()
         pane = self.cli('open', '--cwd', path if mode == 'inherit' else self.root, '--', '/bin/sh', '-i')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--new-folder', pane, path, mode], cwd=self.root,
+        action = '--split-folder' if split else '--new-folder'
+        sp.run([self.bin / 'gentrix-qt-test', action, pane, path, mode], cwd=self.root,
                env=env, check=True, timeout=30)
         self.assertEqual((path / 'new-tab').read_text(), str(path) + '\n')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
         self.assertEqual(json.loads(self.cli('projects')), [])
         self.assertIn('echo original-draft', self.cli('capture', pane))
+        if split:
+            tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+            branch, = tab['splits']
+            self.assertEqual((branch['anchor'], branch['side']), (pane, 'right'))
 
     def test_new_tab_here_preserves_the_original_draft(self):
-        self.new_tab_folder('inherit')
+        self.new_shell_folder('inherit')
 
     def test_new_tab_in_chosen_folder_rechecks_the_review(self):
-        self.new_tab_folder('choose')
+        self.new_shell_folder('choose')
+
+    def test_split_here_preserves_the_anchor_draft(self):
+        self.new_shell_folder('inherit', split=True)
+
+    def test_split_in_chosen_folder_rechecks_the_review(self):
+        self.new_shell_folder('choose', split=True)
 
     def test_starting_folder_warm_matches_are_views_not_writer_requests(self):
         folder = self.root / 'folder with spaces'

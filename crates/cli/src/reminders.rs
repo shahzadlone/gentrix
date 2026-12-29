@@ -331,6 +331,57 @@ pub(super) fn verify_absence(client: &mut Client, request: &Allocation) -> io::R
     Ok(())
 }
 
+fn matches_revision(actual: Revision, text: &str) -> bool {
+    !text.starts_with('+')
+        && (text.len() == 1 || !text.starts_with('0'))
+        && text.parse() == Ok(actual.0)
+}
+
+fn stale_placement() -> io::Error {
+    io::Error::other("Stale desktop placement. Refresh before opening a terminal.")
+}
+
+pub(super) fn split(
+    layout: &Layout,
+    space: SpaceId,
+    pane: &str,
+    side: &str,
+    expected: &str,
+) -> io::Result<(Placement, Option<ProjectId>)> {
+    let pane: PaneId = pane.parse().map_err(io::Error::other)?;
+    let (tab, anchor) = layout
+        .tabs
+        .iter()
+        .find_map(|t| {
+            t.targets()
+                .find(|target| target.pane == pane)
+                .map(|target| (t, target))
+        })
+        .ok_or_else(stale_placement)?;
+    if tab.space.unwrap_or(layout.space) != space
+        || tab.hold.is_some()
+        || tab.end.is_some()
+        || !matches_revision(tab.revision, expected)
+        || anchor.instance != layout.instance
+    {
+        return Err(stale_placement());
+    }
+    let binding = layout
+        .tasks
+        .iter()
+        .find(|b| b.run == anchor.run)
+        .ok_or_else(stale_placement)?;
+    Ok((
+        Placement {
+            tab: tab.id,
+            anchor,
+            expected: tab.revision,
+            side: tabs::side(side)?,
+        },
+        binding.project,
+    ))
+}
+
 pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [boot, keeper, space, revision, rest @ ..] = args else {
         return Err(invalid());
@@ -340,65 +391,29 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         keeper: keeper.parse().map_err(io::Error::other)?,
     };
     let space: SpaceId = space.parse().map_err(io::Error::other)?;
-    let stale = || io::Error::other("Stale desktop placement. Refresh before opening a terminal.");
-    let matches_revision = |actual: Revision, text: &str| {
-        !text.starts_with('+')
-            && (text.len() == 1 || !text.starts_with('0'))
-            && text.parse() == Ok(actual.0)
-    };
     if client.instance() != instance {
-        return Err(stale());
+        return Err(stale_placement());
     }
     let (layout, _) = tabs::tabs(client)?;
     if layout.instance != instance
         || !matches_revision(layout.revision, revision)
         || (layout.space != space && !layout.spaces.iter().any(|s| s.id == space))
     {
-        return Err(stale());
+        return Err(stale_placement());
     }
-    let mut folder = None;
-    let (placement, project) = match rest {
-        [] => (None, None),
+    let (placement, project, folder) = match rest {
+        [] => (None, None, None),
         [source @ .., review, token] if review == "--review" => {
             let directory = folder::Folder::proposal(client, &layout, space, source)?;
             directory.verify(&layout, space, &shell(), token)?;
-            folder = Some(directory);
-            (None, None)
+            (directory.placement, None, Some(directory))
         }
-        [flag, id] if flag == "--project" => (None, Some(id.parse().map_err(io::Error::other)?)),
+        [flag, id] if flag == "--project" => {
+            (None, Some(id.parse().map_err(io::Error::other)?), None)
+        }
         [pane, side, expected] => {
-            let pane: PaneId = pane.parse().map_err(io::Error::other)?;
-            let (tab, anchor) = layout
-                .tabs
-                .iter()
-                .find_map(|t| {
-                    t.targets()
-                        .find(|target| target.pane == pane)
-                        .map(|target| (t, target))
-                })
-                .ok_or_else(stale)?;
-            if tab.space.unwrap_or(layout.space) != space
-                || tab.hold.is_some()
-                || tab.end.is_some()
-                || !matches_revision(tab.revision, expected)
-                || anchor.instance != instance
-            {
-                return Err(stale());
-            }
-            let binding = layout
-                .tasks
-                .iter()
-                .find(|b| b.run == anchor.run)
-                .ok_or_else(stale)?;
-            (
-                Some(Placement {
-                    tab: tab.id,
-                    anchor,
-                    expected: tab.revision,
-                    side: tabs::side(side)?,
-                }),
-                binding.project,
-            )
+            let (placement, project) = split(&layout, space, pane, side, expected)?;
+            (Some(placement), project, None)
         }
         _ => return Err(invalid()),
     };

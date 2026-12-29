@@ -416,13 +416,22 @@ Moving a project tab keeps its binding. New splits in that tab start at the veri
 
 Press `/` to filter, Down or Enter to focus the pane list, then Enter to **Go to original**. The map highlights the selected split. Escape clears the filter before closing. A jump rechecks the placement without starting a shell or taking input; **Back** returns to the previous pane. A parked tab must be recovered separately. **Open shell** remains a separate action on an available registered root.
 
-### Start a new tab in a working directory
+### Start a new tab or split in a working directory
 
 **Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply. Ordinary **New tab** still starts at Home.
+
+For **Split**, select a side or **Window**, then **Choose folder…**. Review the anchor’s current directory or choose a different one. **Open new pane** starts the shell beside that exact anchor. Project tabs still use their verified project root. **Open host shell** on an ordinary, unbound tab still uses Home.
 
 The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
 
 For the CLI, use `gentrix directory-review SPACE --from task:ID --target JSON` with the exact address from `gentrix address PANE`, or `gentrix directory-review SPACE --cwd PATH`. Use the returned instance, space and layout revision with `gentrix allocate BOOT KEEPER SPACE LAYOUT_REV` followed by the same folder arguments and `--review TOKEN`. Directory review also accepts a trailing `--instance BOOT KEEPER`. For an interrupted request, Operations needs the reviewed folder, not a fresh lookup of the process.
+
+With `shell.split_directory`, include the same `PANE SIDE TAB_REV` before the folder arguments in both commands. The token only applies to this split, not another side, pane or new tab. For `--from`, use the anchor’s own task and target.
+
+```sh
+gentrix directory-review SPACE PANE right TAB_REV --cwd PATH --instance BOOT KEEPER
+gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --review TOKEN
+```
 
 ### Organize local spaces
 

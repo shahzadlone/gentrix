@@ -113,8 +113,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
-  gentrix directory-review SPACE FOLDER [--instance BOOT KEEPER]  (FOLDER = --cwd PATH or --from task:ID --target JSON)\n\
-  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | FOLDER --review TOKEN | PANE SIDE TAB_REV]  (shell with private reminder)\n\
+  gentrix directory-review SPACE [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
+  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | FOLDER --review TOKEN | PANE SIDE TAB_REV [FOLDER --review TOKEN]]\n\
+      FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\

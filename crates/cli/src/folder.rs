@@ -20,6 +20,7 @@ pub(super) struct Folder {
     source: String,
     root: String,
     pub identity: DirectoryIdentity,
+    pub placement: Option<Placement>,
     leader: Option<Leader>,
 }
 
@@ -43,11 +44,49 @@ impl Folder {
             source: folder.source,
             root: folder.root,
             identity,
+            placement: None,
             leader: None,
         })
     }
 
     pub fn proposal(
+        client: &mut Client,
+        layout: &Layout,
+        space: SpaceId,
+        source: &[String],
+    ) -> io::Result<Self> {
+        let [pane, side, revision, folder @ ..] = source else {
+            return Self::from_source(client, layout, space, source);
+        };
+        if pane.starts_with("--") {
+            return Self::from_source(client, layout, space, source);
+        }
+        if !client.supports("shell.split_directory") || !client.supports("pane.split") {
+            return Err(io::Error::other(
+                "Unsupported: keeper cannot split in a chosen folder",
+            ));
+        }
+        let (placement, project) = reminders::split(layout, space, pane, side, revision)?;
+        if project.is_some() {
+            return Err(io::Error::other(
+                "Split this tab at its project root, or use New tab in folder.",
+            ));
+        }
+        let mut directory = Self::from_source(client, layout, space, folder)?;
+        if directory
+            .leader
+            .as_ref()
+            .is_some_and(|leader| leader.target != placement.anchor)
+        {
+            return Err(io::Error::other(
+                "Stale: the current directory must come from the split anchor. Review again.",
+            ));
+        }
+        directory.placement = Some(placement);
+        Ok(directory)
+    }
+
+    fn from_source(
         client: &mut Client,
         layout: &Layout,
         space: SpaceId,
@@ -127,6 +166,9 @@ impl Folder {
         serde_json::to_writer(&mut hash, &intent)?;
         if let Some(leader) = &self.leader {
             serde_json::to_writer(&mut hash, leader)?;
+        }
+        if let Some(placement) = self.placement {
+            serde_json::to_writer(&mut hash, &placement)?;
         }
         Ok(format!("{:x}", hash.finalize()))
     }
@@ -209,12 +251,13 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
     let directory = Folder::proposal(client, &layout, space, source)?;
     let program = shell();
     let review = directory.token(&layout, space, &program)?;
-    println!(
-        "{}",
-        json!({
-            "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
-            "cwd":directory.root, "program":program, "leader":directory.leader, "review":review,
-        })
-    );
+    let mut preview = json!({
+        "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
+        "cwd":directory.root, "program":program, "leader":directory.leader, "review":review,
+    });
+    if let Some(placement) = directory.placement {
+        preview["placement"] = json!(placement);
+    }
+    println!("{preview}");
     Ok(())
 }

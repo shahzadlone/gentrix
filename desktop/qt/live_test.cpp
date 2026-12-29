@@ -4310,6 +4310,7 @@ private slots:
             const auto choice = dialog->findChild<QLabel *>("splitChoice")->text();
             QVERIFY(choice.contains("Float here") && choice.contains("tile right"));
             QCOMPARE(choice.contains("Project "), project);
+            QCOMPARE(dialog->findChild<QPushButton *>("splitFolder") == nullptr, project);
             auto *percent = dialog->findChild<QSpinBox *>("splitShare");
             const auto preview = window->icon().pixmap(192, 104).toImage();
             percent->setValue(37);
@@ -9472,6 +9473,7 @@ private slots:
 
     void newFolder()
     {
+        const bool split = panes[0] == "--split-folder";
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
         desk->resize(1260, 760);
@@ -9484,18 +9486,36 @@ private slots:
         QTest::keyClicks(origin, "echo original-draft");
         QTRY_VERIFY(origin->toPlainText().contains("echo original-draft"));
         for (bool cancel : {true, false}) {
-            QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-            QTRY_VERIFY(QApplication::activeModalWidget());
-            QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
-            auto *query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
-            query->setText("new tab in folder");
-            QTest::keyClick(query, Qt::Key_Return);
+            if (split) {
+                desk->findChild<QPushButton *>("splitPane")->click();
+                QTRY_VERIFY(QApplication::activeModalWidget());
+                auto *stage = QApplication::activeModalWidget();
+                auto *folder = stage->findChild<QPushButton *>("splitFolder");
+                QVERIFY(folder && !folder->isEnabled());
+                stage->findChild<QToolButton *>("right")->click();
+                stage->findChild<QSpinBox *>("splitShare")->setValue(37);
+                QVERIFY(folder->isEnabled());
+                QTest::keyClick(folder, Qt::Key_Space);
+            } else {
+                QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+                QTRY_VERIFY(QApplication::activeModalWidget());
+                QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+                auto *query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+                query->setText("new tab in folder");
+                QTest::keyClick(query, Qt::Key_Return);
+            }
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "newFolder");
             auto *dialog = QApplication::activeModalWidget();
             auto *review = dialog->findChild<QPushButton *>("newFolderReview");
             auto *create = dialog->findChild<QPushButton *>("newFolderCreate");
             auto *details = dialog->findChild<QPlainTextEdit *>("newFolderDetails");
             auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
+            if (split) {
+                QCOMPARE(dialog->windowTitle(), QString("Split pane in folder"));
+                auto *destination = dialog->findChild<QLabel *>("folderDestination");
+                QVERIFY(destination && destination->text().contains(panes[1]) &&
+                        destination->text().contains("right") && destination->text().contains("37%"));
+            }
             QVERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
             if (cancel || panes[3] == "choose") {
                 QTest::keyClick(dialog->findChild<QRadioButton *>("folderChoose"), Qt::Key_Space);
@@ -9517,7 +9537,7 @@ private slots:
                 if (panes[3] == "inherit") {
                     QVERIFY(details->toPlainText().contains(panes[1]));
                     if (!capture.isEmpty())
-                        QVERIFY(dialog->grab().save(capture + ".new-folder.png", "PNG"));
+                        QVERIFY(dialog->grab().save(capture + (split ? ".split-folder.png" : ".new-folder.png"), "PNG"));
                 }
                 create->setFocus();
                 QTest::keyClick(create, Qt::Key_Space);
@@ -9529,6 +9549,28 @@ private slots:
         }
         QTRY_VERIFY(desk->focusWidget() != origin && qobject_cast<QPlainTextEdit *>(desk->focusWidget()) &&
                     desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+        if (split) {
+            auto *branch = desk->findChild<QSplitter *>();
+            QVERIFY(branch && branch->count() == 2);
+            QCOMPARE(branch->widget(0), desk->findChild<QWidget *>(panes[1]));
+            auto verifyShare = [branch] {
+                const auto sizes = branch->sizes();
+                int minimum, maximum;
+                branch->getRange(1, &minimum, &maximum);
+                const int available = sizes[0] + sizes[1];
+                const int desired = qRound(0.63 * available);
+                QVERIFY(sizes[1] > 0 && sizes[0] > 0);
+                QCOMPARE(sizes[0], qBound(minimum, desired, maximum));
+            };
+            verifyShare();
+            // On a narrow desk a tile minimum can constrain the initial
+            // share. With room for both panes the original request wins.
+            desk->resize(1840, 760);
+            QTRY_VERIFY(branch->width() > 1400);
+            verifyShare();
+            const auto sizes = branch->sizes();
+            QCOMPARE(qRound(100.0 * sizes[1] / (sizes[0] + sizes[1])), 37);
+        }
         QTest::keyClicks(desk->focusWidget(), "pwd > new-tab");
         QTest::keyClick(desk->focusWidget(), Qt::Key_Return);
         QTRY_VERIFY(QFile::exists(panes[2] + "/new-tab"));
@@ -10262,7 +10304,7 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
     }
-    if (test.panes.size() == 4 && test.panes.first() == "--new-folder")
+    if (test.panes.size() == 4 && (test.panes.first() == "--new-folder" || test.panes.first() == "--split-folder"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "newFolder"});
     if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});

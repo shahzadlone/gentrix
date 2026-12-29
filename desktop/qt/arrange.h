@@ -19,5 +19,5 @@ struct SplitSource {
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
                      const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
-                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource)> commit,
+                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
                      const QString &selected, const class KeyTable &keys);

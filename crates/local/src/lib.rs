@@ -665,7 +665,9 @@ impl Channel {
                 };
                 self.methods.iter().any(|method| method == needs)
                     && (request.directory.is_none()
-                        || self.methods.iter().any(|m| m == "shell.directory"))
+                        || self.methods.iter().any(|m| m == "shell.directory")
+                            && (request.placement.is_none()
+                                || self.methods.iter().any(|m| m == "shell.split_directory")))
             }
             Action::ReviewArrangement { .. }
             | Action::Edit(Edit {
@@ -939,6 +941,7 @@ impl Peer {
                     "storage.temporary"
                         | "operation.finish"
                         | "shell.directory"
+                        | "shell.split_directory"
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"

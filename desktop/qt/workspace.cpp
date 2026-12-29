@@ -1983,11 +1983,32 @@ private:
                     [page, best](const QString &side, int percent) {
                         return page->preview(side == "window" ? best : side, percent, side == "window");
                     }, existing,
-                    [this, page, revision = page->revision](const SplitPlan &plan, const SplitSource &source) {
-            if (source.tab.isEmpty())
-                allocate({plan.anchor, plan.side, revision}, plan);
-            else
+                    [this, page, layout, target](const SplitPlan &plan, const SplitSource &source, bool folder) {
+            if (!source.tab.isEmpty()) {
                 reviewTransfer(source.tab, source.pane, page->id, plan);
+                return;
+            }
+            const auto current = [this, page = QPointer<Page>(page), layout, target] {
+                const auto now = snapshot["layout"].toObject();
+                if (page && page == active() && split->isEnabled() && !fence.composing &&
+                    currentSpace == target.space && page->id == target.tab && page->revision == target.revision &&
+                    now["instance"] == layout["instance"] && now["revision"] == layout["revision"] &&
+                    locate(now, page->current) == target)
+                    return true;
+                notice->setText("The original desk changed. Review the split again. Nothing started.");
+                notice->show();
+                return false;
+            };
+            if (!current())
+                return;
+            if (!folder) {
+                allocate({plan.anchor, plan.side, target.revision}, plan);
+                return;
+            }
+            page->placement = newPaneInFolder(page, layout, target, plan, [this, current, plan](QStringList proposal) {
+                if (current())
+                    allocate(proposal, plan);
+            });
         }, selected, *fence.keys);
     }
 

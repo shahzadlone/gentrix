@@ -1,4 +1,5 @@
 #include "start_folder.h"
+#include "arrange.h"
 #include "fetch.h"
 #include "search.h"
 
@@ -11,14 +12,15 @@ namespace {
 class NewFolder final : public QDialog {
 public:
     NewFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-              std::function<void(QStringList)> start)
+              std::function<void(QStringList)> start, const SplitPlan &plan = {})
         : QDialog(parent), owner(layout["instance"].toObject()), revision(layout["revision"].toString()),
           space(space), origin(origin), start(std::move(start))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("newFolder");
-        setWindowTitle("New tab in folder");
+        const bool split = !plan.anchor.isEmpty();
+        setWindowTitle(split ? "Split pane in folder" : "New tab in folder");
         resize(680, 470);
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(18, 16, 18, 16);
@@ -27,6 +29,16 @@ public:
         label->setTextFormat(Qt::PlainText);
         label->setStyleSheet("font-size: 17px; font-weight: 600");
         box->addWidget(label);
+        if (split) {
+            placement = {plan.anchor, plan.side, origin.revision};
+            expected = {{"tab", origin.tab}, {"anchor", origin.target}, {"side", plan.side}, {"expected", origin.revision}};
+            auto *destination = new QLabel((plan.floating ? QString("Float here · Dock ") : QString("Split ")) +
+                plan.side + " · Local dock share " + QString::number(plan.percent) + "%\nTab " + origin.tab + "\nPane " + plan.anchor);
+            destination->setTextFormat(Qt::PlainText);
+            destination->setObjectName("folderDestination");
+            box->addWidget(destination);
+            create->setText("&Open new pane");
+        }
         inherit->setObjectName("folderCurrent");
         inherit->setEnabled(!origin.task.isEmpty());
         auto *chosen = new QRadioButton("&Choose a directory");
@@ -35,7 +47,7 @@ public:
         box->addWidget(chosen);
         auto *pathLine = new QHBoxLayout;
         path->setObjectName("newFolderPath");
-        path->setAccessibleName("Directory for new tab");
+        path->setAccessibleName(split ? "Directory for new pane" : "Directory for new tab");
         path->setPlaceholderText("Relative paths start at " + QDir::homePath());
         auto *browse = new QPushButton("Browse…");
         browse->setAutoDefault(false);
@@ -47,7 +59,7 @@ public:
         details->setTabChangesFocus(true);
         details->setReadOnly(true);
         box->addWidget(details, 1);
-        auto *note = new QLabel("Only the folder is reused. The new tab has no project binding and uses the host shell’s normal startup files. "
+        auto *note = new QLabel("Only the folder is reused. The new shell has no project binding and uses the host shell’s normal startup files. "
                                "No terminal input, program or project setup is copied.");
         note->setWordWrap(true);
         box->addWidget(note);
@@ -118,7 +130,7 @@ private:
         const auto source = inherit->isChecked()
             ? QStringList{"--from", "task:" + origin.task, "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
             : QStringList{"--cwd", path->text()};
-        const auto args = QStringList{"directory-review", space} + source +
+        const auto args = QStringList{"directory-review", space} + placement + source +
             QStringList{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
         fetch(this, args, [this, source, issued = generation](const QJsonObject &data) {
             if (issued != generation || !isVisible()) return;
@@ -127,6 +139,7 @@ private:
             const auto leader = data["leader"].toObject();
             const bool current = inherit->isChecked();
             if (token.size() != 64 || data["instance"] != owner || data["layout"] != revision || data["space"] != space ||
+                (placement.isEmpty() ? data.contains("placement") : data["placement"] != expected) ||
                 !data["cwd"].toString().startsWith('/') || data["program"].toString().isEmpty() ||
                 (current ? leader["task"] != origin.task || leader["target"] != origin.target || leader["tab"] != origin.tab ||
                     leader["tabRevision"] != origin.revision : !data["leader"].isNull())) {
@@ -139,7 +152,7 @@ private:
             if (current)
                 text += "\nOriginal process: PID " + QString::number(leader["pid"].toInteger()) + "\nPane: " + origin.pane() + "\nTask: " + origin.task;
             details->setPlainText(text);
-            proposal = source + QStringList{"--review", token};
+            proposal = placement + source + QStringList{"--review", token};
             create->setEnabled(true);
         });
     }
@@ -148,7 +161,8 @@ private:
     const QString revision, space;
     const Ticket origin;
     std::function<void(QStringList)> start;
-    QStringList proposal;
+    QStringList placement, proposal;
+    QJsonObject expected;
     quint64 generation = 0;
     QRadioButton *inherit = new QRadioButton("Use the current &pane’s directory");
     QLineEdit *path = new QLineEdit;
@@ -157,6 +171,14 @@ private:
     QPushButton *create = new QPushButton("&Open new tab");
 };
 } // namespace
+
+QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
+                         std::function<void(QStringList)> start)
+{
+    auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), plan);
+    QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
+    return dialog;
+}
 
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
                     std::function<void(QStringList)> start)

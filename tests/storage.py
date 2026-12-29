@@ -140,6 +140,36 @@ class Reminders(LocalDesk):
         self.assertEqual(tab['splits'], [dict(anchor=self.anchor, side='below', target=target)])
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
 
+    def test_finish_directory_split_reenters_folder_and_keeps_placement(self):
+        folder = self.root / 'private split folder'
+        folder.mkdir()
+        tab, = self.layout['tabs']
+        place = (self.anchor, 'left', tab['revision'])
+        source = ('--cwd', folder)
+        preview = json.loads(self.cli('directory-review', self.layout['space'], *place, *source))
+        ticket = interrupt_before_dispatch(self, *self.scope, *place, *source, '--review', preview['review'])
+        op = ticket['operation']
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertEqual(ticket['placement'], dict(tab=tab['id'], anchor=tab['root'], expected='1', side='left'))
+        self.assertNotIn(bytes(folder), self.path.read_bytes())
+        self.cli('finish-review', op, failure='--cwd PATH')
+        self.cli('finish-review', op, '--cwd', self.root, failure='Stale')
+        plan = json.loads(self.cli('finish-review', op, *source))
+        self.assertEqual((plan['placement'], plan['cwd']), (ticket['placement'], str(folder)))
+        finish = ('finish', op, plan['review'])
+        self.cli(*finish, '--cwd', self.root, failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        child = json.loads(self.cli(*finish, *source))['opened']
+        self.cli(*finish, *source, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('inspect', op))['opened'], child)
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        updated, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(updated['splits'], [dict(anchor=self.anchor, side='left', target=child)])
+        status = self.status(child['pane'])
+        self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        self.assertEqual(status['grants']['writer']['generation'], '0')
+
     def test_finish_rechecks_displaced_splits_dismissal_and_replaced_keeper(self):
         op = interrupt_before_dispatch(self, *self.scope)['operation']
         plan = json.loads(self.cli('finish-review', op))

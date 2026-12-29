@@ -74,6 +74,10 @@ impl Keeper {
                     request.space,
                     request.placement,
                 )?;
+                if let Some(placement) = request.placement {
+                    state
+                        .check_binding(placement.anchor, request.project.as_ref().map(|p| p.id))?;
+                }
                 return Ok(Outcome::Unreserved {
                     operation,
                     instance: self.instance,

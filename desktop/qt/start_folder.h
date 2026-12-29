@@ -15,6 +15,9 @@
 #include <utility>
 
 struct Ticket;
+struct SplitPlan;
+QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
+                         std::function<void(QStringList)> start);
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
                     std::function<void(QStringList)> start);
 
