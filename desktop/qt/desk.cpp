@@ -25,7 +25,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStackedWidget>
-#include <QSet>
+#include <QHash>
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -184,14 +184,20 @@ public:
         tab->installEventFilter(this);
         if (!order.contains(id))
             order.append(id);
-        int index = 0;
-        for (const auto &prior : std::as_const(order)) {
-            if (prior == id)
-                break;
-            if (visible.contains(prior))
-                ++index;
-        }
-        visible.insert(id);
+        tab->setPinned(pins.contains(id));
+        visible.insert(id, tab);
+        const int index = positionOf(tab);
+        connect(tab->pin, &QAction::triggered, this, [this, tab, id] {
+            if (pressed || middle)
+                return;
+            priorClick.clear();
+            if (tab->pinned)
+                pins.removeOne(id);
+            else
+                pins.prepend(id);
+            tab->setPinned(!tab->pinned);
+            place(tab, positionOf(tab));
+        });
         row->insertWidget(index, tab);
         fit(tab, index);
         refreshPositions(qMax(0, index - 1));
@@ -276,6 +282,35 @@ public:
     }
 
 private:
+    // Keep the original order intact while pinned. Both orders include tabs
+    // temporarily out of this space so switching spaces never discards a pin.
+    int positionOf(const TabButton *tab) const
+    {
+        int index = 0;
+        if (tab->pinned) {
+            for (const auto &id : pins) {
+                if (id == tab->accessibleName())
+                    break;
+                index += visible.contains(id);
+            }
+        } else {
+            bool preceding = true;
+            for (const auto &id : order) {
+                const auto *other = visible.value(id);
+                if (other == tab)
+                    preceding = false;
+                else if (other && (preceding || other->pinned))
+                    ++index;
+            }
+        }
+        return index;
+    }
+
+    static bool sameGroup(QPushButton *one, QPushButton *two)
+    {
+        return static_cast<TabButton *>(one)->pinned == static_cast<TabButton *>(two)->pinned;
+    }
+
     bool persistent() const
     {
         return visibility == "always" || (visibility == "multiple" && row->count() > 1);
@@ -428,10 +463,15 @@ private:
             default: return false;
             }
             if (!pressed && next >= 0 && next < row->count()) {
-                if (key->modifiers() == Qt::ControlModifier)
-                    moveTab(tab, next);
-                else
+                if (key->modifiers() == Qt::ControlModifier) {
+                    // Home and End stay within the current reorder group.
+                    while (next != index && !sameGroup(tab, static_cast<TabButton *>(row->itemAt(next)->widget())))
+                        next += next > index ? -1 : 1;
+                    if (next != index)
+                        moveTab(tab, next);
+                } else {
                     row->itemAt(next)->widget()->setFocus();
+                }
             }
             return true;
         }
@@ -486,6 +526,8 @@ private:
                     scroll.start(360);
             }
             anchor = hit(pos);
+            if (anchor && !sameGroup(tab, anchor))
+                anchor = nullptr;
             if (spaceDrop)
                 spaceDrop->hover(pos);
             marker->setVisible(anchor && anchor != tab);
@@ -712,8 +754,14 @@ private:
     void moveTab(QPushButton *tab, int index)
     {
         const auto anchor = row->itemAt(index)->widget()->accessibleName();
+        auto &group = static_cast<TabButton *>(tab)->pinned ? pins : order;
+        group.move(group.indexOf(tab->accessibleName()), group.indexOf(anchor));
+        place(tab, index);
+    }
+
+    void place(QPushButton *tab, int index)
+    {
         const int first = qMin(index, row->indexOf(tab));
-        order.move(order.indexOf(tab->accessibleName()), order.indexOf(anchor));
         row->removeWidget(tab);
         row->insertWidget(index, tab, even && !vertical ? 1 : 0);
         refreshPositions(first);
@@ -738,8 +786,8 @@ private:
     int distance = 48, remainder = 0;
     bool pixelWheel = false, horizontalWheel = false;
     QWidget *marker;
-    QStringList order;
-    QSet<QString> visible;
+    QStringList order, pins;
+    QHash<QString, TabButton *> visible;
     QPushButton *active = nullptr;
     QPushButton *pressed = nullptr;
     QPushButton *anchor = nullptr;

@@ -710,6 +710,22 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(current['grants']['size'], before['grants']['size'])
         self.assertEqual(self.cli('capture', pane), 'draftsafe')
 
+    def test_pins_restore_order_and_protect_only_this_window(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+1"="tab.1"\n"alt+x"="tab.close"\n')
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(4)]
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--tab-pins', panes[0]], env=env,
+               cwd=self.root, timeout=30, check=True)
+        self.assertEqual([self.cli('capture', pane) for pane in panes], ['passed', '', '', ''])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        for pane in panes:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_tab_keycaps_follow_positions_but_rename_follows_identity(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

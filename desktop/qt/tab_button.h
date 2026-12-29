@@ -1,6 +1,7 @@
 #pragma once
 
 #include "keys.h"
+#include <QAction>
 #include <QPushButton>
 #include <QStyleOptionButton>
 #include <QStylePainter>
@@ -9,7 +10,25 @@
 // position. Never put a binding in QPushButton::shortcut or resize on Alt.
 class TabButton final : public QPushButton {
 public:
-    TabButton(const QString &title, QWidget *parent) : QPushButton(title, parent) {}
+    TabButton(const QString &title, QWidget *parent) : QPushButton(title, parent)
+    {
+        setContextMenuPolicy(Qt::ActionsContextMenu);
+        pin->setObjectName("pinTab");
+        pin->setShortcut(QKeySequence(Qt::Key_P));
+        pin->setShortcutContext(Qt::WidgetShortcut);
+        pin->setAutoRepeat(false);
+        addAction(pin);
+    }
+
+    void setPinned(bool enabled)
+    {
+        pinned = enabled;
+        pin->setText(pinned ? "Unpin tab in this window" : "Pin tab in this window");
+        update();
+    }
+
+    QAction *pin = new QAction(this);
+    bool pinned = false;
 
     void describe(const QString &tip, const QString &description)
     {
@@ -22,7 +41,7 @@ public:
 
     void setPosition(int number, bool last, const TabBindings &labels)
     {
-        auto text = QString("Tab %1").arg(number);
+        auto text = QString(pinned ? "Pinned · Tab %1" : "Tab %1").arg(number);
         const auto position = labels.value(number);
         if (!position.isEmpty())
             text += " · " + position.join(" / ");
@@ -71,20 +90,32 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (overlay.isEmpty() && width() >= sizeHint().width())
-            return QPushButton::paintEvent(event);
-        QStyleOptionButton option;
-        initStyleOption(&option);
-        // Keep the accessible name, chooser title and diagram intact. Only
-        // the painted label yields space to the rail and to other tabs.
-        int room = width() - 34;
-        if (!overlay.isEmpty() || room < option.iconSize.width() + 70)
-            option.icon = {};
-        if (!option.icon.isNull())
-            room -= option.iconSize.width() + 4;
-        const auto label = overlay.isEmpty() ? option.text.replace("&&", "&") : overlay;
-        option.text = fontMetrics().elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
-        QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
+        if (overlay.isEmpty() && width() >= sizeHint().width()) {
+            QPushButton::paintEvent(event);
+        } else {
+            QStyleOptionButton option;
+            initStyleOption(&option);
+            // Keep the accessible name, chooser title and diagram intact. Only
+            // the painted label yields space to the rail and to other tabs.
+            int room = width() - 34;
+            if (!overlay.isEmpty() || room < option.iconSize.width() + 70)
+                option.icon = {};
+            if (!option.icon.isNull())
+                room -= option.iconSize.width() + 4;
+            const auto label = overlay.isEmpty() ? option.text.replace("&&", "&") : overlay;
+            option.text = fontMetrics().elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
+            QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
+        }
+        if (pinned) {
+            // A mark in the button padding cannot be forged by an OSC title.
+            QPainter painter(this);
+            painter.setPen(QPen(palette().link().color(), 2));
+            const int y = height() / 2;
+            painter.drawLine(6, y - 6, 12, y - 6);
+            painter.drawRect(7, y - 5, 4, 5);
+            painter.drawLine(5, y + 1, 13, y + 1);
+            painter.drawLine(9, y + 2, 9, y + 7);
+        }
     }
 
 private:

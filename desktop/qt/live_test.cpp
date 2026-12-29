@@ -592,6 +592,89 @@ private slots:
         QTRY_VERIFY(a->toPlainText().contains("done"));
     }
 
+    void tabPins()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1730, 690);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 4);
+        auto at = [row](int i) { return qobject_cast<QPushButton *>(row->itemAt(i)->widget()); };
+        auto *a = at(0), *b = at(1), *c = at(2), *d = at(3);
+        auto *shell = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        QTRY_VERIFY(park->isEnabled() && shell->hasFocus() && shell->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(shell, "pass");
+        auto pin = [](QPushButton *tab) { return tab->findChild<QAction *>("pinTab"); };
+        pin(c)->trigger();
+        QCOMPARE(at(0), c);
+        QVERIFY(shell->hasFocus() && a->isChecked() && park->isEnabled());
+        QVERIFY(!c->findChild<QAction *>("reviewTabPark")->isEnabled());
+        QTest::mouseClick(c, Qt::MiddleButton);
+        QVERIFY(!QApplication::activeModalWidget() && shell->hasFocus());
+        QTest::keyClick(shell, Qt::Key_F6);
+        QTest::keyClick(a, Qt::Key_P);
+        QCOMPARE(at(0), a);
+        QCOMPARE(at(1), c);
+        QVERIFY(a->hasFocus() && !park->isEnabled());
+        QTest::keyClick(a, Qt::Key_End, Qt::ControlModifier);
+        QCOMPARE(at(0), c);
+        QCOMPARE(at(1), a);
+        QVERIFY(a->hasFocus() && c->toolTip().contains("Alt+1"));
+        QTest::keyClick(a, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(at(1), a);
+        QTest::mousePress(b, Qt::LeftButton);
+        auto point = b->mapFromGlobal(c->mapToGlobal(c->rect().center()));
+        QTest::mouseMove(b, point);
+        QVERIFY(!desk->findChild<QWidget *>("drop")->isVisible());
+        QTest::mouseRelease(b, Qt::LeftButton, {}, point);
+        QCOMPARE(at(2), b);
+        QVERIFY(a->isChecked());
+        QTest::keyClick(b, Qt::Key_M);
+        auto *choices = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(choices && choices->hasFocus());
+        QVERIFY(choices->item(0)->text().contains("Pinned") && choices->item(1)->text().contains("Pinned"));
+        QVERIFY(!choices->item(2)->text().contains("Pinned"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".pins.png", "PNG"));
+        QTest::keyClick(choices, Qt::Key_Escape);
+        QTest::keyClick(b, Qt::Key_Escape);
+        QTRY_VERIFY(shell->hasFocus());
+        QTest::keyClick(shell, Qt::Key_X, Qt::AltModifier);
+        QVERIFY(!QApplication::activeModalWidget() && shell->hasFocus());
+        QVERIFY(desk->findChild<QLabel *>("keyboardHelp")->text().contains("tab.close"));
+        auto other = makeDesk({}, true);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        auto *unrelated = other->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(unrelated->count(), 4);
+        QCOMPARE(unrelated->itemAt(0)->widget()->accessibleName(), a->accessibleName());
+        QVERIFY(!unrelated->itemAt(0)->widget()->accessibleDescription().contains("Pinned"));
+        other.reset();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        pin(c)->trigger();
+        QCOMPARE(at(0), a);
+        QCOMPARE(at(1), b);
+        QCOMPARE(at(2), c);
+        QCOMPARE(at(3), d);
+        d->setFocus();
+        QTest::keyClick(d, Qt::Key_Home, Qt::ControlModifier);
+        QCOMPARE(at(1), d);
+        QCOMPARE(at(0), a);
+        QTest::keyClick(d, Qt::Key_End, Qt::ControlModifier);
+        QCOMPARE(at(3), d);
+        pin(a)->trigger();
+        QVERIFY(park->isEnabled() && a->isChecked() && !a->toolTip().contains("Pinned"));
+        QVERIFY(a->toolTip().contains("Alt+1") && !c->toolTip().contains("Alt+1"));
+        QTest::keyClick(d, Qt::Key_Escape);
+        QTRY_VERIFY(shell->hasFocus());
+        QTest::keyClicks(shell, "ed");
+        QTRY_VERIFY(shell->toPlainText().contains("passed"));
+    }
+
     void tabPositions()
     {
         auto desk = makeDesk({}, false);
@@ -5463,6 +5546,8 @@ private slots:
         pane->setFocus();
         QTest::keyClicks(pane, "echo $$ pre");
         QTRY_VERIFY(pane->toPlainText().contains("$$ pre"));
+        desk->findChild<QAction *>("pinTab")->trigger();
+        QVERIFY(!desk->findChild<QPushButton *>("parkTab")->isEnabled());
         auto *split = desk->findChild<QSplitter *>();
         QVERIFY(split);
         split->setSizes({570, 350});
@@ -5544,6 +5629,9 @@ private slots:
         QTRY_VERIFY(pane->hasFocus());
         QVERIFY(pane->testAttribute(Qt::WA_InputMethodEnabled));
         QCOMPARE(split->sizes(), sizes);
+        auto *returned = desk->findChild<QWidget *>("tabs")->layout()->itemAt(0)->widget();
+        QVERIFY(returned->accessibleDescription().contains("Pinned"));
+        QVERIFY(!desk->findChild<QPushButton *>("parkTab")->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".spaces.png", "PNG"));
@@ -6172,6 +6260,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEditor"});
+    if (test.panes.size() == 2 && test.panes.first() == "--tab-pins")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabPins"});
     if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
     if (test.panes.size() == 3 && test.panes.first() == "--more") {

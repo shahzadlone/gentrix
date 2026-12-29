@@ -106,7 +106,6 @@ public:
     void bindButton(TabButton *tab)
     {
         button = tab;
-        button->setContextMenuPolicy(Qt::ActionsContextMenu);
         auto *name = new QAction("Rename tab…", button);
         name->setObjectName("renameTab");
         name->setShortcut(QKeySequence(Qt::Key_F2));
@@ -1033,7 +1032,6 @@ public:
         split->setToolTip("Preview a new pane beside the current terminal");
         park = actions->add("Park tab", !readOnly);
         park->setObjectName("parkTab");
-        park->setToolTip("Review all terminals before parking this tab");
         connect(park, &QPushButton::clicked, this, [this] { reviewTab(active()); });
         parked = actions->add("Parked", false);
         parked->setObjectName("parkedShelf");
@@ -1450,13 +1448,18 @@ private:
         if (spaceDrop)
             spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
         split->setEnabled(canEdit && active());
-        park->setEnabled(canEdit && active());
+        const bool pinned = active() && active()->button && active()->button->pinned;
+        park->setEnabled(canEdit && active() && !pinned);
+        park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
+                                  "Review all terminals before parking this tab");
         parked->setEnabled(canEdit);
         for (auto *page : std::as_const(byId)) {
             if (page->rearrange)
                 page->enableArrangement(canEdit);
+            if (page->button)
+                page->button->pin->setEnabled(page != releasing);
             if (page->parkReview)
-                page->parkReview->setEnabled(canEdit);
+                page->parkReview->setEnabled(canEdit && !page->button->pinned);
         }
     }
     void updateRail()
@@ -1625,7 +1628,8 @@ private:
 
     void reviewTab(Page *page)
     {
-        if (!page || !ready || busy || readOnly || storageBlocked || fence.composing || QApplication::activeModalWidget())
+        if (!page || !page->button || page->button->pinned || !ready || busy || readOnly || storageBlocked ||
+            fence.composing || QApplication::activeModalWidget())
             return;
         // A tab menu can target an inactive split. Keep the user's focused
         // tab separate from the reviewed target all the way through drain.
@@ -1640,7 +1644,8 @@ private:
         auto *page = byId.value(id);
         if (busy)
             return;
-        if (storageBlocked || !page || !origin || origin != active() || page->revision != rev || !page->canDrain()) {
+        if (storageBlocked || !page || page->button->pinned || !origin || origin != active() ||
+            page->revision != rev || !page->canDrain()) {
             error("Tab changed or control unavailable. Release size control and check each terminal before parking.");
             return;
         }
@@ -1855,6 +1860,7 @@ private:
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
                 page->bindButton(strip.add(id, page));
+                connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
                     auto *action = new QAction("Park whole tab…", page->button);
                     action->setObjectName("reviewTabPark");
