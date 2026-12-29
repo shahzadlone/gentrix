@@ -231,6 +231,9 @@ fn report(
         .map(|t| t.id)
         .collect();
     let mut report = config::presentation(presentation)?;
+    if matches!(presentation, config::Presentation::Workspace) {
+        report["guide"] = guide::bootstrap();
+    }
     if let Listing::Desk {
         directory: Some(folder),
         ..

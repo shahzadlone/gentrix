@@ -165,6 +165,37 @@ private:
     int ordinal, recency, score = 0;
 };
 
+class Destinations final : public QTreeWidget {
+public:
+    Destinations()
+    {
+        setObjectName("searchResults");
+        setAccessibleName("Task destinations");
+        setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process"});
+        setRootIsDecorated(false);
+        setUniformRowHeights(true);
+        header()->setSectionResizeMode(QHeaderView::Stretch);
+        setColumnHidden(6, true);
+    }
+
+    void apply(const SearchFilter &scope, const Ticket *origin = nullptr)
+    {
+        const QSignalBlocker blocker(this);
+        Destination *match = nullptr;
+        for (int i = 0; i < topLevelItemCount(); ++i) {
+            auto *entry = static_cast<Destination *>(topLevelItem(i));
+            entry->filter(scope);
+            const auto &r = entry->record;
+            if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"] == origin->tab &&
+                r["task"] == origin->task && r["target"] == origin->target)
+                match = entry;
+        }
+        sortItems(0, Qt::AscendingOrder);
+        auto *first = topLevelItem(0);
+        setCurrentItem(origin ? match : first && !first->isHidden() ? first : nullptr);
+    }
+};
+
 // Each refresh is an explicit, one-shot observation of this exact occupant.
 class Resources final : public QDialog {
 public:
@@ -376,15 +407,8 @@ public:
             if (loaded && kind->currentIndex() == SearchFilter::Processes && !requested)
                 readProcesses();
         });
-        rows->setObjectName("searchResults");
-        rows->setAccessibleName("Task destinations");
-        rows->setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process"});
         hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
         rows->setColumnHidden(5, !hasNames);
-        rows->setColumnHidden(6, true);
-        rows->setRootIsDecorated(false);
-        rows->setUniformRowHeights(true);
-        rows->header()->setSectionResizeMode(QHeaderView::Stretch);
         box->addWidget(rows, 1);
         auto *panel = new QHBoxLayout;
         preview->setObjectName("searchPreview");
@@ -575,12 +599,7 @@ private:
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
         coverage->setVisible(processes);
-        const QSignalBlocker blocker(rows);
-        for (int i = 0; i < rows->topLevelItemCount(); ++i)
-            static_cast<Destination *>(rows->topLevelItem(i))->filter(selection);
-        rows->sortItems(0, Qt::AscendingOrder);
-        auto *first = rows->topLevelItem(0);
-        rows->setCurrentItem(first && !first->isHidden() ? first : nullptr);
+        rows->apply(selection);
         describe();
     }
 
@@ -646,7 +665,7 @@ private:
     QString revision;
     QHash<QString, Destination *> tasks;
     QLineEdit *query = new QLineEdit;
-    QTreeWidget *rows = new QTreeWidget;
+    Destinations *rows = new Destinations;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
     QPushButton *palette = new QPushButton("> Actions and settings");
@@ -662,6 +681,29 @@ private:
     bool loaded = false;
 };
 } // namespace
+
+QWidget *practiceSearch(const QString &query, const QJsonArray &records, const Ticket &origin)
+{
+    auto *panel = new QWidget;
+    auto *box = new QVBoxLayout(panel);
+    box->setContentsMargins(0, 0, 0, 0);
+    auto *field = new QLineEdit(query);
+    field->setAccessibleName("Sample search");
+    field->setReadOnly(true);
+    field->setFocusPolicy(Qt::NoFocus);
+    box->addWidget(field);
+    auto *rows = new Destinations;
+    rows->setFocusPolicy(Qt::NoFocus);
+    rows->setAttribute(Qt::WA_TransparentForMouseEvents);
+    rows->setMinimumHeight(120);
+    for (int col : {1, 4, 5})
+        rows->setColumnHidden(col, true);
+    for (const auto &record : records)
+        new Destination(rows, record.toObject(), {}, {});
+    rows->apply({query, {}, {}, SearchFilter::Tasks}, &origin);
+    box->addWidget(rows);
+    return panel;
+}
 
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,

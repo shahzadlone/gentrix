@@ -1,0 +1,27 @@
+#pragma once
+
+#include <QIcon>
+#include <QJsonObject>
+#include <QWidget>
+#include <functional>
+
+class KeyTable;
+class QLabel;
+class QPushButton;
+
+using GuideMap = std::function<QIcon(const QJsonObject &, const QString &, const QString &)>;
+
+class GuideBar final : public QWidget {
+public:
+    GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available);
+    void offer(const QJsonObject &state);
+    void shortcutsChanged();
+    void openGuide();
+
+private:
+    KeyTable *keys;
+    GuideMap map;
+    std::function<bool()> available;
+    QLabel *hint;
+    QPushButton *quiet, *guided, *dismiss;
+};

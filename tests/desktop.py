@@ -232,6 +232,65 @@ class OperationDesk(ReceiptDesk):
 
 
 class Desktop(runtime.LocalDesk):
+    def first_use(self, mode):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        args = [self.bin / 'gentrix-qt-test', '--guide', mode]
+        if mode == 'crash':
+            ui = sp.Popen(args, env=env, cwd=self.root, stdin=sp.PIPE, stdout=sp.PIPE)
+            self.addCleanup(ui.stdin.close)
+            self.addCleanup(runtime.stop, ui)
+            runtime.until(ui.stdout.fileno(), b'at-search')
+            runtime.stop(ui)
+        else:
+            sp.run(args, env=env, cwd=self.root, check=True, timeout=30)
+
+    def guide_profile(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('schema=1\n[appearance]\nmotion="Still"\n[bindings]\n"ctrl+g"="split.right"\n')
+        return path
+
+    def test_quiet_start_is_dismissible_and_not_repeated(self):
+        self.guide_profile()
+        self.first_use('quiet')
+        initial, = json.loads(self.cli('list'))
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'quiet')
+        self.first_use('repeat')
+        self.first_use('observer')
+        self.assertNotIn('guide', json.loads(self.cli('tabs')))
+        self.assertIn('echo private-draft', self.cli('capture', initial['target']['pane']))
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_guided_setup_does_not_change_the_real_desk(self):
+        path = self.guide_profile()
+        profile = path.read_bytes()
+        self.first_use('guided')
+        self.assertEqual((self.root / 'proof').read_text(), 'private-draft-after\n')
+        shell, = json.loads(self.cli('list'))
+        self.assertEqual(shell['grants']['writer']['generation'], '1')
+        self.assertEqual(shell['grants']['size']['generation'], '0')
+        self.assertEqual(path.read_bytes(), profile)
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'done')
+        self.first_use('repeat')
+        self.assertNotIn(b'private-draft', (self.root / 'state/gentrix-desktop/guide').read_bytes())
+
+    def test_killed_guide_rebuilds_only_the_sample_from_search(self):
+        path = self.guide_profile()
+        self.first_use('crash')
+        before, = json.loads(self.cli('list'))
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'search')
+        self.assertFalse((self.root / 'proof').exists())
+        self.assertEqual(json.loads(self.cli('tabs', '--workspace-ui'))['guide']['position'], 'search')
+        path.write_text('schema=1\n[bindings]\n"ctrl+h"="split.right"\n')
+        self.first_use('resume')
+        after, = json.loads(self.cli('list'))
+        self.assertEqual(before['target'], after['target'])
+        self.assertEqual(before['pid'], after['pid'])
+        self.assertEqual((self.root / 'proof').read_text(), 'private-draft-after\n')
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'done')
+
 
     def interrupted_layout(self, fallback):
         space = self.cli('space-new', 'Équipe A')

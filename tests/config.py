@@ -41,6 +41,34 @@ class Config(unittest.TestCase):
         review = self.config('plan', '-', data=data)
         return self.config('apply', '-', review['plan'], data=data)
 
+    def test_guide_is_offline_private_and_cannot_rewind_another_window(self):
+        def run(*args):
+            return sp.run([BIN / 'gentrix', 'guide', *args], cwd=self.home, env=self.env,
+                          capture_output=True, timeout=4)
+        self.assertEqual(json.loads(run().stdout), dict(position='new', revision='none'))
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda p: run('set', 'none', p), ['quiet', 'split']))
+        saved, stale = sorted(results, key=lambda r: r.returncode)
+        self.assertEqual(saved.returncode, 0)
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn(b'changed', stale.stderr)
+        first = json.loads(saved.stdout)
+        self.assertEqual(json.loads(run().stdout), first)
+        second = json.loads(run('set', first['revision'], 'search').stdout)
+        replay = json.loads(run('set', second['revision'], first['position']).stdout)
+        self.assertNotEqual(first['revision'], replay['revision'])
+        for args in [(first['revision'], 'done'), (replay['revision'], 'new'), (replay['revision'], 'private-draft')]:
+            self.assertNotEqual(run('set', *args).returncode, 0)
+        path = self.home / '.local/state/gentrix-desktop/guide'
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(path.read_bytes()[32:]), dict(v1=replay))
+        self.assertFalse(self.path.exists())
+        for damaged in [b'torn', hashlib.sha256(b'{"v2":{}}').digest() + b'{"v2":{}}']:
+            path.write_bytes(damaged)
+            self.assertNotEqual(run().returncode, 0)
+            self.assertNotEqual(run('set', 'none', 'quiet').returncode, 0)
+            self.assertEqual(path.read_bytes(), damaged)
+
     def test_offline_canonical_intent_and_exact_export(self):
         bare = self.config('show')
         self.assertFalse(self.path.exists())

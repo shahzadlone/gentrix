@@ -4,6 +4,7 @@
 #include "arrange.h"
 #include "divider_review.h"
 #include "gentrix.h"
+#include "guide.h"
 #include "keys.h"
 #include "palette.h"
 #include "pane_float.h"
@@ -1425,6 +1426,12 @@ public:
         restoreKeys->setVisible(safeKeys);
         restoreKeys->setEnabled(false);
         layout->insertWidget(3, restoreKeys);
+        if (!readOnly) {
+            guide = new GuideBar(fence.keys, [pages](const QJsonObject &tab, const QString &active, const QString &side) {
+                return Page::diagram(pages->window()->palette(), tab, true, nullptr, active, side, QSize(240, 112));
+            }, [this] { return ready && !busy && !this->fence.composing; });
+            layout->insertWidget(4, guide);
+        }
         connect(restoreKeys, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing) useBuiltins(false);
         });
@@ -1721,6 +1728,7 @@ private:
         if (table.isEmpty()) return;
         safeKeys = enabled;
         fence.keys->install(table);
+        if (guide) guide->shortcutsChanged();
         restoreKeys->setVisible(enabled);
     }
 
@@ -1766,6 +1774,11 @@ private:
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
+        if (guide)
+            items.append({"guide", "Guided setup", "Resume or replay the local example. No commands, launches or profile changes.",
+                          {}, true, false, [this, current] {
+                if (current()) guide->openGuide();
+            }});
         items.append({"keyboard.recover", safeKeys ? "Restore profile shortcuts" : "Use built-in shortcuts",
                       "Switch terminal and list shortcuts for this window only. The saved profile is unchanged.",
                       {}, !(safeKeys ? profileKeys : builtins).isEmpty(), false, [this, current, enable = !safeKeys] {
@@ -1835,6 +1848,7 @@ private:
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
+        if (guide) guide->shortcutsChanged();
         profileWarning->hide();
         const bool recolor = strip.applyAppearance(appearance);
         const bool next = style == "detailed_maps";
@@ -2564,6 +2578,10 @@ private:
                 currentSpace = destination;
             const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
             present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, launch.split);
+            if (guide && args[0] == "desk" && active() && active()->isVisible() && !storageBlocked &&
+                !data.contains("interrupted") && !data.contains("recoveryFocus") && !data["directory"].isObject() &&
+                !interacting() && (startup ? reflect && active()->current == pane : follow))
+                guide->offer(data["guide"].toObject());
             if (args[0] == "desk" && data["directory"].isObject() && issued == visit && !interacting()) {
                 const auto folder = data["directory"].toObject();
                 chooseStartingFolder(pages->window(), folder, layout, [this, layout](const QString &pane) {
@@ -2875,6 +2893,7 @@ private:
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;
     QPushButton *restoreKeys;
+    GuideBar *guide = nullptr;
     QStringList recentCommands;
     QList<Ticket> recent;
     bool presenting = false;

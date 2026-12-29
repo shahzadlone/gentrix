@@ -4357,6 +4357,130 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("610221"));
     }
 
+    void firstUse()
+    {
+        const auto mode = panes.last();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, mode == "observer");
+        desk->resize(1020, 660);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QPlainTextEdit *>());
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->toPlainText().contains("gx-ready>"));
+        auto *bar = desk->findChild<QWidget *>("guideBar");
+        if (mode == "observer") {
+            QVERIFY(!bar && !screen->testAttribute(Qt::WA_InputMethodEnabled));
+            return;
+        }
+        QVERIFY(bar);
+        auto *quiet = bar->findChild<QPushButton *>("quietStart");
+        auto *guided = bar->findChild<QPushButton *>("guidedStart");
+        if (mode == "repeat" || mode == "resume") {
+            QVERIFY(!bar->isVisible());
+            if (mode == "repeat") return;
+        } else {
+            QTRY_VERIFY(quiet->isVisible() && guided->isVisible());
+            QVERIFY(!QApplication::activeModalWidget());
+            QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(screen, "echo private-draft");
+            QTRY_VERIFY(screen->toPlainText().contains("echo private-draft"));
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".welcome.png", "PNG"));
+            if (mode == "quiet") {
+                QTest::mouseClick(quiet, Qt::LeftButton);
+                auto *dismiss = bar->findChild<QPushButton *>("dismissGuide");
+                QTRY_VERIFY(dismiss->isVisible() && dismiss->isEnabled());
+                QVERIFY(bar->findChild<QLabel *>("guideHint")->text().contains("Ctrl+G"));
+                QVERIFY(screen->hasFocus());
+                QTest::mouseClick(dismiss, Qt::LeftButton);
+                QVERIFY(!bar->isVisible());
+                return;
+            }
+        }
+        auto reopen = [screen, &desk] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            screen->setFocus();
+            QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+            auto *search = QApplication::activeModalWidget();
+            QVERIFY(search && search->objectName() == "taskSearch");
+            QTest::keyClick(search->findChild<QLineEdit *>("searchQuery"), Qt::Key_Greater);
+            auto *palette = QApplication::activeModalWidget();
+            QVERIFY(palette && palette->objectName() == "commandPalette");
+            auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+            QTest::keyClicks(field, "guided setup");
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+        if (mode == "resume") reopen();
+        else QTest::mouseClick(guided, Qt::LeftButton);
+        auto *tour = QApplication::activeModalWidget();
+        QVERIFY(tour && tour->objectName() == "guidedSetup");
+        auto *next = tour->findChild<QPushButton *>("guideNext");
+        auto *progress = tour->findChild<QLabel *>("guideProgress");
+        const auto advance = [](QPushButton *button) {
+            QTRY_VERIFY(button->hasFocus() && button->isEnabled());
+            QTest::keyClick(button, Qt::Key_Return);
+        };
+        if (mode != "resume") {
+            QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Ctrl+G"));
+            auto *accessible = QAccessible::queryAccessibleInterface(next);
+            QVERIFY(accessible && accessible->text(QAccessible::Description).contains("Preview a split"));
+            if (!capture.isEmpty())
+                QVERIFY(tour->grab().save(capture + ".tour.png", "PNG"));
+            advance(next);
+            QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Two panes"));
+            advance(next);
+        }
+        QTRY_VERIFY(next->isEnabled() && progress->text().contains("3 / 5"));
+        QCOMPARE(progress->text().contains("Resumed"), mode == "resume");
+        auto *rows = tour->findChild<QTreeWidget *>("searchResults");
+        QVERIFY(rows && rows->currentItem() && !rows->topLevelItem(0)->isHidden());
+        QCOMPARE(rows->topLevelItem(0)->text(2), "Archive");
+        QCOMPARE(rows->currentItem()->text(2), "Studio");
+        QCOMPARE(rows->currentItem()->text(3), "Notes");
+        QCOMPARE(tour->findChild<QLineEdit *>()->text(), "Shell");
+        if (mode == "crash") {
+            puts("at-search");
+            fflush(stdout);
+            getchar();
+            QFAIL("Expected the harness to kill this window");
+        }
+        tour->resize(336, 345);
+        QTRY_VERIFY(tour->width() <= 340 && next->visibleRegion().contains(next->rect().center()));
+        if (!capture.isEmpty())
+            QVERIFY(tour->grab().save(capture + ".tour-search.png", "PNG"));
+        auto *back = tour->findChild<QPushButton *>("guideBack");
+        QTest::keyClick(back, Qt::Key_Space);
+        QTRY_VERIFY(next->isEnabled() && progress->text().contains("2 / 5"));
+        QTest::keyClick(tour->findChild<QPushButton *>("guideReplay"), Qt::Key_Space);
+        QTRY_VERIFY(next->isEnabled() && !back->isEnabled());
+        QTest::keyClick(tour->findChild<QPushButton *>("guidePause"), Qt::Key_Space);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QVERIFY(!bar->isVisible());
+        reopen();
+        tour = QApplication::activeModalWidget();
+        QVERIFY(tour && tour->objectName() == "guidedSetup");
+        next = tour->findChild<QPushButton *>("guideNext");
+        QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Preview a split"));
+        for (int i = 0; i < 4; ++i) advance(next);
+        QTRY_VERIFY(tour->findChild<QLabel *>("guideImport") && tour->findChild<QLabel *>("guideImport")->text().contains("split.right"));
+        if (!capture.isEmpty())
+            QVERIFY(tour->grab().save(capture + ".tour-keys.png", "PNG"));
+        advance(next);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QVERIFY(screen->toPlainText().contains("echo private-draft"));
+        QTest::keyClicks(screen, "-after > proof");
+        QTest::keyClick(screen, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void safeKeys()
     {
         auto desk = makeDesk({}, false);
@@ -9384,6 +9508,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabOverflow"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--guide")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "firstUse"});
     if (test.panes.size() == 2 && test.panes.first() == "--safe-keys")
         return QTest::qExec(&test, QStringList{app.applicationName(), "safeKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")

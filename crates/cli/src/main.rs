@@ -4,6 +4,7 @@ mod describe;
 mod events;
 mod focus;
 mod folder;
+mod guide;
 mod health;
 mod output;
 mod private;
@@ -41,6 +42,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
+  gentrix guide [set none|REV quiet|split|pair|search|return|shortcuts|done]  (device only)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
@@ -281,6 +283,9 @@ fn run() -> io::Result<()> {
             .is_some_and(|s| matches!(s.as_str(), "saved" | "forget"))
     {
         return config::routes::local(rest);
+    }
+    if command == "guide" {
+        return guide::run(rest);
     }
     if command == "recovery-focus" {
         return focus::run(rest);
