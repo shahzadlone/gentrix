@@ -7,6 +7,9 @@
 // Packaged themes in gallery order. Swatches are the original profile values,
 // before contrast adjustments; Custom is stored separately in appearance.custom.
 QStringList deskThemes();
+QString deskVimLabel(const QString &theme);
+bool deskLightPanel(const QColor &panel);
+double deskContrast(const QColor &a, const QColor &b);
 QJsonObject deskSwatches(const QString &theme);
 QPalette deskColors(const QJsonObject &appearance);
 bool deskContrastAdjusted(const QJsonObject &appearance);

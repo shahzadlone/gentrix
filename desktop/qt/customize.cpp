@@ -1,0 +1,414 @@
+#include "customize.h"
+#include "colors.h"
+#include "draft_request.h"
+#include "profile.h"
+#include "scene.h"
+#include "theme_gallery.h"
+
+#include <QButtonGroup>
+#include <QColorDialog>
+#include <QComboBox>
+#include <QDialog>
+#include <QFontDatabase>
+#include <QGridLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QScrollArea>
+#include <QSet>
+#include <QSlider>
+#include <QSpinBox>
+#include <QToolButton>
+#include <utility>
+
+namespace {
+using Staged = std::function<void(const QByteArray &)>;
+constexpr const char *channels[] = {"base", "panel", "accent", "secondary"};
+constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Ripples", "Contours", "Off"};
+
+// Draw an isolated example, never a view of a user's shell. The scene and
+// sample don't share a palette or clock with the live terminal.
+class Sample final : public QWidget {
+public:
+    Sample()
+    {
+        setObjectName("appearanceSample");
+        setMinimumHeight(138);
+        setAccessibleName("Example terminal · No input or commands");
+        scene = new DeskScene(this);
+        scene->setObjectName("sampleScene");
+        panel = new QLabel(this);
+        panel->setAlignment(Qt::AlignCenter);
+        panel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    void display(const QJsonObject &look, const QPalette &colors)
+    {
+        scene->setPalette(colors);
+        scene->configure(look);
+        if (last == colors)
+            return;
+        last = colors;
+        QPixmap example(266, 82);
+        example.fill(Qt::transparent);
+        QPainter p(&example);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(colors.window());
+        p.setPen(colors.mid().color());
+        p.drawRoundedRect(example.rect().adjusted(1, 1, -1, -1), 8, 8);
+        p.setPen(colors.windowText().color());
+        p.drawText(14, 24, "Local  /  Home");
+        p.setBrush(colors.alternateBase());
+        p.setPen(colors.brightText().color());
+        p.drawRoundedRect(167, 10, 84, 22, 5, 5);
+        p.setPen(colors.link().color());
+        p.drawText(QRect(167, 10, 84, 22), Qt::AlignCenter, "Terminal");
+        p.fillRect(10, 42, 246, 29, colors.base());
+        p.setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        p.drawText(17, 61, "~");
+        p.setPen(colors.text().color());
+        p.drawText(34, 61, "$ git status");
+        p.fillRect(36 + p.fontMetrics().horizontalAdvance("$ git status"), 49, 2, 15, colors.link());
+        p.end();
+        panel->setPixmap(example);
+    }
+    DeskScene *scene;
+private:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        panel->setGeometry(rect());
+    }
+    QPalette last;
+    QLabel *panel;
+};
+
+class Customize final : public QDialog {
+public:
+    Customize(QWidget *parent, const QByteArray &draft, Staged staged)
+        : QDialog(parent), draft(draft), staged(std::move(staged))
+    {
+        setWindowTitle("Customize appearance");
+        setObjectName("appearanceEditor");
+        setAttribute(Qt::WA_DeleteOnClose);
+        resize(994, 690);
+        deskStyle(this, R"(
+            QToolButton { padding: 5px; border: 1px solid palette(mid); border-radius: 6px; }
+            QToolButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: palette(link); }
+            QToolButton:checked, QPushButton#stageAppearance:enabled { background: palette(alternate-base); color: palette(link); border-color: palette(link); }
+            QSpinBox, QComboBox, QLineEdit { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
+            QLabel#sampleHeading { font-size: 16px; font-weight: 600; }
+            QLabel#contrastDetails { color: palette(light); }
+        )");
+        auto *layout = new QVBoxLayout(this);
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(body);
+        layout->addWidget(scroll, 1);
+        auto *content = new QHBoxLayout(body);
+        content->setSpacing(18);
+        auto *left = new QVBoxLayout;
+        left->setSpacing(8);
+        content->addLayout(left, 5);
+        gallery = new ThemeGallery(body);
+        left->addWidget(gallery, 1);
+        connect(gallery, &ThemeGallery::preview, this, [this](const QString &name) {
+            preview = name;
+            display();
+        });
+        connect(gallery, &ThemeGallery::chosen, this, [this](const QString &name) {
+            preview.clear();
+            look.insert("theme", name);
+            showSwatches();
+            display();
+        });
+        left->addWidget(new QLabel("Edit a color to copy the selected palette into Custom"));
+        auto *grid = new QGridLayout;
+        left->addLayout(grid);
+        int i = 0;
+        for (const auto *name : channels) {
+            const QString key(name);
+            auto *edit = new QLineEdit;
+            auto *picker = new QToolButton;
+            edit->setObjectName("swatch_" + key);
+            edit->setAccessibleName(key + " · six-digit hex color");
+            edit->setMaxLength(32);
+            picker->setAccessibleName("Pick " + key + " color");
+            picker->setObjectName("pick_" + key);
+            picker->setText(key);
+            picker->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            const int col = 2 * (i % 2);
+            grid->addWidget(picker, i / 2, col);
+            grid->addWidget(edit, i / 2, col + 1);
+            edits.insert(key, edit);
+            pickers.insert(key, picker);
+            connect(edit, &QLineEdit::textEdited, this, [this, key] { changeColor(key); });
+            connect(picker, &QToolButton::clicked, this, [this, key, edit] {
+                auto *dialog = new QColorDialog(QColor(swatches()[key].toString()), this);
+                dialog->setWindowTitle("Choose " + key);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                connect(dialog, &QColorDialog::colorSelected, this, [this, key, edit](QColor color) {
+                    edit->setText(color.name());
+                    changeColor(key);
+                });
+                dialog->open();
+            });
+            ++i;
+        }
+        auto *right = new QVBoxLayout;
+        right->setSpacing(8);
+        content->addLayout(right, 6);
+        heading->setObjectName("sampleHeading");
+        right->addWidget(heading);
+        right->addWidget(sample, 1);
+        contrast->setObjectName("contrastDetails");
+        contrast->setWordWrap(true);
+        contrast->setMinimumHeight(contrast->fontMetrics().lineSpacing() * 3 + 4);
+        right->addWidget(contrast);
+        right->addWidget(new QLabel("Background"));
+        auto *cards = new QGridLayout;
+        right->addLayout(cards);
+        auto *group = new QButtonGroup(this);
+        i = 0;
+        for (const auto *name : backgrounds) {
+            auto *card = new QToolButton;
+            card->setText(name);
+            card->setObjectName(QString("scene_") + name);
+            card->setCheckable(true);
+            card->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            card->setIconSize({106, 40});
+            card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            cards->addWidget(card, i / 3, i % 3);
+            group->addButton(card);
+            scenes.insert(name, card);
+            connect(card, &QToolButton::clicked, this, [this, name] {
+                look.insert("background", name);
+                display();
+            });
+            ++i;
+        }
+        auto *controls = new QGridLayout;
+        right->addLayout(controls);
+        for (const auto &name : {QString("intensity"), QString("speed")}) {
+            auto *slider = new QSlider(Qt::Horizontal);
+            auto *entry = new QSpinBox;
+            slider->setObjectName(name + "Slider");
+            entry->setObjectName(name + "Percent");
+            entry->setSuffix("%");
+            slider->setAccessibleName(name);
+            entry->setAccessibleName(name + " percentage");
+            slider->setRange(10, 200);
+            entry->setRange(10, 200);
+            const int row = percentages.size();
+            percentages.insert(name, entry);
+            controls->addWidget(new QLabel(name == "speed" ? "Speed" : "Intensity"), row, 0);
+            controls->addWidget(slider, row, 1);
+            controls->addWidget(entry, row, 2);
+            connect(slider, &QSlider::valueChanged, entry, &QSpinBox::setValue);
+            connect(entry, &QSpinBox::valueChanged, slider, &QSlider::setValue);
+            connect(entry, &QSpinBox::valueChanged, this, [this, name](int value) {
+                if (!loading) {
+                    look.insert(name, value);
+                    display();
+                }
+            });
+        }
+        motion->setObjectName("motionChoice");
+        motion->setAccessibleName("Motion preference");
+        motion->addItems({"Expressive", "Subtle", "Still"});
+        controls->addWidget(new QLabel("Motion"), 2, 0);
+        controls->addWidget(motion, 2, 1, 1, 2);
+        connect(motion, &QComboBox::currentTextChanged, this, [this](const QString &value) {
+            if (!loading) {
+                look.insert("motion", value);
+                display();
+            }
+        });
+        auto *footer = new QHBoxLayout;
+        layout->addLayout(footer);
+        status->setObjectName("appearanceStatus");
+        status->setWordWrap(true);
+        status->setTextFormat(Qt::PlainText);
+        footer->addWidget(status, 1);
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setObjectName("cancelAppearance");
+        cancel->setAutoDefault(false);
+        footer->addWidget(cancel);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        stage->setObjectName("stageAppearance");
+        stage->setAutoDefault(false);
+        footer->addWidget(stage);
+        connect(stage, &QPushButton::clicked, this, [this] { request(true); });
+        request(false);
+    }
+
+private:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Escape && gallery->dismissPreview()) {
+            event->accept();
+            return;
+        }
+        QDialog::keyPressEvent(event);
+    }
+
+    QJsonObject swatches() const
+    {
+        const auto theme = look["theme"].toString();
+        return theme == "Custom" ? look["custom"].toObject() : deskSwatches(theme);
+    }
+
+    void showSwatches()
+    {
+        const auto colors = swatches();
+        for (const auto *key : channels) {
+            edits[key]->setText(colors[key].toString());
+            updateChip(key, QColor(colors[key].toString()));
+        }
+        gallery->setChoice(look["theme"].toString(), look["custom"].toObject());
+    }
+
+    void updateChip(const QString &key, const QColor &color)
+    {
+        QPixmap chip(16, 16);
+        chip.fill(color);
+        pickers[key]->setIcon(QIcon(chip));
+    }
+
+    void changeColor(const QString &key)
+    {
+        preview.clear();
+        auto colors = swatches();
+        const auto text = edits[key]->text();
+        static const QRegularExpression hex("\\A#?[a-fA-F0-9]{6}\\z");
+        const bool valid = hex.match(text).hasMatch();
+        edits[key]->setAccessibleDescription(valid ? QString() : "Enter six hexadecimal digits");
+        if (!valid) {
+            invalid.insert(key);
+            pickers[key]->setText(key + " !");
+        } else {
+            invalid.remove(key);
+            pickers[key]->setText(key);
+            const auto color = QColor(text.startsWith('#') ? text : '#' + text);
+            updateChip(key, color);
+            if (colors[key].toString() != color.name()) {
+                colors.insert(key, color.name());
+                look.insert("theme", "Custom");
+                look.insert("custom", colors);
+                gallery->setChoice("Custom", colors);
+            }
+        }
+        gallery->setEnabled(invalid.isEmpty());
+        display();
+    }
+
+    void display()
+    {
+        if (loading)
+            return;
+        auto shown = look;
+        if (!preview.isEmpty())
+            shown.insert("theme", preview);
+        const auto name = shown["theme"].toString();
+        if (lastTheme != name || (name == "Custom" && lastCustom != shown["custom"].toObject())) {
+            lastTheme = name;
+            lastCustom = shown["custom"].toObject();
+            palette = deskColors(shown);
+            for (const auto *scene : backgrounds)
+                scenes[scene]->setIcon(QPixmap::fromImage(DeskScene::sample(scene, palette)));
+            const auto ratio = [](QColor a, QColor b) { return QString::number(deskContrast(a, b), 'f', 1) + ":1"; };
+            auto info = QString("Heading %1 · Selected button %2")
+                .arg(ratio(palette.windowText().color(), palette.window().color()),
+                     ratio(palette.link().color(), palette.alternateBase().color()));
+            if (deskContrastAdjusted(shown))
+                info += "\nCustom colors adjusted for contrast in this preview. Saved swatches stay exact.";
+            contrast->setText(info);
+        }
+        sample->display(shown, palette);
+        auto title = (preview.isEmpty() ? "Sample · " : "Preview · ") + name;
+        if (sample->scene->effectiveMotion() != shown["motion"].toString())
+            title += " · Reduced motion";
+        heading->setText(title);
+        status->setText(invalid.isEmpty() ? "Preview only. Review changes updates your Settings draft, not the file."
+                                          : "Incomplete color · Enter six hex digits, for example #06b250.");
+        stage->setEnabled(invalid.isEmpty() && look != original);
+    }
+
+    QStringList changes() const
+    {
+        QStringList changes;
+        for (auto key : {"theme", "background", "speed", "intensity", "motion"})
+            if (look[key] != original[key])
+                changes << QString(key) + '=' + look[key].toVariant().toString();
+        const auto custom = look["custom"].toObject();
+        for (auto key : channels)
+            if (custom[key] != original["custom"].toObject()[key])
+                changes << QString("custom.") + key + '=' + custom[key].toString();
+        return changes;
+    }
+
+    void request(bool review)
+    {
+        loading = true;
+        body->setEnabled(false);
+        stage->setEnabled(false);
+        status->setText("Checking the profile draft locally…");
+        QStringList args{"appearance"};
+        if (review)
+            args.append(changes());
+        requestDraft(this, args, draft, [this, review](const QJsonObject &data, const QString &error) {
+            const auto source = data["source"].toString().toUtf8();
+            const auto value = data["appearance"].toObject();
+            if (!error.isEmpty() || source.isEmpty() || source.size() > ProfileDraft::maxBytes ||
+                (review ? value != look : source != draft) || !value["custom"].isObject() ||
+                !scenes.contains(value["background"].toString()) || !value["theme"].isString()) {
+                loading = !review;
+                body->setEnabled(review);
+                stage->setEnabled(review);
+                status->setText(error.isEmpty() ? "No matching appearance response. Draft unchanged." : error);
+                return;
+            }
+            if (review) {
+                accept();
+                staged(source);
+                return;
+            }
+            original = look = value;
+            showSwatches();
+            scenes[look["background"].toString()]->setChecked(true);
+            for (const auto &key : {"intensity", "speed"})
+                percentages[key]->setValue(look[key].toInt());
+            motion->setCurrentText(look["motion"].toString());
+            body->setEnabled(true);
+            loading = false;
+            display();
+        });
+    }
+
+    QByteArray draft;
+    Staged staged;
+    bool loading = true;
+    QJsonObject original, look, lastCustom;
+    QString preview, lastTheme;
+    QSet<QString> invalid;
+    QPalette palette;
+    QWidget *body = new QWidget;
+    ThemeGallery *gallery;
+    Sample *sample = new Sample;
+    QLabel *heading = new QLabel, *contrast = new QLabel, *status = new QLabel;
+    QComboBox *motion = new QComboBox;
+    QPushButton *stage = new QPushButton("Review changes");
+    QHash<QString, QToolButton *> scenes, pickers;
+    QHash<QString, QLineEdit *> edits;
+    QHash<QString, QSpinBox *> percentages;
+};
+} // namespace
+
+void editAppearance(QWidget *parent, const QByteArray &draft, Staged staged)
+{
+    (new Customize(parent, draft, std::move(staged)))->open();
+}

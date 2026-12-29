@@ -749,6 +749,27 @@ with open('typed', 'wb', buffering=0) as f:
             sp.run([self.bin / 'gentrix-qt-test', '--scenes'], env=dict(env, GENTRIX_REDUCE_MOTION=reduced),
                    cwd=self.root, timeout=12, check=True)
 
+    def test_customize_uses_draft_without_touching_pty_or_publishing_on_preview(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b'schema=1\r\n[appearance]\r\neffect = "Matrix" # alias\r\nfont = "My Mono" # unchanged\r\n')
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--customize', pane], env=env, cwd=self.root, timeout=45, check=True)
+        self.assertEqual(self.cli('capture', pane), 'firstlast')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
+                         dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,
+                              custom=dict(base='#e8edf5', panel='#fafbff', accent='#344aae', secondary='#fafbff')))
+        raw = profile.read_bytes()
+        self.assertIn(b'font = "My Mono" # unchanged', raw)
+        self.assertIn(b'# alias', raw)
+        self.assertIn(b'# unsaved outside the editor', raw)
+        self.assertIn(b'# newer edit', raw)
+        self.assertNotIn(b'\n', raw.replace(b'\r\n', b''))
+
     def test_appearance_does_not_rewrite_held_ansi_or_take_input(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

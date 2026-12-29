@@ -1,18 +1,14 @@
 #include "list_editor.h"
+#include "draft_request.h"
 #include "profile.h"
 
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDialog>
-#include <QDir>
 #include <QGridLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
-#include <QProcess>
 #include <QPushButton>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <utility>
@@ -151,30 +147,12 @@ private:
         form->setEnabled(false);
         stage->setEnabled(false);
         status->setText("Checking list shortcuts locally…");
-        auto *proc = new QProcess(QCoreApplication::instance());
-        proc->setWorkingDirectory(QDir::homePath());
-        connect(this, &QDialog::rejected, proc, &QProcess::kill);
-        connect(proc, &QProcess::started, proc, [proc, input = base] {
-            proc->write(input);
-            proc->closeWriteChannel();
-        });
-        connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) proc->deleteLater();
-        });
-        connect(proc, &QProcess::errorOccurred, this, [this, staging](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) fail("Cannot start the adjacent gentrix client.", staging);
-        });
-        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-        connect(proc, &QProcess::finished, this, [this, proc, staging](int code, QProcess::ExitStatus result) {
-            if (!isVisible())
-                return;
-            if (code || result != QProcess::NormalExit)
-                fail(QString::fromUtf8(proc->readAllStandardError()).trimmed(), staging);
+        requestDraft(this, QStringList{"list-keys"} + edits, base, [this, staging](const QJsonObject &data, const QString &error) {
+            if (error.isEmpty())
+                finish(data, staging);
             else
-                finish(QJsonDocument::fromJson(proc->readAllStandardOutput()).object(), staging);
+                fail(error, staging);
         });
-        QTimer::singleShot(5000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", QStringList{"config", "list-keys"} + edits);
     }
 
     QByteArray base;

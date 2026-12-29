@@ -102,6 +102,10 @@ The Linux workspace watches the profile and its managed file target. External sa
 
 ### Change desktop colors and background
 
+Open **Settings → Customize**. Filter palettes by Dark, Light or Vim. Hover or move with the arrow keys to preview just the sample. Escape dismisses a preview. Click a tile or press Enter to select it. Editing a color copies the selected palette into Custom. Use a picker or enter six hex digits. The contrast figures cover the sample heading and selected button, not every possible terminal color combination.
+
+**Cancel** leaves the draft alone. **Review changes** stages the selection alongside the rest of your draft. **Apply replacement** in Settings saves it. The offline equivalent, `gentrix config appearance theme=Delft background=Aurora speed=80 < gentrix.toml`, returns JSON with the updated `source` and resolved `appearance`; it does not write the file. Use `custom.base`, `custom.panel`, `custom.accent` or `custom.secondary` with quoted hex values to edit swatches.
+
 Under `[appearance]`, set `theme` to one of the [34 palettes](design/palettes.js), such as `"Source"` (default), `"Delft"` or `"Nord"`. For `"Custom"`, set `base`, `panel`, `accent` and `secondary` to `"#rrggbb"` under `[appearance.custom]`. Low-contrast custom combinations can be adjusted for display without changing the file. A theme change affects terminal defaults, not colors explicitly set by a program.
 
 `background` is independent: `"Matrix"` (default), `"Aurora"`, `"Constellation"`, `"Ripples"`, `"Contours"` or `"Off"`. Set `intensity` and `speed` separately from 10 to 200 percent. `motion = "Subtle"` slows the scene, `"Still"` freezes it, and `"Expressive"` uses the selected speed. Set `GENTRIX_REDUCE_MOTION=1` to keep scenes still without editing the profile.

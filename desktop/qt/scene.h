@@ -13,6 +13,7 @@ class DeskScene final : public QWidget {
 public:
     explicit DeskScene(QWidget *parent);
     void configure(const QJsonObject &appearance);
+    static QImage sample(const QString &background, const QPalette &colors);
 
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }

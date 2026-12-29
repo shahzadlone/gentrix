@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "profile.h"
+#include "customize.h"
 #include "profile_conflict.h"
 #include "list_editor.h"
 #include "shortcuts.h"
@@ -215,6 +216,7 @@ public:
         body->addLayout(left, 5);
         auto *heading = new QHBoxLayout;
         heading->addWidget(sourceTitle, 1);
+        heading->addWidget(customize);
         heading->addWidget(importFile);
         left->addLayout(heading);
         source->setObjectName("profileSource");
@@ -267,7 +269,7 @@ public:
             if (const auto bytes = draftBytes()) {
                 editor(this, *bytes, [this, base = source->revision()](const QByteArray &updated) {
                     if (base != source->revision()) {
-                        status->setText("Draft changed · Reopen shortcuts to review the current draft.");
+                        status->setText("Draft changed · Reopen the editor to review the current draft.");
                         return;
                     }
                     discardPlan();
@@ -278,6 +280,7 @@ public:
         };
         connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
         connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
+        connect(customize, &QPushButton::clicked, this, [edit] { edit(editAppearance); });
         keyBox->addWidget(shortcuts, 1);
         keyBox->addWidget(shortcutInfo);
         tabs->addTab(keyboard, "Shortcuts");
@@ -351,6 +354,7 @@ private:
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
         editLists->setEnabled(ready && !isRollback());
+        customize->setEnabled(ready && !isRollback());
         plan->setEnabled(ready && !isRollback());
         rollback->setEnabled(ready && current["canRollback"].toBool());
         rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
@@ -704,6 +708,7 @@ private:
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *editLists = button("editListKeys", "List navigation…");
+    QPushButton *customize = button("customizeAppearance", "Customize…");
     QLabel *shortcutInfo = label("shortcutInfo");
     QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});

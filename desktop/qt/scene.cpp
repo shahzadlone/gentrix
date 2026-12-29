@@ -285,7 +285,8 @@ void DeskScene::changeEvent(QEvent *event)
         syncClock();
 }
 
-void DeskScene::renderFrame()
+static void drawFrame(QImage &frame, const QString &background, const QColor &accent,
+                      const QColor &secondary, QImage &strips, double seconds)
 {
     frame.fill(Qt::transparent);
     QPainter painter(&frame);
@@ -305,6 +306,27 @@ void DeskScene::renderFrame()
         else if (background == "Contours")
             contours(painter, w, h, accent, secondary, seconds);
     }
+}
+
+QImage DeskScene::sample(const QString &background, const QPalette &colors)
+{
+    QImage card(144, 72, QImage::Format_RGB32);
+    card.fill(colors.base().color());
+    if (background != "Off") {
+        // Sample a whole field. A thumbnail-sized crop can miss every star.
+        QImage layer(360, 180, QImage::Format_ARGB32_Premultiplied), strips;
+        drawFrame(layer, background, colors.brightText().color(), colors.link().color(), strips, 1.5);
+        QPainter painter(&card);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setOpacity(.9);
+        painter.drawImage(card.rect(), layer);
+    }
+    return card;
+}
+
+void DeskScene::renderFrame()
+{
+    drawFrame(frame, background, accent, secondary, strips, seconds);
     dirty = false;
 }
 

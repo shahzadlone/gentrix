@@ -2663,6 +2663,177 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("left日right"));
     }
 
+    void customize()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto contents = [] {
+            QFile file(QDir::homePath() + "/.config/gentrix/gentrix.toml");
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto initial = contents();
+        auto desk = makeDesk({}, false);
+        desk->resize(1300, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "first");
+        QTRY_VERIFY(terminal->toPlainText().contains("first"));
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *customize = settings->findChild<QPushButton *>("customizeAppearance");
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(customize->isEnabled());
+        draft->appendPlainText("# unsaved outside the editor");
+        const auto originalDraft = draft->toPlainText();
+        QWidget *dialog = nullptr;
+        QPushButton *stage = nullptr;
+        QComboBox *filter = nullptr;
+        QListWidget *tiles = nullptr;
+        DeskScene *scene = nullptr;
+        QLabel *sample = nullptr;
+        const auto open = [&] {
+            customize->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != settings);
+            dialog = QApplication::activeModalWidget();
+            QCOMPARE(dialog->objectName(), "appearanceEditor");
+            filter = dialog->findChild<QComboBox *>("galleryFilter");
+            tiles = dialog->findChild<QListWidget *>("themeTiles");
+            scene = dialog->findChild<DeskScene *>("sampleScene");
+            stage = dialog->findChild<QPushButton *>("stageAppearance");
+            sample = dialog->findChild<QLabel *>("sampleHeading");
+            QVERIFY(filter && tiles && stage && scene && sample);
+            QTRY_VERIFY(tiles->isEnabled());
+            QVERIFY(!stage->isEnabled());
+        };
+        const auto select = [&](const QString &name) {
+            for (int i = 0; i < tiles->count(); ++i) {
+                auto *tile = tiles->item(i);
+                if (tile->data(Qt::UserRole).toString() == name && !tile->isHidden()) {
+                    tiles->scrollToItem(tile);
+                    tiles->setFocus();
+                    tiles->setCurrentItem(tile);
+                    return;
+                }
+            }
+            QFAIL("No matching theme tile");
+        };
+        open();
+        QCOMPARE(tiles->count(), 35);
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        auto *tile = tiles->item(1);
+        QCOMPARE(tile->data(Qt::UserRole).toString(), "Iris");
+        tiles->scrollToItem(tile);
+        QTRY_VERIFY(tiles->viewport()->rect().contains(tiles->visualItemRect(tile).center()));
+        const auto iris = tiles->visualItemRect(tile).center();
+        QCOMPARE(tiles->itemAt(iris), tile);
+        const auto hit = tiles->viewport()->mapTo(dialog, iris);
+        QCOMPARE(dialog->childAt(hit), tiles->viewport());
+        QVERIFY(tiles->viewport()->hasMouseTracking());
+        // The widget overload warps the system cursor for buttonless moves;
+        // the offscreen platform needs delivery to the actual modal window.
+        QTest::mouseMove(dialog->windowHandle(), hit);
+        QTRY_COMPARE(scene->palette().base().color(), QColor("#0c0c16"));
+        QCOMPARE(contents(), initial);
+        QTest::mouseMove(dialog->windowHandle(), filter->mapTo(dialog, filter->rect().center()));
+        QTRY_COMPARE(scene->palette().base().color(), QColor("#0b0b0b"));
+        const auto visible = [&] {
+            int count = 0;
+            for (int i = 0; i < tiles->count(); ++i)
+                count += !tiles->item(i)->isHidden();
+            return count;
+        };
+        filter->setCurrentText("Vim");
+        QCOMPARE(visible(), 11);
+        select("TokyoNight");
+        filter->setCurrentText("Light");
+        QVERIFY(visible() > 1 && visible() < 20);
+        select("Delft");
+        QTRY_COMPARE(scene->palette().base().color(), QColor("#e8edf5"));
+        QCOMPARE(desk->palette().base().color(), QColor("#0b0b0b"));
+        QVERIFY(!stage->isEnabled());
+        QTest::keyClick(tiles, Qt::Key_Escape);
+        QTRY_COMPARE(scene->palette().base().color(), QColor("#0b0b0b"));
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        filter->setCurrentText("Dark");
+        select("Nord");
+        QTest::keyClick(tiles, Qt::Key_Return);
+        QTRY_VERIFY(stage->isEnabled());
+        dialog->findChild<QToolButton *>("scene_Aurora")->click();
+        dialog->findChild<QSpinBox *>("speedPercent")->setValue(150);
+        dialog->findChild<QPushButton *>("cancelAppearance")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QCOMPARE(contents(), initial);
+        QCOMPARE(draft->toPlainText(), originalDraft);
+        open();
+        dialog->findChild<QToolButton *>("scene_Ripples")->click();
+        draft->appendPlainText("# newer edit");
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(settings->findChild<QLabel *>("profileStatus")->text().contains("Draft changed"));
+        QVERIFY(draft->toPlainText().endsWith("# newer edit"));
+        QVERIFY(!apply->isEnabled());
+        open();
+        auto *motion = dialog->findChild<QComboBox *>("motionChoice");
+        auto *speed = dialog->findChild<QSpinBox *>("speedPercent");
+        auto *intensity = dialog->findChild<QSlider *>("intensitySlider");
+        motion->setCurrentText("Still");
+        intensity->setValue(154);
+        speed->setValue(72);
+        dialog->findChild<QToolButton *>("scene_Contours")->click();
+        const auto frozen = scene->phase();
+        select("Delft");
+        const auto position = tiles->visualItemRect(tiles->currentItem()).center();
+        QTest::mouseClick(tiles->viewport(), Qt::LeftButton, Qt::NoModifier, position);
+        QTRY_COMPARE(scene->palette().base().color(), QColor("#e8edf5"));
+        QCOMPARE(scene->phase(), frozen);
+        QVERIFY(!scene->running());
+        QCOMPARE(speed->value(), 72);
+        QCOMPARE(intensity->value(), 154);
+        QVERIFY(dialog->findChild<QToolButton *>("scene_Contours")->isChecked());
+        auto *accent = dialog->findChild<QLineEdit *>("swatch_accent");
+        auto *secondary = dialog->findChild<QLineEdit *>("swatch_secondary");
+        accent->setFocus();
+        accent->selectAll();
+        QTest::keyClicks(accent, "344aae");
+        QCOMPARE(dialog->findChild<QLineEdit *>("swatch_panel")->text(), "#fafbff");
+        QVERIFY(sample->text().contains("Custom"));
+        secondary->setFocus();
+        secondary->selectAll();
+        QTest::keyClicks(secondary, "#ff");
+        QVERIFY(!stage->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("appearanceStatus")->text().contains("Incomplete"));
+        QCOMPARE(contents(), initial);
+        secondary->selectAll();
+        QTest::keyClicks(secondary, "#fafbff");
+        auto *details = dialog->findChild<QLabel *>("contrastDetails");
+        QVERIFY(details->text().contains("adjusted"));
+        QTRY_VERIFY(details->height() >= details->heightForWidth(details->width()));
+        QVERIFY(stage->isEnabled());
+        QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".customize.png", "PNG"));
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(contents(), initial);
+        QVERIFY(draft->toPlainText().contains("# newer edit"));
+        QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+        apply->click();
+        QTRY_COMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
+        QVERIFY(contents().contains("theme") && !contents().contains("background"));
+        QTest::keyClick(settings, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "last");
+        QTRY_VERIFY(terminal->toPlainText().contains("firstlast"));
+    }
+
     void appearance()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -2824,6 +2995,9 @@ private slots:
         QCOMPARE(scene.effectiveMotion(), "Subtle");
         QVERIFY(scene.phase() >= held);
         QTRY_VERIFY(scene.running());
+        const auto off = DeskScene::sample("Off", example.palette());
+        for (const auto &name : {"Matrix", "Aurora", "Constellation", "Ripples", "Contours"})
+            QVERIFY(DeskScene::sample(name, example.palette()) != off);
         QImage sheet(1080, 720, QImage::Format_RGB32);
         QPainter painter(&sheet);
         QList<QImage> distinct;
@@ -5610,6 +5784,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
+    if (test.panes.size() == 2 && test.panes.first() == "--customize")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "customize"});
     if (test.panes.size() == 2 && test.panes.first() == "--appearance")
         return QTest::qExec(&test, QStringList{app.applicationName(), "appearance"});
     if (test.panes == QStringList{"--scenes"})

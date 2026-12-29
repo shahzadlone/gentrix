@@ -198,19 +198,29 @@ pub(super) fn rewrite<K: Ord + Borrow<str>, V: AsRef<str>>(
         }
         changes.insert(0, (at..at, additions));
     }
-    let mut output = String::with_capacity(source.len());
+    splice(source, changes)
+}
+
+pub(super) fn splice(source: &str, changes: Vec<(Range<usize>, String)>) -> io::Result<String> {
+    let mut size = source.len();
     let mut start = 0;
-    for (range, text) in changes {
+    for (range, text) in &changes {
         if start > range.start {
             return Err(error("overlapping profile edits"));
         }
+        size = size - range.len() + text.len();
+        start = range.end;
+    }
+    if size > store::LIMIT as usize {
+        return Err(error("edited profile exceeds 256 KiB"));
+    }
+    let mut output = String::with_capacity(size);
+    start = 0;
+    for (range, text) in changes {
         output.push_str(&source[start..range.start]);
         output.push_str(&text);
         start = range.end;
     }
     output.push_str(&source[start..]);
-    if output.len() > store::LIMIT as usize {
-        return Err(error("edited profile exceeds 256 KiB"));
-    }
     Ok(output)
 }

@@ -40,6 +40,7 @@ namespace {
 struct Theme {
     const char *name;
     QRgb base, panel, accent, secondary;
+    const char *vim;
 };
 
 constexpr Theme themes[] = {
@@ -170,6 +171,25 @@ QStringList deskThemes()
     for (const auto &theme : themes)
         result.append(QLatin1String(theme.name));
     return result;
+}
+
+QString deskVimLabel(const QString &theme)
+{
+    for (const auto &entry : themes)
+        if (theme == QLatin1String(entry.name))
+            return QString::fromUtf8(entry.vim);
+    return {};
+}
+
+bool deskLightPanel(const QColor &panel)
+{
+    return luminance(panel) > .5;
+}
+
+double deskContrast(const QColor &a, const QColor &b)
+{
+    const auto x = luminance(a), y = luminance(b);
+    return (std::max(x, y) + .05) / (std::min(x, y) + .05);
 }
 
 QJsonObject deskSwatches(const QString &theme)

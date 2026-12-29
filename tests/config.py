@@ -568,6 +568,35 @@ layout="PrivateLayout"
         self.assertEqual(current['tabStyle'], 'detailed_maps')
         self.assertEqual(current['keyboard']['leader'], 'ctrl+space')
 
+    def test_appearance_editor_splices_draft_without_opening_the_destination(self):
+        raw = (b'# source\r\nschema=1\r\n[appearance]\r\neffect = "Matrix" # preview\r\n'
+               b'font = "Draft Mono"\r\n[navigation]\r\npark_seconds = 61')
+        self.path.parent.mkdir(parents=True)
+        self.path.symlink_to(self.home / 'absent')
+        self.assertEqual(self.config('appearance', data=raw)['source'].encode(), raw)
+        data = self.config('appearance', 'theme=Custom', 'background=Aurora', 'intensity=10', 'speed=200',
+                           'custom.base=#abdeef', 'custom.secondary=#1144aa', data=raw)
+        edited = data['source'].encode()
+        self.assertIn(b'effect = "Aurora" # preview', edited)
+        self.assertIn(b'font = "Draft Mono"', edited)
+        self.assertIn(b'[navigation]\r\npark_seconds = 61', edited)
+        self.assertNotIn(b'\n', edited.replace(b'\r\n', b''))
+        self.assertEqual(self.config('appearance', data=edited), data)
+        self.assertEqual(data['appearance']['custom']['base'], '#abdeef')
+        self.assertEqual(data['appearance']['custom']['secondary'], '#1144aa')
+        self.assertEqual(data['appearance']['background'], 'Aurora')
+        self.assertEqual(data['appearance']['speed'], 200)
+        self.assertTrue(self.path.is_symlink())
+        self.assertFalse(self.path.exists())
+        for args in [('motion=Still', 'motion=Subtle'), ('effect=Off',), ('theme=Unlisted',),
+                     ('intensity=9',), ('speed=201',), ('custom.panel=#00f',), ('workspace.auto_start=true',),
+                     ('custom.secondary=#123456"\n[workspace]\nauto_start=true',)]:
+            result = self.invoke('appearance', *args, data=raw)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertFalse(result.stdout)
+        self.config('appearance', 'theme=Source', data=b'schema=2\n', failure='schema')
+        self.config('appearance', 'theme=Clay', data=b'schema=1\n#'.ljust(262144, b'a'), failure='256 KiB')
+
     def test_appearance_projection_hides_unused_colors_and_private_fonts(self):
         source = b'''schema=1
 [appearance]

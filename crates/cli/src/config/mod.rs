@@ -1,4 +1,5 @@
 //! All profile operations run locally, before connecting to any service.
+mod appearance;
 mod compare;
 mod edit;
 mod keyboard;
@@ -309,6 +310,9 @@ pub fn run(args: &[String]) -> io::Result<()> {
     };
     if command == "list-keys" {
         return list_keys::run(args);
+    }
+    if command == "appearance" {
+        return appearance::run(args);
     }
     let path = match path {
         Some(path) => std::path::absolute(path)?,
