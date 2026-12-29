@@ -182,6 +182,30 @@ os.write(1, b'\r\nfinished')
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(), b'!')
 
+    def test_keyboard_copy_tracks_cells_and_never_writes_pending_motion(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+lines = ['one two three', 'ax bx cx', '', 'a界e\u0301!', 'abc界', 'a😀Q', '',
+         'p'*79 + 'q東京z', *['middle']*42, 'last row']
+os.write(1, '\r\n'.join(lines).encode())
+while not os.path.exists('alternate'):
+    time.sleep(.01)
+os.write(1, b'\x1b[?1049h\x1b[Honly-alt')
+with open('typed', 'wb') as log:
+    while True:
+        data = os.read(0, 64)
+        log.write(data)
+        if b'!' in data: break
+os.write(1, b'complete')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--motions', pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
     def test_logical_selection_and_pinned_copy(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty

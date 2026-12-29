@@ -1,4 +1,5 @@
 #include "terminal.h"
+#include "copy_mode.h"
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
@@ -167,6 +168,7 @@ public:
             resetInput();
             setCursorWidth(held ? 1 : 0);
             if (!held) {
+                motions.reset();
                 stopSelection();
                 clearRectangle();
                 allPending = false;
@@ -225,6 +227,7 @@ public:
     {
         if (!shown || !preedit.isEmpty() || selecting)
             return;
+        leaveMotions();
         clearRectangle();
         review->setChecked(true);
         allPending = false;
@@ -272,16 +275,98 @@ private:
             connect(finder, &FindBar::ready, this, [this] {
                 if (std::exchange(allPending, false))
                     selectAll();
+                if (motions && !motions->ready())
+                    startMotions();
                 updateMode();
             });
         }
         return finder;
     }
 
+    void keyboardCopy()
+    {
+        if (!shown || selecting || allPending || rectangle.active() || motions || !preedit.isEmpty())
+            return;
+        review->setChecked(true);
+        if (finder && finder->cancelled())
+            delete std::exchange(finder, nullptr);
+        auto *bar = history();
+        bar->cancelPattern();
+        bar->hide();
+        setFocus();
+        motions.emplace(this, rectangle, shownColumns);
+        if (!bar->loading())
+            startMotions();
+        updateMode();
+    }
+
+    void startMotions()
+    {
+        for (auto row = document()->firstBlock(); row.isValid(); row = row.next()) {
+            if (!CellMap::get(row).mapped) {
+                motions.reset();
+                copyNotice = "Keyboard copy unavailable · Missing terminal cell boundaries";
+                return;
+            }
+        }
+        motions->begin();
+        setCursorWidth(0);
+        const auto queue = std::exchange(motions->queued, {});
+        for (const auto &key : queue) {
+            if (!motions || !hasFocus())
+                break;
+            motion(key);
+        }
+    }
+
+    void leaveMotions()
+    {
+        if (!motions)
+            return;
+        motions->restore();
+        motions.reset();
+        setCursorWidth(1);
+        copyButton->setEnabled(textCursor().hasSelection());
+        viewport()->update();
+        updateMode();
+    }
+
+    void motion(const CopyMode::Key &key)
+    {
+        if (!motions->ready()) {
+            if (key.code == Qt::Key_Escape || motions->queued.size() >= 32 || key.text.size() > 64) {
+                leaveMotions();
+                copyNotice = "Keyboard copy cancelled · Clipboard unchanged";
+            } else {
+                motions->queued.append(key);
+            }
+        } else {
+            const auto result = motions->press(key);
+            copyButton->setEnabled(textCursor().hasSelection() || rectangle.active());
+            if (result == CopyMode::Result::Restore) {
+                leaveMotions();
+            } else if (result == CopyMode::Result::Preview) {
+                previewCopy();
+            } else if (result == CopyMode::Result::Yank || result == CopyMode::Result::Copy) {
+                const auto text = rectangle.active() ? rectangle.text() : Selection::text(textCursor());
+                if (text.isEmpty()) {
+                    copyNotice = "No selection · Clipboard unchanged";
+                } else {
+                    QApplication::clipboard()->setText(text);
+                    if (result == CopyMode::Result::Yank)
+                        leaveMotions();
+                    copyNotice = QString("Copied %1 UTF-8 bytes").arg(text.toUtf8().size());
+                }
+            }
+        }
+        updateMode();
+    }
+
     void selectOutput()
     {
         if (!shown || selecting || !preedit.isEmpty())
             return;
+        leaveMotions();
         review->setChecked(true);
         clearRectangle();
         if (finder && finder->cancelled())
@@ -323,6 +408,8 @@ private:
         menu->addAction(alternate ? "Select alternate screen" : "Select all retained output",
                         this, &Terminal::selectOutput);
         menu->addAction("Find in output…", this, &Terminal::findOutput);
+        menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)
+            ->setEnabled(!rectangle.active() && !motions && !allPending);
         if (!observer) {
             menu->addSeparator();
             auto *route = menu->addAction("Send mouse to program when requested");
@@ -482,20 +569,24 @@ private:
         }
         if (held) {
             const QString activity = shown && *shown != frame.frame ? "New output" : "Output held";
-            if (allPending) {
+            if (motions) {
+                detail = activity + " · " + motions->description();
+            } else if (allPending) {
                 detail = activity + " · Reading retained output to select all · Esc cancels";
             } else if (rectangle.active()) {
                 const auto area = rectangle.bounds();
                 detail = activity + QString(" · Rectangle %1×%2 · Arrows extend · Alt+P preview · Esc clears")
                     .arg(area.width()).arg(area.height());
             } else {
-                detail = activity + " · Ctrl+A all · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
+                detail = activity + " · Alt+K keyboard copy · Ctrl+A all · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
                          + (finder && !finder->isHidden() ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
             }
             if (finder && !finder->loading() && finder->isHidden()) {
                 detail = finder->coverage() + " · " + detail;
             }
         }
+        if (!copyNotice.isEmpty() && held)
+            detail = copyNotice + " · " + detail;
         reason->setText(detail);
         setAccessibleDescription(status->text() + ". " + reason->text());
     }
@@ -727,6 +818,8 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() == Qt::LeftButton)
+            leaveMotions();
         cancelSelectAll();
         if (pointer.press(event, livePointer())) {
             doubleClick.invalidate();
@@ -831,6 +924,10 @@ private:
 
     void focusOutEvent(QFocusEvent *event) override
     {
+        if (motions) {
+            motions->interrupt();
+            updateMode();
+        }
         cancelSelectAll();
         resetInput();
         stopSelection();
@@ -1012,6 +1109,24 @@ private:
         }
         const auto mods = event->modifiers();
         const bool chord = mods == (Qt::ControlModifier | Qt::ShiftModifier);
+        if (!copyNotice.isEmpty() && key != Qt::Key_Shift && key != Qt::Key_Control && key != Qt::Key_Alt) {
+            copyNotice.clear();
+            updateMode();
+        }
+        if (motions) {
+            if (chord && key == Qt::Key_F)
+                findOutput();
+            else if (!event->isAutoRepeat() || key != Qt::Key_Escape)
+                motion({key, mods, event->text(), event->isAutoRepeat()});
+            if (!motions)
+                down.remove(stroke);
+            return;
+        }
+        if (review->isChecked() && key == Qt::Key_K && mods == Qt::AltModifier) {
+            if (!event->isAutoRepeat())
+                keyboardCopy();
+            return;
+        }
         if ((review->isChecked() || !writable()) && event->matches(QKeySequence::SelectAll)) {
             if (!event->isAutoRepeat())
                 selectOutput();
@@ -1153,6 +1268,12 @@ private:
     void paintEvent(QPaintEvent *event) override
     {
         QPlainTextEdit::paintEvent(event);
+        if (motions && motions->ready() && hasFocus()) {
+            auto caret = cursorRect(motions->caret());
+            caret.setWidth(3);
+            QPainter(viewport()).fillRect(caret, QColor("#39e265"));
+            return;
+        }
         if (review->isChecked() || frame.cursor_y < 0 || !hasFocus())
             return;
         QPainter painter(viewport());
@@ -1205,6 +1326,8 @@ private:
         reason->setText("Mouse input not accepted · Check the program before resuming");
     }};
     Rectangle rectangle{this};
+    std::optional<CopyMode> motions;
+    QString copyNotice;
     FindBar *finder = nullptr;
     FindQuery lastQuery;
     bool allPending = false;

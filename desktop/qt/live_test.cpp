@@ -898,6 +898,143 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("finished"));
     }
 
+    void keyboardCopy()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(930, 490);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("last row"));
+        screen->setFocus();
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        auto key = [&](Qt::Key code, Qt::KeyboardModifiers mods = {}) { QTest::keyClick(screen, code, mods); };
+        auto keys = [&](const char *text) { QTest::keyClicks(screen, text); };
+        auto *clipboard = QApplication::clipboard();
+        auto copy = [&] {
+            clipboard->setText("unchanged");
+            key(Qt::Key_C, chord);
+            return clipboard->text();
+        };
+        auto *bar = screen->verticalScrollBar();
+        key(Qt::Key_S, chord);
+        key(Qt::Key_Home);
+        key(Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(copy(), "l");
+        key(Qt::Key_K, Qt::AltModifier);
+        // Do not wait for the history reader before moving and copying.
+        clipboard->setText("sentinel");
+        keys("gg2wve");
+        key(Qt::Key_C, chord);
+        QTRY_COMPARE(clipboard->text(), "three");
+        QVERIFY(hint->text().contains("Row 1 · Column 13"));
+        keys("ob");
+        QCOMPARE(copy(), "two three");
+        key(Qt::Key_Escape);
+        QVERIFY(!screen->textCursor().hasSelection());
+        key(Qt::Key_Escape);
+        QCOMPARE(copy(), "l");
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        bar->setValue(14);
+        const auto top = bar->value();
+        key(Qt::Key_K, Qt::AltModifier);
+        keys("gg");
+        key(Qt::Key_BraceRight, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().blockNumber(), 2);
+        key(Qt::Key_BraceRight, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().blockNumber(), 6);
+        key(Qt::Key_BraceLeft, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().blockNumber(), 2);
+        keys("2gg2fx");
+        QVERIFY(hint->text().contains("Row 2 · Column 5"));
+        key(Qt::Key_Semicolon);
+        QCOMPARE(screen->textCursor().positionInBlock(), 7);
+        key(Qt::Key_Comma);
+        QCOMPARE(screen->textCursor().positionInBlock(), 4);
+        keys("0tx;");
+        QCOMPARE(screen->textCursor().positionInBlock(), 3);
+        key(Qt::Key_F, Qt::ShiftModifier);
+        keys("x");
+        QCOMPARE(screen->textCursor().positionInBlock(), 1);
+        keys("fz");
+        QCOMPARE(screen->textCursor().positionInBlock(), 1);
+        QVERIFY(hint->text().contains("No character match"));
+        keys("4ggl");
+        key(Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(copy(), "界é");
+        QVERIFY(hint->text().contains("Row 4 · Column 4"));
+        key(Qt::Key_Escape);
+        keys("0l");
+        key(Qt::Key_V, Qt::ControlModifier);
+        keys("2j");
+        QCOMPARE(copy(), "界\nb\n😀");
+        keys("ol");
+        QCOMPARE(copy(), "界é\nbc界\n😀Q");
+        key(Qt::Key_Escape);
+        keys("8gg");
+        key(Qt::Key_V, Qt::ShiftModifier);
+        const auto line = QString(79, 'p') + "q東京z";
+        QCOMPARE(copy(), line);
+        key(Qt::Key_Escape);
+        keys("0fz");
+        QVERIFY(hint->text().contains("Row 9 · Column 5"));
+        key(Qt::Key_Home);
+        key(Qt::Key_End);
+        QCOMPARE(screen->textCursor().positionInBlock(), 2);
+        key(Qt::Key_PageDown);
+        QVERIFY(screen->textCursor().blockNumber() > 8);
+        key(Qt::Key_G, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().block().text(), "last row");
+        key(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(screen->textCursor().blockNumber(), bar->value());
+        key(Qt::Key_M, Qt::ShiftModifier);
+        const int middle = screen->textCursor().blockNumber();
+        QVERIFY(middle > bar->value());
+        key(Qt::Key_L, Qt::ShiftModifier);
+        QVERIFY(screen->textCursor().blockNumber() > middle);
+        clipboard->setText("keep");
+        keys("gg9");
+        key(Qt::Key_Escape);
+        QVERIFY(hint->text().contains("Keyboard copy"));
+        key(Qt::Key_Escape);
+        QCOMPARE(bar->value(), top);
+        QCOMPARE(screen->textCursor().selectedText(), "l");
+        QCOMPARE(clipboard->text(), "keep");
+        key(Qt::Key_K, Qt::AltModifier);
+        keys("4ggvl2");
+        auto *find = desk->findChild<QToolButton *>("findOutput");
+        find->setFocus();
+        screen->setFocus();
+        keys("l");
+        QCOMPARE(copy(), "a界é");
+        QFile gate("alternate");
+        QVERIFY(gate.open(QIODevice::WriteOnly));
+        gate.close();
+        QTRY_VERIFY(hint->text().contains("New output"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".motions.png", "PNG"));
+        clipboard->setText("sentinel");
+        keys("y");
+        QCOMPARE(clipboard->text(), "a界é");
+        QVERIFY(hint->text().contains("Copied 7 UTF-8 bytes"));
+        QVERIFY(!hint->text().contains("Row 4"));
+        key(Qt::Key_Escape);
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "only-alt");
+        key(Qt::Key_S, chord);
+        key(Qt::Key_K, Qt::AltModifier);
+        keys("ggve");
+        QCOMPARE(copy(), "only");
+        QVERIFY(hint->text().contains("Alternate screen only"));
+        key(Qt::Key_Escape);
+        key(Qt::Key_Escape);
+        key(Qt::Key_Escape);
+        keys("!");
+        QTRY_VERIFY(screen->toPlainText().contains("complete"));
+    }
+
     void logicalSelection()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -3624,6 +3761,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
+    if (test.panes.size() == 2 && test.panes.first() == "--motions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "keyboardCopy"});
     if (test.panes.size() == 2 && test.panes.first() == "--selection")
         return QTest::qExec(&test, QStringList{app.applicationName(), "logicalSelection"});
     if (test.panes.size() == 2 && test.panes.first() == "--find")
