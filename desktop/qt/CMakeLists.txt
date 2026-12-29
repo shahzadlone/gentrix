@@ -15,7 +15,7 @@ add_library(gentrix-desktop STATIC IMPORTED)
 set_target_properties(gentrix-desktop PROPERTIES IMPORTED_LOCATION "${GENTRIX_DESKTOP_LIBRARY}")
 target_link_libraries(gentrix-desktop INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m)
 
-add_library(desk OBJECT desk.cpp terminal.cpp workspace.cpp)
+add_library(desk OBJECT desk.cpp profile.cpp terminal.cpp workspace.cpp)
 target_link_libraries(desk PUBLIC Qt6::Widgets gentrix-desktop)
 qt_add_resources(desk weave PREFIX "/" BASE "${root}/design/marks"
                  FILES "${root}/design/marks/weave.png")

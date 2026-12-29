@@ -1,60 +1,5 @@
 use super::*;
-use serde::Deserialize;
-use std::{fs, path::PathBuf};
 
-#[derive(Deserialize)]
-struct Profile {
-    schema: u32,
-    navigation: Option<Navigation>,
-    workspace: Option<Workspace>,
-}
-#[derive(Deserialize)]
-struct Workspace {
-    startup: Option<String>,
-    environment: Option<String>,
-}
-#[derive(Deserialize)]
-struct Navigation {
-    park_seconds: Option<DurationValue>,
-}
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum DurationValue {
-    Seconds(u32),
-    Manual(String),
-}
-
-fn profile() -> io::Result<Option<Profile>> {
-    let file = env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .filter(|p| p.is_absolute())
-        .ok_or_else(|| io::Error::other("set XDG_CONFIG_HOME"))?
-        .join("gentrix/gentrix.toml");
-    let raw = match fs::read_to_string(file) {
-        Ok(s) => s,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let profile: Profile =
-        toml::from_str(&raw).map_err(|_| io::Error::other("invalid gentrix.toml"))?;
-    if profile.schema != 1 {
-        return Err(io::Error::other("unsupported profile schema"));
-    }
-    Ok(Some(profile))
-}
-fn configured() -> io::Result<Option<u32>> {
-    match profile()?
-        .and_then(|p| p.navigation)
-        .and_then(|n| n.park_seconds)
-    {
-        Some(DurationValue::Seconds(n @ 1..=2_147_483_647)) => Ok(Some(n)),
-        Some(DurationValue::Manual(s)) if s == "unlimited" => Ok(None),
-        None => Ok(Some(600)),
-        _ => Err(io::Error::other("invalid navigation.park_seconds")),
-    }
-}
 fn duration(value: &str) -> io::Result<Option<u32>> {
     if value == "unlimited" {
         return Ok(None);
@@ -108,14 +53,7 @@ pub fn desk(client: &mut Client) -> io::Result<()> {
         );
         return Ok(());
     }
-    if let Some(w) = profile()?.and_then(|p| p.workspace)
-        && (w.environment.as_deref().is_some_and(|s| s != "Host")
-            || w.startup.as_deref().is_some_and(|s| s != "Plain shell"))
-    {
-        return Err(io::Error::other(
-            "configured startup tool or environment not supported; nothing started",
-        ));
-    }
+    config::check_host(true)?;
     let operation = Client::operation_id()?;
     let launch = Launch {
         operation,
@@ -153,7 +91,7 @@ fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> i
         .collect();
     println!(
         "{}",
-        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault})
+        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,"tabStyle":config::tab_style()})
     );
     Ok(())
 }
@@ -262,7 +200,7 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     let (operation, options) = operation(options)?;
     let change = match (cmd, options) {
         ("park", []) => Change::Park {
-            seconds: configured()?,
+            seconds: config::park_seconds()?,
         },
         ("park", [value]) => Change::Park {
             seconds: duration(value)?,

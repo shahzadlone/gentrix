@@ -6,6 +6,8 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
+#include <QTreeWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QMenu>
@@ -253,6 +255,74 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void profileReview()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *settings = desk->findChild<QPushButton *>("profileSettings");
+        QVERIFY(settings);
+        QTest::mouseClick(settings, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), QString("profileDialog"));
+        auto *source = dialog->findChild<QPlainTextEdit *>("profileSource");
+        auto *search = dialog->findChild<QLineEdit *>("profileSearch");
+        auto *keys = dialog->findChild<QTreeWidget *>("profileKeys");
+        auto *changes = dialog->findChild<QTreeWidget *>("profileChanges");
+        auto *plan = dialog->findChild<QPushButton *>("profilePlan");
+        auto *apply = dialog->findChild<QPushButton *>("profileApply");
+        auto *rollback = dialog->findChild<QPushButton *>("profileRollback");
+        QVERIFY(source && search && keys && changes && plan && apply && rollback);
+        QTRY_VERIFY(source->isEnabled() && !source->isReadOnly() && source->toPlainText().contains("schema"));
+        QVERIFY(!apply->isEnabled());
+        const auto original = source->toPlainText();
+        QTest::keyClicks(search, "park_seconds");
+        QTRY_VERIFY(keys->findItems("park_seconds", Qt::MatchContains | Qt::MatchRecursive).size() > 0);
+        search->clear();
+        const QString text = "schema = 1\n[navigation]\ntabs = \"detailed_maps\"\npark_seconds = 173\n";
+        source->setFocus();
+        QApplication::clipboard()->setText(text);
+        QTest::keyClick(source, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(source, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(source->toPlainText(), text);
+        QTest::mouseClick(plan, Qt::LeftButton);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(changes->topLevelItemCount() > 0);
+        const auto file = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix/gentrix.toml";
+        QVERIFY(!QFile::exists(file));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".profile.png", "PNG"));
+        QTest::keyClicks(source, "# revised");
+        QVERIFY(!apply->isEnabled());
+        QTest::mouseClick(plan, Qt::LeftButton);
+        QTRY_VERIFY(apply->isEnabled());
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QTRY_VERIFY(rollback->isEnabled() && QFile::exists(file));
+        auto contents = [file] {
+            QFile saved(file);
+            return saved.open(QIODevice::ReadOnly) ? QString::fromUtf8(saved.readAll()) : QString();
+        };
+        QCOMPARE(contents(), text + "# revised");
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        QVERIFY(strip);
+        QTRY_VERIFY(strip->findChild<QPushButton *>());
+        auto *tab = strip->findChild<QPushButton *>();
+        QCOMPARE(tab->iconSize(), QSize(64, 36));
+        QVERIFY(tab->text().contains("3 panes"));
+        QTest::mouseClick(rollback, Qt::LeftButton);
+        QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(contents(), text + "# revised");
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QTRY_COMPARE(contents(), original);
+        QTRY_VERIFY(!source->isReadOnly() && source->toPlainText() == original);
+        QCOMPARE(tab->iconSize(), QSize(36, 24));
+        QVERIFY(!apply->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void blockedStorage()
     {
         auto desk = makeDesk({}, false);
@@ -285,6 +355,8 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "profileReview"});
     if (test.panes.size() == 2 && test.panes.first() == "--storage") {
         test.sibling = test.panes.last();
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedStorage"});

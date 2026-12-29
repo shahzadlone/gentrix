@@ -68,6 +68,22 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### Review a portable profile
+
+**Settings** and `gentrix config` use the same offline validator. The default file is `$XDG_CONFIG_HOME/gentrix/gentrix.toml` or `~/.config/gentrix/gentrix.toml`. No file is required. `config init` writes a minimal one only if absent. Use `config --file PATH …` to work with another destination.
+
+```sh
+gentrix config check --strict examples/gentrix.toml
+gentrix config show
+gentrix config explain navigation.park_seconds
+gentrix config plan examples/gentrix.toml
+gentrix config apply examples/gentrix.toml PLAN
+```
+
+Read the changes and replace `PLAN` with the returned `plan` value. This replaces the **whole file**. A different destination, an external edit or even a comment change in the proposal requires a new review. Use `-` for stdin. `config plan --previous` and `config rollback PLAN` review and restore the previous source; `config export --exact` prints expanded portable TOML.
+
+The fingerprint covers the resolved portable intent, not machine availability. Read `readiness` before relying on a setting. Saving does not install dependencies, bind routes, run a tool or change an active hold. Set `navigation.tabs` to `"mini_maps"` (default) or `"detailed_maps"` for larger live diagrams with pane counts. The desktop updates the maps in place when you apply; use Refresh after an external edit. Unavailable tools and Bay defaults never authorize a host substitute. A broken external edit blocks new launches. After an approved save, `config show` can still display the last approved revision with a warning. Repair the original before writing again.
+
 ### Watch without attaching
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.

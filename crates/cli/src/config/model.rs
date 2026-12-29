@@ -1,0 +1,492 @@
+//! Resolve only portable data here. Machine capabilities never participate in identity.
+
+mod bindings;
+mod routes;
+
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use toml::Spanned;
+use toml::de::{DeTable as Table, DeValue};
+
+type Node<'a> = Spanned<DeValue<'a>>;
+type Origins = BTreeMap<String, String>;
+type Result<T, E = Problem> = std::result::Result<T, E>;
+
+#[derive(Debug, serde::Serialize)]
+pub(super) struct Resolved {
+    pub intent: Value,
+    pub origins: Origins,
+    pub readiness: Vec<String>,
+}
+
+// daily-1 is a revision, not a pointer to the client's current preferences.
+// The first choice is the default. An ordered list defaults to all its entries,
+// in order. Optional lists have no implicit empty value.
+type Fields = &'static [(&'static str, Rule)];
+
+enum Rule {
+    Schema,
+    Group(Fields),
+    Choice(&'static [&'static str]),
+    Flag(bool),
+    Integer { default: u32, min: u32, max: u32 },
+    Timer,
+    Color(&'static str),
+    Font,
+    Ordered(&'static [&'static str]),
+    Pins,
+    QuietHours,
+    Bindings,
+    Layouts,
+    Routes,
+}
+
+use Rule::*;
+
+const THEMES: &[&str] = &[
+    "Source",
+    "Iris",
+    "Tide",
+    "Ember",
+    "Signal",
+    "Orbit",
+    "Orchid",
+    "Saffron",
+    "Glacier",
+    "Oxide",
+    "Fern",
+    "Carbon",
+    "Bloom",
+    "Marine",
+    "Sand",
+    "Eclipse",
+    "Clay",
+    "Delft",
+    "Lotus",
+    "Willow",
+    "Linen",
+    "Quartz",
+    "Mist",
+    "Chalk",
+    "Desert",
+    "Gruvbox",
+    "Solarized",
+    "Dracula",
+    "Nord",
+    "Kanagawa",
+    "TokyoNight",
+    "Peachpuff",
+    "Catppuccin",
+    "RosePine",
+    "Custom",
+];
+const TOOLS: &[&str] = &[
+    "Plain shell",
+    "Browser",
+    "Work",
+    "Changes",
+    "Files",
+    "agent:Gents",
+    "agent:OMP",
+    "agent:Pi",
+    "agent:Claude Code",
+    "agent:Codex",
+    "agent:Gemini CLI",
+    "agent:OpenCode",
+    "agent:Muse",
+    "agent:Antigravity",
+    "agent:Cowork",
+    "agent:Grok",
+];
+const PERCENT: Rule = Integer {
+    default: 100,
+    min: 10,
+    max: 200,
+};
+const APPEARANCE: Fields = &[
+    ("theme", Choice(THEMES)),
+    (
+        "background",
+        Choice(&[
+            "Matrix",
+            "Aurora",
+            "Constellation",
+            "Ripples",
+            "Contours",
+            "Off",
+        ]),
+    ),
+    ("font", Font),
+    (
+        "size",
+        Integer {
+            default: 14,
+            min: 1,
+            max: 256,
+        },
+    ),
+    ("density", Choice(&["Roomy", "Compact"])),
+    ("motion", Choice(&["Expressive", "Subtle", "Still"])),
+    ("finish", Choice(&["Outline", "Glass", "Flush"])),
+    ("leading", Choice(&["Work", "Shell"])),
+    ("intensity", PERCENT),
+    ("speed", PERCENT),
+    (
+        "custom",
+        Group(&[
+            ("base", Color("#0b0b0b")),
+            ("panel", Color("#141414")),
+            ("accent", Color("#06b250")),
+            ("secondary", Color("#39e265")),
+        ]),
+    ),
+];
+const WORKSPACE: Fields = &[
+    ("environment", Choice(&["Host", "Bay"])),
+    ("startup", Choice(TOOLS)),
+    ("auto_start", Flag(false)),
+];
+const BAY: Fields = &[
+    ("mode", Choice(&["inherit", "original", "copy"])),
+    ("suggestions", Flag(true)),
+];
+const NAVIGATION: Fields = &[
+    ("tabs", Choice(&["mini_maps", "detailed_maps"])),
+    ("agents", Choice(&["nested_sub_agents", "inbox"])),
+    ("alerts", Choice(&["badges", "grouped"])),
+    ("park_seconds", Timer),
+    ("bay_empty_seconds", Timer),
+    ("group_by", Ordered(&["project", "host"])),
+    ("sort", Choice(&["manual", "name", "recent"])),
+    ("pinned", Pins),
+    ("show_empty", Flag(false)),
+];
+const ATTENTION: Fields = &[
+    ("notify", Ordered(&["approval", "question", "failure"])),
+    (
+        "coalesce_ms",
+        Integer {
+            default: 800,
+            min: 0,
+            max: i32::MAX as u32,
+        },
+    ),
+    ("quiet_hours", QuietHours),
+];
+const DAILY_1: Fields = &[
+    ("schema", Schema),
+    ("preset", Choice(&["daily-1"])),
+    ("appearance", Group(APPEARANCE)),
+    ("workspace", Group(WORKSPACE)),
+    ("bay", Group(BAY)),
+    ("navigation", Group(NAVIGATION)),
+    ("attention", Group(ATTENTION)),
+    ("bindings", Bindings),
+    ("layout", Layouts),
+    ("route", Routes),
+];
+
+// Don't print parser diagnostics, arbitrary key names or source lines. A rejected
+// file can contain credentials even though the portable schema has no such fields.
+struct Problem {
+    offset: usize,
+    reason: String,
+}
+
+fn at<T>(node: &Spanned<T>, reason: impl Into<String>) -> Problem {
+    Problem {
+        offset: node.span().start,
+        reason: reason.into(),
+    }
+}
+
+impl Problem {
+    fn report(self, source: &str) -> io::Error {
+        let before = &source[..source.floor_char_boundary(self.offset)];
+        let line = 1 + before.bytes().filter(|&b| b == b'\n').count();
+        let column = 1 + before
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count();
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("line {line}, column {column}: {}", self.reason),
+        )
+    }
+}
+
+pub(super) fn resolve(source: &str) -> io::Result<Resolved> {
+    let document = Table::parse(source).map_err(|err| {
+        let reason = if err.message().contains("duplicate") {
+            "duplicate TOML key or table"
+        } else if err.message().contains("recursion") {
+            "TOML nesting limit exceeded"
+        } else {
+            "invalid TOML syntax or conflicting definitions"
+        };
+        Problem {
+            offset: err.span().map_or(0, |s| s.start),
+            reason: reason.into(),
+        }
+        .report(source)
+    })?;
+    let root = document.get_ref();
+    let mut origins = Origins::new();
+    let intent = group("", root, DAILY_1, &mut origins).map_err(|err| err.report(source))?;
+    let readiness = readiness(&intent);
+    Ok(Resolved {
+        intent,
+        origins,
+        readiness,
+    })
+}
+
+fn distance(key: &str, candidate: &str) -> usize {
+    // Only called on errors, and the row size depends only on a schema key.
+    let mut row: Vec<_> = (0..=candidate.len()).collect();
+    for (i, a) in key.bytes().enumerate() {
+        let mut diagonal = i;
+        row[0] = i + 1;
+        for (j, b) in candidate.bytes().enumerate() {
+            let previous = row[j + 1];
+            row[j + 1] = (diagonal + usize::from(a != b)).min(1 + previous.min(row[j]));
+            diagonal = previous;
+        }
+    }
+    row[candidate.len()]
+}
+
+fn check_keys<'a>(
+    table: &Table<'_>,
+    section: &str,
+    allowed: impl Iterator<Item = &'a str> + Clone,
+) -> Result<()> {
+    for key in table.keys() {
+        let name = key.get_ref().as_ref();
+        if section == "appearance" && name == "effect" {
+            if table.contains_key("background") {
+                return Err(at(
+                    key,
+                    "duplicate appearance.background (effect is an alias)",
+                ));
+            }
+            continue;
+        }
+        if !allowed.clone().any(|k| k == name) {
+            let nearest = allowed.clone().min_by_key(|k| distance(name, k)).unwrap();
+            let scope = if section.is_empty() {
+                "profile"
+            } else {
+                section
+            };
+            return Err(at(
+                key,
+                format!("unknown key in {scope}; did you mean {nearest}?"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn table<'a, 's>(node: &'a Node<'s>, name: &str) -> Result<&'a Table<'s>> {
+    node.get_ref()
+        .as_table()
+        .ok_or_else(|| at(node, format!("{name} must be a table")))
+}
+
+fn array<'a, 's>(node: &'a Node<'s>, name: &str) -> Result<&'a [Node<'s>]> {
+    node.get_ref()
+        .as_array()
+        .map(AsRef::as_ref)
+        .ok_or_else(|| at(node, format!("{name} must be an array")))
+}
+
+fn integer(node: &Node<'_>) -> Option<u32> {
+    let n = node.get_ref().as_integer()?;
+    u32::from_str_radix(n.as_str(), n.radix()).ok()
+}
+
+fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins) -> Result<Value> {
+    check_keys(input, section, fields.iter().map(|&(name, _)| name))?;
+    let mut output = Map::new();
+    for &(name, ref rule) in fields {
+        let path = if section.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{section}.{name}")
+        };
+        let node = if path == "appearance.background" {
+            input.get(name).or_else(|| input.get("effect"))
+        } else {
+            input.get(name)
+        };
+        let value = match (rule, node) {
+            (Group(children), _) => {
+                let empty = Table::new();
+                let child = match node {
+                    Some(n) => table(n, &path)?,
+                    None => &empty,
+                };
+                group(&path, child, children, origins)?
+            }
+            (Bindings, _) => bindings::resolve(node, origins)?,
+            (Layouts, Some(n)) => routes::layouts(n, origins)?,
+            (Routes, _) => {
+                let Some(routes) = routes::routes(input)? else {
+                    continue;
+                };
+                routes
+            }
+            (Pins | QuietHours | Layouts, None) => continue,
+            (Schema, None) => {
+                return Err(Problem {
+                    offset: 0,
+                    reason: "missing schema = 1".into(),
+                });
+            }
+            (Choice(names), None) => Value::from(names[0]),
+            (Flag(b), None) => Value::from(*b),
+            (Integer { default, .. }, None) => Value::from(*default),
+            (Timer, None) => Value::from(600),
+            (Font, None) => Value::from("bundled-mono-1"),
+            (Color(code), None) => Value::from(*code),
+            (Ordered(items), None) => {
+                Value::Array(items.iter().copied().map(Value::from).collect())
+            }
+            (_, Some(n)) => setting(&path, rule, n)?,
+        };
+        if !matches!(rule, Group(_) | Bindings) {
+            origins.insert(
+                path,
+                if node.is_some() { "profile" } else { "daily-1" }.into(),
+            );
+        }
+        output.insert(name.into(), value);
+    }
+    Ok(Value::Object(output))
+}
+
+fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
+    let text = node.get_ref().as_str();
+    let expected = |kind: &str| at(node, format!("{path} must be {kind}"));
+    match rule {
+        Schema if integer(node) == Some(1) => Ok(1.into()),
+        Schema => Err(at(node, "unsupported schema; expected schema = 1")),
+        Choice(names) => {
+            let name = match (path, text) {
+                ("workspace.startup", Some("Terminal")) => "Plain shell",
+                ("workspace.startup", Some("Preview")) => "Browser",
+                (_, Some(name)) => name,
+                _ => return Err(expected("a string")),
+            };
+            if !names.contains(&name) {
+                return Err(expected(&format!("one of: {}", names.join(", "))));
+            }
+            Ok(name.into())
+        }
+        Flag(_) => node
+            .get_ref()
+            .as_bool()
+            .map(Value::Bool)
+            .ok_or_else(|| expected("a boolean")),
+        Integer { min, max, .. } => integer(node)
+            .filter(|n| min <= n && n <= max)
+            .map(Value::from)
+            .ok_or_else(|| expected(&format!("an integer from {min} to {max}"))),
+        Timer if text == Some("unlimited") => Ok("unlimited".into()),
+        Timer => integer(node)
+            .filter(|n| (1..=i32::MAX as u32).contains(n))
+            .map(Value::from)
+            .ok_or_else(|| expected("1–2147483647 whole seconds or \"unlimited\"")),
+        Font => text
+            .filter(|s| {
+                (1..=96).contains(&s.len())
+                    && s.trim() == *s
+                    && s.starts_with(char::is_alphanumeric)
+                    && s.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c))
+            })
+            .map(Value::from)
+            .ok_or_else(|| expected("a font name, not a path")),
+        Color(_) => text
+            .filter(|s| {
+                s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+            })
+            .map(|s| Value::String(s.to_ascii_lowercase()))
+            .ok_or_else(|| expected("a #RRGGBB color")),
+        QuietHours => text
+            .filter(|s| quiet_hours(s))
+            .map(Value::from)
+            .ok_or_else(|| expected("a time range HH:MM-HH:MM")),
+        Ordered(items) => list(node, path, items.len(), |s| items.contains(&s)),
+        Pins => list(node, path, routes::MAX_ROUTES, routes::id),
+        Group(_) | Bindings | Layouts | Routes => unreachable!(),
+    }
+}
+
+fn quiet_hours(text: &str) -> bool {
+    let valid = |time: &str| {
+        matches!(
+            time.as_bytes(),
+            [b'0' | b'1', b'0'..=b'9', b':', b'0'..=b'5', b'0'..=b'9']
+                | [b'2', b'0'..=b'3', b':', b'0'..=b'5', b'0'..=b'9']
+        )
+    };
+    text.split_once('-')
+        .is_some_and(|(a, b)| valid(a) && valid(b) && a != b)
+}
+
+fn list(node: &Node<'_>, path: &str, limit: usize, valid: impl Fn(&str) -> bool) -> Result<Value> {
+    let items = array(node, path)?;
+    if items.len() > limit {
+        return Err(at(node, format!("{path} accepts at most {limit} entries")));
+    }
+    let mut seen = BTreeSet::new();
+    let mut output = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(s) = item.get_ref().as_str().filter(|s| valid(s)) else {
+            return Err(at(item, format!("invalid entry in {path}")));
+        };
+        if !seen.insert(s) {
+            return Err(at(item, format!("duplicate entry in {path}")));
+        }
+        output.push(s.into());
+    }
+    Ok(Value::Array(output))
+}
+
+fn readiness(intent: &Value) -> Vec<String> {
+    let appearance = &intent["appearance"];
+    let mut notes = vec![
+        format!("Profile font {} at size {} unavailable; the terminal uses the Qt system fixed font.",
+            appearance["font"], appearance["size"]),
+        "Presentation settings unavailable; terminal colors remain Source.".into(),
+        "Bay defaults and the empty Bay timer are unavailable.".into(),
+        "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
+        "Bindings are declarative only, not installed. Review OS and input method conflicts before use.".into(),
+    ];
+    let workspace = &intent["workspace"];
+    if workspace["environment"] == "Bay" {
+        notes.push("Bay terminals are unavailable. No Host substitution is authorized.".into());
+    }
+    if workspace["startup"] != "Plain shell" {
+        notes.push(format!(
+            "Startup tool {} is unavailable. Import does not launch a tool or command.",
+            workspace["startup"]
+        ));
+    }
+    if intent.get("layout").is_some() {
+        notes.push("Saved layouts are not opened; agent, browser, Files and other non-shell panes are unavailable.".into());
+    }
+    if let Some(routes) = intent["route"].as_array() {
+        for route in routes {
+            notes.push(format!(
+                "Route {} is unbound; bind the exact target locally before use.",
+                route["id"]
+            ));
+        }
+    }
+    notes
+}

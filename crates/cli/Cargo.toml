@@ -10,7 +10,8 @@ gentrix-client.workspace = true
 gentrix-protocol.workspace = true
 serde_json.workspace = true
 serde.workspace = true
-toml.workspace = true
+toml = { workspace = true, features = ["display"] }
+sha2.workspace = true
 libc.workspace = true
 
 [[bin]]

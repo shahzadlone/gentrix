@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "profile.h"
 #include "terminal.h"
 
 #include <QApplication>
@@ -14,9 +15,11 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSet>
+#include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace {
 
@@ -66,8 +69,17 @@ public:
         });
     }
 
-    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings)
+    void setDetailed(bool enabled)
     {
+        if (detailed != enabled) {
+            detailed = enabled;
+            updateMap();
+        }
+    }
+
+    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps)
+    {
+        detailed = detailedMaps;
         revision = tab["revision"].toString();
         const auto root = tab["root"].toObject();
         tasks.insert(paneId(root), bindings.value(root["run"].toString()));
@@ -148,6 +160,13 @@ private:
         } else {
             painter.fillRect(rect.adjusted(1, 1, -1, -1),
                              widget == leaves.value(current) ? QColor("#39e265") : QColor("#66776d"));
+            if (detailed && rect.width() >= 15 && rect.height() >= 12) {
+                const auto center = rect.center();
+                painter.setPen(QPen(QColor("#0b0b0b"), 1.5));
+                painter.drawLine(center + QPointF(-5, -3), center + QPointF(-2, 0));
+                painter.drawLine(center + QPointF(-2, 0), center + QPointF(-5, 3));
+                painter.drawLine(center + QPointF(0, 3), center + QPointF(5, 3));
+            }
         }
     }
 
@@ -155,14 +174,17 @@ private:
     {
         if (!button)
             return;
-        QPixmap map(36, 24);
+        QPixmap map(detailed ? QSize(64, 36) : QSize(36, 24));
         map.fill(Qt::transparent);
         QPainter painter(&map);
         draw(painter, layout()->itemAt(0)->widget(), map.rect());
         painter.end();
         button->setIcon(QIcon(map));
         button->setIconSize(map.size());
-        button->setText("Terminal · " + id.left(6));
+        auto title = "Terminal · " + id.left(6);
+        if (detailed)
+            title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
+        button->setText(title);
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
         button->setToolTip("Local · Tab " + id + "\nPane " + current +
@@ -175,6 +197,7 @@ private:
     QHash<QString, QWidget *> leaves;
     QHash<QString, QString> tasks;
     QAction *copy = nullptr;
+    bool detailed = false;
 };
 
 // Layout commands use the installed sibling CLI asynchronously. The terminal
@@ -203,6 +226,22 @@ public:
         parked = button("Parked");
         parked->setMenu(new QMenu(parked));
         reload = button("Refresh");
+        if (!readOnly) {
+            auto *settings = button("Settings");
+            settings->setObjectName("profileSettings");
+            settings->setToolTip("Review or import a Gentrix profile · Ctrl+,");
+            auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), settings, settings, &QPushButton::click);
+            shortcut->setAutoRepeat(false);
+            connect(settings, &QPushButton::clicked, this, [this, settings] {
+                settings->setFocus();
+                openProfile(settings->window(), [this](bool enabled) {
+                    ++styleRevision;
+                    detailed = enabled;
+                    for (auto *page : std::as_const(byId))
+                        page->setDetailed(enabled);
+                });
+            });
+        }
         connect(create, &QPushButton::clicked, this, [this] { run({"open"}); });
         connect(reload, &QPushButton::clicked, this, [this] { run({"tabs"}); });
         connect(split->menu(), &QMenu::aboutToShow, this, [this] {
@@ -270,7 +309,7 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, issued = visit](int code, QProcess::ExitStatus status) {
+        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = false;
             const auto out = proc->readAllStandardOutput();
@@ -288,6 +327,8 @@ private:
                 error("Could not read the live tab layout. No job was retried.");
                 return;
             }
+            if (style == styleRevision && data["tabStyle"].isString())
+                detailed = data["tabStyle"].toString() == "detailed_maps";
             present(data, intent == visit ? select : QString());
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
@@ -325,7 +366,7 @@ private:
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
             }
-            page->updateTree(tab, bindings);
+            page->updateTree(tab, bindings, detailed);
             if (!select.isEmpty())
                 page->select(select);
         }
@@ -360,7 +401,8 @@ private:
     QHash<QString, Page *> byId;
     QLabel *notice;
     QPushButton *create, *split, *parked, *reload;
-    quint64 visit = 0;
+    quint64 visit = 0, styleRevision = 0;
+    bool detailed = false;
 };
 } // namespace
 

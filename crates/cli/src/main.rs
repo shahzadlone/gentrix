@@ -1,3 +1,4 @@
+mod config;
 mod events;
 mod screen;
 mod tabs;
@@ -10,6 +11,8 @@ use std::{
 };
 
 const USAGE: &str = "Gentrix · local runtime\n\
+  gentrix config [--file PATH] init|show|check [--strict] [SOURCE]|explain KEY|export --exact\n\
+  gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix start                    (start or verify local services)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix open [--operation ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
@@ -107,6 +110,12 @@ fn run() -> io::Result<()> {
     if matches!(command.as_str(), "--help" | "help" | "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if command == "config" {
+        return config::run(rest);
+    }
+    if command == "open" || command == "split" {
+        config::check_host(false)?;
     }
     let mut client =
         if command == "open" || (matches!(command.as_str(), "start" | "desk") && rest.is_empty()) {

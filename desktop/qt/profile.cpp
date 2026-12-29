@@ -1,0 +1,499 @@
+#include "profile.h"
+
+#include <QApplication>
+#include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMimeData>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QStringDecoder>
+#include <QTabWidget>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace {
+
+constexpr int maxBytes = 256 * 1024;
+
+QPushButton *button(const QString &id, const QString &text)
+{
+    auto *b = new QPushButton(text);
+    b->setObjectName(id);
+    b->setAccessibleName(text);
+    b->setAutoDefault(false);
+    return b;
+}
+
+QLabel *label(const QString &id)
+{
+    auto *l = new QLabel;
+    l->setObjectName(id);
+    l->setTextFormat(Qt::PlainText);
+    l->setWordWrap(true);
+    l->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    return l;
+}
+
+QTreeWidget *table(const QString &id, const QString &name, const QStringList &columns)
+{
+    auto *tree = new QTreeWidget;
+    tree->setObjectName(id);
+    tree->setAccessibleName(name);
+    tree->setHeaderLabels(columns);
+    tree->setRootIsDecorated(false);
+    tree->setUniformRowHeights(true);
+    tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    tree->header()->setResizeContentsPrecision(-1);
+    return tree;
+}
+
+QString displayValue(const QJsonValue &value)
+{
+    if (value.isNull())
+        return "(absent)";
+    // Qt 6.2 serializes documents, not individual values. Keep string quotes
+    // and array order so a literal cannot look like an absent key or number.
+    const auto json = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(json.constData() + 1, json.size() - 2);
+}
+
+void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &origins,
+             const QString &prefix = {})
+{
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        const auto key = prefix + it.key();
+        const auto value = it.value();
+        if (value.isObject() && !value.toObject().isEmpty())
+            addKeys(tree, value.toObject(), origins, key + '.');
+        else
+            new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
+    }
+}
+
+// Bound clipboard imports before laying them out. A whole-document paste is
+// another source import: retain its line endings just like a selected file.
+class Draft final : public QPlainTextEdit {
+    Q_OBJECT
+signals:
+    void tooLarge();
+    void wholePaste(const QByteArray &bytes);
+
+private:
+    void insertFromMimeData(const QMimeData *data) override
+    {
+        const auto text = data->text();
+        if (text.isEmpty())
+            return;
+        if (text.size() > maxBytes) {
+            emit tooLarge();
+            return;
+        }
+        const auto bytes = text.toUtf8();
+        if (bytes.size() > maxBytes) {
+            emit tooLarge();
+            return;
+        }
+        const auto cursor = textCursor();
+        const bool whole = cursor.selectionStart() == 0 && cursor.selectionEnd() == document()->characterCount() - 1;
+        insertPlainText(text);
+        if (whole)
+            emit wholePaste(bytes);
+    }
+};
+
+class Profile final : public QDialog {
+public:
+    Profile(QWidget *parent, std::function<void(bool)> applied)
+        : QDialog(parent), applied(std::move(applied))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("profileDialog");
+        setWindowTitle("Settings · Profile");
+        resize(1000, 660);
+        setStyleSheet(R"(
+            QLabel#profilePath { font-weight: 600; }
+            QLabel#profileDigest { color: #b5b5b5; }
+            QLabel#profileWarning { color: #ffd080; }
+            QLineEdit, QTreeWidget { background: #0b0b0b; border: 1px solid #393939;
+                padding: 5px; selection-background-color: #216539; selection-color: white; }
+            QLineEdit:focus, QTreeWidget:focus { border-color: #39e265; }
+            QHeaderView::section, QTabBar::tab { background: #1c1c1c; padding: 6px; border: none; }
+            QTabBar::tab:selected, QPushButton#profileApply:enabled { background: #10271a; color: #39e265; }
+            QTabWidget::pane { border: none; }
+        )");
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(16, 14, 16, 14);
+        box->addWidget(path);
+        box->addWidget(digest);
+        box->addWidget(warning);
+        warning->hide();
+        auto *scope = new QLabel("Apply replaces the entire profile, including comments. Omitted settings use defaults. "
+                                 "It does not launch tools or change running terminals.");
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        auto *body = new QHBoxLayout;
+        box->addLayout(body, 1);
+        auto *left = new QVBoxLayout;
+        body->addLayout(left, 5);
+        auto *heading = new QHBoxLayout;
+        heading->addWidget(sourceTitle, 1);
+        heading->addWidget(importFile);
+        left->addLayout(heading);
+        source->setObjectName("profileSource");
+        source->setAccessibleName("Profile TOML draft");
+        source->setPlaceholderText("Paste or edit the full TOML profile here");
+        previous->setReadOnly(true);
+        previous->setAccessibleName("Previous profile TOML");
+        for (QPlainTextEdit *editor : {static_cast<QPlainTextEdit *>(source), previous}) {
+            editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            editor->setLineWrapMode(QPlainTextEdit::NoWrap);
+            editor->setTabChangesFocus(true);
+            editors->addWidget(editor);
+        }
+        left->addWidget(editors, 1);
+        auto *actions = new QHBoxLayout;
+        actions->addWidget(plan);
+        actions->addWidget(rollback);
+        left->addLayout(actions);
+
+        auto *right = new QVBoxLayout;
+        body->addLayout(right, 6);
+        auto *effective = new QWidget;
+        auto *list = new QVBoxLayout(effective);
+        list->setContentsMargins(0, 6, 0, 0);
+        auto *filter = new QHBoxLayout;
+        search->setObjectName("profileSearch");
+        search->setAccessibleName("Search keys, values and origins");
+        search->setPlaceholderText(search->accessibleName());
+        search->setClearButtonEnabled(true);
+        filter->addWidget(search, 1);
+        filter->addWidget(count);
+        list->addLayout(filter);
+        list->addWidget(keys, 1);
+        tabs->addTab(effective, "Current settings");
+        tabs->addTab(changes, "Changes");
+        tabs->setTabVisible(1, false);
+        right->addWidget(tabs, 3);
+        right->addWidget(new QLabel("Local readiness"));
+        readiness->setReadOnly(true);
+        readiness->setTabChangesFocus(true);
+        readiness->setObjectName("profileReadiness");
+        readiness->setAccessibleName("Local readiness");
+        right->addWidget(readiness, 2);
+        auto *footer = new QHBoxLayout;
+        footer->addWidget(status, 1);
+        footer->addWidget(closeButton);
+        footer->addWidget(apply);
+        box->addLayout(footer);
+
+        connect(search, &QLineEdit::textChanged, this, &Profile::filterKeys);
+        connect(source, &QPlainTextEdit::textChanged, this, [this] {
+            ++edits;
+            discardPlan();
+            status->setText("Draft changed · Review again before applying.");
+        });
+        connect(source, &Draft::tooLarge, this, [this] {
+            discardPlan();
+            status->setText("Paste exceeds 256 KiB. Draft unchanged.");
+        });
+        connect(source, &Draft::wholePaste, this, [this](const QByteArray &bytes) {
+            original = bytes;
+            edits = 0;
+        });
+        connect(importFile, &QPushButton::clicked, this, &Profile::chooseFile);
+        connect(plan, &QPushButton::clicked, this, &Profile::review);
+        connect(rollback, &QPushButton::clicked, this, [this] {
+            if (isRollback()) {
+                discardPlan();
+                status->setText("Rollback cancelled · Draft retained.");
+            } else {
+                run({"plan", "--previous"});
+            }
+        });
+        connect(apply, &QPushButton::clicked, this, [this] {
+            if (isRollback())
+                run({"rollback", token});
+            else
+                run({"apply", "-", token}, reviewed);
+        });
+        connect(closeButton, &QPushButton::clicked, this, &Profile::reject);
+        search->setFocus();
+        run({"show"});
+    }
+
+private:
+    bool isRollback() const { return editors->currentWidget() == previous; }
+
+    void reject() override
+    {
+        // Do not terminate the writer between replacement and its receipt.
+        if (!saving)
+            QDialog::reject();
+    }
+
+    void controls()
+    {
+        const bool ready = !busy && !current.isEmpty();
+        source->setReadOnly(!ready || isRollback());
+        importFile->setEnabled(ready && !isRollback());
+        plan->setEnabled(ready && !isRollback());
+        rollback->setEnabled(ready && current["canRollback"].toBool());
+        rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
+        rollback->setAccessibleName(rollback->text());
+        apply->setEnabled(ready && !token.isEmpty());
+        apply->setText(isRollback() ? "Apply rollback" : "Apply replacement");
+        apply->setAccessibleName(apply->text());
+        closeButton->setEnabled(!saving);
+        sourceTitle->setText(isRollback() ? "Previous profile · Read only" : "TOML draft · UTF-8 · 256 KiB max");
+    }
+
+    void filterKeys()
+    {
+        const auto query = search->text().trimmed();
+        int matches = 0;
+        for (int i = 0; i < keys->topLevelItemCount(); ++i) {
+            auto *row = keys->topLevelItem(i);
+            bool match = false;
+            for (int column = 0; column < keys->columnCount() && !match; ++column)
+                match = row->text(column).contains(query, Qt::CaseInsensitive);
+            row->setHidden(!match);
+            matches += match;
+        }
+        count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
+    }
+
+    void present(const QJsonObject &data)
+    {
+        const bool preview = !token.isEmpty();
+        path->setText("Profile · " + data["path"].toString());
+        digest->setText((preview ? "Proposed intent digest · " : "Intent digest · ") + data["fingerprint"].toString());
+        const auto message = data["warning"].toString();
+        warning->setText(message);
+        warning->setVisible(!message.isEmpty());
+        QStringList report;
+        for (const auto &item : data["readiness"].toArray())
+            report.append(item.toString());
+        readiness->setPlainText(report.join('\n'));
+        keys->clear();
+        addKeys(keys, data["intent"].toObject(), data["origins"].toObject());
+        filterKeys();
+        tabs->setTabText(0, preview ? "Proposed settings" : "Current settings");
+        tabs->setTabVisible(1, preview);
+        changes->clear();
+        if (preview) {
+            for (const auto &item : data["changes"].toArray()) {
+                const auto change = item.toObject();
+                new QTreeWidgetItem(changes, {change["key"].toString(), displayValue(change["before"]),
+                                               displayValue(change["after"])});
+            }
+            tabs->setTabText(1, QString("Changes · %1").arg(changes->topLevelItemCount()));
+            tabs->setCurrentWidget(changes);
+        }
+        controls();
+    }
+
+    void discardPlan()
+    {
+        if (token.isEmpty())
+            return;
+        token.clear();
+        reviewed.clear();
+        editors->setCurrentWidget(source);
+        previous->clear();
+        present(current);
+    }
+
+    void setDraft(const QString &text, const QByteArray &bytes)
+    {
+        const QSignalBlocker blocker(source);
+        source->setPlainText(text);
+        original = bytes;
+        edits = 0;
+    }
+
+    void chooseFile()
+    {
+        auto *picker = new QFileDialog(this, "Import a profile into the draft");
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        picker->setFileMode(QFileDialog::ExistingFile);
+        picker->setNameFilter("TOML profiles (*.toml);;All files (*)");
+        connect(picker, &QFileDialog::fileSelected, this, [this](const QString &name) {
+            discardPlan();
+            QFile file(name);
+            if (!QFileInfo(name).isFile() || !file.open(QIODevice::ReadOnly)) {
+                status->setText("Cannot open this file. Choose a readable, regular file.");
+                return;
+            }
+            const auto bytes = file.read(maxBytes + 1);
+            if (file.error() != QFileDevice::NoError) {
+                status->setText("Import failed · " + file.errorString());
+                return;
+            }
+            if (bytes.size() > maxBytes) {
+                status->setText("File exceeds 256 KiB. Draft unchanged.");
+                return;
+            }
+            using Flag = QStringConverter::Flag;
+            QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
+            const QString text = decode(bytes);
+            if (decode.hasError()) {
+                status->setText("File is not valid UTF-8. Draft unchanged.");
+                return;
+            }
+            setDraft(text, bytes);
+            status->setText("Imported into draft only · Review before applying.");
+        });
+        picker->open();
+    }
+
+    void review()
+    {
+        // QTextDocument normalizes line endings. Keep the untouched input, and
+        // keep CRLF for edits to a CRLF profile. Never re-encode on Apply.
+        auto bytes = original;
+        if (edits) {
+            if (source->document()->characterCount() - 1 > maxBytes) {
+                status->setText("Draft exceeds 256 KiB.");
+                return;
+            }
+            auto text = source->document()->toRawText();
+            text.replace(QChar::ParagraphSeparator, '\n');
+            bytes = text.toUtf8();
+            if (original.contains("\r\n"))
+                bytes.replace("\n", "\r\n");
+        }
+        if (bytes.size() > maxBytes) {
+            status->setText("Draft exceeds 256 KiB.");
+            return;
+        }
+        run({"plan", "-"}, bytes);
+    }
+
+    void fail(const QString &message)
+    {
+        busy = saving = false;
+        discardPlan();
+        controls();
+        status->setText(message);
+    }
+
+    void run(QStringList args, const QByteArray &input = {})
+    {
+        const bool planning = args.first() == "plan";
+        const bool restore = planning && args.last() == "--previous";
+        saving = args.first() == "apply" || args.first() == "rollback";
+        busy = true;
+        controls();
+        status->setText(planning ? "Preparing review…" : saving ? "Applying reviewed profile…" : "Reading profile…");
+        auto *proc = new QProcess(this);
+        proc->setWorkingDirectory(QDir::homePath());
+        connect(proc, &QProcess::started, proc, [proc, input] {
+            if (!input.isEmpty())
+                proc->write(input);
+            proc->closeWriteChannel();
+        });
+        connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                fail("Could not start the adjacent gentrix client: " + proc->errorString());
+                proc->deleteLater();
+            }
+        });
+        connect(proc, &QProcess::finished, this, [this, proc, planning, restore, input, revision = edits]
+                (int code, QProcess::ExitStatus result) {
+            proc->deleteLater();
+            if (code || result != QProcess::NormalExit) {
+                const auto error = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+                fail(error.isEmpty() ? "No confirmed result. Reopen Settings to check the profile." : error);
+                return;
+            }
+            const auto data = QJsonDocument::fromJson(proc->readAllStandardOutput()).object();
+            const auto text = data["source"].toString();
+            const auto bytes = text.toUtf8();
+            if (!data["source"].isString() || bytes.size() > maxBytes || !data["intent"].isObject() ||
+                !data["origins"].isObject() || !data["readiness"].isArray() || data["path"].toString().isEmpty() ||
+                data["fingerprint"].toString().isEmpty() || (planning && (data["plan"].toString().isEmpty() ||
+                !data["changes"].isArray() || (!restore && input != bytes)))) {
+                fail("Incomplete profile response. Reopen Settings to check the profile.");
+                return;
+            }
+            if (planning && edits != revision) {
+                fail("Draft changed · Review again before applying.");
+                return;
+            }
+            busy = false;
+            if (planning) {
+                token = data["plan"].toString();
+                reviewed = input;
+                if (restore) {
+                    previous->setPlainText(text);
+                    editors->setCurrentWidget(previous);
+                }
+                status->setText(data["changes"].toArray().isEmpty()
+                    ? "No effective changes · Applying still replaces the whole file."
+                    : "Review the changes and local readiness. Nothing applied yet.");
+            } else {
+                status->setText(saving ? "Profile applied · Running terminals unchanged." : "Current profile · No changes staged.");
+                if (saving) {
+                    const auto navigation = data["intent"].toObject()["navigation"].toObject();
+                    applied(navigation["tabs"].toString() == "detailed_maps");
+                }
+                saving = false;
+                current = data;
+                token.clear();
+                reviewed.clear();
+                editors->setCurrentWidget(source);
+                previous->clear();
+                setDraft(text, bytes);
+            }
+            present(data);
+        });
+        args.prepend("config");
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+    }
+
+    std::function<void(bool)> applied;
+    QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
+    QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
+    QPushButton *importFile = button("profileImport", "Import file…"), *plan = button("profilePlan", "Review changes");
+    QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");
+    QPushButton *closeButton = button("profileClose", "Close");
+    QStackedWidget *editors = new QStackedWidget;
+    Draft *source = new Draft;
+    QPlainTextEdit *previous = new QPlainTextEdit, *readiness = new QPlainTextEdit;
+    QTabWidget *tabs = new QTabWidget;
+    QLineEdit *search = new QLineEdit;
+    QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
+    QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
+    QJsonObject current;
+    QByteArray original, reviewed;
+    QString token;
+    quint64 edits = 0;
+    bool busy = false, saving = false;
+};
+
+} // namespace
+
+void openProfile(QWidget *parent, std::function<void(bool)> applied)
+{
+    (new Profile(parent, std::move(applied)))->open();
+}
+
+#include "profile.moc"

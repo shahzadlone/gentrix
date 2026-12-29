@@ -1,0 +1,282 @@
+//! All profile operations run locally, before connecting to any service.
+mod model;
+mod store;
+
+use super::*;
+use model::{Resolved, resolve};
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
+use store::Source;
+
+const MINIMAL: &str = "schema = 1\npreset = \"daily-1\"\n";
+fn error(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+struct Active {
+    value: Resolved,
+    source: String,
+    warning: Option<String>,
+}
+
+impl Active {
+    fn read(file: &Source) -> io::Result<Self> {
+        let source = file.current.as_deref().unwrap_or(MINIMAL);
+        match resolve(source) {
+            Ok(value) => Ok(Self {
+                value,
+                source: source.to_owned(),
+                warning: None,
+            }),
+            Err(reason) => {
+                let Ok((value, source)) =
+                    file.accepted().and_then(|text| Ok((resolve(&text)?, text)))
+                else {
+                    return Err(reason);
+                };
+                Ok(Self {
+                    value,
+                    source,
+                    warning: Some(format!(
+                        "Profile rejected ({reason}); showing the last approved revision. Repair the source before applying changes."
+                    )),
+                })
+            }
+        }
+    }
+    fn valid(&self) -> io::Result<()> {
+        if let Some(reason) = &self.warning {
+            return Err(error(reason.clone()));
+        }
+        Ok(())
+    }
+}
+
+fn active() -> io::Result<Active> {
+    Active::read(&Source::load(&store::default_path()?)?)
+}
+
+pub(super) fn check_host(startup: bool) -> io::Result<()> {
+    let active = active()?;
+    active.valid()?;
+    let workspace = &active.value.intent["workspace"];
+    if workspace["environment"] != "Host" || (startup && workspace["startup"] != "Plain shell") {
+        return Err(error(
+            "configured startup tool or environment not supported; nothing started",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn tab_style() -> Option<&'static str> {
+    match active().ok()?.value.intent["navigation"]["tabs"].as_str()? {
+        "detailed_maps" => Some("detailed_maps"),
+        "mini_maps" => Some("mini_maps"),
+        _ => None,
+    }
+}
+
+pub(super) fn park_seconds() -> io::Result<Option<u32>> {
+    let profile = active()?;
+    if let Some(warning) = profile.warning {
+        eprintln!("{warning}");
+    }
+    let timer = &profile.value.intent["navigation"]["park_seconds"];
+    if timer == "unlimited" {
+        Ok(None)
+    } else {
+        timer
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| error("invalid navigation.park_seconds"))
+    }
+}
+
+#[derive(Serialize)]
+struct Change<'a> {
+    key: String,
+    before: Option<&'a Value>,
+    after: Option<&'a Value>,
+}
+
+fn diff<'a>(
+    prefix: &str,
+    before: Option<&'a Value>,
+    after: Option<&'a Value>,
+    changes: &mut Vec<Change<'a>>,
+) {
+    if before == after {
+        return;
+    }
+    if let (Some(Value::Object(a)), Some(Value::Object(b))) = (before, after) {
+        for key in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+            let path = if prefix.is_empty() {
+                key.clone()
+            } else {
+                format!("{prefix}.{key}")
+            };
+            diff(&path, a.get(key), b.get(key), changes);
+        }
+    } else {
+        changes.push(Change {
+            key: prefix.to_owned(),
+            before,
+            after,
+        });
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Report<'a> {
+    path: &'a Path,
+    source: &'a str,
+    #[serde(flatten)]
+    resolved: &'a Resolved,
+    fingerprint: String,
+    warning: Option<&'a str>,
+    can_rollback: bool,
+    plan: Option<String>,
+    changes: Vec<Change<'a>>,
+}
+
+fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> io::Result<()> {
+    let mut changes = Vec::new();
+    let plan = review.map(|(prior, rollback)| {
+        diff(
+            "",
+            Some(&prior.intent),
+            Some(&active.value.intent),
+            &mut changes,
+        );
+        file.plan(&active.source, rollback)
+    });
+    let fingerprint = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&active.value.intent)?)
+    );
+    let can_rollback = active.warning.is_none()
+        && file
+            .previous()?
+            .is_some_and(|s| s != active.source && resolve(&s).is_ok());
+    let report = Report {
+        path: &file.path,
+        source: &active.source,
+        resolved: &active.value,
+        fingerprint,
+        warning: active.warning.as_deref(),
+        can_rollback,
+        plan,
+        changes,
+    };
+    println!("{}", serde_json::to_string(&report)?);
+    Ok(())
+}
+
+fn review(requested: &Path, file: &Source, source: &str, proof: Option<&str>) -> io::Result<()> {
+    let prior = Active::read(file)?;
+    prior.valid()?;
+    let rollback = source == "--previous";
+    let source = if rollback {
+        file.previous()?
+            .ok_or_else(|| error("no previous profile"))?
+    } else {
+        store::proposal(source)?
+    };
+    let candidate = Active {
+        value: resolve(&source)?,
+        source,
+        warning: None,
+    };
+    if let Some(proof) = proof {
+        if proof != file.plan(&candidate.source, rollback) {
+            return Err(error("profile or proposal changed; review again"));
+        }
+        file.publish(requested, &candidate.source)?;
+        report(file, &candidate, None)
+    } else {
+        report(file, &candidate, Some((&prior.value, rollback)))
+    }
+}
+
+pub fn run(args: &[String]) -> io::Result<()> {
+    let (path, args) = match args {
+        [flag, path, rest @ ..] if flag == "--file" => (std::path::absolute(path)?, rest),
+        _ => (store::default_path()?, args),
+    };
+    let [command, args @ ..] = args else {
+        return Err(invalid());
+    };
+    let file = Source::load(&path)?;
+    match (command.as_str(), args) {
+        ("show", []) => report(&file, &Active::read(&file)?, None),
+        ("init", []) => {
+            if file.current.is_some() {
+                return Err(error("profile already exists"));
+            }
+            let initial = Active::read(&file)?;
+            file.publish(&path, MINIMAL)?;
+            report(&file, &initial, None)
+        }
+        ("check", args) => {
+            let args = match args {
+                [flag, rest @ ..] if flag == "--strict" => rest,
+                _ => args,
+            };
+            let source = match args {
+                [] => file.current.as_deref().unwrap_or(MINIMAL).to_owned(),
+                [source] => store::proposal(source)?,
+                _ => return Err(invalid()),
+            };
+            report(
+                &file,
+                &Active {
+                    value: resolve(&source)?,
+                    source,
+                    warning: None,
+                },
+                None,
+            )
+        }
+        ("export", [flag]) if flag == "--exact" => {
+            let active = Active::read(&file)?;
+            active.valid()?;
+            print!(
+                "{}",
+                toml::to_string(&active.value.intent).map_err(io::Error::other)?
+            );
+            Ok(())
+        }
+        ("explain", [key]) => {
+            let active = Active::read(&file)?;
+            let value = key
+                .split('.')
+                .try_fold(&active.value.intent, |object, part| object.get(part))
+                .ok_or_else(|| error("unknown setting"))?;
+            let prefix = format!("{key}.");
+            let origins: std::collections::BTreeMap<_, _> = active
+                .value
+                .origins
+                .iter()
+                .filter(|(name, _)| *name == key || name.starts_with(&prefix))
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({"key":key,"value":value,"origins":origins,"warning":active.warning})
+            );
+            Ok(())
+        }
+        ("plan", [source]) => review(&path, &file, source, None),
+        ("apply", [source, proof]) if source != "--previous" => {
+            review(&path, &file, source, Some(proof))
+        }
+        ("rollback", [proof]) => review(&path, &file, "--previous", Some(proof)),
+        _ => Err(invalid()),
+    }
+}
