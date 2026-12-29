@@ -120,6 +120,9 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.resources', names)
         self.assertNotIn('pane.retention', names)
         self.assertNotIn('viewport.cache', names)
+        self.assertNotIn('viewport.release', names)
+        self.cli('release-cache', pane, initial['frame'], '0', '--target', json.dumps(initial['target']),
+                 failure='Unsupported')
         self.assertNotIn('viewport.follow', names)
         self.assertNotIn('viewport.images', names)
         self.cli('cache', failure='Unsupported')
@@ -137,7 +140,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
         for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory',
-                       'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'pane.arrange_history'):
+                       'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

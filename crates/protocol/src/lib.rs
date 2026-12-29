@@ -489,6 +489,17 @@ record!(Retention {
     cold_after_ms: u32,
     evictions: Revision
 });
+// A read after eviction can cache the very same frame again. Only the
+// original charge is releasable with this pin, even across that ABA.
+record!(CachePin {
+    target: Target,
+    cached_frame: Revision,
+    evictions: Revision
+});
+record!(CacheReleased {
+    pin: CachePin,
+    encoded_bytes: u32
+});
 // Aggregate keeper-side viewport cache. Bypasses count rendered cuts not
 // retained for future diffs, not skipped PTY output or missing history.
 record!(CacheUsage {
@@ -571,6 +582,7 @@ pub enum Action {
     Retention {
         target: Target,
     },
+    ReleaseCache(CachePin),
     ViewportCache {},
     Open(Launch),
     Allocation {
@@ -827,6 +839,7 @@ pub enum Outcome {
     Status(Status),
     Output(OutputProgress),
     Retention(Retention),
+    CacheReleased(CacheReleased),
     ViewportCache(CacheUsage),
     Inventory(Vec<Status>),
     Located(Box<Location>),

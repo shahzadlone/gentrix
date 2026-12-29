@@ -133,6 +133,18 @@ impl Projection {
         }
     }
 
+    // The owner serializes this with every render and cold expiry. Dropping
+    // this reference never invalidates packets in flight to existing readers.
+    pub fn release(&mut self, pin: CachePin) -> Result<Outcome, Refusal> {
+        let cut = self.cut.as_ref().ok_or(Refusal::Stale)?;
+        if cut.frame != pin.cached_frame || self.evictions != pin.evictions {
+            return Err(Refusal::Stale);
+        }
+        let encoded_bytes = cut.encoded_bytes;
+        self.evict();
+        Ok(Outcome::CacheReleased(CacheReleased { pin, encoded_bytes }))
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.cut.as_ref().map(|c| c.expires)
     }

@@ -452,6 +452,7 @@ impl Keeper {
             | Action::History { target, .. }
             | Action::Viewport { target, .. }
             | Action::Retention { target }
+            | Action::ReleaseCache(CachePin { target, .. })
             | Action::Watch { target, .. } => return self.job(target)?.request(action, bytes),
             Action::Detach { view } => {
                 if attached.as_ref().is_none_or(|a| a.view != view) {

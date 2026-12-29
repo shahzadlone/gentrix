@@ -247,6 +247,15 @@ os.read(0, 1)
         self.assertEqual(rows[5][0], 'footer')
         self.assertEqual(restored['images'], dict(draw=draw))
         self.assertEqual(pixels, [replacement])
+        sample = json.loads(self.cli('retention', target['pane']))
+        receipt = json.loads(self.cli('release-cache', target['pane'], sample['cachedFrame'], sample['evictions'],
+                                      '--target', json.dumps(target)))
+        self.assertEqual(receipt['encodedBytes'], sum(restored['lengths']) + len(replacement))
+        self.assertEqual(json.loads(self.cli('cache'))['encodedBytes'], 0)
+        rebuilt, again, pixels = view()
+        self.assertEqual(rebuilt['frame'], restored['frame'])
+        self.assertEqual(rebuilt['images'], dict(draw=draw))
+        self.assertEqual((again, pixels), (rows, [replacement]))
         advance()
         deleted, _, pixels = view(restored['frame'])
         self.assertNotIn('images', deleted)
@@ -781,6 +790,7 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         idle = json.loads(self.cli('events', '--after', cursor, '--wait', str(hot['coldAfterMs'])))
         self.assertEqual(idle['events'], [])
         self.assertEqual(sample(), dict(cold, evictions='1'))
+        self.cli('release-cache', task, hot['cachedFrame'], hot['evictions'], *pin, failure='Stale')
         self.assertEqual(observer(viewport_cache={})['viewport_cache'], usage)
         self.assertEqual(self.status(pane), initial)
         self.assertEqual(view('history')['text'], 'private-row')
@@ -800,6 +810,59 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         self.assertEqual(alt['cachedFrame'], new['frame'])
         self.assertGreater(int(alt['frame']), int(alt['cachedFrame']))
         self.assertNotIn('private-row', str(alt))
+
+    def test_explicit_release_competes_for_one_cached_generation_not_a_frame_number(self):
+        pane = self.cli('open', '--grid', '40x3', '--', '/bin/sh', '-c',
+                        'printf "private-history\\nfirst\\nsecond\\nthird"; read line; printf "next"; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'third')
+        before = self.status(pane)
+        target = before['target']
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        guard = ('--target', json.dumps(target))
+        view = self.connect_view(target, mapped=True)
+        initial, rows = view()
+        held = json.loads(self.cli('retention', task, '--actions', *guard))
+        self.assertTrue(held.pop('releaseSupported'))
+        self.assertEqual(held, json.loads(self.cli('retention', pane)))
+        self.assertEqual(view('history')['text'], 'private-history')
+        pin = {key: held[key] for key in ('target', 'cachedFrame', 'evictions')}
+        release = ('release-cache', task, pin['cachedFrame'], pin['evictions'])
+        self.cli(*release, failure='Gentrix · local runtime')
+        self.cli(*release, '--target', json.dumps(dict(target, attempt='a' * 32)), failure='Stale')
+        observer, _ = self._connect(target, ['pane.retention', 'viewport.cache'])
+        with self.assertRaises(EOFError):
+            observer(release_cache=pin)
+        peers = [self._connect(target, ['viewport.release'])[0] for _ in range(2)]
+        for key in ('cachedFrame', 'evictions'):
+            changed = dict(pin, **{key: str(int(pin[key]) + 1)})
+            self.assertEqual(peers[0](release_cache=changed), {'refused': 'stale'})
+        wrong = dict(pin, target=dict(target, occupant='2'))
+        self.assertEqual(peers[0](release_cache=wrong), {'refused': 'stale'})
+        self.assertEqual(json.loads(self.cli('retention', task)), held)
+        cursor = json.loads(self.cli('events'))['resume']
+        journal = self.cli('journal')
+        # Send both requests before consuming either receipt.
+        finishes = [rpc(release_cache=pin, defer=True)[1] for rpc in peers]
+        self.assertCountEqual([finish() for finish in reversed(finishes)],
+                              [{'cache_released': dict(pin=pin, encodedBytes=held['encodedBytes'])}, {'refused': 'stale'}])
+        self.assertEqual(json.loads(self.cli('retention', pane)),
+                         dict(held, encodedBytes=0, cachedFrame=None, evictions=str(int(pin['evictions']) + 1)))
+        self.assertEqual(json.loads(self.cli(*release, *guard, failure='Stale')), {'refused': 'stale'})
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(view('history')['text'], 'private-history')
+        self.assertEqual(view(), (initial, rows))
+        # The frame number and bytes are identical but this is a new reservation.
+        self.cli(*release, *guard, failure='Stale')
+        rebuilt = json.loads(self.cli('retention', pane))
+        self.assertEqual(rebuilt, dict(held, evictions=str(int(pin['evictions']) + 1)))
+        self.assertEqual(json.loads(self.cli('events', '--after', cursor))['events'], [])
+        self.assertEqual(self.cli('journal'), journal)
+        self.cli('send', task, data=b'complete\n')
+        self.cli('wait-output', task, '3', '--screen', 'next')
+        newer, _ = view()
+        self.assertNotEqual(newer['frame'], initial['frame'])
+        self.cli('release-cache', task, pin['cachedFrame'], rebuilt['evictions'], *guard, failure='Stale')
+        self.assertEqual(json.loads(self.cli('retention', task))['cachedFrame'], newer['frame'])
 
     def test_shared_cache_counts_one_cut_per_pane_not_per_reader(self):
         targets = [self.status(self.cli('open', '--', '/bin/cat'))['target'] for _ in range(2)]
@@ -823,6 +886,15 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         self.assertEqual(json.loads(info)['encodedBytes'], sum(cuts))
         self.assertNotIn('private-row', info)
         self.assertNotIn(targets[0]['pane'], info)
+        held = targets[1]
+        before = self.status(held['pane'])
+        sample = json.loads(self.cli('retention', held['pane']))
+        receipt = json.loads(self.cli('release-cache', held['pane'], sample['cachedFrame'], sample['evictions'],
+                                      '--target', json.dumps(held)))
+        self.assertEqual(receipt['encodedBytes'], cuts[1])
+        self.assertEqual(json.loads(self.cli('cache'))['encodedBytes'], cuts[0])
+        self.assertEqual(self.status(held['pane']), before)
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'access')
 
     def test_damage_is_relative_to_each_observer_and_resize_rebases(self):
         os.mkfifo(self.root / 'ready')

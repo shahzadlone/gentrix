@@ -103,6 +103,23 @@ fn growth_under_pressure_preserves_delivery_then_rebases_without_a_viewer_ack() 
     let shorter = render(&mut projection, &vt, 5, Some(hot.frame));
     assert_eq!(shorter.base, Some(hot.frame));
     assert!(POOL.used.load(Relaxed) < bytes);
+    let pin = CachePin {
+        target: shorter.target,
+        cached_frame: shorter.frame,
+        evictions: projection.evictions,
+    };
+    let encoded_bytes = POOL.used.load(Relaxed);
+    assert_eq!(
+        projection.release(pin),
+        Ok(Outcome::CacheReleased(CacheReleased { pin, encoded_bytes }))
+    );
+    assert_eq!(POOL.used.load(Relaxed), 0);
+    assert_eq!(text(&shorter, 0), "");
+    vt.feed(b"next").unwrap();
+    let rebuilt = render(&mut projection, &vt, 6, Some(shorter.frame));
+    assert_eq!(rebuilt.base, None);
+    assert_eq!(text(&rebuilt, 2), "next");
+    assert_eq!(vt.history_len().unwrap(), 1);
     drop(projection);
     assert_eq!(POOL.used.load(Relaxed), 0);
     assert_eq!(text(&held, 2), "third");

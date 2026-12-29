@@ -221,6 +221,14 @@ public:
         retention->setWordWrap(true);
         retention->setTextFormat(Qt::PlainText);
         box->addWidget(retention);
+        auto *cache = new QHBoxLayout;
+        releaseNote->setObjectName("releaseNote");
+        releaseNote->setWordWrap(true);
+        cache->addWidget(releaseNote, 1);
+        release->setObjectName("releaseViewport");
+        release->setAutoDefault(false);
+        cache->addWidget(release);
+        box->addLayout(cache);
         rows->setObjectName("resourceRows");
         rows->setAccessibleName("Observed processes on this machine");
         rows->setRootIsDecorated(false);
@@ -244,26 +252,67 @@ public:
         box->addLayout(footer);
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         connect(refresh, &QPushButton::clicked, this, &Resources::read);
+        connect(release, &QPushButton::clicked, this, &Resources::releaseCache);
         connect(&timer, &QTimer::timeout, this, &Resources::updateAge);
         open();
         read();
     }
 
 private:
+    QString targetJson() const
+    {
+        return QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+    }
+
+    void releaseCache()
+    {
+        release->setEnabled(false);
+        refresh->setEnabled(false);
+        releaseNote->setText("Releasing the sampled viewport cache…");
+        fetch(this, {"release-cache", "task:" + ticket.task, cachedFrame, evictions, "--target", targetJson()},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto pin = data["pin"].toObject();
+            if (pin["target"] == ticket.target && pin["cachedFrame"] == cachedFrame && pin["evictions"] == evictions &&
+                data["encodedBytes"].toInt() == encodedBytes) {
+                releaseNote->setText(QString("Released %1 encoded bytes from the keeper cache. A viewer can rebuild it. Refresh to inspect again.")
+                                     .arg(encodedBytes));
+            } else if (data["refused"] == "stale") {
+                releaseNote->setText("The task or cache changed. Nothing released by this request. Refresh to inspect again.");
+            } else if (data["refused"].isString()) {
+                releaseNote->setText("Release refused. Refresh to inspect the original task.");
+            } else {
+                releaseNote->setText("Release not confirmed. Refresh to inspect the cache; the request was not repeated.");
+            }
+        });
+    }
+
+    void sampleReceived()
+    {
+        if (--pending == 0) {
+            refresh->setEnabled(true);
+            release->setEnabled(!cachedFrame.isEmpty());
+        }
+    }
+
     void read()
     {
         refresh->setEnabled(false);
+        release->setEnabled(false);
+        release->hide();
+        releaseNote->clear();
+        cachedFrame.clear();
         timer.stop();
         age->clear();
         rows->clear();
         summary->setText("Sampling the original task…");
-        const auto pin = QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+        const auto pin = targetJson();
         retention->setText("Reading terminal retention…");
         pending = 2;
-        fetch(this, {"retention", "task:" + ticket.task, "--target", pin}, [this](const QJsonObject &data) {
-            refresh->setEnabled(--pending == 0);
+        fetch(this, {"retention", "task:" + ticket.task, "--actions", "--target", pin}, [this](const QJsonObject &data) {
             if (data["target"] != ticket.target || !data["frame"].isString() || !data["historyRows"].isDouble()) {
                 retention->setText("Terminal retention unavailable for this task or keeper.");
+                sampleReceived();
                 return;
             }
             QString text = "Terminal frame " + data["frame"].toString() + " · Parsed " + data["parsed"].toString() + " bytes";
@@ -273,15 +322,26 @@ private:
                 text += " · Earlier history lost";
             if (data["replyGap"].toBool())
                 text += " · Reply gap";
-            text += data["cachedFrame"].isString() ? QString("\nViewport cache: %1 encoded bytes at frame %2")
-                    .arg(data["encodedBytes"].toInt()).arg(data["cachedFrame"].toString()) : "\nViewport cache: empty";
+            encodedBytes = data["encodedBytes"].toInt();
+            evictions = data["evictions"].toString();
+            if (data["cachedFrame"].isString()) {
+                text += QString("\nViewport cache at sample: %1 encoded bytes at frame %2").arg(encodedBytes).arg(data["cachedFrame"].toString());
+                if (data["releaseSupported"].toBool() && encodedBytes > 0 && !evictions.isEmpty()) {
+                    cachedFrame = data["cachedFrame"].toString();
+                    release->show();
+                    releaseNote->setText("Only cached rows and images. Viewers may repaint. The job, history and input are unchanged.");
+                }
+            } else {
+                text += "\nViewport cache: empty at sample";
+            }
             text += QString(" · Released after %1 s idle · Evictions: %2")
                         .arg(data["coldAfterMs"].toInt() / 1000).arg(data["evictions"].toString());
             retention->setText(text);
+            sampleReceived();
         });
         fetch(this, {"jobs", "task:" + ticket.task, "--resources", "--target", pin},
               [this](const QJsonObject &data) {
-            refresh->setEnabled(--pending == 0);
+            sampleReceived();
             const auto status = data["status"].toObject();
             const auto sample = data["sample"].toObject();
             const auto hz = sample["ticksPerSecond"].toInt(), page = sample["pageBytes"].toInt();
@@ -337,6 +397,10 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QLabel *summary = new QLabel;
     QLabel *retention = new QLabel;
+    QLabel *releaseNote = new QLabel;
+    QPushButton *release = new QPushButton("Release viewport cache");
+    QString cachedFrame, evictions;
+    int encodedBytes = 0;
     int pending = 0;
     QLabel *age = new QLabel;
     QPushButton *refresh = new QPushButton("Refresh");

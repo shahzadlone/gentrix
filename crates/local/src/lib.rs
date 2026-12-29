@@ -444,6 +444,7 @@ fn method(action: &Action) -> &'static str {
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
         Action::Retention { .. } => "pane.retention",
+        Action::ReleaseCache(_) => "viewport.release",
         Action::ViewportCache {} => "viewport.cache",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
@@ -958,6 +959,7 @@ impl Peer {
                         | "viewport.images"
                         | "run.resources"
                         | "pane.retention"
+                        | "viewport.release"
                         | "viewport.cache"
                         | "viewport.follow"
                         | "events.follow"

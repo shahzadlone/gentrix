@@ -8562,7 +8562,7 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".search.png", "PNG"));
-        auto sample = [&] {
+        auto sample = [&](bool parked) {
             auto *button = dialog->findChild<QPushButton *>("searchResources");
             QVERIFY(button && button->isEnabled());
             QTest::mouseClick(button, Qt::LeftButton);
@@ -8590,13 +8590,30 @@ private slots:
             QCOMPARE(rows->topLevelItem(0)->text(1), pid);
             if (!capture.isEmpty())
                 QVERIFY(view->grab().save(capture + ".resources.png", "PNG"));
+            if (parked) {
+                auto *release = view->findChild<QPushButton *>("releaseViewport");
+                auto *note = view->findChild<QLabel *>("releaseNote");
+                QVERIFY2(release->isVisible() && release->isEnabled(), qPrintable(retention->text()));
+                QVERIFY(note->text().contains("job, history and input are unchanged"));
+                release->setFocus();
+                QTest::keyClick(release, Qt::Key_Space);
+                QVERIFY(!release->isEnabled() && !reload->isEnabled());
+                QTRY_VERIFY2(reload->isEnabled() && note->text().startsWith("Released "), qPrintable(note->text()));
+                QVERIFY(!release->isEnabled());
+                if (!capture.isEmpty())
+                    QVERIFY(view->grab().save(capture + ".released.png", "PNG"));
+                reload->click();
+                QTRY_VERIFY(reload->isEnabled());
+                QVERIFY(!release->isVisible() && retention->text().contains("empty at sample"));
+                QCOMPARE(rows->topLevelItem(0)->text(1), pid);
+            }
             QTest::keyClick(view, Qt::Key_Escape);
             QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             dialog->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(dialog));
             QVERIFY(preview->toPlainText().contains(rightId));
         };
-        sample();
+        sample(false);
         QCOMPARE(origin->textCursor().selectedText(), "l");
         QVERIFY(!desk->findChild<QWidget *>(rightId));
         query->setFocus();
@@ -8703,7 +8720,7 @@ private slots:
         query->setText("task:" + task);
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Recover this tab"));
-        sample();
+        sample(true);
         QVERIFY(!dialog->findChild<QPushButton *>("searchObserver")->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible() && !dialog->findChild<QPushButton *>("searchJump")->isEnabled());

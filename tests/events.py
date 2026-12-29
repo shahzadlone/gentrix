@@ -91,6 +91,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['run.stop']['blocked'])
         self.assertTrue(methods['pane.close']['blocked'])
         self.assertFalse(methods['run.emergency']['blocked'])
+        self.assertFalse(methods['viewport.release']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
@@ -121,7 +122,8 @@ class Events(LocalDesk):
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
-        self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop'}.isdisjoint(examples))
+        self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
+                         'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')

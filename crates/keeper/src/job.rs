@@ -723,6 +723,7 @@ impl Owner {
                 self.projection
                     .retention(&self.terminal, self.target, self.frame, self.reply_gap)
             }
+            Action::ReleaseCache(pin) => self.projection.release(pin),
             Action::Viewport { after, .. } => self.projection.render(
                 &self.terminal,
                 self.status(),

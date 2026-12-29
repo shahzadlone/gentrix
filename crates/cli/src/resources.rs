@@ -81,6 +81,47 @@ fn totals(processes: &[ProcessInfo], incomplete: bool, page_bytes: u32) -> Total
     }
 }
 
+fn validate(sample: &Retention, target: Target) -> io::Result<()> {
+    if sample.target != target {
+        return Err(io::Error::other("Stale retention target"));
+    }
+    if sample.cached_frame.is_some_and(|f| f > sample.frame)
+        || sample.cached_frame.is_some() != (sample.encoded_bytes > 0)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(super) fn inspect(client: &mut Client, target: Target, args: &[String]) -> io::Result<()> {
+    let actions = match args {
+        [] => false,
+        [flag] if flag == "--actions" => true,
+        _ => return Err(invalid()),
+    };
+    let Outcome::Retention(sample) = tabs::checked(client, Action::Retention { target })? else {
+        return Err(invalid());
+    };
+    validate(&sample, target)?;
+    if actions {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Inspection {
+            #[serde(flatten)]
+            sample: Retention,
+            release_supported: bool,
+        }
+        let summary = Inspection {
+            sample,
+            release_supported: client.supports("viewport.release"),
+        };
+        println!("{}", serde_json::to_string(&summary)?);
+    } else {
+        println!("{}", serde_json::to_string(&sample)?);
+    }
+    Ok(())
+}
+
 fn retention(client: &mut Client, target: Target) -> io::Result<Option<Retained>> {
     let sample = match client.request(Action::Retention { target })? {
         Outcome::Retention(sample) => sample,
@@ -90,14 +131,7 @@ fn retention(client: &mut Client, target: Target) -> io::Result<Option<Retained>
         Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
         _ => return Err(invalid()),
     };
-    if sample.target != target {
-        return Err(io::Error::other("Stale retention target"));
-    }
-    if sample.cached_frame.is_some_and(|f| f > sample.frame)
-        || sample.cached_frame.is_some() != (sample.encoded_bytes > 0)
-    {
-        return Err(invalid());
-    }
+    validate(&sample, target)?;
     Ok(Some(Retained {
         frame: sample.frame,
         history_rows: sample.history_rows,

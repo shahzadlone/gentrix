@@ -68,7 +68,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
-  gentrix retention PANE [--target JSON] | cache [--instance BOOT KEEPER]\n\
+  gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
+  gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
@@ -819,21 +820,26 @@ fn run() -> io::Result<()> {
                     }
                 }
                 ("retention", args) => {
-                    if !pinned(target, args)?.is_empty() {
-                        return Err(invalid());
-                    }
-                    let Outcome::Retention(sample) =
-                        tabs::checked(&mut client, Action::Retention { target })?
-                    else {
-                        return Err(invalid());
+                    resources::inspect(&mut client, target, pinned(target, args)?)?;
+                }
+                ("release-cache", [frame, evictions, flag, json]) if flag == "--target" => {
+                    let pin = CachePin {
+                        target: serde_json::from_str(json)?,
+                        cached_frame: Revision(frame.parse().map_err(|_| invalid())?),
+                        evictions: Revision(evictions.parse().map_err(|_| invalid())?),
                     };
-                    if sample.target != target
-                        || sample.cached_frame.is_some_and(|f| f > sample.frame)
-                        || sample.cached_frame.is_some() != (sample.encoded_bytes > 0)
-                    {
-                        return Err(invalid());
+                    if pin.target != target {
+                        return print_outcome(Outcome::Refused(Refusal::Stale));
                     }
-                    println!("{}", serde_json::to_string(&sample)?);
+                    match client.request(Action::ReleaseCache(pin))? {
+                        Outcome::CacheReleased(result)
+                            if result.pin == pin && result.encoded_bytes > 0 =>
+                        {
+                            println!("{}", serde_json::to_string(&result)?);
+                        }
+                        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason))?,
+                        _ => return Err(invalid()),
+                    }
                 }
                 ("link", args) => {
                     let [frame, row, column] = pinned(target, args)? else {
