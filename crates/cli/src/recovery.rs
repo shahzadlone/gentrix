@@ -4,8 +4,10 @@ use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+mod file;
+
 pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
-    let [task, generation, flag, exact] = args else {
+    let [task, generation, options @ .., flag, exact] = args else {
         return Err(invalid());
     };
     let Selector::Task(task) = selector(task, false)? else {
@@ -20,6 +22,17 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
         target: serde_json::from_str(exact)?,
         serial,
     };
+    let check = match options {
+        [] => None,
+        [mode, id] if mode == "--file" => {
+            let id: ProjectId = id.parse().map_err(io::Error::other)?;
+            match file::request() {
+                Ok(check) => Some((id, check)),
+                Err(reason) => return print_outcome(Outcome::Refused(reason)),
+            }
+        }
+        _ => return Err(invalid()),
+    };
     let record = match client.request(Action::Interrupted(key))? {
         Outcome::Interrupted(record)
             if record.key == key && key.target.instance != client.instance() =>
@@ -29,6 +42,24 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
         Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
         _ => return Err(invalid()),
     };
+    if let Some((id, check)) = check {
+        if record.project != Some(id) {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+        let project = projects::resolve(client, id)?;
+        let file = match check.observe(&project) {
+            Ok(result) => result,
+            Err(reason) => return print_outcome(Outcome::Refused(reason)),
+        };
+        // A slow file read must not publish against a superseded checkpoint.
+        return match client.request(Action::Interrupted(key))? {
+            Outcome::Interrupted(fresh) if fresh == record => print_private(&json!({
+                "instance":client.instance(), "evidence":record, "file":file
+            })),
+            Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+            _ => print_outcome(Outcome::Refused(Refusal::Stale)),
+        };
+    }
     // Directory lookup is a separate observation on this machine. Never
     // walk a project or run setup on the catalog writer or at startup.
     let mut root_state = None;

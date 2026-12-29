@@ -1,6 +1,8 @@
 """Machine-local directory adoption and explicit shell launch through real services."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
+import os
 import subprocess as sp
 import unittest
 
@@ -211,6 +213,85 @@ class Projects(LocalDesk):
         self.assertEqual(observer(interrupted=pin), {'refused': 'stale'})
         (self.root / 'state/gentrix/layouts').chmod(0o750)
         self.cli(*route, *owner, failure='StorageBlocked')
+
+    def test_explicit_file_evidence_is_local_bounded_and_confined_to_the_saved_project(self):
+        folder = self.root / 'adopted'
+        sub = folder / 'sub'
+        sub.mkdir(parents=True)
+        project = self.add(folder)
+        file = sub / 'private-λ.bin'
+        body = b'private bytes\0\x80\r\n' * 3001
+        file.write_bytes(body)
+        os.utime(file, ns=(123000000000, 1200123456789))
+        reference = hashlib.sha256(body).hexdigest()
+        (sub / 'empty').touch()
+        (sub / 'alias').symlink_to(file)
+        (folder / 'outside').symlink_to(self.root)
+        (self.root / 'secret').write_text('unrelated')
+        (sub / 'hard').hardlink_to(self.root / 'secret')
+        os.mkfifo(sub / 'fifo')
+        size = 16 << 20
+        large = sub / 'large'
+        with large.open('wb') as out:
+            out.truncate(size)
+        space = self.layout()['space']
+        def address(*cmd):
+            return json.loads(self.cli('address', self.cli(*cmd)))
+        source = address('project-open', project, space)
+        unbound = address('open', '--', '/bin/cat')
+        system = self.add('/')
+        system_job = address('project-open', system, space)
+        saved = json.loads(self.cli('saved'))['checkpoint']
+        self.restart(cold=True)
+        owner = self.layout()['instance']
+        before = [self.cli(c) for c in ('saved', 'list', 'journal', 'pending')]
+        def observe(path, digest=None, error=None, location=source, root=project, raw=None):
+            value = dict(path=path)
+            if digest is not None:
+                value['sha256'] = digest
+            response = self.cli('recovery-evidence', 'task:' + location['task'], saved['serial'], '--file', root,
+                                '--target', json.dumps(location['target']), '--instance', owner['boot'], owner['keeper'],
+                                data=json.dumps(value).encode() if raw is None else raw, failure=error)
+            for secret in ('private', str(folder), 'unrelated', 'secret'):
+                self.assertNotIn(secret, response)
+            record = json.loads(response)
+            if error:
+                self.assertEqual(record, {'refused': error.lower()})
+            else:
+                self.assertEqual(record['evidence']['key']['target'], location['target'])
+                return record['file']
+        path = 'sub/' + file.name
+        expected = dict(bytes=str(len(body)), modifiedUnixMs='1200123', sha256=reference, matches=True)
+        self.assertEqual(observe(path, reference.upper()), expected)
+        self.assertEqual(file.stat().st_atime_ns, 123000000000)
+        self.assertEqual(observe(path), dict(expected, matches=None))
+        self.assertEqual(observe(path, '0' * 64), dict(expected, matches=False))
+        file.write_bytes(bytes(reversed(body)))
+        os.utime(file, ns=(123000000000, 1200123456789))
+        self.assertEqual(observe(path, reference), dict(expected, sha256=hashlib.sha256(body[::-1]).hexdigest(), matches=False))
+        self.assertTrue(observe('sub/empty', hashlib.sha256(b'').hexdigest())['matches'])
+        self.assertTrue(observe('sub/large', hashlib.sha256(bytes(size)).hexdigest())['matches'])
+        with large.open('ab') as out:
+            out.write(b'x')
+        observe('sub/large', error='Exhausted')
+        observe('sub/absent', error='Missing')
+        for entry in ('sub/alias', 'sub/hard', 'outside/secret', 'sub/fifo', 'sub'):
+            observe(entry, error='Denied')
+        observe('proc/version', error='Denied', location=system_job, root=system)
+        for entry in ('', str(file), '../secret', 'sub/../secret', 'sub//name', './sub/empty', 'name\n', 'v\u202e', 'a' * 4096):
+            observe(entry, error='Invalid')
+        for bad in ('', 'f' * 63, 'f' * 65, 'z' * 64):
+            observe(path, bad, 'Invalid')
+        for raw in (b'{}', b'["sub/empty"]', b'{"path":"sub/empty","path":"sub/large"}', b'{"path":"sub/empty","send":true}'):
+            observe(path, error='Invalid', raw=raw)
+        observe(path, error='Exhausted', raw=b'x' * 32769)
+        observe(path, error='Stale', root=system)
+        observe(path, error='Stale', location=unbound)
+        folder.rename(self.root / 'moved')
+        sub.mkdir(parents=True)
+        file.write_bytes(body)
+        observe(path, reference, 'Stale')
+        self.assertEqual([self.cli(c) for c in ('saved', 'list', 'journal', 'pending')], before)
 
     def test_independent_shell_requires_the_checkpoint_project_profile_and_same_live_desk(self):
         root = self.root / 'project with spaces'

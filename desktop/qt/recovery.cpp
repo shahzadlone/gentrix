@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSysInfo>
@@ -141,6 +142,112 @@ struct Evidence final : QTreeWidgetItem {
     }
 };
 
+QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key, const QString &project = {})
+{
+    QStringList args{"recovery-evidence", "task:" + key["task"].toString(), key["serial"].toString()};
+    if (!project.isEmpty())
+        args << "--file" << project;
+    args << "--target" << QString::fromUtf8(QJsonDocument(key["target"].toObject()).toJson(QJsonDocument::Compact))
+         << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+    return args;
+}
+
+class FileCheck final : public QDialog {
+public:
+    FileCheck(QWidget *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root)
+        : QDialog(parent), instance(owner), record(evidence)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setWindowTitle("Check one project file · Local");
+        setObjectName("recoveryFile");
+        resize(650, 465);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("task:" + record["key"].toObject()["task"].toString() + "\nProject root: " + root);
+        scope->setTextFormat(Qt::PlainText);
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        auto *note = new QLabel("Reads one regular file locally, up to 16 MiB. No links, folder scan, storage or upload. "
+                                "A matching digest does not verify a backup or the rest of the project.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto field = [&](QLineEdit *edit, const QString &name, const QString &title) {
+            edit->setObjectName(name);
+            edit->setAccessibleName(title);
+            auto *label = new QLabel(title);
+            label->setBuddy(edit);
+            box->addWidget(label);
+            box->addWidget(edit);
+            connect(edit, &QLineEdit::textChanged, this, [this] {
+                result->clear();
+                inspect->setEnabled(!path->text().isEmpty());
+            });
+        };
+        field(path, "recoveryFilePath", "Path relative to this project");
+        field(expected, "recoveryFileExpected", "Expected SHA-256 from a trusted copy (optional)");
+        result->setObjectName("recoveryFileResult");
+        result->setAccessibleName("Local file observation");
+        result->setReadOnly(true);
+        result->setTabChangesFocus(true);
+        box->addWidget(result, 1);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        inspect->setObjectName("recoveryFileCheck");
+        inspect->setAutoDefault(false);
+        inspect->setEnabled(false);
+        actions->addWidget(inspect);
+        auto *close = new QPushButton("Close");
+        close->setAutoDefault(false);
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(inspect, &QPushButton::clicked, this, &FileCheck::read);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        open();
+        path->setFocus();
+    }
+private:
+    void read()
+    {
+        inspect->setEnabled(false);
+        path->setReadOnly(true);
+        expected->setReadOnly(true);
+        result->setPlainText("Checking the saved task, project and selected file…");
+        QJsonObject request{{"path", path->text()}};
+        if (!expected->text().isEmpty())
+            request["sha256"] = expected->text();
+        const auto args = evidenceCommand(instance, record["key"].toObject(), record["project"].toString());
+        fetch(this, args, [this](const QJsonObject &data) {
+            path->setReadOnly(false);
+            expected->setReadOnly(false);
+            inspect->setEnabled(true);
+            const auto file = data["file"].toObject();
+            const auto digest = file["sha256"].toString();
+            if (data["instance"] != instance || data["evidence"] != record || digest.size() != 64 ||
+                !file["bytes"].isString() || (!expected->text().isEmpty() && !file["matches"].isBool())) {
+                const auto reason = data["refused"].toString();
+                result->setPlainText(reason == "missing" ? "File not found under this project." :
+                    reason == "invalid" ? "Enter a relative path without dot components and, if supplied, 64 hexadecimal digits." :
+                    reason == "exhausted" ? "File or request too large. File limit: 16 MiB." :
+                    reason == "denied" ? "Cannot read this path. Check permissions, links, mount boundaries and file type." :
+                    reason == "stale" ? "The file, project, keeper or checkpoint changed. Recheck recovery evidence." :
+                    "File observation unavailable. No comparison made.");
+                return;
+            }
+            const auto comparison = expected->text().isEmpty() ? "No reference digest supplied." :
+                file["matches"].toBool() ? "File matches the supplied SHA-256." : "File differs from the supplied SHA-256.";
+            bool ok;
+            const auto ms = file["modifiedUnixMs"].toString().toLongLong(&ok);
+            const auto date = ok ? QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs) : QString();
+            result->setPlainText(QString(comparison) + "\n" + file["bytes"].toString() + " bytes · Modified: " +
+                (date.isEmpty() ? "unknown" : date) + "\nSHA-256: " + digest);
+        }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+    }
+    const QJsonObject instance, record;
+    QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
+    QPlainTextEdit *result = new QPlainTextEdit;
+    QPushButton *inspect = new QPushButton("Check file");
+};
+
 // A historical launch receipt must not go through live operation inspection:
 // that path can reconcile unresolved requests. No launch callback in this view.
 class RecoveryCard final : public QDialog {
@@ -171,6 +278,10 @@ public:
         box->addWidget(caution);
         auto *actions = new QHBoxLayout;
         actions->addStretch();
+        file->setObjectName("checkRecoveryFile");
+        file->setAutoDefault(false);
+        actions->addWidget(file);
+        connect(file, &QPushButton::clicked, this, [this] { new FileCheck(this, instance, checked, root); });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
@@ -190,9 +301,8 @@ private:
     {
         refresh->setEnabled(false);
         details->setPlainText("Checking this saved task and its local launch receipt…");
-        const auto target = QString::fromUtf8(QJsonDocument(key["target"].toObject()).toJson(QJsonDocument::Compact));
-        fetch(this, {"recovery-evidence", "task:" + key["task"].toString(), serial, "--target", target,
-                     "--instance", instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+        file->hide();
+        fetch(this, evidenceCommand(instance, key), [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto record = data["evidence"].toObject();
             if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
@@ -223,11 +333,16 @@ private:
             } else {
                 text += "Project: " + project + "\nRecorded root: " + data["root"].toString("unavailable") + "\n";
                 const auto state = data["rootState"].toString();
+                if (state == "available" && data["root"].isString()) {
+                    root = data["root"].toString();
+                    checked = record;
+                    file->show();
+                }
                 text += state == "available" ? "Original directory identity matched." :
                         state == "changed" ? "Directory changed. Do not substitute this folder." :
                         state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
             }
-            text += "\nFile contents and unsaved changes: not checked.\n\nConversation and external receipts: unverified."
+            text += "\nNo automatic file scan. Unsaved changes: unknown.\n\nConversation and external receipts: unverified."
                     "\nBackup freshness and last successful restore: unknown.\nScreen, scrollback and draft: not recorded.";
             details->setPlainText(text);
         });
@@ -237,6 +352,9 @@ private:
     const QString project, serial, saved;
     const bool fallback;
     const QJsonObject key;
+    QJsonObject checked;
+    QString root;
+    QPushButton *file = new QPushButton("Check one file…");
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *refresh = new QPushButton("Check again");
 };

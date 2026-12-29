@@ -1,6 +1,7 @@
 """Drive the native Qt integration against disposable local PTYs, never the user desk."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -392,6 +393,33 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual((self.root / 'proof').read_text().strip(), str(self.root))
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
         self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
+
+    def test_interrupted_file_check_clears_stale_results_and_does_not_run_project_setup(self):
+        root = self.root / 'recorded root'
+        root.mkdir()
+        path = root / 'file.bin'
+        path.write_bytes(b'private bytes\0\xff')
+        setup = root / '.envrc'
+        setup.write_text('touch unexpected\n')
+        setup.chmod(0o755)
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        pane = self.cli('project-open', project, space)
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--recovery-file', digest], cwd=self.root, env=env, check=True, timeout=20)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], checkpoint)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertFalse((self.root / 'original/unexpected').exists())
+        self.assertEqual((self.root / 'original/file.bin').read_bytes(), b'private bytes\0\xff')
 
     def test_interrupted_layout_survives_refresh_and_live_edit(self):
         self.interrupted_layout(False)

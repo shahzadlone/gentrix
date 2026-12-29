@@ -51,7 +51,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
   gentrix guide [set none|REV quiet|split|pair|search|return|shortcuts|done]  (device only)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
-  gentrix recovery-evidence task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-evidence task:ID SERIAL [--file PROJECT_ID] --target JSON --instance BOOT KEEPER\n\
+      --file reads one relative path and optional expected sha256 as JSON on stdin\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME\n\

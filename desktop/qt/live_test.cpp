@@ -11068,6 +11068,74 @@ private slots:
         QVERIFY(!save->isEnabled());
     }
 
+    void recoveryFile()
+    {
+        auto desk = makeDesk({}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open->isVisible());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *tree = QApplication::activeModalWidget();
+        QVERIFY(!tree->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+        auto *check = tree->findChild<QPushButton *>("checkRecovery");
+        QTest::keyClick(check, Qt::Key_Space);
+        auto *card = QApplication::activeModalWidget();
+        QVERIFY(card && card->objectName() == "recoveryCard");
+        auto *file = card->findChild<QPushButton *>("checkRecoveryFile");
+        QTRY_VERIFY(file->isVisible());
+        file->setFocus();
+        QTest::keyClick(file, Qt::Key_Space);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "recoveryFile");
+        auto *path = dialog->findChild<QLineEdit *>("recoveryFilePath");
+        auto *expected = dialog->findChild<QLineEdit *>("recoveryFileExpected");
+        auto *read = dialog->findChild<QPushButton *>("recoveryFileCheck");
+        auto *result = dialog->findChild<QPlainTextEdit *>("recoveryFileResult");
+        QTRY_VERIFY(path->hasFocus());
+        QVERIFY(!read->isEnabled());
+        QTest::keyClicks(path, "file.bin");
+        QTest::keyClick(path, Qt::Key_Tab);
+        QVERIFY(expected->hasFocus());
+        QTest::keyClicks(expected, panes[1]);
+        QVERIFY(result->toPlainText().isEmpty());
+        auto run = [&](const QString &message) {
+            read->setFocus();
+            QTest::keyClick(read, Qt::Key_Space);
+            QVERIFY(!read->isEnabled() && path->isReadOnly() && expected->isReadOnly());
+            QTRY_VERIFY2(read->isEnabled() && result->toPlainText().contains(message), qPrintable(result->toPlainText()));
+            QVERIFY(!result->toPlainText().contains("private bytes"));
+        };
+        run("File matches");
+        QVERIFY(result->toPlainText().contains(panes[1]));
+        dialog->resize(530, 455);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".file-recovery.png", "PNG"));
+        expected->setText(QString(64, '0'));
+        QVERIFY(result->toPlainText().isEmpty());
+        run("File differs");
+        expected->clear();
+        run("No reference digest");
+        path->setText("missing");
+        QVERIFY(result->toPlainText().isEmpty());
+        run("File not found");
+        path->setText("file.bin");
+        QVERIFY(QDir().rename("recorded root", "original"));
+        QVERIFY(QDir().mkdir("recorded root"));
+        run("checkpoint changed");
+        QVERIFY(!result->toPlainText().contains(panes[1]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), card);
+        card->findChild<QPushButton *>("refreshEvidence")->click();
+        QTRY_VERIFY(card->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("Directory changed"));
+        QVERIFY(!file->isVisible());
+        QTest::keyClick(card, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), tree);
+        QTest::keyClick(tree, Qt::Key_Escape);
+    }
+
     void coldRemoval()
     {
         auto desk = makeDesk({}, true);
@@ -11377,6 +11445,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFocus"});
+    if (test.panes.size() == 2 && test.panes.first() == "--recovery-file")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFile"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
