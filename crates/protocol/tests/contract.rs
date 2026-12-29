@@ -135,6 +135,26 @@ fn image_extents_reject_overflow_bad_crops_and_oversized_aggregate_before_body_r
 }
 
 #[test]
+fn link_inspection_excludes_controls_and_truncated_destinations() {
+    let boundary = format!("https://{}", "a".repeat(LINK_MAX - 8));
+    assert!(inspectable_uri(&boundary));
+    assert!(!inspectable_uri(&(boundary + "x")));
+    assert!(inspectable_uri("custom+scheme:x%0Ay"));
+    for uri in [
+        "1:a",
+        ":part",
+        "file:",
+        "text",
+        "https://x\0",
+        "https://x\ry",
+        "https://x y",
+        "urn:\u{202e}abc",
+    ] {
+        assert!(!inspectable_uri(uri));
+    }
+}
+
+#[test]
 fn viewport_limits_and_utf16_boundaries() {
     let size = Size { cols: 80, rows: 24 };
     let style = Paint {

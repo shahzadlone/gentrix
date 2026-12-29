@@ -299,6 +299,25 @@ static GhosttyResult grid_paint(GhosttyTerminal vt, const GhosttyGridRef *ref,
     return grid_color(vt, paint, style.bg_color, &paint->bg);
 }
 
+// Resolve against the retained screen, including scrollback. Wide tails
+// belong to the preceding glyph; a wrap spacer is not a displayed glyph.
+int gentrix_vt_link(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t *uri, size_t capacity, size_t *len) {
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_SCREEN, .value.coordinate = {x, y}};
+    GhosttyGridRef ref = {0};
+    GhosttyCell cell;
+    GhosttyCellWide wide;
+    TRY(ghostty_terminal_grid_ref(vt, point, &ref));
+    TRY(ghostty_grid_ref_cell(&ref, &cell));
+    TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide));
+    if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) return GHOSTTY_NO_VALUE;
+    if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) {
+        if (!x) return GHOSTTY_NO_VALUE;
+        point.value.coordinate.x--;
+        TRY(ghostty_terminal_grid_ref(vt, point, &ref));
+    }
+    return ghostty_grid_ref_hyperlink_uri(&ref, uri, capacity, len);
+}
+
 // A grid ref borrows a mutable page; resolve all fields before returning.
 int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t source, bool *wrapped,
                     uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count,

@@ -62,6 +62,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('terminal.maintain', names)
         self.assertNotIn('terminal.clear_prompt', names)
         self.assertNotIn('pane.marked', names)
+        self.assertNotIn('pane.link', names)
         self.assertNotIn('pane.styled', names)
         self.assertNotIn('storage.temporary', names)
         self.assertNotIn('operation.finish', names)
@@ -101,6 +102,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('viewport.cache', names)
         self.assertNotIn('viewport.images', names)
         self.cli('cache', failure='Unsupported')
+        self.cli('link', pane, initial['frame'], '0', '0', failure='Unsupported')
         task = json.loads(self.cli('address', pane))['task']
         examples = json.loads(self.cli('describe', '--examples', 'task:' + task, '--target', json.dumps(initial['target'])))
         self.assertEqual(examples['description'], description)

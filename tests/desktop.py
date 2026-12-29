@@ -466,6 +466,29 @@ os.write(1, b'\r\nfinished')
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(), b'!')
 
+    def test_link_review_pins_destination_not_label_without_taking_control(self):
+        pane = self.cli('open', '--grid', '24x3', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+def linked(uri, label):
+    return '\x1b]8;;' + uri + '\x07' + label + '\x1b]8;;\x07'
+os.write(1, (linked('urn:example:old', 'earlier') + '\r\n界' +
+             linked('https://example.org/a?b=1&c=%0A', 'different.test') + '\r\nsecond\r\nend\x1b[H').encode())
+while not os.path.exists('change'): time.sleep(.01)
+os.write(1, ('\x1b[1;3H' + linked('https://other.test/', 'different.test') + '\x1b[3;1Hchanged').encode())
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'second')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--links', pane], cwd=self.root, env=env, timeout=25, check=True)
+        after = self.status(pane)
+        self.assertEqual(after['grants'], before['grants'])
+        self.assertEqual(after['target'], before['target'])
+        self.assertIn('changed', self.cli('capture', pane))
+
     def test_capture_pins_grid_cursor_selection_and_history_across_screen_switch(self):
         pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty

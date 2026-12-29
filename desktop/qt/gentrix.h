@@ -100,6 +100,10 @@ int gx_size_control(const GxView *view);
 enum { GX_HISTORY = 0, GX_COMMAND = 1, GX_OUTPUT = 2 };
 int gx_history(const GxView *view, uint64_t frame, uint8_t scope);
 bool gx_supports_marked(const GxView *view);
+// On-demand only. Owned socket returns a single-element JSON string array
+// plus '+' or a refusal (changed/missing/unsupported). Never an open request.
+bool gx_supports_link(const GxView *view);
+int gx_link(const GxView *view, uint64_t frame, int32_t row, uint16_t column);
 bool gx_take(GxView *view, GxFrame *out); // nonblocking, consumes the latest state
 bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for delivery, not a receipt
 // action (1 press, 2 repeat, 3 release), Shift/Alt/Ctrl mask, big-endian

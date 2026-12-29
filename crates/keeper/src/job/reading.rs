@@ -24,6 +24,26 @@ impl Owner {
         Ok(())
     }
 
+    pub(super) fn link(&self, cell: LinkCell) -> Result<Outcome, Refusal> {
+        self.check_cut(Some(cell.frame), false)?;
+        let mut buf = [0; LINK_MAX];
+        let uri = self
+            .terminal
+            .link(cell.row, cell.column, &mut buf)
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::InvalidInput => Refusal::Invalid,
+                io::ErrorKind::InvalidData => Refusal::Unsupported,
+                _ => refusal(e),
+            })?;
+        if !inspectable_uri(uri) {
+            return Err(Refusal::Unsupported);
+        }
+        Ok(Outcome::Link {
+            cell,
+            uri: uri.to_owned(),
+        })
+    }
+
     pub(super) fn marked(
         &self,
         frame: Option<Revision>,

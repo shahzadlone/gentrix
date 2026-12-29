@@ -384,6 +384,18 @@ impl Terminal {
         self.vt.synchronized()
     }
 
+    /// Read one explicit OSC 8 destination, never an inferred URL. Row 0 is
+    /// the top of the active grid; -1 is the newest retained history row.
+    pub fn link<'a>(&self, row: i32, column: u16, buf: &'a mut [u8]) -> io::Result<&'a str> {
+        let (cols, rows) = self.vt.size()?;
+        let y = i64::from(row) + self.history_len()? as i64;
+        if row >= i32::from(rows) || y < 0 || column >= cols {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let len = self.vt.link(column, y as u32, buf)?;
+        std::str::from_utf8(&buf[..len]).map_err(|_| io::ErrorKind::InvalidData.into())
+    }
+
     /// Physical rows retained before the active grid, zero on the alternate
     /// screen. Ghostty prunes whole pages against 8 MiB and 10,000-row targets.
     pub fn history_len(&self) -> io::Result<usize> {

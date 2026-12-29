@@ -674,6 +674,7 @@ pub enum Action {
     Capture {
         target: Target,
     },
+    Link(LinkCell),
     Marked {
         target: Target,
         frame: Option<Revision>,
@@ -795,6 +796,10 @@ pub enum Outcome {
         cursor: Option<(u16, u16)>,
         cursor_utf16: Option<u32>,
         finished: bool,
+    },
+    Link {
+        cell: LinkCell,
+        uri: String,
     },
     Marked {
         target: Target,

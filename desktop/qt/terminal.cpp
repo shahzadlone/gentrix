@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "find.h"
 #include "gentrix.h"
+#include "history.h"
 #include "inline_images.h"
 #include "keys.h"
 #include "paint.h"
@@ -418,6 +419,17 @@ private:
         updateMode();
     }
 
+    std::optional<QPoint> linkCell(const QTextCursor &cursor) const
+    {
+        if (!shown || cursor.isNull() || cursor.atBlockEnd() || !gx_supports_link(view))
+            return {};
+        const auto map = CellMap::get(cursor.block());
+        const int column = map.column(cursor.positionInBlock());
+        if (!map.mapped || column < 0 || column >= shownColumns)
+            return {};
+        return QPoint(column, cursor.blockNumber() - (document()->blockCount() - shownRows));
+    }
+
     void contextMenuEvent(QContextMenuEvent *event) override
     {
         if (!shown || selecting || !preedit.isEmpty() ||
@@ -431,6 +443,16 @@ private:
         menu->addAction("Capture output…", this, &Terminal::previewCopy)
             ->setEnabled(!allPending && (!motions || motions->ready()));
         menu->addAction("Find in output…", this, &Terminal::findOutput);
+        if (gx_supports_link(view)) {
+            // Bind the menu to the cell at opening. A later repaint must
+            // not redirect a request to a new URL at the same coordinates.
+            const auto cell = linkCell(event->reason() == QContextMenuEvent::Mouse ? hit(event->pos()) : textCursor());
+            auto *link = menu->addAction("Inspect link…", this, [this, cut = *shown, cell] {
+                if (cell) HistoryRead::inspectLink(this, view, cut, cell->y(), cell->x());
+            });
+            link->setObjectName("inspectLink");
+            link->setEnabled(cell.has_value());
+        }
         if (auto *placement = findChild<QAction *>("floatFromPane", Qt::FindDirectChildrenOnly))
             menu->addAction(placement);
         if (minimize)
@@ -1332,6 +1354,15 @@ private:
                 motion({key, mods, event->text(), event->isAutoRepeat()});
             if (!motions)
                 down.remove(stroke);
+            return;
+        }
+        if (review->isChecked() && key == Qt::Key_I && mods == Qt::AltModifier) {
+            if (!event->isAutoRepeat()) {
+                if (const auto cell = linkCell(textCursor()))
+                    HistoryRead::inspectLink(this, view, *shown, cell->y(), cell->x());
+                else
+                    setHint("Link inspection unavailable · Choose a displayed character on a compatible host");
+            }
             return;
         }
         if (review->isChecked() && key == Qt::Key_K && mods == Qt::AltModifier) {

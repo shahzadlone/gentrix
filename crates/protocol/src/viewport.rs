@@ -69,6 +69,31 @@ record!(Caret {
     utf16: u32
 });
 
+// OSC 8 destinations can be private. They are not part of row packets,
+// titles, events, or captures. History uses negative active-grid offsets.
+record!(LinkCell {
+    target: Target,
+    frame: Revision,
+    row: i32,
+    column: u16
+});
+
+pub const LINK_MAX: usize = 2048;
+
+/// An inert ASCII URI for inspection, not approval to use a handler. Keep
+/// encoded octets literal; never decode controls or reorder display text.
+pub fn inspectable_uri(uri: &str) -> bool {
+    uri.len() <= LINK_MAX
+        && uri.bytes().all(|b| b.is_ascii_graphic())
+        && uri.split_once(':').is_some_and(|(scheme, rest)| {
+            !rest.is_empty()
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        })
+}
+
 /// Treat titles as untrusted one-line display text. In particular, never
 /// let a guest reverse or isolate the adjacent trusted tab identifier.
 pub fn valid_title(text: &str) -> bool {

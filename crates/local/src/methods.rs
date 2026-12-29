@@ -62,6 +62,7 @@ methods! {
     "terminal.resize" => ("resize PANE COLS ROWS", "Acquire size independently of input; change PTY geometry", "Status; program event on change", false),
     "pane.capture" => ("capture PANE | evidence task:ID [--target JSON]", "Read a visible text cut without taking control; evidence reports same-frame exit and retention when available", "Snapshot", false),
     "pane.marked" => ("capture PANE --command|--output", "Read the last completed OSC 133 command or output from retained display cells, without taking control", "Marked rows at one frame, Missing, Gap, Unsupported or Exhausted; never a partial range", false),
+    "pane.link" => ("link PANE FRAME ROW COLUMN [--target JSON]", "Inspect an untrusted OSC 8 destination at one held cell. Negative rows address history. Never opens the link", "Private URI at that exact frame, Missing, Gap, Invalid, Unsupported or Exhausted", false),
     "viewport.v1" => ("viewport {target, after}", "Read styled damage from a frame or request a full cut", "Viewport plus binary rows or Unchanged", false),
     "viewport.cells" => ("viewport | history", "Include sparse terminal column and UTF-16 spans in negotiated rows", "Cluster boundaries; requires viewport.v1 or pane.history", false),
     "viewport.title" => ("viewport", "Include a bounded, untrusted program title on live viewport cuts only", "Optional plain text; requires viewport.v1; never an address", false),

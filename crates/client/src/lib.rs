@@ -146,6 +146,15 @@ impl Client {
         };
         Ok(status)
     }
+    pub fn link(&mut self, cell: LinkCell) -> io::Result<Result<String, Refusal>> {
+        match self.request(Action::Link(cell))? {
+            Outcome::Link { cell: seen, uri } if seen == cell && inspectable_uri(&uri) => {
+                Ok(Ok(uri))
+            }
+            Outcome::Refused(reason) => Ok(Err(reason)),
+            _ => Err(unexpected()),
+        }
+    }
     pub fn marked(
         &mut self,
         target: Target,

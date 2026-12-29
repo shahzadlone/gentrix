@@ -73,6 +73,7 @@ pub(super) struct Mailbox {
     pub maintenance_supported: OnceLock<bool>,
     pub prompt_clear_supported: OnceLock<bool>,
     pub marked_supported: OnceLock<bool>,
+    pub link_supported: OnceLock<bool>,
 }
 
 impl Mailbox {
@@ -101,6 +102,7 @@ impl Mailbox {
             maintenance_supported: OnceLock::new(),
             prompt_clear_supported: OnceLock::new(),
             marked_supported: OnceLock::new(),
+            link_supported: OnceLock::new(),
         })
     }
 

@@ -77,6 +77,14 @@ unsafe extern "C" {
     ) -> c_int;
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
+    fn gentrix_vt_link(
+        vt: Handle,
+        x: u16,
+        y: u32,
+        buf: *mut u8,
+        capacity: usize,
+        len: *mut usize,
+    ) -> c_int;
     fn gentrix_vt_ground(vt: Handle, ground: *mut bool) -> c_int;
     fn gentrix_vt_title(vt: Handle, bytes: *mut *const u8, len: *mut usize) -> c_int;
     fn gentrix_vt_prompt_boundary(
@@ -672,6 +680,30 @@ impl Terminal {
         // SAFETY: live handle with two distinct, writable u16s.
         check(unsafe { gentrix_vt_size(self.handle.as_ptr(), &mut cols, &mut rows) })?;
         Ok((cols, rows))
+    }
+
+    pub(super) fn link(&self, x: u16, y: u32, buf: &mut [u8]) -> io::Result<usize> {
+        let mut len = 0;
+        // SAFETY: buf is writable through capacity, and the bridge releases
+        // its grid borrow before returning. No page pointer crosses the FFI.
+        let result = unsafe {
+            gentrix_vt_link(
+                self.handle.as_ptr(),
+                x,
+                y,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut len,
+            )
+        };
+        if result == -3 {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        check(result)?;
+        if len == 0 {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(len)
     }
 
     pub(super) fn history_len(&self) -> io::Result<usize> {

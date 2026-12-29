@@ -330,6 +330,47 @@ os.read(0, 1)
         self.assertEqual(self.rpc(maintain=request), {'refused': 'unsupported'})
         self._detach()
 
+    def test_link_reads_exact_cell_and_frame_only_on_request(self):
+        uri = 'https://example.org/private?x=%0A&b=2'
+        marked = lambda u: ('\x1b]8;id=abc;' + u + '\x07界\x1b]8;;\x07').encode()
+        self._mouse_guest(b'a' + marked(uri) + b'z' + marked('https://bad/\u202eorg') +
+                          marked('https://example.org/' + 'x' * 2048),
+                          b'\r\n' * 24 + b'next', b'\x1b[?1049h\x1b[H' + marked('urn:sample:item'))
+        original = self.status(self.pane)
+        cut, grid = self.cut()
+        self.assertEqual(grid[0][0], 'a界z界界')
+        rpc, _ = self._connect(self.target, ['pane.link'])
+        denied, _ = self._connect(self.target, ['pane.history'])
+        cell = dict(target=self.target, frame=cut['frame'], row=0, column=2)
+        with self.assertRaises(EOFError):
+            denied(link=cell)
+        stale = dict(self.target, occupant='2')
+        self.assertEqual(rpc(link=dict(cell, target=stale)), dict(refused='stale'))
+        self.cli('link', self.pane, cut['frame'], '0', '2', '--target', json.dumps(stale), failure='Stale')
+        self.assertEqual(rpc(link=cell), dict(link=dict(cell=cell, uri=uri)))
+        self.assertEqual(json.loads(self.cli('link', self.pane, cut['frame'], '0', '2',
+                                             '--target', json.dumps(self.target))), rpc(link=cell))
+        # Ghostty discards an OSC larger than its 2048-byte buffer before
+        # assigning any link. Never expose a truncated destination.
+        for col, reason in [(0, 'missing'), (3, 'missing'), (4, 'unsupported'), (6, 'missing'), (80, 'invalid')]:
+            self.assertEqual(rpc(link=dict(cell, column=col)), dict(refused=reason))
+        for row in (-2147483648, -1, 24):
+            self.assertEqual(rpc(link=dict(cell, row=row)), dict(refused='invalid'))
+        self.assertEqual(self.status(self.pane), original)
+        self._advance(1)
+        self.assertEqual(rpc(link=cell), dict(refused='gap'))
+        frame = self.cut()[0]['frame']
+        saved = json.loads(self.cli('link', self.pane, frame, '-1', '1'))
+        self.assertEqual(saved['link']['uri'], uri)
+        for evidence in (cut, grid, self.cli('history', self.pane), self.cli('capture', self.pane), self.cli('saved')):
+            self.assertNotIn('example.org/private', str(evidence))
+        self._advance(2)
+        self.cli('link', self.pane, frame, '-1', '1', failure='Gap')
+        alt = self.cut()[0]
+        self.assertTrue(alt['modes']['alternate'])
+        self.assertEqual(rpc(link=dict(cell, frame=alt['frame'], column=0))['link']['uri'], 'urn:sample:item')
+        self._detach()
+
     def test_marked_captures_are_observational_and_never_rebased(self):
         self._mouse_guest(b'\x1b]133;A\x07$ \x1b]133;B\x07command\r\n'
                           b'\x1b]133;C;cmdline_url=not-displayed\x07' + b'a' * 81 + b'\r\n'

@@ -2,7 +2,8 @@
 use super::GxView;
 use gentrix_client::Client;
 use gentrix_protocol::{
-    Action, MarkedScope, Outcome, Refusal, Revision, Target, validate_paints, validate_spans,
+    Action, LinkCell, MarkedScope, Outcome, Refusal, Revision, Target, validate_paints,
+    validate_spans,
 };
 use std::{
     io::{self, Read, Write},
@@ -13,6 +14,64 @@ use std::{
 
 const MAX_BYTES: usize = 8 << 20;
 const MAX_ROWS: u32 = 16_384;
+
+fn reader(work: impl FnOnce(UnixStream) -> io::Result<()> + Send + 'static) -> Option<i32> {
+    let (fd, writer) = UnixStream::pair().ok()?;
+    fd.set_nonblocking(true).ok()?;
+    thread::Builder::new()
+        .name("gx-history".into())
+        .spawn(move || {
+            let _ = work(writer);
+        })
+        .ok()?;
+    Some(fd.into_raw_fd())
+}
+
+/// # Safety
+/// The view is null or live on the calling Qt thread. Only copied coordinates
+/// and the full target leave the thread, never the borrowed frame.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_link(view: *const GxView, frame: u64, row: i32, column: u16) -> i32 {
+    panic::catch_unwind(|| {
+        // SAFETY: borrow the live view just long enough to pin the occupant.
+        let target = unsafe { view.as_ref() }?.screen.as_ref()?.target;
+        let cell = LinkCell {
+            target,
+            frame: Revision(frame),
+            row,
+            column,
+        };
+        reader(move |mut out| {
+            out.set_write_timeout(Some(Duration::from_secs(5)))?;
+            let mut client = Client::connect()?;
+            if client.instance() != target.instance || !client.supports("pane.link") {
+                return Ok(());
+            }
+            match client.link(cell)? {
+                Ok(uri) => {
+                    let mut body = serde_json::to_vec(&[uri])?;
+                    body.push(b'+');
+                    out.write_all(&body)
+                }
+                Err(Refusal::Gap) => out.write_all(b"changed"),
+                Err(Refusal::Missing) => out.write_all(b"missing"),
+                Err(Refusal::Unsupported | Refusal::Exhausted) => out.write_all(b"unsupported"),
+                Err(_) => Ok(()),
+            }
+        })
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}
+
+/// # Safety
+/// The view is null or live on the calling Qt thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_supports_link(view: *const GxView) -> bool {
+    // SAFETY: the view is borrowed on the caller thread only.
+    unsafe { view.as_ref() }.is_some_and(|v| v.mailbox.link_supported.get() == Some(&true))
+}
 
 fn load(
     mut socket: UnixStream,
@@ -137,15 +196,7 @@ pub unsafe extern "C" fn gx_history(view: *const GxView, frame: u64, scope: u8) 
             2 => Some(MarkedScope::Output),
             _ => return None,
         };
-        let (fd, writer) = UnixStream::pair().ok()?;
-        fd.set_nonblocking(true).ok()?;
-        thread::Builder::new()
-            .name("gx-history".into())
-            .spawn(move || {
-                let _ = load(writer, target, Revision(frame), marked);
-            })
-            .ok()?;
-        Some(fd.into_raw_fd())
+        reader(move |writer| load(writer, target, Revision(frame), marked))
     })
     .ok()
     .flatten()

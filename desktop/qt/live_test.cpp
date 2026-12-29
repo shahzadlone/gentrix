@@ -2427,6 +2427,73 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("finished"));
     }
 
+    void inspectLinks()
+    {
+        auto desk = makeDesk({panes.last()}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "界different.test");
+        auto *clipboard = QApplication::clipboard();
+        clipboard->setText("untouched");
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "earlier");
+        QTest::keyClick(screen, Qt::Key_Home, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_I, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *address = dialog->findChild<QPlainTextEdit *>("linkAddress");
+        QTRY_VERIFY(address && address->toPlainText() == "urn:example:old");
+        auto close = [&] {
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            screen->setFocus();
+        };
+        close();
+        QTextCursor hit(screen->document()->findBlockByNumber(1));
+        hit.movePosition(QTextCursor::NextCharacter);
+        const auto point = screen->cursorRect(hit).center() + QPoint(1, 0);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, screen->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(screen->viewport(), &event);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        auto *inspect = menu->findChild<QAction *>("inspectLink");
+        QVERIFY(inspect && inspect->isEnabled());
+        menu->setActiveAction(inspect);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        address = dialog->findChild<QPlainTextEdit *>("linkAddress");
+        const QString expected = "https://example.org/a?b=1&c=%0A";
+        QTRY_VERIFY(address && address->toPlainText() == expected);
+        QCOMPARE(clipboard->text(), "untouched");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".link.png", "PNG"));
+        QFile changed("change");
+        QVERIFY(changed.open(QIODevice::WriteOnly));
+        changed.close();
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QTest::mouseClick(dialog->findChild<QPushButton *>("copyLink"), Qt::LeftButton);
+        QCOMPARE(clipboard->text(), expected);
+        close();
+        QCOMPARE(screen->textCursor().position(), 0);
+        QTest::keyClick(screen, Qt::Key_I, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("linkStatus")->text().contains("Output changed"));
+        QVERIFY(!dialog->findChild<QPushButton *>("copyLink")->isEnabled());
+        QCOMPARE(clipboard->text(), expected);
+        close();
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->toPlainText().contains("changed"));
+    }
+
     void captureScopes()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -9371,6 +9438,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
     if (test.panes.size() == 2 && test.panes.first() == "--capture")
         return QTest::qExec(&test, QStringList{app.applicationName(), "captureScopes"});
+    if (test.panes.size() == 2 && test.panes.first() == "--links")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "inspectLinks"});
     if (test.panes.size() == 2 && test.panes.first() == "--motions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "keyboardCopy"});
     if (test.panes.size() == 2 && test.panes.first() == "--selection")

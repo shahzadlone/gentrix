@@ -421,6 +421,7 @@ fn method(action: &Action) -> &'static str {
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
+        Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
         Action::Maintain {
@@ -801,6 +802,7 @@ impl Peer {
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"
+                        | "pane.link"
                         | "pane.styled"
                         | "viewport.title"
                         | "viewport.echo"

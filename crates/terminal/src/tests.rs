@@ -576,6 +576,44 @@ fn visible_rows_exclude_history_and_keep_whole_clusters() -> io::Result<()> {
 }
 
 #[test]
+fn links_follow_retained_cells_not_the_cursor_or_reused_osc_id() -> io::Result<()> {
+    let mut vt = Terminal::new(12, 2)?;
+    let mut buf = [0; 64];
+    vt.feed(b"a\x1b]8;id=1;https://exa")?;
+    assert_eq!(
+        vt.link(0, 0, &mut buf).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    vt.feed("mple.org/a\x1b\\界\x1b]8;;\x07.\r\nnext".as_bytes())?;
+    for col in [1, 2] {
+        assert_eq!(vt.link(0, col, &mut buf)?, "https://example.org/a");
+    }
+    assert_eq!(
+        vt.link(0, 3, &mut buf).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(
+        vt.link(0, 1, &mut buf[..4]).unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    vt.feed(b"\r\n\x1b]8;id=1;https://example.org/b\x07X\x1b]8;;\x07")?;
+    assert_eq!(vt.link(-1, 2, &mut buf)?, "https://example.org/a");
+    assert_eq!(vt.link(1, 0, &mut buf)?, "https://example.org/b");
+    vt.feed(b"\x1b[?1049h")?;
+    assert_eq!(
+        vt.link(-1, 1, &mut buf).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    vt.feed(b"\x1b[?1049l\rZ")?;
+    assert_eq!(
+        vt.link(1, 0, &mut buf).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(vt.link(-1, 2, &mut buf)?, "https://example.org/a");
+    Ok(())
+}
+
+#[test]
 fn history_preserves_physical_rows_across_screen_switches() -> io::Result<()> {
     let mut vt = Terminal::new(6, 2)?;
     let cluster = format!("e{}", "\u{301}".repeat(12));

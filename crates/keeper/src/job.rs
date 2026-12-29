@@ -416,6 +416,7 @@ impl Owner {
                                     | Action::Retention { .. }
                                     | Action::History { .. }
                                     | Action::Marked { .. }
+                                    | Action::Link(_)
                             )
                         )
                     {
@@ -645,6 +646,7 @@ impl Owner {
                 }
                 self.paste.acknowledge(generation)
             }
+            Action::Link(cell) => self.link(cell),
             Action::Marked {
                 frame,
                 scope,
