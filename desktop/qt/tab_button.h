@@ -48,15 +48,42 @@ public:
 
     const QString &positionLabel() const { return location; }
 
+    void fit(bool vertical, bool stretch, const QFont &font)
+    {
+        rail = vertical;
+        even = stretch;
+        setFont(font);
+        setSizePolicy(rail ? QSizePolicy::Ignored : even ? QSizePolicy::Expanding : QSizePolicy::Fixed,
+                      QSizePolicy::Fixed);
+        updateGeometry();
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        auto size = QPushButton::minimumSizeHint();
+        if (rail)
+            size.setWidth(1);
+        else if (even)
+            size.setWidth(140);
+        return size;
+    }
+
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (overlay.isEmpty())
+        if (overlay.isEmpty() && width() >= sizeHint().width())
             return QPushButton::paintEvent(event);
         QStyleOptionButton option;
         initStyleOption(&option);
-        option.icon = {};
-        option.text = fontMetrics().elidedText(overlay, Qt::ElideRight, qMax(1, width() - 30)).replace('&', "&&");
+        // Keep the accessible name, chooser title and diagram intact. Only
+        // the painted label yields space to the rail and to other tabs.
+        int room = width() - 34;
+        if (!overlay.isEmpty() || room < option.iconSize.width() + 70)
+            option.icon = {};
+        if (!option.icon.isNull())
+            room -= option.iconSize.width() + 4;
+        const auto label = overlay.isEmpty() ? option.text.replace("&&", "&") : overlay;
+        option.text = fontMetrics().elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
         QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
     }
 
@@ -68,4 +95,5 @@ private:
     }
 
     QString location, details, summary, overlay;
+    bool rail = false, even = false;
 };

@@ -22,6 +22,11 @@ suggestions = true # explain alternatives without changing the selection
 [navigation]
 tabs = "mini_maps" # or "detailed_maps"
 # tab_wheel = "standard" # "deliberate", "fast" or "off" for the desktop tab strip
+# tab_edge = "top" # or "bottom", "left", "right"
+# tab_visibility = "always" # "multiple" for two or more tabs, "hover" or "hidden"
+# tab_fill = "natural" # or "even" for equal widths on the top or bottom
+# tab_width = 210 # 140–400 logical pixels on the left or right
+# tab_text = 100 # tab text size, 75–150 percent
 agents = "nested_sub_agents" # or "inbox"
 alerts = "badges" # or "grouped" for a brief summary
 park_seconds = 600 # or "unlimited" to end manually

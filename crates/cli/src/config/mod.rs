@@ -1,6 +1,6 @@
 //! All profile operations run locally, before connecting to any service.
-mod appearance;
 mod compare;
+mod display;
 mod edit;
 mod keyboard;
 mod list_keys;
@@ -94,18 +94,26 @@ fn desktop(resolved: &Resolved) -> Value {
     if look["theme"] == "Custom" {
         appearance["custom"] = look["custom"].clone();
     }
-    serde_json::json!({
+    let navigation = &resolved.intent["navigation"];
+    let mut data = serde_json::json!({
         "appearance":appearance,
-        "tabStyle":resolved.intent["navigation"]["tabs"],
-        "tabWheel":resolved.intent["navigation"]["tab_wheel"],
+        "tabStyle":navigation["tabs"],
+        "tabWheel":navigation["tab_wheel"],
+        "tabDisplay":{},
         "keyboard":keyboard::desktop(resolved)
-    })
+    });
+    for key in display::TAB_DISPLAY {
+        if let Some(value) = navigation.get(key) {
+            data["tabDisplay"][key] = value.clone();
+        }
+    }
+    data
 }
 
 pub(super) fn presentation() -> Value {
     let Ok(profile) = active() else {
-        return serde_json::json!({"tabStyle":null,"tabWheel":null,"keyboard":null,
-                                 "appearance":null,"profileRejected":true});
+        return serde_json::json!({"tabStyle":null,"tabWheel":null,"tabDisplay":{},
+                                 "keyboard":null,"appearance":null,"profileRejected":true});
     };
     let mut data = desktop(&profile.value);
     data["profileRejected"] = profile.warning.is_some().into();
@@ -308,11 +316,11 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let [command, args @ ..] = args else {
         return Err(invalid());
     };
-    if command == "list-keys" {
-        return list_keys::run(args);
-    }
-    if command == "appearance" {
-        return appearance::run(args);
+    match command.as_str() {
+        "list-keys" => return list_keys::run(args),
+        "appearance" => return display::run(display::Editor::Appearance, args),
+        "tab-display" => return display::run(display::Editor::Tabs, args),
+        _ => {}
     }
     let path = match path {
         Some(path) => std::path::absolute(path)?,

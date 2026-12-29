@@ -317,7 +317,11 @@ Workspace tabs follow the last focused pane’s reported title (`App · …`) wh
 
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. Tabs that leave the space become unavailable instead of redirecting Enter to another job.
 
-In Settings, set `tab_wheel` under `[navigation]` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
+**Settings → Tabs** previews the strip using the current draft. Choose top, bottom, left or right. Stretch horizontal tabs evenly or use their natural widths. For a vertical strip, set its preferred width (140–400 logical pixels). Tab text can be 75–150% of the system size. Restore defaults changes the preview; **Review changes** and **Apply** publish it.
+
+Set visibility to always, multiple tabs only, hover, or hidden. **F6** or **Tabs · F6** reveals even a lone or hidden strip. With hover, point at that button without clicking. Escape returns to the terminal. The machine label, workspace actions and warnings remain available. On a vertical strip use Up/Down, Ctrl+Up/Down or the arrow controls above and below. Sideways scrolling skips vertical tabs.
+
+For a file-based edit, `gentrix config tab-display tab_edge=bottom tab_fill=even tab_visibility=multiple < draft.toml` returns a proposed `source` without saving. See `[navigation]` in `examples/gentrix.toml`. Set `tab_wheel` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
 
 Hide or show the workspace rail with the arrow beside Gentrix, `F6` then `S`, or `leader s` (`sidebar.toggle`). Drag its divider or focus it and use Left/Right. Escape cancels a drag and double-click restores the default width. Width and visibility belong to this window. Narrow windows fold the rail and move excess commands into **Actions**. The machine and space stay visible, and `Ctrl+Shift+P` still opens Search.
 

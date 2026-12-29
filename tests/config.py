@@ -553,7 +553,7 @@ layout="PrivateLayout"
         self.assertFalse(self.config('desktop')['present'])
         self.assertFalse(self.path.exists())
         applied = self.apply(FIRST + b'[bindings]\n"ctrl+b"="leader"\n')
-        self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None,
+        self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None, tabDisplay={},
                                                       appearance=dict(theme='Source', background='Matrix',
                                                                       motion='Expressive', speed=100, intensity=100),
                                                       keyboard=applied['keyboard']))
@@ -570,6 +570,104 @@ layout="PrivateLayout"
         current = self.config('desktop')
         self.assertEqual(current['tabStyle'], 'detailed_maps')
         self.assertEqual(current['keyboard']['leader'], 'ctrl+space')
+
+    def test_tab_display_absence_and_portable_projection(self):
+        source = EXAMPLE.read_bytes()
+        original = self.apply(source)
+        self.assertEqual(self.config('tab-display', data=source),
+                         dict(source=source.decode(), navigation=dict(tabs='mini_maps')))
+        optional = ['tab_wheel', 'tab_edge', 'tab_visibility', 'tab_fill', 'tab_width', 'tab_text']
+        for key in optional:
+            self.assertNotIn(key, original['intent']['navigation'])
+            self.assertNotIn(f'navigation.{key}', original['origins'])
+        for edge, visibility, fill, width, text in [
+            ('top', 'always', 'natural', 210, 100),
+            ('bottom', 'multiple', 'even', 400, 75),
+            ('left', 'hover', 'natural', 140, 150),
+            ('right', 'hidden', 'even', 280, 125),
+        ]:
+            with self.subTest(edge=edge):
+                display = dict(tab_edge=edge, tab_visibility=visibility, tab_fill=fill, tab_width=width, tab_text=text)
+                settings = dict(display, tabs='detailed_maps', tab_wheel='deliberate')
+                draft = self.config('tab-display', *(f'{k}={v}' for k, v in settings.items()), data=source)
+                self.assertEqual(draft['navigation'], settings)
+                saved = self.apply(draft['source'].encode())
+                self.assertEqual(saved['intent']['navigation'], dict(original['intent']['navigation'], **settings))
+                self.assertNotEqual(saved['fingerprint'], original['fingerprint'])
+                view = self.config('desktop')
+                self.assertEqual(view['tabStyle'], 'detailed_maps')
+                self.assertEqual(view['tabWheel'], 'deliberate')
+                self.assertEqual(view['tabDisplay'], display)
+                self.assertNotIn('atlas', str(view).lower())
+        exported = self.invoke('export', '--exact')
+        self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], saved['intent'])
+        self.assertEqual(self.config('explain', 'navigation.tab_text')['origins'], {'navigation.tab_text': 'profile'})
+
+    def test_tab_display_splices_only_requested_draft_fields(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.symlink_to(self.home / 'absent')
+        head = 'schema=1 # [navigation]\r\n'
+        tail = '\r\n[appearance]\r\nfont = "Draft Mono" # pending'
+        for before, after in [
+            ("[navigation] # strip\r\ntabs = '''mini_maps''' # style\r\ntab_width=0xc8",
+             "[navigation] # strip\r\ntab_edge = \"left\"\r\ntabs = '''detailed_maps''' # style\r\ntab_width=0xc8"),
+            ("  'navigation' . tabs='mini_maps'\r\nnavigation.tab_width=0xc8",
+             "navigation.tab_edge = \"left\"\r\n  'navigation' . tabs='detailed_maps'\r\nnavigation.tab_width=0xc8"),
+            ('navigation = { tabs="mini_maps", tab_width=0xc8, sort="name" }',
+             'navigation = {tab_edge = "left", tabs="detailed_maps", tab_width=0xc8, sort="name" }'),
+        ]:
+            with self.subTest(before=before):
+                args = ('tabs=detailed_maps', 'tab_width=200', 'tab_edge=left')
+                draft = self.config('tab-display', *args, data=(head + before + tail).encode())
+                self.assertEqual(draft, dict(source=head + after + tail,
+                                             navigation=dict(tabs='detailed_maps', tab_width=200, tab_edge='left')))
+                self.assertEqual(self.config('tab-display', *args, data=draft['source'].encode()), draft)
+        self.assertTrue(self.path.is_symlink())
+        self.assertFalse(self.path.exists())
+
+    def test_tab_display_edits_require_review_of_the_whole_current_draft(self):
+        initial = b'schema=1\r\n'
+        self.apply(initial)
+        pending = initial + b"[appearance]\r\ntheme='Tide' # unsaved"
+        draft = self.config('tab-display', 'tab_text=115', data=pending)['source'].encode()
+        self.assertEqual(draft, pending + b'\r\n[navigation]\r\ntab_text = 115')
+        self.assertEqual(self.path.read_bytes(), initial)
+        review = self.config('plan', '-', data=draft)
+        self.assertEqual(review['changes'], [dict(key='appearance.theme', before='Source', after='Tide'),
+                                             dict(key='navigation.tab_text', before=None, after=115)])
+        self.config('apply', '-', review['plan'], data=draft + b'\n', failure='review again')
+        self.path.write_bytes(FIRST)
+        self.config('apply', '-', review['plan'], data=draft, failure='review again')
+        self.assertEqual(self.path.read_bytes(), FIRST)
+
+    def test_tab_display_rejects_malformed_profiles_and_assignments(self):
+        head = b'schema=1\n[navigation]\n'
+        for field in ('tab_edge="Left"', 'tab_visibility="auto"', 'tab_fill="wide"', 'tab_fill=true',
+                      'tab_width="210"', 'tab_width=139', 'tab_width=401', 'tab_text=74', 'tab_text=151',
+                      'tab_text=100.0', 'tab_text=100\ntab_text=110'):
+            with self.subTest(field=field):
+                source = head + field.encode()
+                self.config('check', '--strict', '-', data=source, failure='line')
+                self.config('tab-display', 'tab_edge=top', data=source, failure='line')
+        for args, reason in [
+            (['tab_edge'], 'KEY=VALUE'),
+            (['tab_edge=right', 'tab_edge=top'], 'duplicate'),
+            (['park_seconds=600'], 'unknown'),
+            (['custom.base=#ffffff'], 'unknown'),
+            (['tabs=Detailed_maps'], 'one of'),
+            (['tab_wheel=slow'], 'one of'),
+            (['tab_edge=side'], 'one of'),
+            (['tab_edge=left"\npinned=["sensitive-token"]'], 'choice'),
+            (['tab_width=+200'], 'decimal'),
+            (['tab_width=0xc8'], 'decimal'),
+            (['tab_width=401'], '140 to 400'),
+            (['tab_text=74'], '75 to 150'),
+        ]:
+            with self.subTest(args=args):
+                error = self.config('tab-display', *args, data=head, failure=reason)
+                self.assertNotIn('sensitive-token', error)
+        self.config('tab-display', 'tab_visibility=hover', data=(head + b'#').ljust(262144, b'x'), failure='256 KiB')
+        self.assertFalse(self.path.exists())
 
     def test_appearance_editor_splices_draft_without_opening_the_destination(self):
         raw = (b'# source\r\nschema=1\r\n[appearance]\r\neffect = "Matrix" # preview\r\n'
@@ -702,6 +800,14 @@ layout="test"
 
 
 class RuntimeConfig(LocalDesk):
+    def test_tabs_bootstrap_only_exposes_configured_display_choices(self):
+        source = EXAMPLE.read_bytes().replace(b'[navigation]', b'[navigation]\ntab_edge="right"\ntab_width=240')
+        plan = json.loads(self.cli('config', 'plan', '-', data=source))['plan']
+        self.cli('config', 'apply', '-', plan, data=source)
+        tabs = json.loads(self.cli('tabs'))
+        self.assertEqual(tabs['tabDisplay'], dict(tab_edge='right', tab_width=240))
+        self.assertNotIn('atlas', str(tabs).lower())
+
     def test_reload_changes_future_holds_only_and_never_substitutes_host(self):
         pane = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', pane))['tab']

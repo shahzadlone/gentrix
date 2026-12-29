@@ -32,7 +32,11 @@ enum Rule {
     Choice(&'static [&'static str]),
     OptionalChoice(&'static [&'static str]),
     Flag(bool),
-    Integer { default: u32, min: u32, max: u32 },
+    Integer {
+        default: Option<u32>,
+        min: u32,
+        max: u32,
+    },
     Timer,
     Color(&'static str),
     Font,
@@ -103,7 +107,7 @@ const TOOLS: &[&str] = &[
     "agent:Grok",
 ];
 const PERCENT: Rule = Integer {
-    default: 100,
+    default: Some(100),
     min: 10,
     max: 200,
 };
@@ -124,7 +128,7 @@ const APPEARANCE: Fields = &[
     (
         "size",
         Integer {
-            default: 14,
+            default: Some(14),
             min: 1,
             max: 256,
         },
@@ -160,6 +164,31 @@ const NAVIGATION: Fields = &[
         "tab_wheel",
         OptionalChoice(&["standard", "deliberate", "fast", "off"]),
     ),
+    (
+        "tab_edge",
+        OptionalChoice(&["top", "bottom", "left", "right"]),
+    ),
+    (
+        "tab_visibility",
+        OptionalChoice(&["always", "multiple", "hover", "hidden"]),
+    ),
+    ("tab_fill", OptionalChoice(&["natural", "even"])),
+    (
+        "tab_width",
+        Integer {
+            default: None,
+            min: 140,
+            max: 400,
+        },
+    ),
+    (
+        "tab_text",
+        Integer {
+            default: None,
+            min: 75,
+            max: 150,
+        },
+    ),
     ("agents", Choice(&["nested_sub_agents", "inbox"])),
     ("alerts", Choice(&["badges", "grouped"])),
     ("park_seconds", Timer),
@@ -174,7 +203,7 @@ const ATTENTION: Fields = &[
     (
         "coalesce_ms",
         Integer {
-            default: 800,
+            default: Some(800),
             min: 0,
             max: i32::MAX as u32,
         },
@@ -369,7 +398,10 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
             }
             (Choice(names), None) => Value::from(names[0]),
             (Flag(b), None) => Value::from(*b),
-            (Integer { default, .. }, None) => Value::from(*default),
+            (Integer { default, .. }, None) => {
+                let Some(default) = default else { continue };
+                Value::from(*default)
+            }
             (Timer, None) => Value::from(600),
             (Font, None) => Value::from("bundled-mono-1"),
             (Color(code), None) => Value::from(*code),

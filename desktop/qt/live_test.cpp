@@ -853,6 +853,204 @@ private slots:
         QVERIFY(first->isChecked() && screen->hasFocus());
     }
 
+    void tabEdges()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 490);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *before = desk->findChild<QToolButton *>("tabsBefore");
+        auto *after = desk->findChild<QToolButton *>("tabsAfter");
+        auto *handle = desk->findChild<QToolButton *>("showTabs");
+        auto *rail = desk->findChild<QWidget *>("workspaceRail");
+        auto *row = strip->widget()->layout();
+        QTRY_COMPARE(row->count(), 10);
+        auto button = [row](int i) { return qobject_cast<QPushButton *>(row->itemAt(i)->widget()); };
+        auto *a = button(0), *b = button(1), *last = button(9);
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        auto position = [&desk](QWidget *w) { return QRect(w->mapTo(desk.get(), QPoint()), w->size()); };
+        QTRY_VERIFY(position(strip).right() < position(screen).left());
+        QCOMPARE(strip->width(), 238);
+        QVERIFY(a->fontMetrics().height() > screen->window()->fontMetrics().height());
+        QVERIFY(after->isVisible() && !before->isEnabled() && after->isEnabled());
+        QVERIFY(strip->accessibleDescription().contains("tabs hidden above"));
+        QCOMPARE(strip->horizontalScrollBar()->maximum(), 0);
+        QTest::keyClicks(screen, "abc");
+        auto *bar = strip->verticalScrollBar();
+        const auto pos = strip->viewport()->rect().center();
+        auto wheel = [&](QPoint delta) {
+            QWheelEvent event(pos, strip->viewport()->mapToGlobal(pos), delta, {},
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(strip->viewport(), &event);
+        };
+        wheel({-48, 0});
+        QCOMPARE(bar->value(), 0);
+        wheel({0, -48});
+        QVERIFY(bar->value() > 0 && before->isEnabled() && a->isChecked() && screen->hasFocus());
+        QTest::mouseClick(before, Qt::LeftButton);
+        QCOMPARE(bar->value(), 0);
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".rail-tabs.png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(a, Qt::Key_End);
+        QVERIFY(last->hasFocus() && !after->isEnabled() && a->isChecked());
+        QTest::keyClick(last, Qt::Key_Home);
+        QTest::keyClick(a, Qt::Key_Down);
+        QVERIFY(b->hasFocus() && a->isChecked());
+        QTest::keyClick(b, Qt::Key_Up, Qt::ControlModifier);
+        QCOMPARE(button(0), b);
+        QTest::mousePress(b, Qt::LeftButton);
+        const auto point = b->mapFromGlobal(a->mapToGlobal(a->rect().center()));
+        QTest::mouseMove(b, point);
+        auto *drop = strip->findChild<QWidget *>("drop");
+        QVERIFY(drop->isVisible() && drop->width() > drop->height());
+        QCOMPARE(button(0), b);
+        QTest::mouseRelease(b, Qt::LeftButton, {}, point);
+        QCOMPARE(button(0), a);
+        QVERIFY(a->isChecked());
+        QTest::keyClick(b, Qt::Key_Escape);
+        QTRY_VERIFY(screen->hasFocus());
+        const auto write = [](QByteArray config) {
+            QSaveFile file(QDir::homePath() + "/.config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            config.prepend("schema=1\n[navigation]\n");
+            QCOMPARE(file.write(config), config.size());
+            QVERIFY(file.commit());
+        };
+        write("tab_edge='right'\ntab_width=140\ntabs='detailed_maps'\n");
+        QTRY_VERIFY(position(strip).left() > position(screen).right());
+        QCOMPARE(strip->width(), 140);
+        QCOMPARE(strip->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(a->iconSize().width() == 64 && a->width() <= 140);
+        QVERIFY(screen->hasFocus() && a->isChecked());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(a, Qt::Key_M);
+        QPointer<QListWidget> choices = desk->findChild<QListWidget *>("moreTabsList");
+        QTRY_VERIFY(choices && choices->hasFocus());
+        QVERIFY(choices->geometry().right() < position(strip).left());
+        QTest::keyClick(choices, Qt::Key_Escape);
+        QTRY_VERIFY(!choices);
+        QTest::keyClick(a, Qt::Key_Escape);
+        write("tab_edge='bottom'\ntab_fill='even'\n");
+        QTRY_VERIFY(position(strip).top() > position(screen).bottom());
+        QTRY_VERIFY(after->isVisible());
+        desk->resize(1830, 620);
+        QTRY_VERIFY(!after->isVisible());
+        QVERIFY(qAbs(last->width() - b->width()) <= 1);
+        QVERIFY(last->geometry().right() >= strip->width() - 5);
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(a, Qt::Key_M);
+        choices = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(choices && choices->geometry().bottom() < position(strip).top() && choices->height() > 100);
+        QTest::keyClick(choices, Qt::Key_Escape);
+        QTest::keyClick(a, Qt::Key_Escape);
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".bottom-tabs.png", "PNG"));
+        write("tab_visibility='hidden'\n[bindings]\n'alt+t'='tab.list'\n");
+        QTRY_VERIFY(handle->isVisible() && strip->isHidden() && screen->hasFocus());
+        QVERIFY(rail->isVisible());
+        QTest::keyClick(screen, Qt::Key_T, Qt::AltModifier);
+        QTRY_VERIFY((choices = desk->findChild<QListWidget *>("moreTabsList")) && choices->isVisible());
+        QVERIFY(strip->isVisible());
+        QTest::keyClick(choices, Qt::Key_Escape);
+        QTRY_VERIFY(!choices && screen->hasFocus() && strip->isHidden());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTRY_VERIFY(a->hasFocus() && strip->isVisible());
+        QTest::keyClick(a, Qt::Key_F6);
+        QTRY_VERIFY(screen->hasFocus() && strip->isHidden());
+        write("tab_visibility='broken'\n");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QTRY_VERIFY(warning->isVisible());
+        QVERIFY(handle->isVisible() && !strip->isVisible());
+        write("tab_visibility='hover'\n");
+        QTRY_VERIFY(!warning->isVisible());
+        QTest::mouseMove(desk->windowHandle(), handle->mapTo(desk.get(), handle->rect().center()));
+        QTRY_VERIFY(strip->isVisible());
+        QVERIFY(screen->hasFocus() && a->isChecked());
+        QTest::mouseMove(desk->windowHandle(), position(screen).center());
+        QTRY_VERIFY(!strip->isVisible());
+        write("tab_visibility='multiple'\n");
+        QTRY_VERIFY(strip->isVisible() && !handle->isVisible());
+        QVERIFY(position(strip).bottom() < position(screen).top());
+        QTest::keyClicks(screen, "xyz");
+        QTRY_VERIFY(screen->toPlainText().contains("abcxyz"));
+    }
+
+    void tabEditor()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *handle = desk->findChild<QToolButton *>("showTabs");
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!strip->isVisible() && handle->isVisible());
+        QTest::mouseClick(handle, Qt::LeftButton);
+        auto *tab = strip->widget()->findChild<QPushButton *>();
+        QTRY_VERIFY(tab->hasFocus());
+        QTest::keyClick(tab, Qt::Key_Escape);
+        QTRY_VERIFY(terminal->hasFocus() && !strip->isVisible());
+        QTest::keyClicks(terminal, "a");
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *edit = settings->findChild<QPushButton *>("editTabDisplay");
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(edit && edit->isEnabled());
+        draft->appendPlainText("park_seconds = 633 # unsaved");
+        auto original = draft->toPlainText();
+        QWidget *dialog = nullptr;
+        QComboBox *edge = nullptr;
+        auto open = [&] {
+            edit->click();
+            QTRY_VERIFY((dialog = QApplication::activeModalWidget()) && dialog->objectName() == "tabDisplayEditor");
+            edge = dialog->findChild<QComboBox *>("tabEdge");
+            QTRY_VERIFY(edge && edge->isEnabled());
+        };
+        open();
+        QCOMPARE(edge->currentData().toString(), "right");
+        dialog->findChild<QPushButton *>("restoreTabDisplay")->click();
+        QCOMPARE(edge->currentData().toString(), "top");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QCOMPARE(draft->toPlainText(), original);
+        open();
+        auto *width = dialog->findChild<QSpinBox *>("tabWidth");
+        auto *mode = dialog->findChild<QComboBox *>("tabVisibility");
+        auto *stage = dialog->findChild<QPushButton *>("stageTabDisplay");
+        QCOMPARE(mode->currentData().toString(), "multiple");
+        QCOMPARE(width->value(), 181);
+        edge->setCurrentIndex(edge->findData("left"));
+        mode->setCurrentIndex(mode->findData("always"));
+        width->setValue(224);
+        dialog->findChild<QSpinBox *>("tabText")->setValue(120);
+        QTRY_VERIFY(stage->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".tab-editor.png", "PNG"));
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(draft->toPlainText().contains("633 # unsaved"));
+        QVERIFY(strip->isHidden());
+        apply->click();
+        QTRY_VERIFY(strip->isVisible() && strip->width() == 224);
+        QVERIFY(strip->x() < terminal->mapTo(desk.get(), QPoint()).x());
+        QTest::keyClick(settings, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "b");
+        QTRY_VERIFY(terminal->toPlainText().contains("ab"));
+    }
+
     void independentSizing()
     {
         auto editor = makeDesk({panes.first()}, false);
@@ -5864,6 +6062,10 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--tab-edges")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
+    if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabEditor"});
     if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
     if (test.panes.size() == 3 && test.panes.first() == "--more") {

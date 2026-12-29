@@ -18,7 +18,7 @@ struct Strip {
     std::function<void(QPushButton *, QWidget *)> remove;
     std::function<bool(const QString &)> navigate;
     std::function<void(SpaceDrop *)> setSpaceDrop;
-    std::function<void(const QString &)> setWheel;
+    std::function<void(const QString &, const QJsonObject &)> setDisplay;
     std::function<bool(const QJsonObject &)> applyAppearance;
     TabLegends legends;
 };

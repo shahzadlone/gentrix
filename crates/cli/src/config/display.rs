@@ -1,4 +1,4 @@
-//! Edit only the requested appearance leaves in a validated in-memory draft.
+//! Edit only the requested display settings in a validated in-memory draft.
 use super::model::{parse, resolve};
 use super::{edit::splice, error, store};
 use serde::Serialize;
@@ -12,34 +12,67 @@ use toml::{Spanned, de::DeValue};
 type Node<'a> = Spanned<DeValue<'a>>;
 type Change = (Range<usize>, String);
 
+pub(super) const TAB_DISPLAY: [&str; 5] = [
+    "tab_edge",
+    "tab_visibility",
+    "tab_fill",
+    "tab_width",
+    "tab_text",
+];
+
+fn tab_key(key: &str) -> bool {
+    matches!(key, "tabs" | "tab_wheel") || TAB_DISPLAY.contains(&key)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Editor {
+    Appearance,
+    Tabs,
+}
+
+impl Editor {
+    fn section(self) -> &'static str {
+        match self {
+            Self::Appearance => "appearance",
+            Self::Tabs => "navigation",
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Draft<'a> {
     source: Cow<'a, str>,
-    appearance: Value,
+    #[serde(flatten)]
+    settings: Value,
 }
 
 // Keep string payloads safe in all four TOML quote styles. The profile model
 // checks the case-sensitive choices when it resolves the edited document.
-fn assignment(key: &str, raw: &str, index: usize) -> io::Result<Value> {
+fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<Value> {
+    let section = editor.section();
     let invalid = |kind: &str| {
         error(format!(
-            "assignment {index}: appearance.{key} must be {kind}"
+            "assignment {index}: {section}.{key} must be {kind}"
         ))
     };
-    match key {
-        "theme" | "background" | "motion" => {
-            if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_alphabetic()) {
-                return Err(invalid("a choice name"));
-            }
-            Ok(raw.into())
+    let choice = |raw: &str| {
+        if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_') {
+            return Err(invalid("a choice name"));
         }
-        "speed" | "intensity" => raw
-            .parse::<u32>()
-            .ok()
-            .filter(|n| (10..=200).contains(n) && raw.bytes().all(|b| b.is_ascii_digit()))
-            .map(Value::from)
-            .ok_or_else(|| invalid("a decimal integer from 10 to 200")),
-        "custom.base" | "custom.panel" | "custom.accent" | "custom.secondary" => {
+        Ok(Value::from(raw))
+    };
+    match (editor, key) {
+        (Editor::Appearance, "speed" | "intensity") | (Editor::Tabs, "tab_width" | "tab_text") => {
+            raw.parse::<u32>()
+                .ok()
+                .filter(|_| raw.bytes().all(|b| b.is_ascii_digit()))
+                .map(Value::from)
+                .ok_or_else(|| invalid("a decimal integer"))
+        }
+        (
+            Editor::Appearance,
+            "custom.base" | "custom.panel" | "custom.accent" | "custom.secondary",
+        ) => {
             if raw.len() != 7
                 || !raw.starts_with('#')
                 || !raw[1..].bytes().all(|b| b.is_ascii_hexdigit())
@@ -48,7 +81,9 @@ fn assignment(key: &str, raw: &str, index: usize) -> io::Result<Value> {
             }
             Ok(raw.to_ascii_lowercase().into())
         }
-        _ => Err(error(format!("assignment {index}: unknown appearance key"))),
+        (Editor::Appearance, "theme" | "background" | "motion") => choice(raw),
+        (Editor::Tabs, _) if tab_key(key) => choice(raw),
+        _ => Err(error(format!("assignment {index}: unknown {section} key"))),
     }
 }
 
@@ -58,7 +93,13 @@ fn field<'a, 's>(group: Option<&'a Node<'s>>, key: &str) -> Option<&'a Node<'s>>
 
 // Explicit table spans cover the header or inline braces. An implicit table's
 // span covers only its name in the first dotted key or child header.
-fn insert(source: &str, group: Option<&Node<'_>>, fields: Vec<String>, changes: &mut Vec<Change>) {
+fn insert(
+    source: &str,
+    section: &str,
+    group: Option<&Node<'_>>,
+    fields: Vec<String>,
+    changes: &mut Vec<Change>,
+) {
     if fields.is_empty() {
         return;
     }
@@ -67,7 +108,7 @@ fn insert(source: &str, group: Option<&Node<'_>>, fields: Vec<String>, changes: 
     } else {
         "\n"
     };
-    let mut prefix = "";
+    let mut dotted = false;
     let mut header = false;
     let at = if let Some(node) = group {
         let span = node.span();
@@ -95,7 +136,7 @@ fn insert(source: &str, group: Option<&Node<'_>>, fields: Vec<String>, changes: 
                     // here, even if the previous section isn't the root.
                     header = true;
                 } else {
-                    prefix = "appearance.";
+                    dotted = true;
                 }
                 span.start - line.len()
             }
@@ -110,14 +151,19 @@ fn insert(source: &str, group: Option<&Node<'_>>, fields: Vec<String>, changes: 
         text.push_str(newline);
     }
     if header {
-        text.push_str("[appearance]");
+        text.push('[');
+        text.push_str(section);
+        text.push(']');
         text.push_str(newline);
     }
     for (i, field) in fields.iter().enumerate() {
         if i != 0 {
             text.push_str(newline);
         }
-        text.push_str(prefix);
+        if dotted {
+            text.push_str(section);
+            text.push('.');
+        }
         text.push_str(field);
     }
     if !unterminated {
@@ -126,10 +172,11 @@ fn insert(source: &str, group: Option<&Node<'_>>, fields: Vec<String>, changes: 
     changes.push((at..at, text));
 }
 
-fn draft<'a>(source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
+fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
     let (mut profile, root) = parse(source)?;
-    let appearance = root.get_ref().get("appearance");
-    let custom = field(appearance, "custom");
+    let section = editor.section();
+    let group = root.get_ref().get(section);
+    let custom = field(group, "custom");
     let mut seen = BTreeSet::new();
     let mut changes = Vec::new();
     let mut fields = Vec::new();
@@ -139,21 +186,21 @@ fn draft<'a>(source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
         let Some((key, raw)) = arg.split_once('=') else {
             return Err(error(format!("assignment {index}: expected KEY=VALUE")));
         };
-        let value = assignment(key, raw, index)?;
+        let value = assignment(editor, key, raw, index)?;
         if !seen.insert(key) {
             return Err(error(format!(
-                "assignment {index}: duplicate appearance.{key}"
+                "assignment {index}: duplicate {section}.{key}"
             )));
         }
-        let expected = &mut profile.intent["appearance"];
+        let expected = &mut profile.intent[section];
         let swatch = key.strip_prefix("custom.");
         let (existing, target) = if let Some(name) = swatch {
             (field(custom, name), &mut expected["custom"][name])
         } else {
             let existing = if key == "background" {
-                field(appearance, key).or_else(|| field(appearance, "effect"))
+                field(group, key).or_else(|| field(group, "effect"))
             } else {
-                field(appearance, key)
+                field(group, key)
             };
             (existing, &mut expected[key])
         };
@@ -186,29 +233,37 @@ fn draft<'a>(source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
         }
         *target = value;
     }
-    insert(source, appearance, fields, &mut changes);
-    insert(source, custom, swatches, &mut changes);
+    insert(source, section, group, fields, &mut changes);
+    insert(source, "appearance.custom", custom, swatches, &mut changes);
     let source = if changes.is_empty() {
         Cow::Borrowed(source)
     } else {
         changes.sort_unstable_by_key(|(span, _)| span.start);
         let edited = splice(source, changes)?;
         if resolve(&edited)?.intent != profile.intent {
-            return Err(error(
-                "edited profile does not match the requested appearance",
-            ));
+            return Err(error(format!(
+                "edited profile does not match the requested {section} settings"
+            )));
         }
         Cow::Owned(edited)
     };
-    Ok(Draft {
-        source,
-        appearance: profile.intent["appearance"].take(),
-    })
+    let mut settings = profile.intent;
+    settings
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == section);
+    if matches!(editor, Editor::Tabs) {
+        settings[section]
+            .as_object_mut()
+            .unwrap()
+            .retain(|key, _| tab_key(key));
+    }
+    Ok(Draft { source, settings })
 }
 
-pub(super) fn run(args: &[String]) -> io::Result<()> {
+pub(super) fn run(editor: Editor, args: &[String]) -> io::Result<()> {
     let source = store::proposal("-")?;
-    println!("{}", serde_json::to_string(&draft(&source, args)?)?);
+    println!("{}", serde_json::to_string(&draft(editor, &source, args)?)?);
     Ok(())
 }
 
@@ -218,7 +273,7 @@ mod tests {
 
     fn patch<'a>(source: &'a str, args: &[&str]) -> io::Result<Draft<'a>> {
         let args: Vec<_> = args.iter().map(|s| s.to_string()).collect();
-        draft(source, &args)
+        draft(Editor::Appearance, source, &args)
     }
 
     #[test]
@@ -229,10 +284,10 @@ mod tests {
             result.source,
             format!("{source}\r\n[appearance]\r\ncustom.panel = \"#abcdef\"\r\nspeed = 10")
         );
-        assert_eq!(result.appearance["speed"], 10);
-        assert_eq!(result.appearance["custom"]["panel"], "#abcdef");
+        assert_eq!(result.settings["appearance"]["speed"], 10);
+        assert_eq!(result.settings["appearance"]["custom"]["panel"], "#abcdef");
         assert_eq!(
-            result.appearance,
+            result.settings["appearance"],
             resolve(&result.source).unwrap().intent["appearance"]
         );
     }

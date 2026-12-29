@@ -749,6 +749,34 @@ with open('typed', 'wb', buffering=0) as f:
         for pane in tabs[1:]:
             self.assertEqual(self.cli('capture', pane), '')
 
+    def test_four_tab_edges_reveal_and_restore_without_switching_or_writing(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\ntab_edge="left"\ntab_width=238\ntab_text=130\n')
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(10)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--tab-edges', panes[0]], env=env,
+               cwd=self.root, timeout=40, check=True)
+        self.assertEqual([self.cli('capture', pane) for pane in panes], ['abcxyz'] + [''] * 9)
+        self.assertEqual(self.status(panes[0])['grants']['writer']['generation'], '1')
+        self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], panes)
+
+    def test_tab_settings_preserve_draft_and_reveal_a_single_tab(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\ntab_edge="right"\ntab_visibility="multiple"\ntab_width=181\n')
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--tab-editor', pane], env=env,
+               cwd=self.root, timeout=35, check=True)
+        self.assertIn('633 # unsaved', profile.read_text())
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_tab_overflow_reveals_without_switching_or_writing(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

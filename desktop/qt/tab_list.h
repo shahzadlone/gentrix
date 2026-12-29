@@ -12,8 +12,8 @@
 // continue while the user is reading. Keep row positions pinned until closed.
 class TabList final : public QListWidget {
 public:
-    TabList(QWidget *strip, QHBoxLayout *tabs, QPushButton *highlight, QWidget *origin)
-        : QListWidget(strip->window()), strip(strip), origin(origin)
+    TabList(QWidget *strip, QBoxLayout *tabs, QPushButton *highlight, QWidget *origin)
+        : QListWidget(strip->window()), strip(strip), tabs(tabs), origin(origin)
     {
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
@@ -71,10 +71,15 @@ public:
     void place()
     {
         auto *desk = parentWidget();
-        const auto origin = strip->mapTo(desk, QPoint(0, strip->height()));
+        const auto bounds = QRect(strip->mapTo(desk, QPoint()), strip->size());
         const int width = qMin(400, desk->width() - 16);
-        const int height = qMin(sizeHintForRow(0) * qMin(10, count()) + 4, desk->height() - origin.y() - 8);
-        setGeometry(qMin(origin.x(), desk->width() - width - 8), origin.y(), width, height);
+        const int height = qMin(sizeHintForRow(0) * qMin(10, count()) + 4, desk->height() - 16);
+        const bool rail = tabs->direction() == QBoxLayout::TopToBottom;
+        const int x = !rail ? bounds.left() : bounds.right() + width + 8 < desk->width()
+            ? bounds.right() + 1 : bounds.left() - width;
+        const int y = rail ? bounds.top() : bounds.bottom() + height + 8 < desk->height()
+            ? bounds.bottom() + 1 : bounds.top() - height;
+        setGeometry(qBound(8, x, desk->width() - width - 8), qBound(8, y, desk->height() - height - 8), width, height);
     }
 
 protected:
@@ -118,6 +123,7 @@ private:
     }
 
     QWidget *strip;
+    QBoxLayout *tabs;
     QPointer<QWidget> origin;
     QList<QPointer<TabButton>> targets;
 };

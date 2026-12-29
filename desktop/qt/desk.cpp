@@ -37,8 +37,31 @@ namespace {
 // page, never an index into the stack. Moving focus is not an activation.
 class Tabs final : public QScrollArea {
 public:
-    explicit Tabs(QStackedWidget *pages) : pages(pages)
+    Tabs(QStackedWidget *pages, QHBoxLayout *top, QHBoxLayout *body, QHBoxLayout *bottom)
+        : pages(pages), top(top), body(body), bottom(bottom), dock(top)
     {
+        handle = new QToolButton;
+        handle->setObjectName("showTabs");
+        handle->setText("Tabs · F6");
+        handle->setAccessibleName("Reveal tabs");
+        handle->setFocusPolicy(Qt::TabFocus);
+        handle->setToolTip("Reveal tabs · F6 to explore · Settings → Tabs to restore");
+        deskStyle(handle, "QToolButton { padding: 6px; border: 1px solid palette(mid); border-radius: 6px; }"
+                          "QToolButton:hover, QToolButton:focus { border-color: palette(link); }");
+        handle->hide();
+        handle->installEventFilter(this);
+        top->addWidget(handle, 0, Qt::AlignLeft);
+        top->addWidget(this, 1);
+        // Leave the unused width here, not between the mark and wordmark,
+        // when the strip is hidden or on another edge.
+        top->addStretch();
+        connect(handle, &QToolButton::clicked, this, &Tabs::toggleFocus);
+        conceal.setSingleShot(true);
+        connect(&conceal, &QTimer::timeout, this, &Tabs::updateVisibility);
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *) {
+            if (!persistent() && isVisible())
+                conceal.start(0);
+        });
         setAccessibleName("Tabs");
         setObjectName("tabStrip");
         setMinimumWidth(206);
@@ -77,8 +100,10 @@ public:
                             "QToolButton:hover { border-color: palette(link); }");
         more->hide();
         connect(more, &QToolButton::clicked, this, [this] { showList(active); });
-        connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Tabs::counts);
-        connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, &Tabs::counts);
+        for (auto *bar : {horizontalScrollBar(), verticalScrollBar()}) {
+            connect(bar, &QScrollBar::valueChanged, this, &Tabs::counts);
+            connect(bar, &QScrollBar::rangeChanged, this, &Tabs::counts);
+        }
         connect(&scroll, &QTimer::timeout, this, [this] {
             reveal(edge == before);
             if (!edge->isEnabled())
@@ -88,12 +113,52 @@ public:
         connect(&relayout, &QTimer::timeout, this, &Tabs::layoutEdges);
     }
 
-    void setWheel(const QString &setting)
+    void setDisplay(const QString &setting, const QJsonObject &display)
     {
         distance = setting == "off" ? 0 : setting == "deliberate" ? 96 : setting == "fast" ? 24 : 48;
         remainder = 0;
         setToolTip(distance ? "Wheel to reveal tabs without switching · F6 to explore" :
                               "Tab wheel off · F6 to explore");
+        const auto side = display["tab_edge"].toString("top");
+        const auto mode = display["tab_visibility"].toString("always");
+        const bool fill = display["tab_fill"] == "even";
+        const int width = display["tab_width"].toInt(210);
+        const int scale = display["tab_text"].toInt(100);
+        if (side == placement && mode == visibility && fill == even && width == railWidth && scale == textScale)
+            return;
+        cancelDrag();
+        priorClick.clear();
+        visibility = mode;
+        even = fill;
+        railWidth = width;
+        textScale = scale;
+        if (side != placement) {
+            // All four slots have the same parent. Move only the scroll area,
+            // never its pages, their focus proxies, or the terminal streams.
+            dock->removeWidget(this);
+            placement = side;
+            vertical = side == "left" || side == "right";
+            dock = vertical ? body : side == "bottom" ? bottom : top;
+            if (vertical)
+                dock->insertWidget(body->indexOf(pages) + (side == "right"), this);
+            else if (dock == top)
+                dock->insertWidget(1, this, 1);
+            else
+                dock->addWidget(this, 1);
+            row->setDirection(vertical ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+            setViewportMargins(0, 0, 0, 0);
+            for (auto *control : {before, after, more})
+                control->hide();
+            horizontalScrollBar()->setValue(0);
+            verticalScrollBar()->setValue(0);
+        }
+        row->setAlignment(vertical ? Qt::AlignTop : even ? Qt::Alignment() : Qt::AlignLeft);
+        for (int i = 0; i < row->count(); ++i)
+            fit(static_cast<TabButton *>(row->itemAt(i)->widget()), i);
+        sizeStrip();
+        updateVisibility();
+        revealFocus = true;
+        relayout.start(0);
     }
 
     void setLegends(const TabBindings &labels, const TabBindings &held)
@@ -126,6 +191,7 @@ public:
         }
         visible.insert(id);
         row->insertWidget(index, tab);
+        fit(tab, index);
         refreshPositions(qMax(0, index - 1));
         tab->show();
         pages->addWidget(page);
@@ -134,15 +200,16 @@ public:
             active = tab;
             pages->setCurrentWidget(page);
             window()->setWindowTitle("Gentrix · " + id);
-            ensureWidgetVisible(tab, 4, 0);
+            ensureWidgetVisible(tab, 4, 4);
             page->setFocus();
         });
         if (!active) {
-            setFixedHeight(tab->sizeHint().height() + 6);
+            sizeStrip();
             active = tab;
             tab->setChecked(true);
             window()->setWindowTitle("Gentrix · " + id);
         }
+        updateVisibility();
         relayout.start(0);
         return tab;
     }
@@ -169,6 +236,7 @@ public:
             pages->setCurrentWidget(pages->findChild<QWidget *>(active->accessibleName(), Qt::FindDirectChildrenOnly));
             window()->setWindowTitle("Gentrix · " + active->accessibleName());
         }
+        updateVisibility();
         relayout.start(0);
     }
 
@@ -197,13 +265,85 @@ public:
     {
         if (!active)
             return;
-        if (hasFocus() || isAncestorOf(QApplication::focusWidget()))
+        if (hasFocus() || isAncestorOf(QApplication::focusWidget())) {
             pages->currentWidget()->setFocus();
-        else
+        } else {
+            expose();
             active->setFocus();
+        }
     }
 
 private:
+    bool persistent() const
+    {
+        return visibility == "always" || (visibility == "multiple" && row->count() > 1);
+    }
+
+    void expose()
+    {
+        if (!isHidden())
+            return;
+        show();
+        revealFocus = true;
+        relayout.start(0);
+    }
+
+    void updateVisibility()
+    {
+        const bool keep = persistent();
+        handle->setVisible(!keep && row->count());
+        if (keep || hasFocus() || isAncestorOf(QApplication::focusWidget()) || pressed ||
+            (choices && choices->isVisible()) || (visibility == "hover" && (handle->underMouse() || underMouse())))
+            expose();
+        else
+            hide();
+    }
+
+    void enterEvent(QEnterEvent *event) override
+    {
+        QScrollArea::enterEvent(event);
+        if (visibility == "hover")
+            conceal.stop();
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QScrollArea::leaveEvent(event);
+        if (visibility == "hover")
+            conceal.start(350);
+    }
+
+    void fit(TabButton *tab, int index)
+    {
+        QFont label = font();
+        if (label.pointSizeF() > 0)
+            label.setPointSizeF(label.pointSizeF() * textScale / 100);
+        else
+            label.setPixelSize(qMax(1, label.pixelSize() * textScale / 100));
+        tab->fit(vertical, even && !vertical, label);
+        row->setStretch(index, even && !vertical ? 1 : 0);
+    }
+
+    void sizeStrip()
+    {
+        if (vertical) {
+            setMaximumSize(railWidth, QWIDGETSIZE_MAX);
+            setMinimumSize(140, 160);
+            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        } else {
+            const int height = row->count() ? row->itemAt(0)->widget()->sizeHint().height() + 6 : 46;
+            setMaximumSize(QWIDGETSIZE_MAX, height);
+            setMinimumSize(206, height);
+            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        }
+        updateGeometry();
+    }
+
+    QSize sizeHint() const override
+    {
+        return vertical ? QSize(railWidth, 200) : QScrollArea::sizeHint();
+    }
+
     void refreshPositions(int first, bool updateLabels = true)
     {
         for (int i = first; i < row->count(); ++i) {
@@ -221,6 +361,12 @@ private:
     {
         if (event->type() == QEvent::WindowDeactivate)
             priorClick.clear();
+        if (object == handle && visibility == "hover") {
+            if (event->type() == QEvent::Enter)
+                expose();
+            if (event->type() == QEvent::Leave)
+                conceal.start(350);
+        }
         if (object == widget() && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize))
             relayout.start(0);
         auto *tab = qobject_cast<QPushButton *>(object);
@@ -229,7 +375,7 @@ private:
         switch (event->type()) {
         case QEvent::FocusIn:
             if (static_cast<QFocusEvent *>(event)->reason() != Qt::MouseFocusReason)
-                ensureWidgetVisible(tab, 4, 0);
+                ensureWidgetVisible(tab, 4, 4);
             break;
         case QEvent::Wheel:
             wheelEvent(static_cast<QWheelEvent *>(event));
@@ -323,8 +469,10 @@ private:
             marker->setVisible(anchor && anchor != tab);
             if (anchor && anchor != tab) {
                 const auto r = anchor->geometry();
-                const int x = anchor->x() > tab->x() ? r.right() + 2 : r.left() - 4;
-                marker->setGeometry(x, r.y(), 3, r.height());
+                if (vertical)
+                    marker->setGeometry(r.x(), anchor->y() > tab->y() ? r.bottom() + 2 : r.top() - 4, r.width(), 3);
+                else
+                    marker->setGeometry(anchor->x() > tab->x() ? r.right() + 2 : r.left() - 4, r.y(), 3, r.height());
             }
             return true;
         }
@@ -362,15 +510,19 @@ private:
     {
         if (choices && choices->isVisible())
             return choices->setFocus();
-        if (highlight)
+        if (highlight) {
+            expose();
+            window()->layout()->activate();
             choices = new TabList(this, row, highlight, origin);
+        }
     }
 
     void keyPressEvent(QKeyEvent *event) override
     {
         if (event->key() == Qt::Key_Escape && pages->currentWidget())
             pages->currentWidget()->setFocus();
-        else if (active && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right))
+        else if (active && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right ||
+                            event->key() == Qt::Key_Up || event->key() == Qt::Key_Down))
             active->setFocus();
         else
             event->accept();
@@ -382,22 +534,43 @@ private:
         relayout.start(0);
     }
 
+    QScrollBar *axis() const { return vertical ? verticalScrollBar() : horizontalScrollBar(); }
+    int extent(const QSize &size) const { return vertical ? size.height() : size.width(); }
+    int leading(const QRect &r) const { return vertical ? r.top() : r.left(); }
+    int trailing(const QRect &r) const { return vertical ? r.bottom() : r.right(); }
+
     void layoutEdges()
     {
-        constexpr int lane = 48, menu = 32;
-        const bool overflow = row->minimumSize().width() > width();
+        if (isHidden())
+            return;
+        const int lane = vertical ? 36 : 48, menu = vertical ? 0 : 32;
+        const bool overflow = extent(row->minimumSize()) > extent(size());
         if (overflow == before->isHidden()) {
             const int margin = overflow ? lane : 0;
-            setViewportMargins(margin, 0, overflow ? lane + menu : 0, 0);
+            if (vertical)
+                setViewportMargins(0, margin, 0, margin);
+            else
+                setViewportMargins(margin, 0, overflow ? lane + menu : 0, 0);
             more->setVisible(overflow);
             before->setVisible(overflow);
             after->setVisible(overflow);
             remainder = 0;
         }
-        if (overflow) {
+        if (overflow && vertical) {
+            before->setGeometry(2, 0, width() - 4, lane - 4);
+            after->setGeometry(2, height() - lane + 4, width() - 40, lane - 4);
+            more->setGeometry(width() - 34, height() - lane + 4, 32, lane - 4);
+        } else if (overflow) {
             before->setGeometry(0, 3, lane - 4, height() - 6);
             after->setGeometry(width() - lane - menu + 4, 3, lane - 4, height() - 6);
             more->setGeometry(width() - menu + 4, 3, menu - 4, height() - 6);
+        }
+        if (revealFocus) {
+            revealFocus = false;
+            if (auto *tab = widget()->focusWidget(); tab && tab->hasFocus())
+                ensureWidgetVisible(tab, 4, 4);
+            else if (active)
+                ensureWidgetVisible(active, 4, 4);
         }
         if (choices && choices->isVisible())
             choices->place();
@@ -410,37 +583,41 @@ private:
             setAccessibleDescription("All tabs visible");
             return;
         }
-        const auto start = horizontalScrollBar()->value();
-        const auto end = start + viewport()->width();
+        const auto start = axis()->value();
+        const auto end = start + extent(viewport()->size());
         int left = 0, right = 0;
         for (int i = 0; i < row->count(); ++i) {
             const auto rect = row->itemAt(i)->geometry();
-            left += rect.left() < start;
-            right += rect.right() >= end;
+            left += leading(rect) < start;
+            right += trailing(rect) >= end;
         }
-        auto describe = [](QToolButton *button, int n, bool left) {
+        auto describe = [this](QToolButton *button, int n, bool left) {
             button->setEnabled(n != 0);
-            button->setText((left ? QString("‹ %1") : QString("%1 ›")).arg(n));
-            const auto name = QString("%1 tabs partly or fully hidden on the %2").arg(n).arg(left ? "left" : "right");
+            const QString label = vertical ? (left ? "⌃ %1" : "%1 ⌄") : (left ? "‹ %1" : "%1 ›");
+            button->setText(label.arg(n));
+            const auto name = QString("%1 tabs partly or fully hidden ").arg(n) +
+                (vertical ? (left ? "above" : "below") : (left ? "on the left" : "on the right"));
             button->setAccessibleName(name);
             button->setToolTip(name + " · Reveal without switching");
         };
         describe(before, left, true);
         describe(after, right, false);
-        setAccessibleDescription(QString("%1 tabs hidden left, %2 right · Home and End reveal the first and last").arg(left).arg(right));
+        const QString summary = vertical ? "%1 tabs hidden above, %2 below" : "%1 tabs hidden left, %2 right";
+        setAccessibleDescription(summary.arg(left).arg(right) + " · Home and End reveal the first and last");
         more->setAccessibleDescription(accessibleDescription());
     }
 
     void reveal(bool left)
     {
-        auto *bar = horizontalScrollBar();
-        const int start = bar->value(), end = start + viewport()->width();
+        auto *bar = axis();
+        const int span = extent(viewport()->size());
+        const int start = bar->value(), end = start + span;
         // Include partially clipped tabs. Align the obscured edge even for
         // a Detailed map wider than the entire viewport.
         for (int i = 0; i < row->count(); ++i) {
             const auto rect = row->itemAt(left ? row->count() - 1 - i : i)->geometry();
-            if (left ? rect.left() < start : rect.right() >= end) {
-                bar->setValue(left ? rect.left() - 2 : rect.right() + 3 - viewport()->width());
+            if (left ? leading(rect) < start : trailing(rect) >= end) {
+                bar->setValue(left ? leading(rect) - 2 : trailing(rect) + 3 - span);
                 return;
             }
         }
@@ -457,6 +634,11 @@ private:
         const bool pixels = !event->pixelDelta().isNull();
         const auto delta = pixels ? event->pixelDelta() : event->angleDelta();
         const bool horizontal = qAbs(delta.x()) > qAbs(delta.y());
+        if (vertical && horizontal) {
+            remainder = 0;
+            event->ignore();
+            return;
+        }
         const int amount = horizontal ? delta.x() : delta.y();
         if (!amount)
             return;
@@ -501,15 +683,21 @@ private:
         const int first = qMin(index, row->indexOf(tab));
         order.move(order.indexOf(tab->accessibleName()), order.indexOf(anchor));
         row->removeWidget(tab);
-        row->insertWidget(index, tab);
+        row->insertWidget(index, tab, even && !vertical ? 1 : 0);
         refreshPositions(first);
         row->activate();
-        ensureWidgetVisible(tab, 4, 0);
+        ensureWidgetVisible(tab, 4, 4);
         counts();
     }
 
     QStackedWidget *pages;
-    QHBoxLayout *row;
+    QBoxLayout *row;
+    QHBoxLayout *top, *body, *bottom, *dock;
+    QToolButton *handle;
+    QString placement = "top", visibility = "always";
+    int railWidth = 210, textScale = 100;
+    bool even = false, vertical = false, revealFocus = false;
+    QTimer conceal;
     QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
     QToolButton *more = new QToolButton(this);
     QPointer<TabList> choices;
@@ -627,11 +815,14 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     brand->setObjectName("brand");
     header->addWidget(brand);
     auto *pages = new QStackedWidget;
-    auto *tabs = new Tabs(pages);
-    header->addWidget(tabs, 1);
+    auto *top = new QHBoxLayout;
+    header->addLayout(top, 1);
     auto *body = new QHBoxLayout;
     body->addWidget(pages, 1);
     layout->addLayout(body, 1);
+    auto *bottom = new QHBoxLayout;
+    layout->addLayout(bottom);
+    auto *tabs = new Tabs(pages, top, body, bottom);
     auto *hint = new QLabel("F6  Tabs    ·    ← →  Explore    ·    Ctrl + ← →  Move    ·    Enter  Open    ·    Esc  Return    ·    Ctrl + Shift + W  Close window");
     hint->setObjectName("keyboardHelp");
     hint->setWordWrap(true);
@@ -643,7 +834,7 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
             [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
             [tabs](const QString &which) { return tabs->navigate(which); },
             [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
-            [tabs](const QString &setting) { tabs->setWheel(setting); },
+            [tabs](const QString &wheel, const QJsonObject &display) { tabs->setDisplay(wheel, display); },
             [window = desk.get()](const QJsonObject &look) { return window->applyAppearance(look); },
             [strip = QPointer<Tabs>(tabs)](const TabBindings &labels, const TabBindings &held) {
                 if (strip)

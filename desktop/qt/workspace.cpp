@@ -1121,7 +1121,7 @@ public:
             return busy || interacting() || this->fence.keys->pending();
         }, [this](const QJsonObject &data, const QString &error) {
             if (!data.isEmpty())
-                applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(), data["appearance"].toObject());
+                applyDesktop(data);
             if (!error.isEmpty()) {
                 profileWarning->setText(error);
                 profileWarning->show();
@@ -1154,7 +1154,7 @@ private:
         openProfile(parent, [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
-                              data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject());
+                              data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
         }, setting, action);
     }
@@ -1213,11 +1213,17 @@ private:
         openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands, std::move(route));
     }
 
+    void applyDesktop(const QJsonObject &data)
+    {
+        applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(),
+                          data["appearance"].toObject(), data["tabDisplay"].toObject());
+    }
+
     void applyPresentation(const QString &style, const QString &wheel, const QJsonObject &keyboard,
-                           const QJsonObject &appearance)
+                           const QJsonObject &appearance, const QJsonObject &display)
     {
         ++styleRevision;
-        strip.setWheel(wheel);
+        strip.setDisplay(wheel, display);
         fence.keys->install(keyboard);
         profileWarning->hide();
         const bool recolor = strip.applyAppearance(appearance);
@@ -1728,7 +1734,7 @@ private:
             // must not overwrite a newer settings apply or a failed reload.
             if (!ready && style == styleRevision && data.contains("profileRejected")) {
                 if (data["tabStyle"].isString())
-                    applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(), data["appearance"].toObject());
+                    applyDesktop(data);
                 if (data["profileRejected"].toBool()) {
                     profileWarning->setText(data["tabStyle"].isString()
                         ? "Profile rejected · Using the last approved appearance, maps and shortcuts."
