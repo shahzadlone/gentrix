@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import select
 import shutil
 import socket
 import subprocess as sp
@@ -29,6 +30,36 @@ def no_space(*calls):
     if sec.seccomp_load(ctx):
         raise RuntimeError('cannot load filter')
     sec.seccomp_release(ctx)
+
+
+def interrupt_before_dispatch(desk, *args):
+    """Hold the real CLI at its operation announcement, after reminder publication."""
+    directory = desk.root / 'state/gentrix-desktop'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    libc = c.CDLL(None, use_errno=True)
+    watch = libc.inotify_init1(os.O_CLOEXEC)
+    desk.assertGreaterEqual(watch, 0)
+    read, write = os.pipe()
+    try:
+        desk.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(directory), 0x80), 0)  # IN_MOVED_TO
+        # New space announces its own creation first. Leave room for that
+        # line, but not the separate shell operation which follows.
+        free = len(b'operation ') + 32 + 1 if args[0] == 'space-new' else 0
+        size = fcntl.fcntl(write, fcntl.F_GETPIPE_SZ) - free
+        desk.assertEqual(os.write(write, b'x' * size), size)
+        client = sp.Popen([desk.bin / 'gentrix', *args], cwd=desk.root, env=desk.env,
+                          stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=write)
+        try:
+            desk.assertTrue(select.select([watch], [], [], 5)[0], args)
+            desk.assertIn(b'reminders\0', os.read(watch, 4096))
+        finally:
+            stop(client)
+    finally:
+        for fd in (watch, read, write):
+            os.close(fd)
+    ticket = json.loads(desk.cli('reminders'))['reminders'][-1]
+    desk.cli('inspect', ticket['operation'], failure='Missing')
+    return ticket
 
 
 class ReceiptDesk(LocalDesk):
@@ -65,6 +96,99 @@ class Reminders(LocalDesk):
         self.scope = ('allocate', self.owner['boot'], self.owner['keeper'],
                       self.layout['space'], self.layout['revision'])
         self.path = self.root / 'state/gentrix-desktop/reminders'
+
+    def test_finish_competition_preserves_one_exact_split_and_no_writer(self):
+        ticket = interrupt_before_dispatch(self, *self.scope, self.anchor, 'below', '1')
+        op = ticket['operation']
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        self.assertEqual(json.loads(self.cli('list'))[0]['target']['pane'], self.anchor)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.cli('finish-review', op, '--instance', self.owner['boot'], 'a' * 32, failure='Stale')
+        plan = json.loads(self.cli('finish-review', op))
+        for key, value in ticket.items():
+            self.assertEqual(plan[key], value)
+        self.assertEqual((plan['program'], plan['cwd']), ('/bin/sh', str(self.root)))
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.cli('finish', op, 'wrong-token', failure='Stale')
+        self.env['SHELL'] = '/bin/false'
+        self.cli('finish', op, plan['review'], failure='Stale')
+        self.env['SHELL'] = '/bin/sh'
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nenvironment="Bay"\n')
+        self.cli('finish', op, plan['review'], failure='policy changed')
+        profile.unlink()
+        self.assertEqual(json.loads(self.cli('list'))[0]['target']['pane'], self.anchor)
+        self.cli('inspect', op, failure='Missing')
+        with ThreadPoolExecutor(4) as workers:
+            answers = list(workers.map(lambda _: sp.run(
+                [self.bin / 'gentrix', 'finish', op, plan['review']], env=self.env,
+                cwd=self.root, capture_output=True, timeout=5), range(4)))
+        target = json.loads(self.cli('inspect', op))['opened']
+        self.assertIn(target, [json.loads(p.stdout)['opened'] for p in answers if p.returncode == 0])
+        for p in answers:
+            if p.returncode:
+                self.assertRegex(p.stderr.decode(), 'Conflict|Busy|Stale|Unknown')
+            else:
+                self.assertEqual(json.loads(p.stdout), {'opened': target})
+        self.cli('finish-review', op, failure='Conflict')
+        self.cli('finish', op, plan['review'], failure='Conflict')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['splits'], [dict(anchor=self.anchor, side='below', target=target)])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+
+    def test_finish_rechecks_displaced_splits_dismissal_and_replaced_keeper(self):
+        op = interrupt_before_dispatch(self, *self.scope)['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.cli('reminders', 'dismiss', op, *self.scope[1:3])
+        self.cli('finish', op, plan['review'], failure='No matching reminder')
+        op = interrupt_before_dispatch(self, *self.scope, self.anchor, 'left', '1')['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.cli('space-new', 'Changed')
+        self.cli('finish', op, plan['review'], failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('finish', op, plan['review'], failure='No matching reminder')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_finish_rechecks_project_identity_and_space_startup_policy(self):
+        project = self.root / 'private project'
+        project.mkdir()
+        token = json.loads(self.cli('project-review', project))['review']
+        key = self.cli('project-add', project, token)
+        op = interrupt_before_dispatch(self, *self.scope, '--project', key)['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertEqual((plan['cwd'], plan['project']), (str(project), key))
+        self.assertNotIn(bytes(project), self.path.read_bytes())
+        old = project.rename(self.root / 'moved')
+        project.mkdir()
+        self.cli('finish', op, plan['review'], failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        project.rmdir()
+        old.rename(project)
+        pane = json.loads(self.cli('finish', op, plan['review']))['opened']['pane']
+        self.assertEqual(json.loads(self.cli('address', pane))['project'], key)
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        source = 'schema=1\n[workspace]\nauto_start=true\n'
+        profile.write_text(source)
+        review = json.loads(self.cli('space-plan'))['review']
+        ticket = interrupt_before_dispatch(self, 'space-new', '--review', review, '--remember', 'Elsewhere')
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertEqual(plan['origin'], 'space_startup')
+        profile.write_text('schema=1\n')
+        self.cli('finish', op, plan['review'], failure='policy changed')
+        profile.write_text(source)
+        pane = json.loads(self.cli('finish', op, plan['review']))['opened']['pane']
+        self.assertEqual(json.loads(self.cli('address', pane))['space'], ticket['space'])
 
     def test_private_scope_is_checked_before_dispatch(self):
         boot, keeper, space, rev = self.scope[1:]
@@ -151,6 +275,7 @@ class Reminders(LocalDesk):
         self.cli(*self.scope, failure='reminders full')
         self.assertEqual(json.loads(self.cli('reminders', 'count')), {'count': 128})
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], entries)
+        self.cli('finish-review', entries[0]['operation'], failure='inspection only')
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
         self.cli('reminders', 'dismiss', entries[0]['operation'], *self.scope[1:3])
         launch = json.loads(self.cli(*self.scope))
@@ -188,6 +313,51 @@ class Storage(ReceiptDesk):
         self.cli('inspect', OP, failure='StorageBlocked')
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
+
+    def test_first_shell_reminder_blocks_automatic_replacement_until_review(self):
+        ticket = interrupt_before_dispatch(self, 'desk', '--remember')
+        self.restart()
+        for command in [('desk', '--remember'), ('desk',)]:
+            self.assertEqual(json.loads(self.cli(*command))['layout']['tabs'], [])
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertEqual(plan['origin'], 'initial')
+        self.layouts.chmod(0o750)
+        self.cli('finish', op, plan['review'], failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.layouts.chmod(0o700)
+        self.restart()
+        pane = json.loads(self.cli('finish', op, plan['review']))['opened']
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'][0]['root'], pane)
+        self.assertEqual(json.loads(self.cli('inspect', op)), {'opened': pane})
+
+    def interrupt_publication(self):
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        stop(self.node)
+        self.restricted_node(b'rename')
+        self.cli('allocate', owner['boot'], owner['keeper'], layout['space'], layout['revision'], failure='Unknown')
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.restart()
+        return ticket['operation']
+
+    def test_finish_refuses_a_torn_first_checkpoint_even_with_a_live_job(self):
+        op = self.interrupt_publication()
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'damaged')
+        self.cli('finish-review', op, failure='StorageBlocked')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_finish_never_admits_a_reserved_launch_without_its_receipt(self):
+        # Preserve a sealed generation from which the writer can reopen.
+        self.cli('space-new', 'Existing')
+        op = self.interrupt_publication()
+        pending, = json.loads(self.cli('pending'))['pending']
+        self.assertEqual(pending['operation'], op)
+        self.cli('finish-review', op, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [pending])
+        child, = json.loads(self.cli('list'))
+        self.assertEqual(json.loads(self.cli('inspect', op))['opened'], child['target'])
+        self.cli('finish-review', op, failure='Conflict')
 
     def test_temporary_open_requires_reviewed_scope_profile_and_storage_fault(self):
         current = json.loads(self.cli('temporary'))

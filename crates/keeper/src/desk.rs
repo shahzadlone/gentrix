@@ -143,6 +143,37 @@ impl State {
         })
     }
 
+    pub fn check_allocation(
+        &self,
+        layout: Revision,
+        origin: ShellOrigin,
+        space: SpaceId,
+        placement: Option<Placement>,
+    ) -> Result<(), Refusal> {
+        if layout != self.layout.revision || !has_space(&self.layout, space) {
+            return Err(Refusal::Stale);
+        }
+        if origin == ShellOrigin::Initial
+            && (space != self.layout.space
+                || !self.operations.is_empty()
+                || !self.layout.spaces.is_empty()
+                || !self.temporary.is_empty())
+        {
+            return Err(Refusal::Conflict);
+        }
+        if let Some(p) = placement {
+            let tab = self.tab(p.tab)?;
+            if tab.space.unwrap_or(self.layout.space) != space {
+                return Err(Refusal::Stale);
+            }
+            check_split(tab, p)?;
+            if self.pending.contains(&p.tab) {
+                return Err(Refusal::Conflict);
+            }
+        }
+        Ok(())
+    }
+
     fn capacity(&self) -> Result<(), Refusal> {
         if self.operations.len() + self.decisions.len() + self.editing.len() >= 1024 {
             return Err(Refusal::Exhausted);

@@ -45,9 +45,50 @@ impl Keeper {
         Ok((task, target))
     }
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
+        if let Action::Allocation { request, check } = &action {
+            request.validate()?;
+            if request.launch.instance != self.instance {
+                return Err(Refusal::Stale);
+            }
+            if *check {
+                let operation = request.launch.operation;
+                if let Some(project) = &request.project {
+                    gentrix_local::project::pin(project)?;
+                }
+                let state = self.state.lock().unwrap();
+                if state.previous(operation, None).is_some() {
+                    return Err(Refusal::Conflict);
+                }
+                state.check_allocation(
+                    request.layout,
+                    request.origin,
+                    request.space,
+                    request.placement,
+                )?;
+                return Ok(Outcome::Unreserved {
+                    operation,
+                    instance: self.instance,
+                });
+            }
+        }
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
+        let allocation = if let Action::Allocation { request, .. } = &action {
+            Some((request.layout, request.origin, request.space))
+        } else {
+            None
+        };
         let (mut launch, placement, destination, project) = match action {
+            Action::Allocation { request, .. } => {
+                let Allocation {
+                    launch,
+                    placement,
+                    space,
+                    project,
+                    ..
+                } = *request;
+                (launch, placement, Some(space), project)
+            }
             Action::Open(launch) | Action::Initialize(launch) => (launch, None, None, None),
             Action::OpenIn { launch, space } => (launch, None, Some(space), None),
             Action::OpenProject {
@@ -77,6 +118,9 @@ impl Keeper {
             let mut state = self.state.lock().unwrap();
             if let Some(prior) = state.previous(operation, Some(fingerprint)) {
                 return prior;
+            }
+            if let Some((layout, origin, space)) = allocation {
+                state.check_allocation(layout, origin, space, placement)?;
             }
             if initial
                 && (!state.operations.is_empty()
@@ -196,6 +240,7 @@ impl Keeper {
             }
             Action::TemporaryOpen { .. } => return self.open_temporary(action),
             Action::Open(_)
+            | Action::Allocation { .. }
             | Action::OpenIn { .. }
             | Action::OpenProject { .. }
             | Action::SplitProject { .. }

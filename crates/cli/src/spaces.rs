@@ -41,7 +41,7 @@ fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
             plan["tool"] = settings["startup"].clone();
             plan["environment"] = settings["environment"].clone();
             if settings["startup"] == "Plain shell" && settings["environment"] == "Host" {
-                let shell = tabs::home_shell(instance)?;
+                let shell = tabs::home_shell(instance, Client::operation_id()?)?;
                 plan["mode"] = json!("shell");
                 plan["program"] = json!(shell.program);
                 plan["cwd"] = json!(shell.cwd);
@@ -79,14 +79,19 @@ pub(super) fn reviewed_create(
     let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
     if let Some(launch) = launch {
         let id = launch.operation;
-        if remember {
-            reminders::save_startup(id, created.instance, space, created.revision).map_err(|reason| io::Error::other(format!(
+        let action = if remember {
+            reminders::remember(client, Allocation {
+                launch, origin: ShellOrigin::SpaceStartup, space, layout: created.revision,
+                placement: None, project: None,
+            }).map_err(|reason| io::Error::other(format!(
                 "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
-            )))?;
-        }
+            )))?
+        } else {
+            Action::OpenIn { launch, space }
+        };
         eprintln!("startup operation {id}");
         receipt["startupOperation"] = json!(id);
-        match opened(client, Action::OpenIn { launch, space }) {
+        match opened(client, action) {
             Ok(target) => {
                 receipt["pane"] = json!(target.pane);
                 if remember {

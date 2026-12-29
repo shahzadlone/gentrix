@@ -32,6 +32,7 @@ enum Transaction {
         operation: OperationId,
         digest: [u8; 32],
         initial: bool,
+        check_only: bool,
         project: Option<(ProjectId, [u8; 32])>,
         edit: Option<Edit>,
     },
@@ -165,6 +166,7 @@ fn transact(
             operation,
             digest,
             initial,
+            check_only,
             project,
             edit,
         } => {
@@ -180,6 +182,23 @@ fn transact(
             // checkpoint inventory even for explicit opens and tab changes.
             let checkpoint = storage.snapshot()?;
             let db = &mut storage.db;
+            if check_only {
+                // The writer owns both admission and this read. Never
+                // reconcile, dispatch or manufacture a missing receipt here.
+                let answer = if db.contains(operation)
+                    || (initial && (db.has_operations() || checkpoint.is_some()))
+                {
+                    Outcome::Refused(Refusal::Conflict)
+                } else if journal::limits(db.remaining()).ordinary_remaining == 0 {
+                    Outcome::Refused(Refusal::Exhausted)
+                } else {
+                    Outcome::Unreserved {
+                        operation,
+                        instance,
+                    }
+                };
+                return Ok(Decision::Known(answer));
+            }
             if initial && (db.has_operations() || checkpoint.is_some()) {
                 return Ok(Decision::Known(Outcome::Unchanged {}));
             }
@@ -385,6 +404,38 @@ impl Writer {
             Action::ReviewEnd { .. } | Action::Cancel { .. } if self.fault.get().is_some() => {
                 return Err(Refusal::StorageBlocked);
             }
+            Action::Allocation { request, check } => {
+                request.validate()?;
+                let operation = request.launch.operation;
+                let instance = request.launch.instance;
+                if instance != peer.instance {
+                    return Err(Refusal::Stale);
+                }
+                let tx = Transaction::Reserve {
+                    operation,
+                    digest: digest(&action),
+                    initial: request.origin == ShellOrigin::Initial,
+                    check_only: *check,
+                    project: request
+                        .project
+                        .as_ref()
+                        .map(|p| (p.id, gentrix_local::project::fingerprint(p))),
+                    edit: None,
+                };
+                if *check {
+                    let answer = catalog_only(tx)?;
+                    if answer
+                        != (Outcome::Unreserved {
+                            operation,
+                            instance,
+                        })
+                    {
+                        return Ok(answer);
+                    }
+                    return call(peer, action, &[]);
+                }
+                (operation, tx)
+            }
             Action::Open(launch)
             | Action::OpenIn { launch, .. }
             | Action::OpenProject { launch, .. }
@@ -401,6 +452,7 @@ impl Writer {
                         operation: launch.operation,
                         digest: digest(&action),
                         initial: matches!(action, Action::Initialize(_)),
+                        check_only: false,
                         edit: None,
                         project: match &action {
                             Action::OpenProject { project, .. }
@@ -434,6 +486,7 @@ impl Writer {
                         operation: *operation,
                         digest: digest(&action),
                         initial: false,
+                        check_only: false,
                         project: None,
                         edit: match &action {
                             Action::Edit(edit) => Some(*edit),

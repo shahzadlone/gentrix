@@ -1,5 +1,5 @@
-//! Device-local bookmarks, not a second operation journal. Nothing read here
-//! can authorize a dispatch, reconstruct a command or establish a job outcome.
+//! Device-local bookmarks, not a second operation journal. A fingerprint
+//! can reject changed launch inputs, never reproduce them or prove absence.
 use super::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -26,6 +26,15 @@ struct Reminder {
     layout: Revision,
     placement: Option<Placement>,
     project: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    proof: Option<Proof>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proof {
+    origin: ShellOrigin,
+    fingerprint: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -152,7 +161,10 @@ impl Store {
 pub(super) fn local(args: &[String]) -> io::Result<()> {
     match args {
         [] => {
-            let book = Store::open()?.book;
+            let mut book = Store::open()?.book;
+            for reminder in &mut book.v1 {
+                reminder.proof = None;
+            }
             println!("{}", serde_json::json!({"reminders":book.v1}));
         }
         [command] if command == "count" => {
@@ -187,20 +199,165 @@ pub(super) fn dismiss(operation: OperationId, instance: Instance) -> io::Result<
     store.publish()
 }
 
-pub(super) fn save_startup(
-    operation: OperationId,
-    instance: Instance,
-    space: SpaceId,
-    layout: Revision,
-) -> io::Result<()> {
+fn fingerprint(request: &Allocation) -> io::Result<String> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(request)?)
+    ))
+}
+
+/// Save before sending. A draining pre-finish keeper still understands
+/// ordinary opens, but its reminders can only be inspected or dismissed.
+pub(super) fn remember(client: &Client, request: Allocation) -> io::Result<Action> {
+    let proof = if client.supports("operation.finish") {
+        Some(Proof {
+            origin: request.origin,
+            fingerprint: fingerprint(&request)?,
+        })
+    } else {
+        None
+    };
+    let reviewed = proof.is_some();
     Store::save(Reminder {
+        operation: request.launch.operation,
+        instance: request.launch.instance,
+        space: request.space,
+        layout: request.layout,
+        placement: request.placement,
+        project: request.project.as_ref().map(|p| p.id),
+        proof,
+    })?;
+    if reviewed {
+        return Ok(Action::Allocation {
+            request: Box::new(request),
+            check: false,
+        });
+    }
+    let Allocation {
+        launch,
+        placement,
+        space,
+        project,
+        origin,
+        ..
+    } = request;
+    Ok(match (placement, project) {
+        (Some(placement), Some(project)) => Action::SplitProject {
+            launch,
+            placement,
+            project,
+        },
+        (None, Some(project)) => Action::OpenProject {
+            launch,
+            space,
+            project,
+        },
+        (Some(placement), None) => Action::Split { launch, placement },
+        (None, None) if origin == ShellOrigin::Initial => Action::Initialize(launch),
+        (None, None) => Action::OpenIn { launch, space },
+    })
+}
+
+pub(super) fn initial_waiting(instance: Instance) -> io::Result<bool> {
+    Ok(Store::open()?.book.v1.into_iter().any(|r| {
+        r.instance == instance && r.proof.is_some_and(|p| p.origin == ShellOrigin::Initial)
+    }))
+}
+
+fn original(operation: OperationId, instance: Instance) -> io::Result<Reminder> {
+    Store::open()?
+        .book
+        .v1
+        .into_iter()
+        .find(|r| r.operation == operation && r.instance == instance)
+        .ok_or_else(|| io::Error::other("No matching reminder on this keeper"))
+}
+
+pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io::Result<()> {
+    let operation = op.parse().map_err(io::Error::other)?;
+    let instance = client.instance();
+    let ticket = original(operation, instance)?;
+    let proof = ticket
+        .proof
+        .ok_or_else(|| io::Error::other("Earlier reminder: inspection only"))?;
+    let stale = || io::Error::other("Stale launch review. Inspect the original operation.");
+    if !client.supports("operation.finish") {
+        return Err(io::Error::other("Unsupported"));
+    }
+    let workspace = config::workspace()?;
+    if workspace["environment"] != "Host"
+        || (proof.origin != ShellOrigin::Manual && workspace["startup"] != "Plain shell")
+        || (proof.origin == ShellOrigin::SpaceStartup && workspace["auto_start"] != true)
+    {
+        return Err(io::Error::other("Startup policy changed. Nothing sent."));
+    }
+    let mut launch = tabs::home_shell(instance, operation)?;
+    let project = ticket
+        .project
+        .map(|id| projects::resolve(client, id))
+        .transpose()?;
+    if let Some(p) = &project {
+        launch.cwd.clone_from(&p.root);
+    }
+    let request = Box::new(Allocation {
+        launch,
+        origin: proof.origin,
+        space: ticket.space,
+        layout: ticket.layout,
+        placement: ticket.placement,
+        project,
+    });
+    let token = fingerprint(&request)?;
+    if token != proof.fingerprint || review.is_some_and(|value| value != token) {
+        return Err(stale());
+    }
+    // A missing inspect reply, local file or pending-list entry is never
+    // enough. Both owners must affirm this exact request is unreserved.
+    let expected = Outcome::Unreserved {
         operation,
         instance,
-        space,
-        layout,
-        placement: None,
-        project: None,
-    })
+    };
+    if tabs::checked(
+        client,
+        Action::Allocation {
+            request: request.clone(),
+            check: true,
+        },
+    )? != expected
+    {
+        return Err(stale());
+    }
+    if review.is_none() {
+        println!(
+            "{}",
+            serde_json::json!({
+                "operation":operation, "instance":instance, "review":token,
+                "origin":proof.origin, "space":ticket.space, "layout":ticket.layout,
+                "placement":ticket.placement, "project":ticket.project,
+                "program":request.launch.program, "cwd":request.launch.cwd,
+            })
+        );
+        return Ok(());
+    }
+    // Dismissal while reviewing cancels eligibility. Do not hold the
+    // private file lock over a dispatch, which may block or lose its reply.
+    if original(operation, instance)?
+        .proof
+        .is_none_or(|p| p.fingerprint != token)
+    {
+        return Err(stale());
+    }
+    eprintln!("operation {operation} · inspect this ID if the result is unknown");
+    let result = client.request(Action::Allocation {
+        request,
+        check: false,
+    })?;
+    println!("{}", serde_json::to_string(&result)?);
+    match result {
+        Outcome::Opened(target) if target.instance == instance => Ok(()),
+        Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
+        _ => Err(stale()),
+    }
 }
 
 pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
@@ -267,36 +424,25 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         _ => return Err(invalid()),
     };
-    let mut launch = tabs::home_shell(instance)?;
-    let operation = launch.operation;
+    let operation = Client::operation_id()?;
+    let mut launch = tabs::home_shell(instance, operation)?;
     let binding = project
         .map(|id| projects::resolve(client, id))
         .transpose()?;
     if let Some(root) = &binding {
         launch.cwd.clone_from(&root.root);
     }
-    let action = match (placement, binding) {
-        (Some(placement), Some(project)) => Action::SplitProject {
+    let action = remember(
+        client,
+        Allocation {
             launch,
-            placement,
-            project,
-        },
-        (None, Some(project)) => Action::OpenProject {
-            launch,
+            origin: ShellOrigin::Manual,
             space,
-            project,
+            layout: layout.revision,
+            placement,
+            project: binding,
         },
-        (Some(placement), None) => Action::Split { launch, placement },
-        (None, None) => Action::OpenIn { launch, space },
-    };
-    Store::save(Reminder {
-        operation,
-        instance,
-        space,
-        layout: layout.revision,
-        placement,
-        project,
-    })
+    )
     .map_err(|e| {
         io::Error::other(format!(
             "Cannot save private reminder. Nothing started. {e}"

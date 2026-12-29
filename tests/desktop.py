@@ -9,10 +9,28 @@ import time
 import unittest
 
 import runtime
-from storage import ReceiptDesk
+from storage import ReceiptDesk, interrupt_before_dispatch
 
 
 class OperationDesk(ReceiptDesk):
+    def test_finish_after_verified_absence_leaves_focus_on_the_origin(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'],
+                                           layout['space'], layout['revision'], pane, 'right', '1')
+        op = ticket['operation']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op], cwd=self.root, env=env, timeout=30, check=True)
+        target = json.loads(self.cli('inspect', op))['opened']
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
     def test_first_shell_outlives_its_unacknowledged_window(self):
         shell = self.root / 'initial-shell'
         shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')

@@ -389,6 +389,47 @@ impl Launch {
     }
 }
 
+/// A remembered desktop shell, not a general command replay. The operation
+/// and every property of the original allocation are part of its identity.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellOrigin {
+    Initial,
+    SpaceStartup,
+    Manual,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Allocation {
+    pub launch: Launch,
+    pub origin: ShellOrigin,
+    pub space: SpaceId,
+    pub layout: Revision,
+    pub placement: Option<Placement>,
+    pub project: Option<Project>,
+}
+
+impl Allocation {
+    pub fn validate(&self) -> Result<(), Refusal> {
+        self.launch.validate()?;
+        if !self.launch.args.is_empty()
+            || self.launch.purpose.is_some()
+            || self.launch.cell_pixels.is_some()
+            || self.launch.size != Size::DEFAULT
+            || self
+                .project
+                .as_ref()
+                .is_some_and(|p| p.root != self.launch.cwd)
+            || (self.origin != ShellOrigin::Manual
+                && (self.placement.is_some() || self.project.is_some()))
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct HistoryRow {
@@ -466,6 +507,10 @@ pub enum Action {
         target: Target,
     },
     Open(Launch),
+    Allocation {
+        request: Box<Allocation>,
+        check: bool,
+    },
     ReviewProject {
         path: String,
     },
@@ -608,6 +653,10 @@ pub enum Outcome {
         events: Vec<Event>,
     },
     Refused(Refusal),
+    Unreserved {
+        operation: OperationId,
+        instance: Instance,
+    },
     Opened(Target),
     ProjectReview(Box<ProjectReview>),
     Adopted(Project),

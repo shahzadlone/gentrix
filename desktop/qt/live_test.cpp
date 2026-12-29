@@ -4897,6 +4897,76 @@ private slots:
         QFAIL("Expected client termination before consuming the reply");
     }
 
+    void finishRequest()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        for (bool readOnly : {true, false}) {
+            auto desk = makeDesk({}, readOnly);
+            desk->resize(1410, 690);
+            desk->show();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            auto *show = desk->findChild<QPushButton *>("operations");
+            QTRY_VERIFY(show->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+            auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+            if (!readOnly) {
+                QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+                origin->setFocus();
+                QTest::keyClicks(origin, "echo before");
+                QTRY_VERIFY(origin->toPlainText().contains("echo before"));
+            }
+            show->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            auto *id = dialog->findChild<QLineEdit *>("operationId");
+            auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+            auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+            auto *finish = dialog->findChild<QPushButton *>("finishRequest");
+            QTRY_VERIFY(id->text() == panes[2] && inspect->isEnabled());
+            QVERIFY(!finish->isVisible());
+            inspect->click();
+            QTRY_VERIFY(inspect->isEnabled());
+            if (readOnly) {
+                QVERIFY(!finish->isVisible() && details->toPlainText().contains("No reservation found"));
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                continue;
+            }
+            QVERIFY(finish->isVisible() && details->toPlainText().contains("Split right"));
+            id->selectAll();
+            QTest::keyClicks(id, "a");
+            QVERIFY(!finish->isVisible());
+            id->setText(panes[2]);
+            inspect->click();
+            QTRY_VERIFY(finish->isVisible());
+            finish->click();
+            auto *confirm = QApplication::activeModalWidget();
+            QVERIFY(confirm && confirm->objectName() == "finishReview");
+            QTest::keyClick(confirm, Qt::Key_Return);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(finish->isVisible());
+            finish->click();
+            confirm = QApplication::activeModalWidget();
+            QVERIFY(confirm && confirm->objectName() == "finishReview");
+            QVERIFY(QTest::qWaitForWindowExposed(confirm));
+            if (!capture.isEmpty())
+                QVERIFY(confirm->grab().save(capture + ".finish.png", "PNG"));
+            QTest::mouseClick(confirm->findChild<QPushButton *>("finishConfirm"), Qt::LeftButton);
+            QTRY_VERIFY(details->toPlainText().contains("Launch recorded"));
+            QVERIFY(!finish->isVisible());
+            inspect->click();
+            QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("Launch recorded"));
+            QVERIFY(!finish->isVisible());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus());
+            QTest::keyClicks(origin, "-after > proof");
+            QTest::keyClick(origin, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("proof"));
+            QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>().size(), 2);
+            QVERIFY(origin->hasFocus());
+        }
+    }
+
     void inspectOperations()
     {
         const bool cold = panes[0] == "cold", offline = panes[0] == "offline";
@@ -5188,6 +5258,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--finish")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "finishRequest"});
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "inspectOperations"});

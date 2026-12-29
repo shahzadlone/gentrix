@@ -1110,7 +1110,8 @@ public:
         connect(reload, &QPushButton::clicked, this, std::move(refreshReminders));
         connect(operations, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing)
-                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(), storageBlocked);
+                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
+                                  storageBlocked, this->readOnly);
         });
         connect(create, &QPushButton::clicked, this, [this] {
             allocate({});

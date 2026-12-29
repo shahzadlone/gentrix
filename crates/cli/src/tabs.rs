@@ -85,9 +85,9 @@ pub(super) fn temporary(
     }
 }
 
-pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
+pub(super) fn home_shell(instance: Instance, operation: OperationId) -> io::Result<Launch> {
     Ok(Launch {
-        operation: Client::operation_id()?,
+        operation,
         instance,
         program: shell(),
         cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
@@ -115,14 +115,18 @@ fn initialize(
     remember: bool,
 ) -> io::Result<serde_json::Value> {
     config::check_host(true)?;
-    let launch = home_shell(client.instance())?;
-    let id = launch.operation;
-    if remember {
-        reminders::save_startup(id, layout.instance, layout.space, layout.revision)
-            .map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?;
-    }
+    let id = Client::operation_id()?;
+    let launch = home_shell(client.instance(), id)?;
+    let action = if remember {
+        reminders::remember(client, Allocation {
+            launch, origin: ShellOrigin::Initial, space: layout.space, layout: layout.revision,
+            placement: None, project: None,
+        }).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?
+    } else {
+        Action::Initialize(launch)
+    };
     eprintln!("startup operation {id}");
-    match checked(client, Action::Initialize(launch))? {
+    match checked(client, action)? {
         Outcome::Opened(target) if target.instance == layout.instance => {
             let mut data = report(client, Listing::Tabs)?;
             if remember {
@@ -165,6 +169,11 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
             Outcome::Saved(None) => {
                 if let Listing::Desk { remember } = mode
                     && temporary_count.unwrap_or(0) == 0
+                    && !reminders::initial_waiting(layout.instance).map_err(|e| {
+                        io::Error::other(format!(
+                            "Cannot read private reminders. No shell requested. {e}"
+                        ))
+                    })?
                 {
                     return initialize(client, &layout, remember);
                 }

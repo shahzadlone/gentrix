@@ -62,6 +62,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('pane.marked', names)
         self.assertNotIn('pane.styled', names)
         self.assertNotIn('storage.temporary', names)
+        self.assertNotIn('operation.finish', names)
         self.assertNotIn('temporaryCount', json.loads(self.cli('tabs')))
         self.cli('temporary', failure='Unsupported')
         self.cli('temporary-open', original['boot'], original['keeper'], 'damaged',

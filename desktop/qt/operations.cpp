@@ -124,7 +124,8 @@ private:
 
 class Operations final : public QDialog {
 public:
-    Operations(QWidget *parent, QJsonObject instance, bool blocked) : QDialog(parent), instance(std::move(instance)), blocked(blocked)
+    Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly)
+        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("operationsDialog");
@@ -173,12 +174,17 @@ public:
         dismiss->setObjectName("dismissReminder");
         dismiss->setAutoDefault(false);
         footer->addWidget(dismiss);
+        finish->setObjectName("finishRequest");
+        finish->setAutoDefault(false);
+        finish->hide();
+        footer->addWidget(finish);
         footer->addStretch();
         auto *close = new QPushButton("Close");
         close->setDefault(true);
         footer->addWidget(close);
         box->addLayout(footer);
         connect(dismiss, &QPushButton::clicked, this, &Operations::forget);
+        connect(finish, &QPushButton::clicked, this, &Operations::confirmFinish);
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         connect(reload, &QPushButton::clicked, this, &Operations::load);
         connect(rows, &QListWidget::currentTextChanged, this, [this] {
@@ -274,6 +280,8 @@ private:
 
     void describe()
     {
+        proposal = {};
+        finish->hide();
         const auto operation = id->text();
         static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
         const bool valid = pattern.match(operation).hasMatch() && operation != QString(32, '0');
@@ -337,16 +345,77 @@ private:
 
     void lookup()
     {
+        const auto operation = id->text();
         busy(true);
         details->setPlainText(authority + "Checking the original operation…");
-        fetch(this, QStringList{"inspect", id->text()} + guard(), [this](const QJsonObject &data) {
-            busy(false);
-            details->setPlainText(authority + receipt(data, instance));
+        fetch(this, QStringList{"inspect", operation} + guard(), [this, operation](const QJsonObject &data) {
+            if (readOnly || data["refused"] != "missing" || !tickets.contains(operation)
+                || unresolved.contains(operation) || tickets.value(operation)["instance"] != instance) {
+                busy(false);
+                details->setPlainText(authority + receipt(data, instance));
+                return;
+            }
+            details->setPlainText(authority + "Checking the original shell, placement and keeper reservation…");
+            fetch(this, QStringList{"finish-review", operation} + guard(), [this, operation](const QJsonObject &plan) {
+                busy(false);
+                const auto ticket = tickets.value(operation);
+                if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
+                    || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
+                    || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
+                    || plan["review"].toString().size() != 64) {
+                    details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
+                                          "Do not repeat it. Check the original desk and current settings.");
+                    return;
+                }
+                proposal = plan;
+                details->setPlainText(authority + "No reservation on the original keeper or in its catalog at inspection. "
+                                      "Finish request will recheck before starting a host shell. Nothing was sent.");
+                finish->show();
+            });
         });
     }
 
+    void confirmFinish()
+    {
+        if (proposal.isEmpty())
+            return;
+        const auto operation = id->text();
+        const auto token = proposal["review"].toString();
+        auto *confirm = new QMessageBox(QMessageBox::Question, "Finish request?", {}, QMessageBox::Cancel, this);
+        confirm->setObjectName("finishReview");
+        confirm->setAttribute(Qt::WA_DeleteOnClose);
+        confirm->setTextFormat(Qt::PlainText);
+        const auto quoted = [](const QJsonValue &path) {
+            const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
+            return QString::fromUtf8(encoded.mid(1, encoded.size() - 2));
+        };
+        confirm->setText("Start the original local host shell?\nOperation: " + operation);
+        confirm->setInformativeText(authority + "Program: " + quoted(proposal["program"]) +
+            "\nDirectory: " + quoted(proposal["cwd"]) +
+            "\n\nThis can run shell startup files. No previous terminal input will be sent. "
+            "The new pane will not take focus. Inspect this ID if the reply is lost.");
+        auto *ok = confirm->addButton("Finish request", QMessageBox::AcceptRole);
+        ok->setObjectName("finishConfirm");
+        confirm->setDefaultButton(QMessageBox::Cancel);
+        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token] {
+            if (confirm->clickedButton() != ok || operation != id->text() || proposal["review"] != token)
+                return;
+            busy(true);
+            details->setPlainText(authority + "Rechecking and finishing this request… Keep the ID until confirmed.");
+            fetch(this, QStringList{"finish", operation, token} + guard(), [this](const QJsonObject &result) {
+                busy(false);
+                details->setPlainText(authority + (result["opened"].isObject()
+                    ? receipt(result, instance)
+                    : "Launch not confirmed. Inspect the original operation again. No retry was sent."));
+            });
+        });
+        confirm->open();
+    }
+
     const QJsonObject instance;
-    const bool blocked;
+    const bool blocked, readOnly;
+    QJsonObject proposal;
+    QPushButton *finish = new QPushButton("Finish request…");
     QJsonArray pending, reminders;
     QHash<QString, QJsonObject> owners, tickets;
     QSet<QString> unresolved;
@@ -368,7 +437,7 @@ std::function<void()> watchReminders(QObject *owner, std::function<void(int, boo
     return [watch] { watch->request(); };
 }
 
-void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked)
+void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly)
 {
-    new Operations(parent, instance, blocked);
+    new Operations(parent, instance, blocked, readOnly);
 }

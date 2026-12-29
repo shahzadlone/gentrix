@@ -8,7 +8,7 @@
 #include <QTimer>
 #include <functional>
 
-// JSON lookups, local reminders and explicit keeper-only temporary opens.
+// JSON lookups, local reminders and explicit temporary or reviewed opens.
 // Never wait on close, deliver to another window or retry a missing reply.
 // An empty result after dispatch is uncertain, not a rejected launch.
 inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJsonObject)> done)

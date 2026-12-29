@@ -56,6 +56,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
+  gentrix finish-review OPERATION | finish OPERATION REVIEW  (original unreserved shell request only)\n\
   gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | PANE SIDE TAB_REV]  (shell with private reminder)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
@@ -233,7 +234,7 @@ fn run() -> io::Result<()> {
     let (rest, expected) = match (command.as_str(), rest) {
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary",
+            | "temporary" | "finish-review" | "finish",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -271,6 +272,8 @@ fn run() -> io::Result<()> {
             tabs::list(&mut client, tabs::Listing::Desk { remember: true })?
         }
         ("allocate", args) => reminders::allocate(&mut client, args)?,
+        ("finish-review", [op]) => reminders::finish(&mut client, op, None)?,
+        ("finish", [op, token]) => reminders::finish(&mut client, op, Some(token))?,
         ("describe", []) => {
             let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
             else {

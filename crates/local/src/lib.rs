@@ -365,6 +365,7 @@ fn method(action: &Action) -> &'static str {
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
+        Action::Allocation { .. } => "operation.finish",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
@@ -534,6 +535,15 @@ impl Channel {
             return false;
         }
         match action {
+            Action::Allocation { request, .. } => {
+                let needs = match (request.origin, &request.project, &request.placement) {
+                    (ShellOrigin::Initial, _, _) => "space.initialize",
+                    (_, Some(_), _) => "project.open",
+                    (_, _, Some(_)) => "pane.split",
+                    _ => "space.open",
+                };
+                self.methods.iter().any(|method| method == needs)
+            }
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
             }
@@ -731,6 +741,7 @@ impl Peer {
                 Service::Keeper => !matches!(
                     s.as_str(),
                     "storage.temporary"
+                        | "operation.finish"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"
