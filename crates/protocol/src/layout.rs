@@ -92,6 +92,14 @@ impl Hold {
     }
 }
 
+// A durable reservation without a published receipt is not evidence of
+// dispatch or non-dispatch. No arguments, fingerprints or grants leave here.
+record!(PendingOperation {
+    operation: OperationId,
+    instance: Instance,
+    same_keeper: bool,
+});
+
 record!(Journal {
     capacity: usize,
     ordinary_remaining: usize,

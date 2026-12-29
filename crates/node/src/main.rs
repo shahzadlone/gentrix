@@ -36,6 +36,7 @@ enum Transaction {
         edit: Option<Edit>,
     },
     Journal,
+    Pending,
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
     Review(Box<ProjectReview>, DirectoryIdentity),
     Projects,
@@ -151,6 +152,7 @@ fn transact(
         Transaction::Journal => Ok(Decision::Known(Outcome::Journal(journal::limits(
             storage.db.remaining(),
         )))),
+        Transaction::Pending => Ok(Decision::Known(Outcome::Pending(storage.pending.clone()))),
         Transaction::Projects => Ok(Decision::Known(Outcome::Projects(storage.projects.clone()))),
         Transaction::Review(mut review, identity) => {
             review.existing = projects::existing(&storage.projects, &review.root, identity);
@@ -181,7 +183,7 @@ fn transact(
             if initial && (db.has_operations() || checkpoint.is_some()) {
                 return Ok(Decision::Known(Outcome::Unchanged {}));
             }
-            journal::reserve(
+            let decision = journal::reserve(
                 db,
                 &mut storage.rescues,
                 checkpoint.as_deref(),
@@ -194,7 +196,17 @@ fn transact(
                     rescue: None,
                 },
                 edit,
-            )
+            )?;
+            // The writer observes both commits in order. A duplicate that
+            // needs reconciliation already has its original reservation.
+            if matches!(decision, Decision::Dispatch(_)) {
+                storage.pending.push(PendingOperation {
+                    operation,
+                    instance,
+                    same_keeper: true,
+                });
+            }
+            Ok(decision)
         }
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
@@ -222,6 +234,7 @@ fn transact(
                 &intent,
                 &serde_json::to_string(&outcome)?,
             )?;
+            storage.pending.retain(|entry| entry.operation != operation);
             // A definitive refusal (e.g. an End preflight already held the
             // gate) leaves the hold intact. Never free an ambiguous attempt.
             if matches!(*outcome, Outcome::Refused(_)) && !storage.rescues.is_empty() {
@@ -327,6 +340,7 @@ impl Writer {
         match action {
             Action::Projects {} => return catalog_only(Transaction::Projects),
             Action::Journal {} => return catalog_only(Transaction::Journal),
+            Action::Pending {} => return catalog_only(Transaction::Pending),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;

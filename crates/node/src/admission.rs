@@ -21,6 +21,7 @@ pub(super) struct Storage {
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
     pub rescues: journal::Rescues,
+    pub pending: Vec<PendingOperation>,
 }
 
 fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
@@ -100,6 +101,7 @@ pub(super) fn open(
     let mut needs_checkpoint = false;
     let mut projects = Vec::new();
     let mut rescues = journal::Rescues::new();
+    let mut pending = Vec::new();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent: Intent = decode(record.intent.as_bytes()).map_err(|_| damaged())?;
         if intent.version != VERSION {
@@ -128,6 +130,12 @@ pub(super) fn open(
             }
         } else if intent.adoption.is_some() {
             return Err(damaged());
+        } else {
+            pending.push(PendingOperation {
+                operation,
+                instance: intent.instance,
+                same_keeper: intent.instance == instance,
+            });
         }
         if let Some(hold) = intent.rescue
             && (hold == operation || rescues.insert(hold, operation).is_some())
@@ -159,5 +167,6 @@ pub(super) fn open(
         head: checkpoint.map(|c| c.serial),
         projects,
         rescues,
+        pending,
     })
 }

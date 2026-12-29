@@ -49,7 +49,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
-  gentrix list | inspect OPERATION | cancel OPERATION\n\
+  gentrix list | pending | inspect OPERATION | cancel OPERATION\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
@@ -260,6 +260,10 @@ fn run() -> io::Result<()> {
         ("arrange-review", args) => arrange::review(&mut client, args)?,
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
+        ("pending", []) => println!(
+            "{}",
+            serde_json::to_string(&tabs::checked(&mut client, Action::Pending {})?)?
+        ),
         ("journal", []) => println!(
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Journal {})?)?

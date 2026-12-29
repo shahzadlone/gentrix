@@ -352,6 +352,12 @@ impl Listener {
 mod methods;
 pub mod project;
 pub use methods::METHODS;
+
+// Node projections with no keeper-side method or execution dependency.
+fn node_only(name: &str) -> bool {
+    name == "operation.pending"
+}
+
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
@@ -384,6 +390,7 @@ fn method(action: &Action) -> &'static str {
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Journal {} => "journal.status",
+        Action::Pending {} => "operation.pending",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
         Action::Destinations {} => "task.search",
@@ -477,13 +484,17 @@ impl Channel {
         decode(&data).map_err(invalid)
     }
     pub fn accept_node(&mut self, instance: Instance) -> io::Result<()> {
-        self.accept(Role::Node, instance, |name| METHODS.contains(&name))
+        self.accept(Role::Node, instance, |name| {
+            !node_only(name) && METHODS.contains(&name)
+        })
     }
 
-    /// Only advertise methods that survived the handshake on the exact
-    /// keeper stream that will serve this client, not a startup snapshot.
+    /// Forwarded methods must survive negotiation on this client's exact
+    /// keeper stream. Node-local reads have no upstream dependency.
     pub fn accept_client(&mut self, keeper: &Peer) -> io::Result<()> {
-        self.accept(Role::Client, keeper.instance, |name| keeper.supports(name))
+        self.accept(Role::Client, keeper.instance, |name| {
+            node_only(name) || keeper.supports(name)
+        })
     }
 
     fn accept(
@@ -699,14 +710,14 @@ impl Peer {
         let mut channel = Channel::new(stream)?;
         // Only independent, additive commands can be absent on a draining
         // keeper. In particular, never relax layout, witness or grant checks.
-        let (required, optional) =
-            METHODS
-                .iter()
-                .map(|s| s.to_string())
-                .partition(|s| match service {
-                    Service::Keeper => s != "terminal.maintain",
-                    Service::Node => s == "run.inspect",
-                });
+        let (required, optional) = METHODS
+            .iter()
+            .filter(|s| matches!(service, Service::Node) || !node_only(s))
+            .map(|s| s.to_string())
+            .partition(|s| match service {
+                Service::Keeper => s != "terminal.maintain",
+                Service::Node => s == "run.inspect",
+            });
         let hello = Hello {
             min: VERSION,
             max: VERSION,
@@ -725,7 +736,7 @@ impl Peer {
             || !hello.required.iter().all(|c| w.capabilities.contains(c))
             || w.capabilities
                 .iter()
-                .any(|c| !METHODS.contains(&c.as_str()))
+                .any(|c| !hello.required.contains(c) && !hello.optional.contains(c))
         {
             return Err(invalid(Refusal::Unsupported));
         }

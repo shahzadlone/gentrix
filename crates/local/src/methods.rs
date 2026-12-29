@@ -36,6 +36,7 @@ methods! {
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
     "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
+    "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),
     "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),
     "task.resolve" => ("address PANE|task:ID|label:TEXT", "Resolve an exact identity without a grant", "Located", false),
     "task.search" => ("search [QUERY]", "Preview live task locations and labels without attaching", "Destinations", false),

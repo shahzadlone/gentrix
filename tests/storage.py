@@ -11,18 +11,18 @@ import unittest
 from runtime import BIN, LocalDesk, OP, stop, until
 
 
-def no_space_for_directories():
-    # Kernel ENOSPC on directory creation in this disposable node only. Do
-    # not fill a host volume or alter the keeper, clients or parent runner.
+def no_space(*calls):
+    # Kernel ENOSPC in this disposable node only. Do not fill a host
+    # volume or alter the keeper, clients or parent runner.
     sec = c.CDLL('libseccomp.so.2')
     sec.seccomp_init.restype = c.c_void_p
     ctx = c.c_void_p(sec.seccomp_init(0x7fff0000))
     if not ctx.value:
         raise RuntimeError('cannot create filter')
-    for name in (b'mkdir', b'mkdirat'):
+    for name in calls:
         number = sec.seccomp_syscall_resolve_name(name)
         if sec.seccomp_rule_add(ctx, 0x50000 | errno.ENOSPC, number, 0):
-            raise RuntimeError('cannot restrict directory creation')
+            raise RuntimeError(f'cannot restrict {name!r}')
     if sec.seccomp_load(ctx):
         raise RuntimeError('cannot load filter')
     sec.seccomp_release(ctx)
@@ -53,6 +53,7 @@ class Storage(LocalDesk):
         self.cli('open', '--', '/usr/bin/touch', 'unwanted', failure='StorageBlocked')
         self.cli('saved', failure='StorageBlocked')
         self.cli('journal', failure='StorageBlocked')
+        self.cli('pending', failure='StorageBlocked')
         self.cli('inspect', OP, failure='StorageBlocked')
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
@@ -209,15 +210,87 @@ class Storage(LocalDesk):
         self.blocked('damaged')
         self.assertEqual((self.catalog / 'format').read_text(), 'gentrix-catalog-v99\n')
 
+    def restricted_node(self, *calls):
+        self.node = sp.Popen([BIN / 'gentrix-node'], stdin=sp.DEVNULL, stdout=sp.PIPE,
+                             cwd=self.root, env=self.env, preexec_fn=lambda: no_space(*calls))
+        self.addCleanup(stop, self.node)
+        until(self.node.stdout.fileno(), b'gentrix-node ready')
+
     def test_no_space_on_first_open(self):
         stop(self.node)
         self.state.rename(self.root / 'held')
-        self.node = sp.Popen([BIN / 'gentrix-node'], stdin=sp.DEVNULL, stdout=sp.PIPE,
-                             cwd=self.root, env=self.env, preexec_fn=no_space_for_directories)
-        self.addCleanup(stop, self.node)
-        until(self.node.stdout.fileno(), b'gentrix-node ready')
+        self.restricted_node(b'mkdir', b'mkdirat')
         self.blocked('full')
         self.assertFalse(self.state.exists())
+
+    def unreceipted(self, operation):
+        prior = {job['target']['pane'] for job in json.loads(self.cli('list'))}
+        stop(self.node)
+        # Keep the previous sealed generation. The kernel rejects publishing
+        # the replacement seal, after the child has crossed exec.
+        self.restricted_node(b'rename')
+        self.cli('open', '--operation', operation, '--purpose', 'private purpose', '--',
+                 '/bin/sh', '-c', 'echo $$ >> launches; export PS1="recovery> "; exec /bin/sh -i',
+                 failure='Unknown')
+        self.assertEqual(json.loads(self.cli('storage')), {'storage': {'fault': 'full'}})
+        self.cli('pending', failure='StorageBlocked')
+        self.cli('inspect', operation, failure='StorageBlocked')
+        running = json.loads(self.cli('list'))
+        new, = (job for job in running if job['target']['pane'] not in prior)
+        self.cli('wait-output', new['target']['pane'], '3', '--screen', 'recovery>')
+        return new
+
+    def test_inspect_repairs_receipt_only_on_the_original_keeper(self):
+        first = self.cli('open', '--', '/bin/cat')
+        self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
+        child = self.unreceipted(OP)
+        target = child['target']
+        pane = target['pane']
+        self.cli('send', pane, data=b'echo pre')
+        self.restart()
+        initial = json.loads(self.cli('saved'))
+        expected = {'pending': [dict(operation=OP, instance=target['instance'], sameKeeper=True)]}
+        for _ in range(2):
+            self.assertEqual(json.loads(self.cli('pending')), expected)
+        self.assertEqual(json.loads(self.cli('saved')), initial)
+        self.assertEqual(json.loads(self.cli('inspect', OP)), {'opened': target})
+        self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
+        self.restart()
+        self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
+        self.assertEqual(json.loads(self.cli('inspect', OP)), {'opened': target})
+        self.assertEqual(self.status(pane)['pid'], child['pid'])
+        self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], [first, pane])
+        self.cli('send', pane, data=b'served >> proof; exit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'proof').read_text(), 'preserved\n')
+        self.assertEqual((self.root / 'launches').read_text(), f"{child['pid']}\n")
+
+    def test_cold_unreceipted_launch_is_not_a_retry_ticket(self):
+        self.cli('open', '--', '/bin/true')
+        child = self.unreceipted(OP)
+        self.restart(cold=True)
+        expected = {'pending': [dict(operation=OP, instance=child['target']['instance'], sameKeeper=False)]}
+        self.assertEqual(json.loads(self.cli('pending')), expected)
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
+        self.cli('inspect', OP, failure='Stale')
+        self.cli('open', '--operation', OP, '--', '/usr/bin/touch', 'unwanted', failure='Conflict')
+        self.assertEqual(json.loads(self.cli('pending')), expected)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual((self.root / 'launches').read_text(), f"{child['pid']}\n")
+        self.assertFalse((self.root / 'unwanted').exists())
+
+    def test_pending_order_is_reservation_order_not_operation_sort(self):
+        self.cli('open', '--', '/bin/cat')
+        first = self.unreceipted('f' * 32)
+        self.restart()
+        other = self.unreceipted('1' * 32)
+        self.restart()
+        pending = json.loads(self.cli('pending'))['pending']
+        self.assertEqual([row['operation'] for row in pending], ['f' * 32, '1' * 32])
+        self.assertEqual(json.loads(self.cli('inspect', '1' * 32)), {'opened': other['target']})
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], pending[:1])
+        self.assertEqual(json.loads(self.cli('inspect', 'f' * 32)), {'opened': first['target']})
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
 
 
 if __name__ == '__main__':

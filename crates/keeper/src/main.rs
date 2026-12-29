@@ -207,7 +207,7 @@ impl Keeper {
             Action::KeeperWitness {} => {
                 return Ok(Outcome::KeeperWitness(self.state.lock().unwrap().witness()));
             }
-            Action::Storage {} | Action::Saved {} | Action::Journal {} => {
+            Action::Storage {} | Action::Saved {} | Action::Journal {} | Action::Pending {} => {
                 return Err(Refusal::Unsupported);
             }
             Action::Inspect { operation } => {
