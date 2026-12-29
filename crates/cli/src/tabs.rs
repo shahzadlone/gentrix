@@ -6,6 +6,12 @@ use std::{fs, path::PathBuf};
 struct Profile {
     schema: u32,
     navigation: Option<Navigation>,
+    workspace: Option<Workspace>,
+}
+#[derive(Deserialize)]
+struct Workspace {
+    startup: Option<String>,
+    environment: Option<String>,
 }
 #[derive(Deserialize)]
 struct Navigation {
@@ -18,8 +24,7 @@ enum DurationValue {
     Manual(String),
 }
 
-fn configured() -> io::Result<Option<u32>> {
-    const DEFAULT: Option<u32> = Some(600);
+fn profile() -> io::Result<Option<Profile>> {
     let file = env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -29,7 +34,7 @@ fn configured() -> io::Result<Option<u32>> {
         .join("gentrix/gentrix.toml");
     let raw = match fs::read_to_string(file) {
         Ok(s) => s,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(DEFAULT),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
     let profile: Profile =
@@ -37,10 +42,16 @@ fn configured() -> io::Result<Option<u32>> {
     if profile.schema != 1 {
         return Err(io::Error::other("unsupported profile schema"));
     }
-    match profile.navigation.and_then(|n| n.park_seconds) {
+    Ok(Some(profile))
+}
+fn configured() -> io::Result<Option<u32>> {
+    match profile()?
+        .and_then(|p| p.navigation)
+        .and_then(|n| n.park_seconds)
+    {
         Some(DurationValue::Seconds(n @ 1..=2_147_483_647)) => Ok(Some(n)),
         Some(DurationValue::Manual(s)) if s == "unlimited" => Ok(None),
-        None => Ok(DEFAULT),
+        None => Ok(Some(600)),
         _ => Err(io::Error::other("invalid navigation.park_seconds")),
     }
 }
@@ -75,11 +86,53 @@ pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
         outcome => Ok(outcome),
     }
 }
+pub fn desk(client: &mut Client) -> io::Result<()> {
+    let (layout, now) = tabs(client)?;
+    if !layout.tabs.is_empty() {
+        return print_layout(layout, now);
+    }
+    let Outcome::Saved(saved) = checked(client, Action::Saved {})? else {
+        return Err(invalid());
+    };
+    if let Some(prior) = saved {
+        println!(
+            "{}",
+            serde_json::json!({"layout":layout,"nowMs":now,"interrupted":prior})
+        );
+        return Ok(());
+    }
+    if let Some(w) = profile()?.and_then(|p| p.workspace)
+        && (w.environment.as_deref().is_some_and(|s| s != "Host")
+            || w.startup.as_deref().is_some_and(|s| s != "Plain shell"))
+    {
+        return Err(io::Error::other(
+            "configured startup tool or environment not supported; nothing started",
+        ));
+    }
+    let operation = Client::operation_id()?;
+    let launch = Launch {
+        operation,
+        instance: client.instance(),
+        program: env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
+        cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
+        args: Vec::new(),
+        size: Size { cols: 80, rows: 24 },
+    };
+    eprintln!("startup operation {operation}");
+    match checked(client, Action::Initialize(launch))? {
+        Outcome::Opened(_) | Outcome::Unchanged {} => list(client, false),
+        _ => Err(invalid()),
+    }
+}
+
 pub fn list(client: &mut Client, parked: bool) -> io::Result<()> {
     let (mut layout, now) = tabs(client)?;
     if parked {
         layout.tabs.retain(|t| t.hold.is_some());
     }
+    print_layout(layout, now)
+}
+fn print_layout(layout: Layout, now: Revision) -> io::Result<()> {
     let review: Vec<_> = layout
         .tabs
         .iter()

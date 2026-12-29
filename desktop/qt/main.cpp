@@ -10,14 +10,12 @@ int main(int argc, char **argv)
     app.setApplicationName("gentrix-qt");
     app.setApplicationDisplayName("Gentrix");
     QCommandLineParser parser;
-    parser.setApplicationDescription("Attach to running Gentrix panes. Closing detaches without ending jobs.");
+    parser.setApplicationDescription("Open the local desk, or attach to named panes. Closing never ends jobs.");
     parser.addHelpOption();
     parser.addOption({"read-only", "View output without requesting input control."});
-    parser.addPositionalArgument("PANE", "Full pane IDs from gentrix list.", "PANE...");
+    parser.addPositionalArgument("PANE", "Full pane IDs from gentrix list.", "[PANE...]");
     parser.process(app);
     const auto panes = parser.positionalArguments();
-    if (panes.isEmpty())
-        parser.showHelp(2);
     QSet<QString> unique;
     for (const auto &id : panes) {
         if (unique.contains(id)) {

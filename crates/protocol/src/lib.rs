@@ -206,6 +206,7 @@ pub struct HistoryRow {
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
     Open(Launch),
+    Initialize(Launch),
     Split {
         launch: Launch,
         placement: Placement,

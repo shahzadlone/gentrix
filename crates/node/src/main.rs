@@ -15,7 +15,11 @@ struct Intent {
 }
 
 enum Transaction {
-    Reserve(OperationId, [u8; 32]),
+    Reserve {
+        operation: OperationId,
+        digest: [u8; 32],
+        initial: bool,
+    },
     Inspect(OperationId),
     Saved,
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
@@ -96,7 +100,14 @@ fn transact(
 ) -> io::Result<Decision> {
     match tx {
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(saved(store)?))),
-        Transaction::Reserve(operation, digest) => {
+        Transaction::Reserve {
+            operation,
+            digest,
+            initial,
+        } => {
+            if initial && (db.has_operations() || store.load()?.is_some()) {
+                return Ok(Decision::Known(Outcome::Unchanged {}));
+            }
             let intent = Intent {
                 version: VERSION,
                 instance,
@@ -202,14 +213,18 @@ impl Writer {
             peer.call(action, bytes).map_err(|_| Refusal::Unknown)
         };
         let (op, txn) = match &action {
-            Action::Open(launch) | Action::Split { launch, .. } => {
+            Action::Open(launch) | Action::Initialize(launch) | Action::Split { launch, .. } => {
                 launch.validate()?;
                 if launch.instance != peer.instance {
                     return Err(Refusal::Stale);
                 }
                 (
                     launch.operation,
-                    Transaction::Reserve(launch.operation, digest(&action)),
+                    Transaction::Reserve {
+                        operation: launch.operation,
+                        digest: digest(&action),
+                        initial: matches!(action, Action::Initialize(_)),
+                    },
                 )
             }
             Action::Edit(e) => {
@@ -218,7 +233,11 @@ impl Writer {
                 }
                 (
                     e.operation,
-                    Transaction::Reserve(e.operation, digest(&action)),
+                    Transaction::Reserve {
+                        operation: e.operation,
+                        digest: digest(&action),
+                        initial: false,
+                    },
                 )
             }
             Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),

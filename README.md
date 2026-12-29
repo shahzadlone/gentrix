@@ -87,10 +87,12 @@ cargo build --locked -p gentrix-desktop
 cmake -S desktop/qt -B target/qt -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/target/debug"
 cmake --build target/qt --parallel 2
 python3 -B tests/desktop.py
-target/debug/gentrix-qt "$pane"
+target/debug/gentrix-qt
 ```
 
-Keep the desktop executable alongside `gentrix-node` so it can verify the running service. Pass more pane IDs to open more views. Use `--read-only` before the IDs to observe. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs. These tabs organize this window only. This client projects text, not a full styled terminal grid.
+Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** adds one next to the focused pane. The miniatures show the actual split tree; dragging a divider changes only this view. **Refresh** picks up changes made in the CLI. **Parked** recovers a held layout. These controls currently support host shells only.
+
+Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs. This client projects text, not a full styled terminal grid.
 
 ### Relocatable developer packages
 

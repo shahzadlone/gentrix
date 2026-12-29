@@ -14,6 +14,32 @@ class Layout(LocalDesk):
     def tabs(self, name='tabs'):
         return json.loads(self.cli(name))['layout']['tabs']
 
+    def test_clean_desk_once_and_no_cold_relaunch(self):
+        with ThreadPoolExecutor(4) as workers:
+            list(workers.map(lambda _: self.cli('desk'), range(4)))
+        tab, = self.tabs()
+        row, = json.loads(self.cli('list'))
+        self.assertEqual(row['target'], tab['root'])
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [tab])
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        cold = json.loads(self.cli('desk'))
+        self.assertEqual(cold['layout']['tabs'], [])
+        self.assertEqual(cold['interrupted']['layout']['tabs'], [tab])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_no_host_substitution_on_unavailable_startup(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\n[workspace]\nenvironment="Bay"\n')
+        self.cli('desk', failure='not supported')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        path.write_text('schema=1\n[workspace]\nstartup="Plain shell"\nenvironment="Host"\n')
+        self.cli('desk')
+        self.assertEqual(len(self.tabs()), 1)
+
     def test_split_park_restart_recover(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         args = ('split', left, 'right', '1', '--operation', OP, '--', '/bin/sh', '-c',

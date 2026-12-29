@@ -1,5 +1,6 @@
 #include "desk.h"
 #include "terminal.h"
+#include "workspace.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -38,7 +39,7 @@ public:
         marker->hide();
     }
 
-    void add(const QString &id, QWidget *page)
+    QPushButton *add(const QString &id, QWidget *page)
     {
         auto *tab = new QPushButton(id.left(10) + "…" + id.right(6), widget());
         tab->setAccessibleName(id);
@@ -62,10 +63,28 @@ public:
             setFixedHeight(tab->sizeHint().height() + 6 + horizontalScrollBar()->sizeHint().height());
             tab->click();
         }
+        return tab;
+    }
+
+    void remove(QPushButton *tab, QWidget *page)
+    {
+        cancelDrag();
+        const auto index = row->indexOf(tab);
+        const bool selected = active == tab;
+        if (selected)
+            active = nullptr;
+        row->removeWidget(tab);
+        delete tab;
+        pages->removeWidget(page);
+        delete page;
+        if (selected && row->count())
+            static_cast<QPushButton *>(row->itemAt(qMin(index, row->count() - 1))->widget())->click();
     }
 
     void toggleFocus()
     {
+        if (!active)
+            return;
         if (isAncestorOf(QApplication::focusWidget()))
             pages->currentWidget()->setFocus();
         else
@@ -245,12 +264,20 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
     hint->setObjectName("hint");
     hint->setWordWrap(true);
     layout->addWidget(hint);
-    for (const auto &id : panes)
-        tabs->add(id, makePane(pages, id, readOnly, desk->fence));
+    if (panes.isEmpty()) {
+        openWorkspace(pages, header, desk->fence, readOnly, {
+            [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
+            [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); }
+        });
+    } else {
+        for (const auto &id : panes)
+            tabs->add(id, makePane(pages, id, readOnly, desk->fence));
+    }
     auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
     focus->setAutoRepeat(false);
     auto *close = new QShortcut(QKeySequence("Ctrl+Shift+W"), desk.get(), desk.get(), &QWidget::close);
     close->setAutoRepeat(false);
-    pages->currentWidget()->setFocus();
+    if (pages->currentWidget())
+        pages->currentWidget()->setFocus();
     return desk;
 }

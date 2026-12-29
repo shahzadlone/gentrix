@@ -308,6 +308,7 @@ impl Listener {
 
 pub const METHODS: &[&str] = &[
     "run.open",
+    "space.initialize",
     "pane.split",
     "tab.inspect",
     "tab.edit",
@@ -325,6 +326,7 @@ pub const METHODS: &[&str] = &[
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Open(_) => "run.open",
+        Action::Initialize(_) => "space.initialize",
         Action::Split { .. } => "pane.split",
         Action::Tabs {} => "tab.inspect",
         Action::ReviewEnd { .. }

@@ -10,6 +10,7 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix start                    (start or verify local services)\n\
+  gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix open [--operation ID] [-- /absolute/program args...]\n\
   gentrix tabs | parked | saved\n\
   gentrix split PANE left|right|above|below REV [--operation ID] [-- /absolute/program args...]\n\
@@ -52,14 +53,16 @@ fn run() -> io::Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    let mut client = if command == "open" || (command == "start" && rest.is_empty()) {
-        Client::start()
-    } else {
-        Client::connect()
-    }
-    .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
+    let mut client =
+        if command == "open" || (matches!(command.as_str(), "start" | "desk") && rest.is_empty()) {
+            Client::start()
+        } else {
+            Client::connect()
+        }
+        .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
+        ("desk", []) => tabs::desk(&mut client)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("park" | "recover" | "end", args) => tabs::change(&mut client, command, args)?,

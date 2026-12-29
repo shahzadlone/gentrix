@@ -43,6 +43,11 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// A pending or failed operation is also evidence against first run.
+    pub fn has_operations(&self) -> bool {
+        !self.keys.is_empty()
+    }
+
     /// Open a dedicated private directory. Never initialize over partial state.
     pub fn open(dir: &Path) -> io::Result<Self> {
         let directory = directory::Directory::lock(dir)?;

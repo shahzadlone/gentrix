@@ -82,6 +82,30 @@ class Package(unittest.TestCase):
         return sp.check_output([self.cli, *args], cwd=self.home, env=self.env, timeout=15,
                                stdin=sp.DEVNULL, text=True).strip()
 
+    def test_desktop_launches_one_real_shell(self):
+        self.install('desktop')
+        with sp.Popen([self.root / 'bin/gentrix-qt'], cwd=self.home, env=self.env) as app:
+            try:
+                end = time.monotonic() + 12
+                while not (self.home / 'gentrix/gentrix-node.sock').is_socket():
+                    self.assertIsNone(app.poll())
+                    self.assertLess(time.monotonic(), end)
+                    time.sleep(0.02)
+                while True:
+                    rows = json.loads(self.gx('list'))
+                    if rows and rows[0]['grants']['writer']['owner']:
+                        break
+                    self.assertLess(time.monotonic(), end)
+                row, = rows
+                self.assertTrue(Path(f"/proc/{row['pid']}/exe").samefile('/bin/sh'))
+                self.assertTrue(Path(f"/proc/{row['pid']}/cwd").samefile(self.home))
+            finally:
+                app.terminate()
+                app.wait(timeout=3)
+        remaining, = json.loads(self.gx('list'))
+        self.assertEqual(remaining['target'], row['target'])
+        self.assertIsNone(remaining['exit'])
+
     def test_offline_first_launch_and_replace(self):
         for family in (socket.AF_INET, socket.AF_INET6):
             with self.assertRaises(PermissionError):

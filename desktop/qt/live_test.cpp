@@ -4,6 +4,8 @@
 #include <QClipboard>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QMenu>
+#include <QSplitter>
 #include <QTextBlock>
 #include <QtTest>
 
@@ -13,6 +15,7 @@ class LiveTest final : public QObject {
     Q_OBJECT
 public:
     QStringList panes;
+    QString sibling;
 
 private slots:
     void nativePath()
@@ -108,6 +111,60 @@ private slots:
         QTest::keyClick(a, Qt::Key_W, chord);
         QVERIFY(!desk->isVisible());
     }
+
+    void workspacePath()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(sibling));
+        auto *split = desk->findChild<QSplitter *>();
+        QVERIFY(split);
+        QCOMPARE(split->orientation(), Qt::Horizontal);
+        QCOMPARE(split->widget(0)->objectName(), panes.first());
+        QCOMPARE(split->widget(1)->objectName(), sibling);
+        auto *right = split->widget(1)->findChild<QPlainTextEdit *>();
+        QVERIFY(right);
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        right->setFocus();
+        QTest::keyClicks(right, "right-side");
+        QTRY_COMPARE(right->document()->firstBlock().text(), QString("right-side"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".desk.png", "PNG"));
+        auto *menu = [&]() -> QMenu * {
+            for (auto *b : desk->findChildren<QPushButton *>())
+                if (b->accessibleName() == "Split")
+                    return b->menu();
+            return nullptr;
+        }();
+        QVERIFY(menu);
+        menu->popup(desk->mapToGlobal(QPoint(25, 25)));
+        QTRY_COMPARE(menu->actions().size(), 4);
+        auto *below = menu->actions().last();
+        QCOMPARE(below->text(), QString("Host shell · below"));
+        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(below).center());
+        QTRY_VERIFY(!menu->isVisible());
+        QTRY_COMPARE(desk->findChildren<QSplitter *>().size(), 2);
+        auto *nested = qobject_cast<QSplitter *>(split->widget(1));
+        QVERIFY(nested);
+        QCOMPARE(nested->orientation(), Qt::Vertical);
+        QCOMPARE(nested->widget(0)->objectName(), sibling);
+        QCOMPARE(nested->widget(0)->findChild<QPlainTextEdit *>(), right);
+        auto *child = nested->widget(1)->findChild<QPlainTextEdit *>();
+        QVERIFY(child);
+        QTRY_VERIFY(child->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(desk->focusWidget(), child);
+        // Offscreen has no window manager to reactivate the parent of a popup.
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(child->hasFocus());
+        QTest::keyClicks(child, "echo hello");
+        QTest::keyClick(child, Qt::Key_Return);
+        QTRY_VERIFY(child->toPlainText().contains("\nhello\n"));
+        QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!desk->isVisible());
+    }
 };
 
 int main(int argc, char **argv)
@@ -115,10 +172,11 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
-    if (test.panes.size() != 2 || test.panes[0] == test.panes[1]) {
-        qCritical("Usage: gentrix-qt-test PANE_A PANE_B (two fresh disposable /bin/cat jobs)");
+    if (test.panes.size() != 3 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 3) {
+        qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A (three disposable /bin/cat jobs)");
         return 2;
     }
+    test.sibling = test.panes.takeLast();
     return QTest::qExec(&test, 1, argv);
 }
 

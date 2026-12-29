@@ -29,7 +29,7 @@ impl Keeper {
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
         let fingerprint = digest(&action);
         let (launch, placement) = match action {
-            Action::Open(launch) => (launch, None),
+            Action::Open(launch) | Action::Initialize(launch) => (launch, None),
             Action::Split { launch, placement } => (launch, Some(placement)),
             _ => unreachable!(),
         };
@@ -114,7 +114,9 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
-            Action::Open(_) | Action::Split { .. } => return self.open(action),
+            Action::Open(_) | Action::Initialize(_) | Action::Split { .. } => {
+                return self.open(action);
+            }
             Action::ReviewEnd {
                 tab,
                 expected,
