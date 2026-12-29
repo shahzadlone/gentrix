@@ -202,6 +202,15 @@ gentrix arrange TAB REV --operation ID place PANE below ANCHOR
 
 Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentrix tabs`. Use `arrange` with the reviewed arguments to commit. A concurrent change invalidates the old revision; refresh and review again. Parked tabs must first be recovered. A client without `pane.arrange` can still inspect individual jobs but cannot treat a rearranged tab as an append-only tree.
 
+To reverse a change, open the same picker and choose **Undo shared arrangement** or **Redo shared arrangement**. Check the before and after maps: another window may have made the last edit. This changes the tree for everyone, not focus, input or divider sizes in other windows. Each window remembers proportions for up to 16 recently removed dividers. Local divider undo is separate.
+
+```sh
+gentrix arrange-review TAB REV undo --instance BOOT KEEPER
+gentrix arrange TAB REV --operation NEW_ID undo SOURCE --instance BOOT KEEPER
+```
+
+Use the review’s `source` for `SOURCE`. `NEW_ID` identifies this application, not the original edit. For redo, review again at the new revision and use `redo` in both commands. `pane.arrange_history` retains the last 16 shared edits per tab across node restarts, not keeper replacement. A new arrangement discards redo. Splitting, moving, closing a pane or parking the tab ends the chain. `Missing` means there’s no step in that direction; `Stale` means review again.
+
 ### Move a pane between tabs
 
 With `pane.transfer`, move a running pane into a new tab or place it beside an exact pane in another tab. Both tabs must be live, in the same space and bound to the same project (or both without a project). Recover parked tabs first. A new tab needs at least one pane left behind. Moving the last pane into an existing tab retires the empty source tab, not the job.

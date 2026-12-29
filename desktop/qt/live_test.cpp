@@ -7338,6 +7338,11 @@ private slots:
         auto *apply = dialog->findChild<QPushButton *>("arrangeApply");
         QVERIFY(apply && dialog->findChild<QPushButton *>("arrangeCancel")->isDefault());
         QTRY_VERIFY(apply->isEnabled());
+        auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        choice->setCurrentIndex(choice->findData("undo"));
+        QVERIFY(!apply->isEnabled());
+        QTRY_VERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains("No shared arrangement to undo"));
+        QVERIFY(!apply->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -7372,7 +7377,7 @@ private slots:
         action->trigger();
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
-        auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        choice = dialog->findChild<QComboBox *>("arrangeChoice");
         auto *target = dialog->findChild<QComboBox *>("arrangeTarget");
         apply = dialog->findChild<QPushButton *>("arrangeApply");
         QVERIFY(choice && target && apply);
@@ -7392,6 +7397,13 @@ private slots:
         QVERIFY(rotated != map());
         QCOMPARE(map(), rail->currentItem()->icon().pixmap(36, 24).toImage());
         QVERIFY(shell->hasFocus());
+        const auto geometry = [&] {
+            QList<QRect> result;
+            for (auto *leaf : {a, b, c})
+                result.append(QRect(leaf->mapTo(desk.get(), QPoint()), leaf->size()));
+            return result;
+        };
+        const auto swapped = geometry();
 
         action->trigger();
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -7415,25 +7427,64 @@ private slots:
         QCOMPARE(branch(a)->widget(0), a);
         QVERIFY(qAbs(share(branch(a)) - (1.0 - top)) < 0.015);
         QVERIFY(shell->hasFocus());
-        leader(Qt::Key_Z);
-        QVERIFY(!a->isVisible() && shell->isVisible());
-        action->trigger();
-        QTRY_VERIFY(QApplication::activeModalWidget());
-        dialog = QApplication::activeModalWidget();
-        apply = dialog->findChild<QPushButton *>("arrangeApply");
-        QTRY_VERIFY(apply->isEnabled());
-        QProcess other;
-        other.start(QCoreApplication::applicationDirPath() + "/gentrix",
-                    {"arrange", tab->accessibleName(), "6", "rotate"});
-        QVERIFY(other.waitForFinished(3000));
-        QCOMPARE(other.exitCode(), 0);
-        QTest::mouseClick(apply, Qt::LeftButton);
-        desk->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-        QTRY_VERIFY(branch(c)->orientation() == Qt::Horizontal && action->isEnabled());
-        QVERIFY(!a->isVisible() && shell->hasFocus());
-        QTest::keyClick(shell, Qt::Key_Escape);
-        QTRY_VERIFY(a->isVisible() && b->isVisible());
+        // Both the removed parent and the new nested fork have private,
+        // deliberately unbalanced sizes that must survive the round trip.
+        branch(c)->setSizes({370, 630});
+        const auto placed = geometry();
+        QString source;
+        enum { CancelUndo, Undo, Redo, StaleUndo };
+        for (auto step : {CancelUndo, Undo, Redo, StaleUndo}) {
+            const bool redo = step == Redo;
+            if (redo || step == StaleUndo) {
+                leader(Qt::Key_Z);
+                QVERIFY(!a->isVisible() && shell->isVisible());
+            }
+            QTest::keyClick(shell, Qt::Key_F6);
+            QTest::keyClick(tab, Qt::Key_A);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = QApplication::activeModalWidget();
+            choice = dialog->findChild<QComboBox *>("arrangeChoice");
+            apply = dialog->findChild<QPushButton *>("arrangeApply");
+            auto *status = dialog->findChild<QLabel *>("arrangeStatus");
+            choice->setCurrentIndex(choice->findData(redo ? "redo" : "undo"));
+            QVERIFY(!apply->isEnabled() && !apply->isDefault());
+            QVERIFY(!dialog->findChild<QComboBox *>("arrangeTarget")->isEnabled());
+            QVERIFY(!dialog->findChild<QComboBox *>("arrangeSide")->isEnabled());
+            QTRY_VERIFY2(apply->isEnabled(), qPrintable(status->text()));
+            QVERIFY(status->text().contains(redo ? "Undo: 2 · Redo: 1" : "Undo: 3 · Redo: 0"));
+            const auto operation = status->text().section("Original operation: ", 1).section('\n', 0, 0);
+            if (step == CancelUndo) {
+                source = operation;
+                QCOMPARE(source.size(), 32);
+                if (!capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".arrange-undo.png", "PNG"));
+                QTest::keyClick(dialog, Qt::Key_Return);
+            } else {
+                QCOMPARE(operation, source);
+                if (step == StaleUndo) {
+                    QProcess other;
+                    other.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                                {"arrange", tab->accessibleName(), "8", "rotate"});
+                    QVERIFY(other.waitForFinished(3000));
+                    QCOMPARE(other.exitCode(), 0);
+                }
+                QTest::mouseClick(apply, Qt::LeftButton);
+            }
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            if (step == StaleUndo)
+                QTRY_VERIFY(branch(c)->orientation() == Qt::Horizontal && action->isEnabled());
+            else
+                QTRY_VERIFY(branch(c)->widget(step == Undo ? 0 : 1) == c && action->isEnabled());
+            QTRY_VERIFY(shell->hasFocus() && shell->testAttribute(Qt::WA_InputMethodEnabled));
+            if (redo || step == StaleUndo) {
+                QVERIFY(!a->isVisible());
+                QTest::keyClick(shell, Qt::Key_Escape);
+                QTRY_VERIFY(a->isVisible() && b->isVisible());
+            }
+            if (step != StaleUndo)
+                QCOMPARE(geometry(), step == Undo ? swapped : placed);
+        }
         QCOMPARE(held->textCursor().selectedText(), QString("keep"));
         QCOMPARE(c->findChild<QPlainTextEdit *>(), shell);
         QTest::keyClicks(shell, "draft > moved");

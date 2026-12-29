@@ -723,7 +723,13 @@ public:
             added->show();
             leaf->show();
             split->show();
-            auto weights = shares.value(fork);
+            auto weights = shares.take(fork);
+            if (weights.isEmpty()) {
+                if (auto it = displacedFork(fork); it != displaced.cend()) {
+                    weights = it->second;
+                    displaced.erase(it);
+                }
+            }
             if (!rewrite && placed(branch)) {
                 weights = {100 - plan.percent, plan.percent};
                 // Leave zoom before fit() can snapshot a just-inserted
@@ -747,7 +753,21 @@ public:
                 const int span = horizontal ? minimum.width() : minimum.height();
                 scale = qMax(scale, (span + weights[i] - 1) / weights[i]);
             }
-            split->setSizes({weights[0] * scale, weights[1] * scale});
+            const QList<int> sizes{weights[0] * scale, weights[1] * scale};
+            split->setSizes(sizes);
+            // Zoom hides siblings before Qt lays out newly nested splitters.
+            // Keep their actual weights, not an intermediate equal division
+            // of their minimum size, for the first unzoom.
+            if (rewrite && explicitZoom)
+                savedSizes.insert(split, sizes);
+        }
+        // Place retires a fork, but a shared undo or redo can bring it back.
+        // Consume returning forks first, so a full history never evicts one
+        // that this very update needs. Never retain a splitter or a pane.
+        for (auto it = shares.begin(); it != shares.end(); ++it) {
+            if (displaced.size() == 16)
+                displaced.removeFirst();
+            displaced.append({it.key(), std::move(it.value())});
         }
         if (changed) {
             // A departure can leave only minimized panes. Keep a valid ticket
@@ -840,6 +860,12 @@ public:
         return regions(tree, this, QRectF(0, 0, 1, 1), current, {}).values();
     }
 
+    QList<std::pair<QString, QList<int>>>::const_iterator displacedFork(const QString &fork) const
+    {
+        return std::find_if(displaced.cbegin(), displaced.cend(),
+                            [&fork](const auto &entry) { return entry.first == fork; });
+    }
+
     static QHash<QString, QRectF> regions(const QJsonObject &tab, const Page *page, const QRectF &bounds,
                                          const QString &active, const QString &proposed, int percent = 50)
     {
@@ -864,10 +890,15 @@ public:
             const auto branch = branches.at(i).toObject();
             const auto side = branch["side"].toString();
             double fraction = 0.5;
-            if (auto *split = page ? page->dividers.value(forkId(branch, i)) : nullptr) {
-                const auto sizes = page->logicalSizes(split);
-                if (sizes.size() == 2 && sizes[0] + sizes[1])
-                    fraction = double(sizes[targetFirst(side) ? 1 : 0]) / (sizes[0] + sizes[1]);
+            if (page) {
+                const auto fork = forkId(branch, i);
+                QList<int> sizes;
+                if (auto *split = page->dividers.value(fork))
+                    sizes = page->logicalSizes(split);
+                else if (auto it = page->displacedFork(fork); it != page->displaced.cend())
+                    sizes = it->second;
+                if (sizes.size() == 2 && sizes.at(0) + sizes.at(1))
+                    fraction = double(sizes.at(targetFirst(side) ? 1 : 0)) / (sizes.at(0) + sizes.at(1));
             }
             divide(branch["anchor"].toString(), paneId(branch["target"]), side, fraction);
         }
@@ -1320,6 +1351,7 @@ private:
     QHash<QString, QWidget *> leaves;
     GripHost gripHost{this, revision, leaves, commit, transfer};
     QHash<QString, QSplitter *> dividers;
+    QList<std::pair<QString, QList<int>>> displaced;
     QHash<QSplitter *, QList<int>> savedSizes;
     DividerSizes priorSizes;
     QWidget *canvas, *pager = nullptr;

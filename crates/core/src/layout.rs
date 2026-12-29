@@ -4,7 +4,7 @@ use gentrix_protocol::*;
 use std::collections::BTreeSet;
 
 mod arrange;
-pub use arrange::{arrange, close_pane, transfer_pane};
+pub use arrange::{ArrangementHistory, arrange, close_pane, transfer_pane};
 
 const MAX_SPACES: usize = 64;
 

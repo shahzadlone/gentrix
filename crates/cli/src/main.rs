@@ -86,9 +86,10 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR\n\
   gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
-  gentrix arrange-review TAB REV ACTION  (read-only before and after)\n\
-  gentrix arrange TAB REV [--operation ID] ACTION\n\
+  gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
+  gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
+      undo | redo  (apply requires SOURCE operation ID from arrange-review after undo or redo)\n\
   gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new [--instance BOOT KEEPER]\n\
   gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE [--instance BOOT KEEPER]\n\
   gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire new NEW_TAB --operation ID\n\
@@ -369,7 +370,8 @@ fn run() -> io::Result<()> {
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
             | "events" | "recovery-review" | "recovery-shell" | "route" | "describe" | "gents"
-            | "park-review" | "move-pane-review" | "map" | "directory-review" | "search",
+            | "park-review" | "move-pane-review" | "map" | "directory-review" | "search"
+            | "arrange-review" | "arrange",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,

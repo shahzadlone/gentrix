@@ -91,6 +91,25 @@ pub enum Arrangement {
     },
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangementDirection {
+    Undo,
+    Redo,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ArrangementReview {
+    // Never serialize two full 128-pane trees into one control frame. The
+    // caller already names the exact tab revision used for the before image.
+    pub after: Tab,
+    pub source: OperationId,
+    pub direction: ArrangementDirection,
+    pub undo_depth: usize,
+    pub redo_depth: usize,
+}
+
 // Deadlines are CLOCK_BOOTTIME milliseconds in the enclosing keeper boot.
 record!(Hold {
     operation: OperationId,
@@ -170,6 +189,10 @@ pub struct Layout {
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Change {
     Arrange(Arrangement),
+    RestoreArrangement {
+        direction: ArrangementDirection,
+        source: OperationId,
+    },
     Park {
         seconds: Option<u32>,
     },

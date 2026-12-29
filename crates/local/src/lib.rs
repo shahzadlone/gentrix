@@ -397,6 +397,11 @@ fn method(action: &Action) -> &'static str {
         Action::MoveTabs(_) => "tab.move_many",
         Action::ParkTabs(_) => "tab.park_many",
         Action::TransferPane(_) => "pane.transfer",
+        Action::ReviewArrangement { .. }
+        | Action::Edit(Edit {
+            change: Change::RestoreArrangement { .. },
+            ..
+        }) => "pane.arrange_history",
         Action::Edit(Edit {
             change: Change::Arrange(_),
             ..
@@ -662,6 +667,11 @@ impl Channel {
                     && (request.directory.is_none()
                         || self.methods.iter().any(|m| m == "shell.directory"))
             }
+            Action::ReviewArrangement { .. }
+            | Action::Edit(Edit {
+                change: Change::RestoreArrangement { .. },
+                ..
+            }) => self.methods.iter().any(|m| m == "pane.arrange"),
             Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
             Action::FollowEvents { .. } => self.methods.iter().any(|m| m == "events.subscribe"),
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
@@ -932,6 +942,7 @@ impl Peer {
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"
+                        | "pane.arrange_history"
                         | "pane.close"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"

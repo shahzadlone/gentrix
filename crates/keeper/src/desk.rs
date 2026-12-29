@@ -1,7 +1,7 @@
 use super::*;
 use gentrix_core::layout::{
-    MAX_OPERATIONS, MAX_PANES, arrange, check_park_tabs, check_split, close_pane, create_space,
-    edit, has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
+    ArrangementHistory, MAX_OPERATIONS, MAX_PANES, check_park_tabs, check_split, close_pane,
+    create_space, edit, has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
 };
 use std::{collections::BTreeSet, sync::RwLockWriteGuard};
 
@@ -56,6 +56,7 @@ pub struct State {
     pub jobs: BTreeMap<PaneId, Arc<Job>>,
     pub temporary: temporary::Sessions,
     pub layout: Layout,
+    arrangements: BTreeMap<TabId, ArrangementHistory>,
     // A reserved tab cannot change membership, park or recover until the
     // pending preflight or allocation finishes. No mutex spans spawn or I/O.
     pub(super) pending: BTreeSet<TabId>,
@@ -69,6 +70,7 @@ impl State {
             operations: BTreeMap::new(),
             jobs: BTreeMap::new(),
             temporary: temporary::Sessions::default(),
+            arrangements: BTreeMap::new(),
             layout: Layout {
                 instance,
                 space,
@@ -301,7 +303,23 @@ impl State {
         Ok(ParkJobs { tabs: ids, jobs })
     }
 
-    fn rearrange(&mut self, request: Edit, arrangement: Arrangement) -> Result<Changed, Refusal> {
+    pub(super) fn review_arrangement(
+        &self,
+        id: TabId,
+        expected: Revision,
+        direction: ArrangementDirection,
+    ) -> Result<Outcome, Refusal> {
+        if self.pending.contains(&id) {
+            return Err(Refusal::Conflict);
+        }
+        let tab = self.tab(id)?;
+        let empty = ArrangementHistory::default();
+        let history = self.arrangements.get(&id).unwrap_or(&empty);
+        let review = history.review(tab, expected, direction)?;
+        Ok(Outcome::ArrangementReview(Box::new(review)))
+    }
+
+    fn rearrange(&mut self, request: Edit) -> Result<Changed, Refusal> {
         if self.pending.contains(&request.tab) {
             return Err(Refusal::Conflict);
         }
@@ -312,7 +330,10 @@ impl State {
             .iter_mut()
             .find(|t| t.id == request.tab)
             .ok_or(Refusal::Stale)?;
-        arrange(tab, request.expected, arrangement)?;
+        self.arrangements
+            .entry(tab.id)
+            .or_default()
+            .apply(tab, request)?;
         self.layout.revision = revision;
         Ok(Changed {
             instance: request.instance,
@@ -450,6 +471,10 @@ impl Keeper {
         } else {
             self.feed.transfer(&mut state.layout, request).map(Box::new)
         };
+        if result.is_ok() {
+            state.arrangements.remove(&request.source.tab);
+            state.arrangements.remove(&request.destination.id());
+        }
         state
             .decisions
             .insert(op, (fingerprint, result.clone().map(Decision::Transferred)));
@@ -548,9 +573,12 @@ impl Keeper {
                 return result;
             }
             s.capacity()?;
-            if let Change::Arrange(arrangement) = request.change {
+            if matches!(
+                request.change,
+                Change::Arrange(_) | Change::RestoreArrangement { .. }
+            ) {
                 // No jobs, writer gates, input queues or size leases participate.
-                let result = s.rearrange(request, arrangement);
+                let result = s.rearrange(request);
                 if let Ok(changed) = &result {
                     self.feed.publish(
                         request.tab,

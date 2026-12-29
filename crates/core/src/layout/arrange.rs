@@ -1,5 +1,8 @@
 use gentrix_protocol::*;
 
+mod history;
+pub use history::ArrangementHistory;
+
 // Each split replaces the named leaf with (anchor, target). An occupant can
 // appear in many successive anchors, but has exactly one introducing target.
 fn replace(tab: &mut Tab, first: Target, second: Target) {

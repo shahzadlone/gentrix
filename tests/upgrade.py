@@ -85,6 +85,9 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('tab.park_many', names)
         self.assertNotIn('pane.transfer', names)
         source = json.loads(self.cli('address', pane))['tab']
+        self.assertNotIn('pane.arrange_history', names)
+        self.cli('arrange-review', source, '1', 'undo', failure='Unsupported')
+        self.cli('arrange', source, '1', 'redo', runtime.OP, failure='Unsupported')
         self.assertNotIn('run.stop', names)
         self.assertNotIn('pane.close', names)
         self.assertNotIn('run.emergency', names)

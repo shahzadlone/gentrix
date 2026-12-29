@@ -763,7 +763,7 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     } else {
         let (operation, options) = operation(options)?;
         let change = match (cmd, options) {
-            ("arrange", args) => Change::Arrange(arrange::parse(client, args)?),
+            ("arrange", args) => arrange::change(client, args)?,
             ("park", []) => Change::Park {
                 seconds: config::park_seconds()?,
             },
@@ -804,6 +804,17 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     };
     eprintln!("operation {operation}");
     let outcome = checked(client, Action::Edit(request))?;
+    if matches!(
+        change,
+        Change::Arrange(_) | Change::RestoreArrangement { .. }
+    ) && !matches!(&outcome, Outcome::Changed(c) if c.instance == request.instance && c.tab == tab
+            && Ok(c.revision) == expected.next() && c.hold.is_none() && c.destination.is_none()
+            && c.closed.is_none() && c.stops.is_empty())
+    {
+        return Err(io::Error::other(
+            "Arrangement not confirmed; inspect the operation",
+        ));
+    }
     if let Change::Close { pane, .. } = change
         && !matches!(&outcome, Outcome::Changed(c) if c.instance == request.instance && c.tab == tab
             && Ok(c.revision) == expected.next() && c.hold.is_none() && c.destination.is_none()

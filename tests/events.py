@@ -79,6 +79,7 @@ class Events(LocalDesk):
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
         self.assertTrue(methods['pane.transfer']['blocked'])
+        self.assertTrue(methods['pane.arrange_history']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
@@ -554,6 +555,24 @@ raise SystemExit(13)
         self.assertEqual(projected['layout']['tabs'][0]['root']['pane'], right)
         self.assertEqual({p['target']['pane'] for p in projected['programs']}, {left, right})
         self.cli('wait-close', tab, '0', failure='timed out')
+        review = dict(review_arrangement=dict(tab=tab, expected='3', direction='undo'))
+        for method in ['pane.arrange', 'pane.arrange_history']:
+            with self.assertRaises(EOFError):
+                self.connect([method])(**review)
+        capable = self.connect(['pane.arrange', 'pane.arrange_history'])
+        preview = capable(**review)['arrangement_review']
+        self.assertEqual(preview['source'], OP)
+        self.assertEqual(preview['after']['root']['pane'], left)
+        undo = '9' * 32
+        command = ('arrange', tab, '3', '--operation', undo, 'undo', OP)
+        mark = self.events('--tab', tab)['resume']
+        self.assertEqual(self.cli(*command), self.cli(*command))
+        page = self.events('--after', mark, '--explain')
+        event, = page['events']
+        self.assertEqual(event['activity'], {'rearranged': dict(operation=undo, revision='4')})
+        self.assertIn('undo', page['explanations'][0]['undo'])
+        self.assertEqual(legacy(tabs={}), {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('tabs'))['layout']['tabs'][0], preview['after'])
 
     def test_transfer_routes_both_scopes_then_program_changes_to_destination(self):
         moved = self.cli('open', '--', '/bin/cat')

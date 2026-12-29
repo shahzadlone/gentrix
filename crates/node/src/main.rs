@@ -551,7 +551,8 @@ impl Writer {
                 // Never run these through durable intent or publication.
                 return call(peer, action, &[]);
             }
-            Action::ReviewEnd { .. }
+            Action::ReviewArrangement { .. }
+            | Action::ReviewEnd { .. }
             | Action::ReviewStop { .. }
             | Action::ReviewClose { .. }
             | Action::Cancel { .. }

@@ -386,6 +386,166 @@ class Layout(LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], current)
         self.assertEqual(self.status(a)['pid'], jobs[a][1])
 
+    def test_arrange_history_live_round_trip(self):
+        from events import Events
+
+        a = self.cli('open', '--', '/bin/sh', '-i')
+        b = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        c = self.cli('split', b, 'below', '2', '--', '/bin/cat')
+        tab, = self.tabs()
+        key = tab['id']
+        # Undo must recover the removed root fork, not renumber the promoted subtree.
+        states = [dict(tab, splits=[dict(s, fork=str(i)) for i, s in enumerate(tab['splits'], 2)])]
+        sources = [OP, '2' * 32, '3' * 32]
+        actions = [('place', a, 'left', c), ('swap', b, c), ('rotate',)]
+        for revision, (source, action) in enumerate(zip(sources, actions), 3):
+            self.cli('arrange', key, str(revision), '--operation', source, *action)
+            states.append(self.tabs()[0])
+        self.assertEqual(states[1], dict(tab, revision='4', root=tab['splits'][0]['target'], splits=[
+            dict(tab['splits'][1], fork='3'), dict(anchor=c, side='left', target=tab['root'], fork='4')]))
+
+        fd, _ = self.attach(a)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo $$ private-dra')
+        until(fd, b'private-dra')
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=tab['splits'][0]['target']))['attached']['view']
+        rpc(grant=dict(view=view, right='size', expected='0'))
+
+        def jobs():
+            return {s['target']['pane']: (s['pid'], s['grants']) for s in json.loads(self.cli('list'))}
+
+        live = jobs()
+        self.assertIsNotNone(live[a][1]['writer']['owner'])
+        self.assertEqual(live[b][1]['size']['owner'], view)
+        before, depth = states[-1], len(sources)
+        for next_depth in (2, 1, 0, 1, 2, 3):
+            direction = 'undo' if next_depth < depth else 'redo'
+            source = sources[min(depth, next_depth)]
+            revision = before['revision']
+            after = dict(states[next_depth], revision=str(int(revision) + 1))
+            budget = self.cli('journal')
+            review = json.loads(self.cli('arrange-review', key, revision, direction))
+            self.assertEqual(review, dict(before=before, after=after, source=source, direction=direction,
+                                          undoDepth=depth, redoDepth=len(sources) - depth))
+            self.assertEqual(self.cli('journal'), budget)
+            self.assertEqual(self.tabs(), [before])
+            self.assertEqual(jobs(), live)
+            result = json.loads(self.cli('arrange', key, revision, direction, source))
+            self.assertEqual(result['changed']['revision'], after['revision'])
+            self.assertEqual(self.tabs(), [after])
+            self.assertEqual(jobs(), live)
+            before, depth = after, next_depth
+
+        os.write(fd, b'ft > proof; echo saved-$$\n')
+        until(fd, f'saved-{live[a][0]}'.encode())
+        self.assertEqual((self.root / 'proof').read_text(), f'{live[a][0]} private-draft\n')
+        rpc(detach=dict(view=view))
+
+    def test_arrange_history_replay_and_branch_per_tab(self):
+        a, b = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        c = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        self.cli('split', b, 'below', '1', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        first, second = (t['id'] for t in layout['tabs'])
+        owner = layout['instance']
+        pin = ('--instance', owner['boot'], owner['keeper'])
+        other, apply, branch = '2' * 32, '3' * 32, '4' * 32
+        self.cli('arrange', first, '2', '--operation', OP, 'rotate')
+        self.cli('arrange', second, '2', '--operation', other, 'rotate')
+        before = self.tabs()
+        self.cli('arrange-review', first, '2', 'undo', failure='Stale')
+        self.cli('arrange', first, '2', 'undo', OP, failure='Stale')
+        self.cli('arrange', first, '3', 'undo', other, failure='Stale')
+        self.assertEqual(self.tabs(), before)
+        undo = ('arrange', first, '3', '--operation', apply, 'undo', OP, *pin)
+        receipt = self.cli(*undo)
+        self.cli('arrange', second, '3', 'undo', other)
+        redo = ('arrange-review', second, '4', 'redo', *pin)
+        preview = json.loads(self.cli(*redo))
+        self.assertEqual(preview['source'], other)
+        current = json.loads(self.cli('tabs'))['layout']
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(self.cli(*undo), receipt)
+        self.cli('arrange', first, '3', '--operation', apply, 'undo', other, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], current)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], current)
+
+        self.assertEqual(json.loads(self.cli('arrange-review', first, '4', 'redo'))['source'], OP)
+        self.cli('arrange', first, '4', '--operation', branch, 'swap', a, c)
+        self.cli('arrange-review', first, '5', 'redo', failure='Missing')
+        self.cli('arrange', first, '5', 'redo', OP, failure='Missing')
+        self.assertEqual(json.loads(self.cli(*redo)), preview)
+        self.cli('arrange', second, '4', 'redo', apply, failure='Stale')
+        self.cli('arrange', second, '4', 'redo', other, *pin)
+        self.assertEqual(self.tabs()[1], preview['after'])
+        self.cli('arrange', first, '5', 'undo', branch)
+        self.assertEqual(self.tabs()[0], dict(current['tabs'][0], revision='6'))
+        self.assertEqual(self.cli('inspect', apply), receipt)
+        saved = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(saved['revision'], str(int(current['revision']) + 3))
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('arrange-review', first, '6', 'redo', *pin, failure='Stale')
+        self.cli('arrange', first, '6', 'redo', branch, *pin, failure='Stale')
+        self.assertEqual(self.tabs(), [])
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], saved)
+
+    def test_arrange_history_revision_barriers(self):
+        a, b = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        for pane in (a, b):
+            self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        first, second = (t['id'] for t in self.tabs())
+        self.cli('arrange', first, '2', '--operation', OP, 'rotate')
+        self.cli('arrange', second, '2', '--operation', '2' * 32, 'rotate')
+        moved = self.cli('split', a, 'below', '3', '--', '/bin/cat')
+        self.cli('arrange-review', first, '4', 'undo', failure='Missing')
+        self.cli('arrange', first, '4', 'undo', OP, failure='Missing')
+        self.cli('arrange', first, '4', '--operation', '3' * 32, 'rotate')
+        self.cli('arrange', second, '3', 'undo', '2' * 32)
+        request = json.loads(self.cli('move-pane-review', first, '5', moved, 'beside',
+                                      second, '4', b, 'left'))['request']
+        self.cli(*transfer_args(request))
+        self.cli('arrange', first, '6', 'undo', '3' * 32, failure='Missing')
+        self.cli('arrange', second, '5', 'redo', '2' * 32, failure='Missing')
+
+        self.cli('arrange', first, '6', '--operation', '4' * 32, 'rotate')
+        hold = json.loads(self.cli('park', first, '7', 'unlimited'))['changed']['hold']
+        held = self.tabs()
+        self.cli('arrange-review', first, '8', 'undo', failure='Conflict')
+        self.cli('arrange', first, '8', 'undo', '4' * 32, failure='Conflict')
+        self.assertEqual(self.tabs(), held)
+        self.cli('recover', first, '8', hold['operation'])
+        self.cli('arrange-review', first, '9', 'undo', failure='Missing')
+        self.cli('arrange', first, '9', 'undo', '4' * 32, failure='Missing')
+
+        dest = self.cli('space-new', 'Away')
+        self.cli('arrange', second, '5', '--operation', '5' * 32, 'rotate')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        self.cli('move-tabs', owner['boot'], owner['keeper'], layout['space'], dest,
+                 layout['revision'], first, '9', second, '6')
+        self.cli('arrange', second, '7', 'undo', '5' * 32, failure='Missing')
+
+    def test_arrange_history_keeps_last_sixteen(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        key = self.tabs()[0]['id']
+        sources = [f'{i:032x}' for i in range(1, 18)]
+        for revision, source in enumerate(sources, 2):
+            self.cli('arrange', key, str(revision), '--operation', source, 'rotate')
+        review = json.loads(self.cli('arrange-review', key, '19', 'undo'))
+        self.assertEqual((review['source'], review['undoDepth']), (sources[-1], 16))
+        for revision, source in enumerate(reversed(sources[1:]), 19):
+            self.cli('arrange', key, str(revision), 'undo', source)
+        self.cli('arrange-review', key, '35', 'undo', failure='Missing')
+        self.cli('arrange', key, '35', 'undo', sources[0], failure='Missing')
+        review = json.loads(self.cli('arrange-review', key, '35', 'redo'))
+        self.assertEqual((review['source'], review['undoDepth'], review['redoDepth']), (sources[1], 0, 16))
+
     def test_arrange_rejects_stale_foreign_and_held_panes(self):
         a = self.cli('open', '--purpose', 'first', '--', '/bin/cat')
         key = self.tabs()[0]['id']
@@ -414,14 +574,17 @@ class Layout(LocalDesk):
     def test_arrange_review_requires_storage(self):
         pane = self.cli('open', '--', '/bin/cat')
         self.cli('split', pane, 'above', '1', '--', '/bin/cat')
+        self.cli('arrange', self.tabs()[0]['id'], '2', '--operation', OP, 'rotate')
         tab, = self.tabs()
-        args = ('move-pane-review', tab['id'], '2', pane, 'new')
+        args = ('move-pane-review', tab['id'], '3', pane, 'new')
         request = json.loads(self.cli(*args))['request']
         stop(self.node)
         (self.root / 'state/gentrix').rename(self.root / 'held')
         self.node = self.service('gentrix-node')
-        self.cli('arrange-review', tab['id'], '2', 'rotate', failure='Storage blocked')
-        self.cli('arrange', tab['id'], '2', 'rotate', failure='StorageBlocked')
+        self.cli('arrange-review', tab['id'], '3', 'rotate', failure='Storage blocked')
+        self.cli('arrange', tab['id'], '3', 'rotate', failure='StorageBlocked')
+        self.cli('arrange-review', tab['id'], '3', 'undo', failure='Storage')
+        self.cli('arrange', tab['id'], '3', 'undo', OP, failure='StorageBlocked')
         self.cli(*args, failure='Storage blocked')
         self.cli(*transfer_args(request), failure='StorageBlocked')
         self.assertEqual(self.tabs(), [tab])
@@ -434,16 +597,29 @@ class Layout(LocalDesk):
         previews = [json.loads(self.cli('arrange-review', key, '2', *action))['after']
                     for action in actions]
 
-        def submit(action):
-            return sp.run([BIN / 'gentrix', 'arrange', key, '2', *action],
-                          cwd=self.root, env=self.env, capture_output=True, timeout=10)
+        def race(revision, edits):
+            def submit(action):
+                return sp.run([BIN / 'gentrix', 'arrange', key, revision, *action],
+                              cwd=self.root, env=self.env, capture_output=True, timeout=10)
 
-        with ThreadPoolExecutor(2) as pool:
-            results = list(pool.map(submit, actions))
-        winner, = [i for i, result in enumerate(results) if not result.returncode]
-        self.assertRegex(results[1 - winner].stderr, b'Stale|Conflict')
-        self.assertEqual(json.loads(results[winner].stdout)['changed']['revision'], '3')
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(submit, edits))
+            winner, = [i for i, result in enumerate(results) if not result.returncode]
+            self.assertRegex(results[1 - winner].stderr, b'Stale|Conflict')
+            self.assertEqual(json.loads(results[winner].stdout)['changed']['revision'], str(int(revision) + 1))
+            return winner
+
+        winner = race('2', actions)
         self.assertEqual(self.tabs(), [previews[winner]])
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['tabs'], self.tabs())
+
+        undo = json.loads(self.cli('arrange-review', key, '3', 'undo'))
+        rotate = json.loads(self.cli('arrange-review', key, '3', 'rotate'))
+        winner = race('3', [('undo', undo['source']), ('--operation', OP, 'rotate')])
+        self.assertEqual(self.tabs(), [(rotate if winner else undo)['after']])
+        reverse = json.loads(self.cli('arrange-review', key, '4', 'undo' if winner else 'redo'))
+        self.assertEqual(reverse['source'], OP if winner else undo['source'])
+        self.assertEqual((reverse['undoDepth'], reverse['redoDepth']), (2, 0) if winner else (0, 1))
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['tabs'], self.tabs())
 
     def test_transfer_nested_root_to_new_tab_keeps_writer_and_changes_park_scope(self):

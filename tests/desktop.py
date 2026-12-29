@@ -1532,7 +1532,7 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(current['grants']['writer']['generation'], '1')
             self.assertEqual(current['grants']['size'], original['grants']['size'])
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
-        self.assertEqual(tab['revision'], '7')
+        self.assertEqual(tab['revision'], '9')
 
     def test_gents_unconfigured_leaves_terminal_alone(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')

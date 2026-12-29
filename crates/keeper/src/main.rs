@@ -316,6 +316,17 @@ impl Keeper {
             } => {
                 return self.inspect_emergency(keeper, pane, review);
             }
+            Action::ReviewArrangement {
+                tab,
+                expected,
+                direction,
+            } => {
+                return self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .review_arrangement(tab, expected, direction);
+            }
             Action::ReviewEnd {
                 tab,
                 expected,

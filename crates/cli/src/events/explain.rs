@@ -92,7 +92,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             "Layout rearranged",
             format!("Tab revision {}", revision.0),
             "Placement changed; no job or grant was transferred. This event does not contain the previous tree.",
-            "Review the current layout before making another arrangement.",
+            "Review shared undo or redo on this tab if available. A later edit may have replaced that history.",
             receipt(operation),
         ),
         Activity::Moved {

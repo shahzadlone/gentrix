@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -65,6 +66,8 @@ public:
         choice->addItem("Rotate tab clockwise", "rotate");
         choice->addItem("Swap with target pane", "swap");
         choice->addItem("Place next to target pane", "place");
+        choice->addItem("Undo shared arrangement", "undo");
+        choice->addItem("Redo shared arrangement", "redo");
         choice->setCurrentIndex(choice->findData(initial));
         field(1, "arrangeSide", "&Side", side);
         side->addItem("Left of target", "left");
@@ -131,10 +134,12 @@ private:
     bool matches(const QJsonObject &after) const
     {
         const auto next = tab["revision"].toString().toULongLong() + 1;
-        if (after["id"] != tab["id"] || after["space"] != tab["space"] ||
+        if (!next || after.size() != tab.size() || after["id"] != tab["id"] || after["space"] != tab["space"] ||
+            after["hold"] != tab["hold"] || after["end"] != tab["end"] ||
             after["revision"].toString() != QString::number(next))
             return false;
         QSet<QString> seen;
+        QSet<quint64> forks;
         const auto visit = [this, &seen](const QJsonObject &member) {
             const auto id = member["pane"].toString();
             if (id.isEmpty() || seen.contains(id) || members.value(id) != member)
@@ -146,9 +151,13 @@ private:
             return false;
         for (const auto &value : after["splits"].toArray()) {
             const auto branch = value.toObject();
-            if (!seen.contains(branch["anchor"].toString()) || side->findData(branch["side"].toString()) < 0 ||
-                branch["fork"].toString().isEmpty() || !visit(branch["target"].toObject()))
+            const auto fork = branch["fork"].toString().toULongLong();
+            if (branch.size() != 4 || !seen.contains(branch["anchor"].toString()) ||
+                side->findData(branch["side"].toString()) < 0 || fork < 2 || fork > next ||
+                branch["fork"].toString() != QString::number(fork) || forks.contains(fork) ||
+                !visit(branch["target"].toObject()))
                 return false;
+            forks.insert(fork);
         }
         return seen.size() == members.size();
     }
@@ -161,7 +170,9 @@ private:
         if (auto *old = std::exchange(active, nullptr))
             old->kill();
         const auto action = choice->currentData().toString();
-        target->setEnabled(action != "rotate");
+        const bool history = action == "undo" || action == "redo";
+        const bool targeted = action == "swap" || action == "place";
+        target->setEnabled(targeted);
         side->setEnabled(action == "place");
         targetMap->clear();
         if (!target->count() || !members.contains(pane)) {
@@ -169,7 +180,7 @@ private:
             return;
         }
         QStringList args{"arrange-review", tab["id"].toString(), tab["revision"].toString(), action};
-        if (action != "rotate") {
+        if (targeted) {
             const auto other = target->currentData().toString();
             targetMap->setPixmap(diagram(tab, other).pixmap(targetMap->size()));
             args << pane;
@@ -177,14 +188,23 @@ private:
                 args << side->currentData().toString();
             args << other;
         }
-        status->setText("Checking layout…");
+        const auto instance = tab["root"].toObject()["instance"].toObject();
+        args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        status->setText(history ? "Checking shared arrangement history…" : "Checking layout…");
         // Application ownership lets cancellation reap the process asynchronously.
         // Only the current reader can publish a preview and its exact command.
         auto *proc = new QProcess(QCoreApplication::instance());
         active = proc;
         proc->setWorkingDirectory(QDir::homePath());
         proc->setStandardInputFile(QProcess::nullDevice());
-        proc->setStandardErrorFile(QProcess::nullDevice());
+        diagnostic.clear();
+        connect(proc, &QProcess::readyReadStandardError, this, [this, proc] {
+            if (active == proc) {
+                diagnostic += proc->readAllStandardError();
+                if (diagnostic.size() > 4096)
+                    proc->kill();
+            }
+        });
         connect(this, &QObject::destroyed, proc, &QProcess::kill);
         connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
         connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
@@ -202,12 +222,25 @@ private:
             if (proc->bytesAvailable() > limit)
                 proc->kill();
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args](int code, QProcess::ExitStatus result) mutable {
+        connect(proc, &QProcess::finished, this, [this, proc, args, history](int code, QProcess::ExitStatus result) mutable {
             if (active != proc)
                 return;
             active = nullptr;
-            if (code || result != QProcess::NormalExit || proc->bytesAvailable() > limit) {
-                status->setText("Preview unavailable. Refresh the tab and try again.");
+            const auto &action = args.at(3);
+            if (code || result != QProcess::NormalExit || proc->bytesAvailable() > limit || diagnostic.size() > 4096) {
+                const auto reason = diagnostic.trimmed();
+                if (history && reason == "gentrix: Missing")
+                    status->setText("No shared arrangement to " + action + " in this tab.");
+                else if (history && reason == "gentrix: Unsupported")
+                    status->setText("Shared arrangement history is unavailable with this keeper.");
+                else if (reason == "gentrix: Stale")
+                    status->setText("The tab changed. Refresh and review again.");
+                else if (reason == "gentrix: Conflict")
+                    status->setText("This tab is parked. Recover it before rearranging.");
+                else if (reason == "gentrix: StorageBlocked")
+                    status->setText("Storage is blocked. Arrangements are unavailable.");
+                else
+                    status->setText("Preview unavailable. Refresh the tab and try again.");
                 return;
             }
             const auto data = QJsonDocument::fromJson(proc->readAllStandardOutput()).object();
@@ -216,10 +249,25 @@ private:
                 status->setText("Tab changed or preview incomplete. Refresh the tab and review again.");
                 return;
             }
+            if (history) {
+                static const QRegularExpression operation("\\A(?!0{32})[0-9a-f]{32}\\z");
+                const auto source = data["source"].toString();
+                const int undo = data["undoDepth"].toInt(-1), redo = data["redoDepth"].toInt(-1);
+                if (data["direction"] != action || !operation.match(source).hasMatch() ||
+                    undo < 0 || redo < 0 || undo > 16 || redo > 16 - undo || !(action == "undo" ? undo : redo)) {
+                    status->setText("Cannot verify the shared arrangement. Refresh and review again.");
+                    return;
+                }
+                status->setText(QString("Shared history now · Undo: %1 · Redo: %2\nOriginal operation: %3\n"
+                                        "The layout changes in all windows. Divider proportions stay local.")
+                                    .arg(undo).arg(redo).arg(source));
+                args.insert(4, source);
+            } else {
+                status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
+            }
             preview->setPixmap(diagram(after, pane).pixmap(preview->size()));
             args[0] = "arrange";
             reviewed = std::move(args);
-            status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
             confirm->setEnabled(true);
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
@@ -234,6 +282,7 @@ private:
     QLabel *targetMap = new QLabel, *preview = new QLabel, *status = note({});
     QPushButton *confirm = new QPushButton("Apply");
     QProcess *active = nullptr;
+    QByteArray diagnostic;
     QStringList reviewed;
 };
 
