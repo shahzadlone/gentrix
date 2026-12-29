@@ -3761,6 +3761,99 @@ private slots:
         QVERIFY(origin->isVisible());
     }
 
+    void processSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        search->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        auto *place = dialog->findChild<QComboBox *>("searchSpace");
+        auto *state = dialog->findChild<QComboBox *>("searchState");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        auto *results = dialog->findChild<QTreeWidget *>("searchResults");
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        auto *scan = dialog->findChild<QPushButton *>("searchScan");
+        auto *coverage = dialog->findChild<QLabel *>("searchCoverage");
+        QTRY_VERIFY(kind->isEnabled());
+        kind->setCurrentText("Empty spaces");
+        QVERIFY(preview->toPlainText().contains("Vacant"));
+        kind->setCurrentText("Tasks");
+        query->setText("cat");
+        QVERIFY(preview->toPlainText().contains(panes[1]));
+        kind->setCurrentText("Processes");
+        QVERIFY(!jump->isEnabled() && !scan->isEnabled());
+        kind->setCurrentText("Tasks");
+        QTRY_VERIFY(scan->isEnabled());
+        QVERIFY(!coverage->isVisible() && preview->toPlainText().contains(panes[1]));
+        kind->setCurrentText("Processes");
+        QVERIFY(coverage->isVisible() && coverage->text().contains("observed"));
+        place->setCurrentText("Home");
+        QVERIFY(!jump->isEnabled() && !results->currentItem());
+        place->setCurrentText("Group");
+        state->setCurrentText("Parked");
+        QVERIFY(!jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        state->setCurrentText("Open");
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
+        query->setText(panes[5]);
+        QVERIFY(preview->toPlainText().contains("Foreground: cat · PID " + panes[4]));
+        QVERIFY(preview->toPlainText().contains("Matched: head · PID " + panes[5]));
+        QVERIFY(!preview->toPlainText().contains("120 <"));
+        query->setText("HEAD");
+        QTest::mouseClick(scan, Qt::LeftButton);
+        QVERIFY(!jump->isEnabled());
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".process-search.png", "PNG"));
+        QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(panes[2]));
+        QTest::mouseClick(jump, Qt::LeftButton);
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *observer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(observer->isVisible());
+        QVERIFY(!observer->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(search->isEnabled());
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        kind = dialog->findChild<QComboBox *>("searchKind");
+        QTRY_VERIFY(kind->isEnabled());
+        QCOMPARE(kind->currentText(), "Processes");
+        QCOMPARE(dialog->findChild<QComboBox *>("searchSpace")->currentText(), "Group");
+        QCOMPARE(dialog->findChild<QComboBox *>("searchState")->currentText(), "Open");
+        QCOMPARE(dialog->findChild<QLineEdit *>("searchQuery")->text(), "HEAD");
+        QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        scan = dialog->findChild<QPushButton *>("searchScan");
+        QVERIFY(scan->isEnabled() && scan->text() == "Read processes");
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Later"});
+        QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
+        QTest::mouseClick(scan, Qt::LeftButton);
+        coverage = dialog->findChild<QLabel *>("searchCoverage");
+        QTRY_VERIFY(coverage->text().contains("No verified process list"));
+        QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void projectAdoption()
     {
         auto desk = makeDesk({}, false);
@@ -4546,6 +4639,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 6 && test.panes.first() == "--processes")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")

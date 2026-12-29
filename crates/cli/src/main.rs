@@ -34,7 +34,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
-  gentrix search [QUERY] | evidence task:ID\n\
+  gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
@@ -229,7 +229,7 @@ fn run() -> io::Result<()> {
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
         (
-            "pending" | "inspect" | "projects" | "project-review" | "project-add",
+            "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -365,6 +365,8 @@ fn run() -> io::Result<()> {
         }
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,
+        ("processes", []) => search::processes(&mut client, "")?,
+        ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task]) => search::evidence(&mut client, task)?,
         ("address", [value]) => {
             let location = client.resolve(selector(value, true)?)?;

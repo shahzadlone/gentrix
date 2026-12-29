@@ -111,6 +111,26 @@ exit 23
         self.assertEqual(rpc(resources={'target': status['target']})['processes']['status']['target'],
                          status['target'])
 
+        other = self.cli('open', '--purpose', 'python3', '--', '/bin/cat')
+        self.assertNotIn('processes', json.loads(self.cli('search', 'python3'))['results'][0])
+        scan = json.loads(self.cli('processes', 'pYthON'))
+        self.assertFalse(scan['limited'] or scan['incomplete'])
+        self.assertEqual(scan['observed'], 5)
+        self.assertNotIn('private', str(scan))
+        self.assertNotIn(str(self.root), str(scan))
+        group, = scan['results']
+        self.assertEqual(group['target'], status['target'])
+        self.assertEqual(group['foreground'], os.getpgid(fg))
+        self.assertCountEqual([p['pid'] for p in group['processes']], [fg, bg])
+        self.assertEqual(json.loads(self.cli('processes', 'private-argument'))['results'], [])
+        self.assertEqual(json.loads(self.cli('processes', 'private-script.py'))['results'], [])
+        both = json.loads(self.cli('processes', 'cat'))['results']
+        self.assertCountEqual([hit['target']['pane'] for hit in both], [pane, other])
+        only, = json.loads(self.cli('processes', str(grandchild)))['results']
+        self.assertEqual(only['target'], status['target'])
+        self.assertEqual(only['processes'][0]['pid'], grandchild)
+        self.assertEqual(self.status(pane)['grants'], status['grants'])
+
         os.write(release, b'done\n')
         self.cli('send', pane, data=b'output\n')
         self.cli('wait', pane, '3')
@@ -124,6 +144,17 @@ exit 23
         self.assertEqual(after['status']['exit'], 23)
         self.assertTrue(after['status']['eof'])
         self.assertFalse(after['incomplete'])
+        self.assertFalse(json.loads(self.cli('processes', str(leader)))['results'])
+        self.assertEqual(json.loads(self.cli('processes'))['observed'], 1)
+        record = json.loads(self.cli('address', other))
+        self.cli('park', record['tab'], '1', 'unlimited')
+        held = self.status(other)
+        owner = held['target']['instance']
+        parked, = json.loads(self.cli('processes', 'cat', '--instance', owner['boot'], owner['keeper']))['results']
+        self.assertTrue(parked['parked'])
+        self.assertEqual(parked['target'], held['target'])
+        self.cli('processes', '--instance', owner['boot'], '1' * 32, failure='Stale')
+        self.assertEqual(self.status(other)['grants'], held['grants'])
 
     def test_resource_usage_tracks_work_not_an_unrelated_shell(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
@@ -183,6 +214,9 @@ with open('release') as gate:
         self.assertTrue(partial['incomplete'])
         self.assertEqual(partial['processes'], [])
         self.assertFalse(partial['status']['eof'])
+        scan = json.loads(self.cli('processes'))
+        self.assertTrue(scan['incomplete'])
+        self.assertFalse(scan['results'])
         os.write(release, b'done\n')
         self.cli('wait', pane, '3')
         self.assertIn('after-leader', self.cli('capture', pane))

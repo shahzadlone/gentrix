@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -16,8 +17,8 @@
 #include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTreeWidget>
-#include <ctime>
 #include <QVBoxLayout>
+#include <ctime>
 #include <tuple>
 
 namespace {
@@ -63,10 +64,41 @@ public:
         recency = index < 0 ? recent.size() : index;
     }
 
-    void filter(const QString &query)
+    void setProcesses(const QJsonObject &group)
+    {
+        programs.clear();
+        foreground.clear();
+        processPreview.clear();
+        setText(6, {});
+        if (group.isEmpty() || group["target"] != record["target"])
+            return;
+        const auto front = group["foreground"];
+        for (const auto &value : group["processes"].toArray()) {
+            const auto p = value.toObject();
+            const auto name = p["executable"].toString();
+            const auto id = p["pid"].toInt();
+            const auto label = (name.isEmpty() ? QString("Unknown") : name) + " · PID " + QString::number(id);
+            if (front.isDouble() && p["group"] == front)
+                foreground.append(label);
+            programs.append(Program{uint(id), name, label});
+        }
+    }
+
+    void filter(const SearchFilter &scope)
     {
         score = 5;
-        if (query.isEmpty() || ids.contains(query, Qt::CaseInsensitive))
+        const auto task = record["task"].toString();
+        if ((!scope.space.isEmpty() && record["space"] != scope.space) ||
+            (!scope.state.isEmpty() && text(4) != scope.state) ||
+            (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
+            (scope.kind == SearchFilter::Tasks && task.isEmpty())) {
+            setHidden(true);
+            return;
+        }
+        const auto &query = scope.query;
+        if (scope.kind == SearchFilter::Processes) {
+            matchProcesses(query);
+        } else if (query.isEmpty() || ids.contains(query, Qt::CaseInsensitive))
             score = 0;
         else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive))
             score = 1;
@@ -92,9 +124,39 @@ public:
     }
 
     const QJsonObject record;
-    QString fixed, reported;
+    QString fixed, reported, processPreview;
 
 private:
+    struct Program {
+        uint pid;
+        QString name, label;
+    };
+    QList<Program> programs;
+    QStringList foreground;
+
+    void matchProcesses(const QString &query)
+    {
+        const auto pid = query.toUInt();
+        QStringList matches;
+        for (const auto &[id, name, label] : std::as_const(programs)) {
+            const auto at = name.indexOf(query, 0, Qt::CaseInsensitive);
+            const int rank = query.isEmpty() || id == pid ? 0 :
+                at < 0 ? 5 : at > 0 ? 3 : name.size() == query.size() ? 1 : 2;
+            if (rank == 5)
+                continue;
+            if (rank < score)
+                matches.prepend(label);
+            else
+                matches.append(label);
+            score = qMin(score, rank);
+        }
+        if (matches.isEmpty())
+            return;
+        setText(6, matches.first());
+        processPreview = "\nForeground: " + (foreground.isEmpty() ? QString("Not observed") : foreground.join(", ")) +
+                         "\nMatched: " + matches.join(", ");
+    }
+
     QStringList ids, fields;
     int ordinal, recency, score = 0;
 };
@@ -218,9 +280,9 @@ private:
 
 class Search final : public QDialog {
 public:
-    Search(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent, WindowNames names,
+    Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
            PreviewMap map,
-           std::function<void(Ticket, QString)> jump) : QDialog(parent), map(std::move(map))
+           std::function<void(Ticket, SearchFilter)> jump) : QDialog(parent), map(std::move(map))
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -236,14 +298,50 @@ public:
         auto *box = new QVBoxLayout(this);
         query->setObjectName("searchQuery");
         query->setAccessibleName("Search local tasks and spaces");
-        query->setPlaceholderText("Purpose, tab name, reported title, space, project path or ID");
-        query->setText(filter);
+        query->setText(filter.query);
         query->selectAll();
         box->addWidget(query);
+        auto *filters = new QHBoxLayout;
+        kind->setObjectName("searchKind");
+        kind->setAccessibleName("Destination type");
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes"});
+        kind->setCurrentIndex(filter.kind);
+        space->setObjectName("searchSpace");
+        space->setAccessibleName("Space");
+        space->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        space->addItem("All spaces");
+        state->setObjectName("searchState");
+        state->setAccessibleName("Tab state");
+        state->addItem("All states");
+        for (const auto &label : {"Open", "Parked", "Ended", "Empty"})
+            state->addItem(label, label);
+        if (!filter.state.isEmpty())
+            state->setCurrentIndex(state->findData(filter.state));
+        for (auto *choice : {kind, space, state}) {
+            filters->addWidget(choice, 1);
+            choice->setEnabled(false);
+            connect(choice, &QComboBox::currentIndexChanged, this, &Search::filterRows);
+        }
+        scan->setObjectName("searchScan");
+        scan->setAutoDefault(false);
+        scan->hide();
+        filters->addWidget(scan);
+        box->addLayout(filters);
+        coverage->setObjectName("searchCoverage");
+        coverage->setWordWrap(true);
+        coverage->hide();
+        box->addWidget(coverage);
+        connect(scan, &QPushButton::clicked, this, &Search::readProcesses);
+        connect(kind, &QComboBox::currentIndexChanged, this, [this] {
+            if (loaded && kind->currentIndex() == SearchFilter::Processes && !requested)
+                readProcesses();
+        });
         rows->setObjectName("searchResults");
         rows->setAccessibleName("Task destinations");
-        rows->setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name"});
-        rows->setColumnHidden(5, names.tabs.isEmpty() && names.panes.isEmpty());
+        rows->setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process"});
+        hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
+        rows->setColumnHidden(5, !hasNames);
+        rows->setColumnHidden(6, true);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
@@ -304,24 +402,37 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
         connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
             const auto dest = current;
-            const auto text = query->text();
+            const auto selected = scope();
             accept();
-            jump(dest, text);
+            jump(dest, selected);
         });
         query->setFocus();
         open();
-        fetch(this, {"search"}, [this, keeper, recent, names = std::move(names)](const QJsonObject &data) {
+        fetch(this, {"search"}, [this, keeper, filter, recent, names = std::move(names)](const QJsonObject &data) {
             const auto layout = data["layout"].toObject();
             if (layout["instance"].toObject()["keeper"].toString() != keeper || !data["results"].isArray()) {
                 preview->setPlainText("Local desk unavailable or replaced. No task was opened.");
                 return;
             }
+            owner = layout["instance"].toObject();
+            revision = layout["revision"].toString();
+            space->addItem("Home", layout["space"].toString());
+            for (const auto &v : layout["spaces"].toArray()) {
+                const auto place = v.toObject();
+                space->addItem(place["name"].toString(), place["id"].toString());
+            }
+            if (!filter.space.isEmpty())
+                space->setCurrentIndex(qMax(0, space->findData(filter.space)));
+            for (auto *choice : {kind, space, state})
+                choice->setEnabled(true);
             for (const auto &v : layout["tabs"].toArray()) {
                 const auto tab = v.toObject();
                 tabs.insert(tab["id"].toString(), tab);
             }
-            for (const auto &v : data["results"].toArray())
-                new Destination(rows, v.toObject(), recent, names);
+            for (const auto &v : data["results"].toArray()) {
+                auto *entry = new Destination(rows, v.toObject(), recent, names);
+                tasks.insert(entry->record["task"].toString(), entry);
+            }
             for (const auto &v : data["emptySpaces"].toArray())
                 new Destination(rows, v.toObject(), recent, names);
             loaded = true;
@@ -364,14 +475,59 @@ private:
         return false;
     }
 
+    SearchFilter scope() const
+    {
+        return {query->text(), space->currentData().toString(), state->currentData().toString(),
+                SearchFilter::Kind(kind->currentIndex())};
+    }
+
+    void readProcesses()
+    {
+        requested = true;
+        scan->setEnabled(false);
+        for (auto *entry : std::as_const(tasks))
+            entry->setProcesses({});
+        coverage->setText("Reading local process names and PIDs…");
+        filterRows();
+        fetch(this, {"processes", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            scan->setEnabled(true);
+            scan->setText("Refresh processes");
+            if (data["instance"] != owner || data["revision"].toString() != revision || !data["results"].isArray()) {
+                coverage->setText("No verified process list. The desk may have changed. Reopen Search to get a new layout.");
+            } else {
+                for (const auto &value : data["results"].toArray()) {
+                    const auto group = value.toObject();
+                    if (auto *entry = tasks.value(group["task"].toString()))
+                        entry->setProcesses(group);
+                }
+                coverage->setText(QString("%1 observed%2 · Jump opens the task, not the sampled PID.")
+                    .arg(data["observed"].toInt())
+                    .arg(data["limited"].toBool() ? " · Scan limit reached" :
+                         data["incomplete"].toBool() ? " · Incomplete observation" : ""));
+            }
+            // A late result cannot change a selection in another mode.
+            if (kind->currentIndex() == SearchFilter::Processes)
+                filterRows();
+        });
+    }
+
     void filterRows()
     {
         if (!loaded)
             return;
-        const auto text = query->text().trimmed();
+        auto selection = scope();
+        selection.query = selection.query.trimmed();
+        const bool processes = selection.kind == SearchFilter::Processes;
+        rows->setColumnHidden(5, processes || !hasNames);
+        rows->setColumnHidden(6, !processes);
+        query->setPlaceholderText(processes ? "Executable name or exact PID" :
+                                  "Purpose, tab name, reported title, space, project path or ID");
+        scan->setVisible(processes);
+        coverage->setVisible(processes);
         const QSignalBlocker blocker(rows);
         for (int i = 0; i < rows->topLevelItemCount(); ++i)
-            static_cast<Destination *>(rows->topLevelItem(i))->filter(text);
+            static_cast<Destination *>(rows->topLevelItem(i))->filter(selection);
         rows->sortItems(0, Qt::AscendingOrder);
         auto *first = rows->topLevelItem(0);
         rows->setCurrentItem(first && !first->isHidden() ? first : nullptr);
@@ -385,7 +541,8 @@ private:
         resources->setEnabled(false);
         auto *item = rows->currentItem();
         if (!item || item->isHidden()) {
-            preview->setPlainText("No matching local tasks or spaces.");
+            preview->setPlainText(kind->currentIndex() == SearchFilter::Processes
+                ? "No process selected." : "No matching local tasks or spaces.");
             diagram->clear();
             return;
         }
@@ -411,6 +568,8 @@ private:
         diagram->setPixmap(icon.pixmap(144, 88));
         QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + item->text(0)
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        if (kind->currentIndex() == SearchFilter::Processes)
+            text += entry->processPreview;
         if (!entry->fixed.isEmpty())
             text += "\nTab name in this window: " + entry->fixed;
         if (!entry->reported.isEmpty())
@@ -426,6 +585,13 @@ private:
         preview->setPlainText(text);
     }
 
+    QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
+    QPushButton *scan = new QPushButton("Read processes");
+    QLabel *coverage = new QLabel("Choose Read processes for a new observation. Previous results are not reused.");
+    bool requested = false, hasNames = false;
+    QJsonObject owner;
+    QString revision;
+    QHash<QString, Destination *> tasks;
     QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
@@ -442,8 +608,8 @@ private:
 };
 } // namespace
 
-void searchTasks(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent,
-                 WindowNames names, PreviewMap map, std::function<void(Ticket, QString)> jump)
+void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
+                 WindowNames names, PreviewMap map, std::function<void(Ticket, SearchFilter)> jump)
 {
     new Search(parent, keeper, filter, recent, std::move(names), std::move(map), std::move(jump));
 }

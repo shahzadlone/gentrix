@@ -199,6 +199,10 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 **Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
 
+Filter by type, space or tab state. **Processes** explicitly reads local executable names and PIDs, including parked work. A row leads to the owning task, not to a PID. The preview distinguishes a matching background job from the foreground group. Choose **Refresh processes** for a new observation. Reopening a saved process filter requires **Read processes**; ordinary Search never walks process trees.
+
+`gentrix processes [QUERY] [--instance BOOT KEEPER]` groups executable name or exact PID matches by task. It excludes arguments, environment, terminal text, zombies and ended tabs. A walk can miss short-lived or detached jobs. `incomplete` reports known gaps; `limited` indicates the 1,024-record budget was reached before the walk finished. A layout change during the walk invalidates the result.
+
 Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
 In Search, press Down to browse results and Up from the first row to return to the query. Enter opens the selected available result. `Ctrl+C` on a task row copies its `task:ID`; in the query it still copies selected text. **Copy address** also offers the pane, tab and space IDs and the exact target as JSON, including the original keeper, run and attempt. Copying does not open the destination or grant access.

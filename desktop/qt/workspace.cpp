@@ -808,7 +808,7 @@ private:
 // stream stays on the native Rust bridge; no polling or shell interpolation.
 struct Visit {
     Ticket ticket;
-    QString filter;
+    SearchFilter filter;
     bool zoomed = false;
 };
 
@@ -942,8 +942,8 @@ public:
             searchTasks(search->window(), keeper, filter, order, std::move(names), [this](const QJsonObject &tab, const QString &pane) {
                 const auto id = tab["id"].toString();
                 return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
-            }, [this](Ticket ticket, QString query) {
-                travel({std::move(ticket), std::move(query)}, Direction::Jump);
+            }, [this](Ticket ticket, SearchFilter selection) {
+                travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         });
         connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
@@ -1811,7 +1811,7 @@ private:
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
-    QString filter;
+    SearchFilter filter;
     bool navigating = false;
     QListWidget *list;
     SpaceDrop *spaceDrop = nullptr;

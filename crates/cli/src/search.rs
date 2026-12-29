@@ -171,6 +171,121 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
     })
 }
 
+#[derive(Serialize)]
+struct ProcessMatch {
+    #[serde(skip)]
+    score: u8,
+    task: TaskId,
+    target: Target,
+    space: SpaceId,
+    tab: TabId,
+    parked: bool,
+    foreground: Option<i32>,
+    processes: Vec<ProcessInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProcessSearch {
+    instance: Instance,
+    revision: Revision,
+    observed: usize,
+    incomplete: bool,
+    limited: bool,
+    results: Vec<ProcessMatch>,
+}
+
+// An explicit process search is separate from the fast task index. Bound
+// both the walk and the result even if many tasks have large process trees.
+pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
+    const LIMIT: usize = 1024;
+    let (layout, _) = tabs::tabs(client)?;
+    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
+    let query = query.trim().to_lowercase();
+    let pid = query.parse::<u32>().ok();
+    let mut report = ProcessSearch {
+        instance: layout.instance,
+        revision: layout.revision,
+        observed: 0,
+        incomplete: false,
+        limited: false,
+        results: Vec::new(),
+    };
+    'tabs: for tab in &layout.tabs {
+        if tab.end.is_some() {
+            continue;
+        }
+        for target in tab.targets() {
+            if report.observed == LIMIT {
+                report.limited = true;
+                break 'tabs;
+            }
+            let Outcome::Processes(mut tree) = tabs::checked(client, Action::Processes { target })?
+            else {
+                return Err(invalid());
+            };
+            if tree.status.target != target {
+                return Err(invalid());
+            }
+            report.incomplete |= tree.incomplete;
+            let remaining = LIMIT - report.observed;
+            if tree.processes.len() > remaining {
+                tree.processes.truncate(remaining);
+                report.limited = true;
+            }
+            report.observed += tree.processes.len();
+            let mut score = u8::MAX;
+            tree.processes.retain(|p| {
+                if matches!(p.state.as_str(), "Z" | "X" | "x") {
+                    return false;
+                }
+                if query.is_empty() || Some(p.pid) == pid {
+                    score = 0;
+                    return true;
+                }
+                let Some(name) = &p.executable else {
+                    return false;
+                };
+                let name = name.to_lowercase();
+                let Some(at) = name.find(&query) else {
+                    return false;
+                };
+                score = score.min(if name == query {
+                    1
+                } else if at == 0 {
+                    2
+                } else {
+                    3
+                });
+                true
+            });
+            if !tree.processes.is_empty() {
+                report.results.push(ProcessMatch {
+                    score,
+                    task: *tasks.get(&target.run).ok_or_else(invalid)?,
+                    target,
+                    tab: tab.id,
+                    space: tab.space.unwrap_or(layout.space),
+                    parked: tab.hold.is_some(),
+                    foreground: tree.status.foreground,
+                    processes: tree.processes,
+                });
+            }
+        }
+    }
+    // A topology change invalidates the address projection. Process changes
+    // alone are normal: the returned names and PIDs are observations, not keys.
+    let (after, _) = tabs::tabs(client)?;
+    if after.instance != layout.instance || after.revision != layout.revision {
+        return Err(io::Error::other("Layout changed during process search"));
+    }
+    report.incomplete |= report.limited;
+    if !query.is_empty() {
+        report.results.sort_by_key(|r| r.score);
+    }
+    print(&report)
+}
+
 pub fn evidence(client: &mut Client, value: &str) -> io::Result<()> {
     let Selector::Task(task) = selector(value, false)? else {
         return Err(invalid());

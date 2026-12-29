@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess as sp
 import tempfile
+import time
 import unittest
 
 import runtime
@@ -811,6 +812,36 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(current['grants']['size'], original['grants']['size'])
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '7')
+
+    def test_process_filters_do_not_use_titles_or_take_input(self):
+        origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Group')
+        os.mkfifo(self.root / 'release')
+        self.addCleanup(os.close, os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK))
+        target = self.cli('open', '--space', space, '--purpose', 'Worker', '--',
+                          '/bin/sh', '-i', '-c', 'head -c 120 < release & echo ready; cat')
+        self.cli('wait-output', target, '3', '--screen', 'ready')
+        duplicate = self.cli('open', '--space', space, '--purpose', 'Worker', '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('address', duplicate))['tab'], '1', 'unlimited')
+        self.cli('space-new', 'Vacant')
+        status = self.status(target)
+        held = self.status(duplicate)
+        end = time.monotonic() + 3
+        while True:
+            jobs = json.loads(self.cli('jobs', target))
+            pids = {p['executable']: str(p['pid']) for p in jobs['processes']}
+            if 'head' in pids and 'cat' in pids and jobs['status']['foreground'] == int(pids['cat']):
+                break
+            self.assertLess(time.monotonic(), end)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--processes', origin, target, duplicate, pids['cat'], pids['head']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
+        self.assertEqual(self.status(target)['grants'], status['grants'])
+        self.assertEqual(self.status(duplicate)['grants'], held['grants'])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
