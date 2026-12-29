@@ -75,6 +75,7 @@ unsafe extern "C" {
     ) -> c_int;
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
+    fn gentrix_vt_ground(vt: Handle, ground: *mut bool) -> c_int;
     fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
     fn ghostty_render_state_new(allocator: *const c_void, state: *mut Handle) -> c_int;
     fn ghostty_render_state_update(state: Handle, vt: Handle) -> c_int;
@@ -477,6 +478,13 @@ impl Terminal {
     pub(super) fn history_lost(&self) -> bool {
         // SAFETY: the tracked handle stays valid even if its cell is gone.
         unsafe { !ghostty_tracked_grid_ref_has_value(self.origin.as_ptr()) }
+    }
+
+    pub(super) fn ground(&self) -> io::Result<bool> {
+        let mut ground = false;
+        // SAFETY: live terminal and an exclusively borrowed bool.
+        check(unsafe { gentrix_vt_ground(self.handle.as_ptr(), &mut ground) })?;
+        Ok(ground)
     }
 
     pub(super) fn synchronized(&self) -> io::Result<bool> {

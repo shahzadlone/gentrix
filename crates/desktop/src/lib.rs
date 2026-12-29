@@ -7,11 +7,11 @@ mod session;
 mod sizing;
 
 use gentrix_client::Grid;
-use gentrix_protocol::{CellSpan, INPUT_MAX, Paint, PaneId};
+use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision};
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 7;
+const GX_ABI: u32 = 8;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -48,6 +48,7 @@ pub struct GxFrame {
     mouse_epoch: u64,
     mouse_tracking: u8,
     mouse_pixels: bool,
+    maintenance: u8,
 }
 
 pub struct GxView {
@@ -114,6 +115,7 @@ impl GxView {
             mouse_epoch: mouse.map_or(0, |m| m.epoch.0),
             mouse_tracking: mouse.map_or(0, |m| m.tracking),
             mouse_pixels: mouse.is_some_and(|m| m.pixels),
+            maintenance: update.maintenance,
         })
     }
 }
@@ -330,6 +332,35 @@ pub unsafe extern "C" fn gx_paste(
         let bytes = unsafe { slice::from_raw_parts(data, len) };
         gentrix_protocol::validate_paste(bytes, bracketed).is_ok()
             && view.mailbox.enqueue(bytes, Delivery::Paste(bracketed))
+    })
+    .unwrap_or(false)
+}
+
+/// Only a reviewed effect on an idle writer. The keeper checks this cut
+/// again on the writer's original connection, not the observing connection.
+///
+/// # Safety
+/// `view` must be null or live on the caller thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_maintain(view: *mut GxView, frame: u64, action: u8) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: caller retains the live handle through this synchronous borrow.
+        let Some(v) = (unsafe { view.as_ref() }) else {
+            return false;
+        };
+        let operation = match action {
+            1 => Maintenance::Clear,
+            2 => Maintenance::Purge,
+            3 => Maintenance::Reset,
+            _ => return false,
+        };
+        v.mode == GX_WRITER
+            && v.screen.as_ref().is_some_and(|s| {
+                s.frame == Revision(frame)
+                    && (!s.modes.alternate || operation == Maintenance::Reset)
+            })
+            && v.mailbox
+                .enqueue(&[], Delivery::Maintain(Revision(frame), operation))
     })
     .unwrap_or(false)
 }

@@ -175,6 +175,35 @@ impl View {
         };
         Ok(status)
     }
+    /// A refusal is a known non-effect except for Unknown. A lost reply is
+    /// never a reason to submit another operation, even at the same frame.
+    pub fn maintain(
+        &mut self,
+        frame: Revision,
+        operation: Maintenance,
+    ) -> io::Result<Result<Status, Refusal>> {
+        match self.client.request(Action::Maintain {
+            target: self.target,
+            view: self.id,
+            generation: self.grants.writer.generation,
+            frame,
+            operation,
+        })? {
+            Outcome::Status(s)
+                if s.target == self.target
+                    && s.frame > frame
+                    && s.grants.writer == self.grants.writer =>
+            {
+                if operation == Maintenance::Reset {
+                    self.releases.clear();
+                }
+                Ok(Ok(s))
+            }
+            Outcome::Refused(r) => Ok(Err(r)),
+            _ => Err(unexpected()),
+        }
+    }
+
     pub fn send(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.input(InputKind::Bytes, bytes)
     }

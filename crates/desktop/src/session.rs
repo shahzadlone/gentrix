@@ -2,7 +2,7 @@
 use super::mailbox::Delivery;
 use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
-use gentrix_protocol::{PaneId, Revision, Right, Selector, Target};
+use gentrix_protocol::{PaneId, Refusal, Revision, Right, Selector, Target};
 use std::{io, panic, sync::Arc, thread};
 
 #[derive(Clone, Copy)]
@@ -215,6 +215,20 @@ fn deliver(mailbox: &Mailbox, mut view: View) -> io::Result<()> {
             Delivery::Mouse => view.mouse(&bytes).map(|_| bytes.len()),
             Delivery::Paste(bracketed) => view.paste(&bytes, bracketed),
             Delivery::Bytes => view.send(&bytes),
+            Delivery::Maintain(frame, operation) => {
+                let receipt = match view.maintain(frame, operation) {
+                    Ok(Ok(_)) => 1,
+                    Ok(Err(Refusal::Stale)) => 2,
+                    Ok(Err(Refusal::Busy)) => 3,
+                    Ok(Err(Refusal::Unsupported)) => 4,
+                    Err(_) | Ok(Err(Refusal::Unknown)) => {
+                        return Err(io::Error::other("Terminal change unconfirmed; not retried"));
+                    }
+                    Ok(Err(_)) => 5,
+                };
+                mailbox.maintained(receipt);
+                continue;
+            }
         };
         mailbox.written(bytes.len(), receipt)?;
     }

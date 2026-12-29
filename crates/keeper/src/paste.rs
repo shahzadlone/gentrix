@@ -36,9 +36,12 @@ impl Paste {
     pub fn blocked(&self) -> bool {
         self.busy() || self.interrupted.is_some()
     }
+    pub fn pending(&self) -> bool {
+        self.busy() || !self.staged.is_empty()
+    }
     pub fn status(&self) -> Outcome {
         Outcome::PasteState {
-            pending: self.busy() || !self.staged.is_empty(),
+            pending: self.pending(),
             interrupted: self.interrupted,
         }
     }

@@ -333,8 +333,77 @@ private:
                 pointer.setEnabled(enabled);
                 updateMode();
             });
+            menu->addSeparator();
+            auto add = [this, menu](const QString &label, const QString &name, uint8_t operation) {
+                auto *action = menu->addAction(label + "…", this, [this, operation, label, cut = *shown] {
+                    reviewMaintenance(operation, label, cut);
+                });
+                action->setObjectName(name);
+                action->setEnabled(writable() && !review->isChecked() && shown == frame.frame &&
+                                   (!alternate || operation == GX_RESET));
+            };
+            add("Clear view", "clearView", GX_CLEAR);
+            add("Purge retained history", "purgeHistory", GX_PURGE);
+            add("Reset terminal", "resetTerminal", GX_RESET);
         }
         menu->popup(event->globalPos());
+    }
+
+    void reviewMaintenance(uint8_t operation, const QString &label, uint64_t cut)
+    {
+        if (!writable() || review->isChecked() || !isVisible() || cut != frame.frame) {
+            reason->setText("Terminal changed · Open the menu again to review");
+            return;
+        }
+        auto *dialog = new QDialog(this);
+        dialog->setObjectName("terminalReview");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(label);
+        auto *box = new QVBoxLayout(dialog);
+        auto *title = new QLabel(label + "?");
+        title->setStyleSheet("font-size: 17px; font-weight: 600");
+        box->addWidget(title);
+        auto *target = new QLabel(accessibleName() + QString("\n%1 screen · %2×%3 · Frame %4")
+            .arg(alternate ? "Alternate" : "Primary").arg(frame.cols).arg(frame.count).arg(cut));
+        target->setTextFormat(Qt::PlainText);
+        box->addWidget(target);
+        const QString scope = operation == GX_CLEAR
+            ? "Move visible text, including any prompt, into bounded history. Older rows may be lost. "
+              "Unfinished input stays in the program even when you can no longer see it."
+            : operation == GX_PURGE
+            ? "Permanently remove retained rows above this screen. The visible grid and terminal modes stay as they are."
+            : "Discard both screens, retained history and partial escape sequences. Restore emulator defaults. "
+              "The program may need to redraw. This does not repair the program’s own input settings.";
+        auto *detail = new QLabel(scope + "\n\nApplies to all live views of this pane. No input or signal is sent. "
+                                   "The program keeps running. Held views and copies are not erased.");
+        detail->setObjectName("terminalEffect");
+        detail->setWordWrap(true);
+        box->addWidget(detail);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+        auto *confirm = buttons->addButton(label, QDialogButtonBox::AcceptRole);
+        confirm->setObjectName("terminalConfirm");
+        confirm->setAutoDefault(false);
+        auto *cancel = buttons->button(QDialogButtonBox::Cancel);
+        cancel->setDefault(true);
+        cancel->setFocus();
+        box->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        connect(dialog, &QDialog::accepted, this, [this, operation, cut] {
+            if (!writable() || review->isChecked() || !isVisible() || !preedit.isEmpty() ||
+                shown != cut || frame.frame != cut || !gx_maintain(view, cut, operation)) {
+                reason->setText("Not applied · Terminal changed or input still pending");
+                return;
+            }
+            maintenance = Pending{cut, operation};
+            resetInput();
+            updateMode();
+        });
+        QTimer::singleShot(60000, dialog, &QDialog::reject);
+        dialog->ensurePolished();
+        const int width = qMax(470, box->minimumSize().width());
+        dialog->resize(width, box->totalHeightForWidth(width));
+        dialog->open();
     }
 
     void copyOutput()
@@ -363,7 +432,7 @@ private:
         return data;
     }
 
-    bool writable() const { return !observer && !draining && frame.state == GX_WRITER; }
+    bool writable() const { return !observer && !draining && !maintenance && frame.state == GX_WRITER; }
     bool canRequest() const { return !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
     bool acceptsInput() const
     {
@@ -383,7 +452,7 @@ private:
                            "Request a new writer for this terminal · Nothing will be resent");
         resume->setVisible(disconnected || canRequest());
         resume->setEnabled(disconnected || (canRequest() && !requesting && !held));
-        const auto label = draining ? "Releasing" :
+        const auto label = maintenance ? "Updating" : draining ? "Releasing" :
                            frame.state == GX_ERROR ? "Unavailable" :
                            frame.state == GX_FINISHED ? "Finished" :
                            frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
@@ -391,7 +460,9 @@ private:
         status->setStyleSheet(writable() ? "color: #39e265" : "color: #ebebeb");
         QString detail = requesting ? "Requesting input control…" : explanation;
         if (detail.isEmpty()) {
-            if (draining)
+            if (maintenance)
+                detail = "Input paused · Waiting for terminal confirmation…";
+            else if (draining)
                 detail = "Confirming queued input and writer release…";
             else if (frame.state == GX_IDLE)
                 detail = "Viewing only · Input not requested";
@@ -446,7 +517,24 @@ private:
         const bool answered = requesting && (!canRequest() || !message.isEmpty());
         if (answered)
             requesting = false;
-        if (answered || state != frame.state || epochBefore != frame.mouse_epoch || message != explanation ||
+        QString result;
+        if (maintenance) {
+            auto &change = *maintenance;
+            if (frame.maintenance == 1)
+                change.applied = true;
+            if (change.applied && frame.frame > change.cut)
+                result = change.operation == GX_CLEAR ? "View cleared" :
+                         change.operation == GX_PURGE ? "Retained history purged" : "Terminal reset";
+            else if (frame.maintenance > 1)
+                result = frame.maintenance == 2 ? "Not applied · Terminal changed" :
+                         frame.maintenance == 3 ? "Not applied · Terminal busy or sequence incomplete" :
+                         frame.maintenance == 4 ? "Not supported by this host or screen" : "Terminal change refused";
+            else if (frame.state != GX_WRITER)
+                result = change.applied ? "Applied · Updated display unavailable" : "Terminal change unconfirmed · Not retried";
+            if (!result.isEmpty())
+                maintenance.reset();
+        }
+        if (!result.isEmpty() || answered || state != frame.state || epochBefore != frame.mouse_epoch || message != explanation ||
             (atHead && review->isChecked() && *shown != frame.frame)) {
             if (state != frame.state)
                 resetInput();
@@ -456,6 +544,10 @@ private:
             sizing->project(view, frame, review->isChecked() || bool(draining) || requesting);
         }
         present();
+        if (!result.isEmpty()) {
+            reason->setText(result + " · " + reason->text());
+            setAccessibleDescription(reason->text());
+        }
         if (released)
             released(frame.state == GX_RELEASED);
     }
@@ -1094,6 +1186,12 @@ private:
     QPushButton *copyButton;
     QPushButton *resume;
     std::function<void(bool)> draining;
+    struct Pending {
+        uint64_t cut;
+        uint8_t operation;
+        bool applied = false;
+    };
+    std::optional<Pending> maintenance;
     bool requesting = false;
     GxView *view = nullptr;
     QSocketNotifier *notifier = nullptr;

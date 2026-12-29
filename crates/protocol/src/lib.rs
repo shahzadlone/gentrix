@@ -329,7 +329,7 @@ impl Resource {
         match method {
             "view.focus" | "view.selection" | "view.location" | "view.read" => true,
             "terminal.input" | "terminal.key" | "terminal.mouse" | "terminal.resize"
-            | "run.signal" => self == Self::Terminal,
+            | "terminal.maintain" | "run.signal" => self == Self::Terminal,
             _ => false,
         }
     }
@@ -394,6 +394,15 @@ record!(OutputProgress {
     frame: Revision,
     eof: bool
 });
+
+/// Shared emulator effects, never input to the running program.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Maintenance {
+    Clear,
+    Purge,
+    Reset,
+}
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
@@ -492,6 +501,13 @@ pub enum Action {
         view: ViewId,
         generation: Revision,
         size: Size,
+    },
+    Maintain {
+        target: Target,
+        view: ViewId,
+        generation: Revision,
+        frame: Revision,
+        operation: Maintenance,
     },
     Input(Input),
     PasteStatus {

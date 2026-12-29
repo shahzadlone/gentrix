@@ -7,6 +7,7 @@ mod screen;
 mod search;
 mod spaces;
 mod tabs;
+mod terminal;
 use gentrix_client::Client;
 use gentrix_protocol::*;
 use std::{
@@ -54,6 +55,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
+  gentrix terminal PANE clear|purge|reset  (shared effect; interactive review)\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
@@ -372,6 +374,7 @@ fn run() -> io::Result<()> {
                     }
                     println!("{}", serde_json::to_string(&page)?);
                 }
+                ("terminal", [operation]) => terminal::review(client, target, operation)?,
                 ("output-cursor", []) => output::cursor(&mut client, target)?,
                 ("wait-output", [seconds, args @ ..]) => {
                     output::wait(&mut client, target, seconds, args)?

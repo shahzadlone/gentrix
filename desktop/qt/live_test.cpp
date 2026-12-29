@@ -1244,6 +1244,106 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
+    void terminalMaintenance()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled) && screen->toPlainText().contains("ready"));
+        auto reader = makeDesk({panes.last()}, true);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *held = reader->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(held->toPlainText().contains("ready"));
+        held->setFocus();
+        QTest::keyClick(held, Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(held->textCursor().selectedText().contains("oldest"));
+        const auto original = held->textCursor().selectedText();
+        auto activate = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            screen->setFocus();
+        };
+        auto menuFor = [](QPlainTextEdit *edit) {
+            auto *viewport = edit->viewport();
+            const auto point = viewport->rect().center();
+            QContextMenuEvent event(QContextMenuEvent::Keyboard, point, viewport->mapToGlobal(point));
+            QApplication::sendEvent(viewport, &event);
+            return qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        };
+        auto *observerMenu = menuFor(held);
+        QVERIFY(observerMenu && !observerMenu->findChild<QAction *>("resetTerminal"));
+        observerMenu->close();
+        activate();
+        QDialog *dialog = nullptr;
+        auto open = [&](const QString &name, bool alternate = false) {
+            auto *menu = menuFor(screen);
+            QVERIFY(menu);
+            for (const auto *id : {"clearView", "purgeHistory"})
+                QCOMPARE(menu->findChild<QAction *>(id)->isEnabled(), !alternate);
+            auto *action = menu->findChild<QAction *>(name);
+            QVERIFY(action && action->isEnabled());
+            QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(action).center());
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog && dialog->objectName() == "terminalReview");
+            QVERIFY(dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->isDefault());
+            auto *effect = dialog->findChild<QLabel *>("terminalEffect");
+            QVERIFY(effect->text().contains("all live views"));
+            QVERIFY(effect->height() >= effect->heightForWidth(effect->width()));
+        };
+        auto confirm = [&](const QString &result) {
+            QTest::mouseClick(dialog->findChild<QPushButton *>("terminalConfirm"), Qt::LeftButton);
+            activate();
+            QTRY_VERIFY(hint->text().contains(result));
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        };
+        open("purgeHistory");
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        activate();
+        open("clearView");
+        QFile advance("advance");
+        QVERIFY(advance.open(QIODevice::WriteOnly | QIODevice::Unbuffered));
+        QCOMPARE(advance.write("a"), 1);
+        advance.close();
+        QTRY_VERIFY(screen->toPlainText().contains("newer"));
+        confirm("Not applied");
+        QVERIFY(screen->toPlainText().contains("ready"));
+        open("clearView");
+        confirm("View cleared");
+        QVERIFY(screen->toPlainText().trimmed().isEmpty());
+        auto history = [&] {
+            QProcess client;
+            client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"history", panes.last()});
+            if (!client.waitForFinished(3000) || client.exitCode())
+                return QJsonObject();
+            return QJsonDocument::fromJson(client.readAllStandardOutput()).object()["history"].toObject();
+        };
+        auto before = history();
+        QVERIFY(before["retained"].toInt() > 24);
+        QVERIFY(QJsonDocument(before).toJson().contains("oldest"));
+        QTest::keyClick(screen, Qt::Key_Up);
+        QTRY_VERIFY(screen->toPlainText().contains("primary"));
+        open("purgeHistory");
+        confirm("Retained history purged");
+        QCOMPARE(history()["retained"].toInt(-1), 0);
+        QVERIFY(screen->toPlainText().contains("primary"));
+        QTest::keyClicks(screen, "x");
+        QTRY_VERIFY(screen->toPlainText().contains("alternate"));
+        open("resetTerminal", true);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".reset.png", "PNG"));
+        confirm("Terminal reset");
+        QVERIFY(screen->toPlainText().trimmed().isEmpty());
+        QCOMPARE(held->textCursor().selectedText(), original);
+        QTest::keyClick(screen, Qt::Key_Up);
+        QTRY_VERIFY(screen->toPlainText().contains("done"));
+    }
+
     void mouseReporting()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -3490,6 +3590,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 2 && test.panes.first() == "--maintain")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "terminalMaintenance"});
     if (test.panes.size() == 2 && test.panes.first() == "--mouse")
         return QTest::qExec(&test, QStringList{app.applicationName(), "mouseReporting"});
     if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")

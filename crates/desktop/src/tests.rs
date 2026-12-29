@@ -114,6 +114,55 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
 }
 
 #[test]
+fn lost_observer_discards_undispatched_terminal_change() {
+    let mut view = GxView::new().unwrap();
+    view.mailbox
+        .publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+    take(&mut view);
+    // SAFETY: synchronous borrow of the original view.
+    assert!(unsafe { gx_maintain(&mut view, 1, 3) });
+    view.mailbox.publish(None, Some((GX_ERROR, "lost".into())));
+    assert!(view.mailbox.next_input().is_none());
+    assert!(view.mailbox.uncertain());
+    assert_eq!(take(&mut view).maintenance, 0);
+}
+
+#[test]
+fn terminal_changes_exclude_inflight_input_and_require_a_receipt() {
+    let mut view = GxView::new().unwrap();
+    let m = Arc::clone(&view.mailbox);
+    m.publish(Some(screen(0)), Some((GX_WRITER, String::new())));
+    take(&mut view);
+    // SAFETY: live view on the calling thread; no borrowed buffers escape.
+    let clear = |v: &mut GxView, cut| unsafe { gx_maintain(v, cut, 1) };
+    assert!(send(&mut view, b"x"));
+    m.next_input().unwrap();
+    assert!(!clear(&mut view, 0));
+    m.written(1, Ok(1)).unwrap();
+    m.publish(Some(screen(1)), None);
+    assert!(!clear(&mut view, 0));
+    take(&mut view);
+    assert!(!clear(&mut view, 0));
+    assert!(clear(&mut view, 1));
+    assert!(matches!(
+        m.next_input().unwrap().delivery,
+        Delivery::Maintain(Revision(1), Maintenance::Clear)
+    ));
+    assert!(!send(&mut view, b"x"));
+    assert!(!drain(&mut view));
+    m.publish(Some(screen(2)), None);
+    assert_eq!(take(&mut view).maintenance, 0);
+    assert!(!clear(&mut view, 2));
+    m.maintained(1);
+    m.publish(Some(screen(3)), None);
+    assert!(!send(&mut view, b"y"));
+    assert_eq!(take(&mut view).maintenance, 1);
+    assert!(send(&mut view, b"y"));
+    m.publish(Some(screen(4)), None);
+    assert_eq!(take(&mut view).maintenance, 0);
+}
+
+#[test]
 fn pointer_motion_coalesces_only_until_an_intervening_gesture() {
     let mut view = GxView::new().unwrap();
     let mut cut = screen(1);

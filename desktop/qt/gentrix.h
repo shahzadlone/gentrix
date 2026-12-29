@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 7, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 8, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -43,6 +44,7 @@ typedef struct {
     uint64_t mouse_epoch;
     uint8_t mouse_tracking; // 0 off, 1 X10, 2 normal, 3 drag, 4 all motion
     bool mouse_pixels;
+    uint8_t maintenance; // one-shot: 1 applied, 2 stale, 3 busy, 4 unsupported, 5 refused
 } GxFrame;
 
 // Owned one-shot socket: one byte invalidates the displayed layout. EOF means
@@ -80,6 +82,9 @@ bool gx_key(GxView *view, const uint8_t *data, size_t len);
 // Epoch:u64be, action/button/modifiers, col/row:u16be, x/y in 1/256ths.
 bool gx_mouse(GxView *view, const uint8_t *data, size_t len);
 bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
+// Accepted only with an idle writer. Wait for maintenance or loss of writer;
+// observing a newer screen alone does not prove that the change applied.
+bool gx_maintain(GxView *view, uint64_t frame, uint8_t action);
 // Accepted drain fences input immediately. Only GX_RELEASED confirms all writes
 // and detach. Screen updates may still report GX_WRITER while draining.
 bool gx_drain(GxView *view);

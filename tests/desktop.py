@@ -263,6 +263,39 @@ os.write(1, b'\x1b[?1002l\r\ndone')
                          b'\x1b[<1;1;1M\x1b[<1;1;1m\x1b[<2;1;1M\x1b[<2;1;1m!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_terminal_maintenance_keeps_drafts_and_held_observer_output(self):
+        os.mkfifo(self.root / 'advance')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+gate = os.open('advance', os.O_RDWR)
+os.write(1, b'oldest\r\n' + b'history\r\n' * 30 + b'ready\x1b[?1h\x1b[?2004h')
+assert os.read(gate, 1) == b'a'
+os.write(1, b' newer')
+with open('typed', 'wb', buffering=0) as log:
+    for expected, output in [(b'\x1bOA', b'primary'), (b'x', b'\x1b[?1049h\x1b[Halternate\x1b[>11u'),
+                             (b'\x1b[A', b'done')]:
+        data = b''
+        while len(data) < len(expected):
+            data += os.read(0, 64)
+        log.write(data)
+        assert data == expected, data
+        os.write(1, output)
+    os.read(0, 1)
+''')
+        initial = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--maintain', pane], cwd=self.root,
+               env=env, timeout=35, check=True)
+        after = self.status(pane)
+        for key in ('pid', 'target', 'size', 'exit', 'eof'):
+            self.assertEqual(after[key], initial[key])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual(after['grants']['size'], initial['grants']['size'])
+        self.assertEqual((self.root / 'typed').read_bytes(), b'\x1bOAx\x1b[A')
+
     def test_keyboard_protocol_is_owned_by_the_live_guest(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

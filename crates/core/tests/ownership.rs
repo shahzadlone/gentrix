@@ -137,6 +137,7 @@ fn document_is_a_view_without_terminal_authority() {
         "terminal.input",
         "terminal.key",
         "terminal.mouse",
+        "terminal.maintain",
         "run.signal",
     ] {
         assert!(!Resource::Document.supports(name));

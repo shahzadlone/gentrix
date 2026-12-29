@@ -94,6 +94,7 @@ pub struct StyledRow {
 pub struct Terminal {
     vt: native::Terminal,
     cell_pixels: (u16, u16),
+    reset_gap: bool,
 }
 
 fn validate_size(cols: u16, rows: u16) -> io::Result<()> {
@@ -126,13 +127,51 @@ impl Terminal {
         if pixels.is_some() {
             vt.resize(cols, rows, cell_pixels)?;
         }
-        Ok(Self { vt, cell_pixels })
+        Ok(Self {
+            vt,
+            cell_pixels,
+            reset_gap: false,
+        })
     }
 
     /// Process one arbitrary PTY fragment. A reply error is reported *after*
     /// parsing the fragment: never retry it or replay a previous successful cut.
     pub fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.vt.feed(bytes)
+    }
+
+    /// Insert only at a complete parser boundary, never inside a guest's
+    /// UTF-8 or escape sequence. These display controls produce no replies.
+    fn erase_primary(&mut self, control: &[u8]) -> io::Result<()> {
+        if self.modes()?.alternate {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if !self.vt.ground()? || self.synchronized()? {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.vt.feed(control)
+    }
+
+    /// Kitty ED 22 scrolls the active contents into bounded history. No
+    /// prompt inference, line editing, synthetic PTY input or redraw request.
+    pub fn clear_view(&mut self) -> io::Result<()> {
+        self.erase_primary(b"\x1b[22J\x1b[H")
+    }
+
+    pub fn purge_history(&mut self) -> io::Result<()> {
+        self.erase_primary(b"\x1b[3J")
+    }
+
+    /// A screen reset alone does not abandon a partial OSC/UTF-8 sequence.
+    /// Prepare fresh parser state before discarding anything, keeping the
+    /// PTY, cell metrics and original history discontinuity distinct.
+    pub fn reset(&mut self) -> io::Result<()> {
+        let (cols, rows) = self.vt.size()?;
+        let pixels = (self.cell_pixels != (0, 0)).then_some(self.cell_pixels);
+        let mut fresh = Self::with_cell_pixels(cols, rows, pixels)?;
+        fresh.reset_gap = true;
+        *self = fresh;
+        Ok(())
     }
 
     /// Encode against the live parser, including during synchronized output.
@@ -193,7 +232,7 @@ impl Terminal {
     /// continuity, not an eviction count: clearing history or resetting the
     /// terminal can also invalidate the anchor.
     pub fn history_lost(&self) -> bool {
-        self.vt.history_lost()
+        self.reset_gap || self.vt.history_lost()
     }
 
     /// Read a retained physical row, oldest first. Indices are valid only

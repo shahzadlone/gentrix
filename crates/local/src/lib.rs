@@ -393,6 +393,7 @@ fn method(action: &Action) -> &'static str {
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
+        Action::Maintain { .. } => "terminal.maintain",
         Action::Input(Input {
             kind: InputKind::Key,
             ..
@@ -500,7 +501,8 @@ impl Channel {
             return false;
         }
         match action {
-            Action::Input(Input {
+            Action::Maintain { .. }
+            | Action::Input(Input {
                 kind: InputKind::Key | InputKind::Mouse,
                 ..
             }) => self.methods.iter().any(|m| m == "terminal.input"),

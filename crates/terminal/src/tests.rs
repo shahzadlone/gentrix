@@ -25,6 +25,56 @@ fn split_utf8_and_queries_stay_with_their_owner() -> io::Result<()> {
 }
 
 #[test]
+fn display_maintenance_never_finishes_a_guest_sequence() -> io::Result<()> {
+    let mut vt = Terminal::with_cell_pixels(12, 2, Some((9, 17)))?;
+    vt.feed(b"old\r\none\r\ntwo\x1b[?1h\x1b[?2004h\xe7")?;
+    for result in [vt.clear_view(), vt.purge_history()] {
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+    vt.feed(b"\x95\x8c\x1b[?2026h")?;
+    assert_eq!(
+        vt.clear_view().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    vt.feed(b"\x1b[?2026l")?;
+    let modes = vt.modes()?;
+    let last = vt.row(1)?;
+    assert_eq!(vt.capture()?, "one\ntwo界");
+    vt.clear_view()?;
+    assert_eq!(vt.capture()?, "\n");
+    assert_eq!(vt.history_len()?, 3);
+    assert_eq!(vt.history_row(2)?, last);
+    assert_eq!(vt.modes()?, modes);
+    vt.feed(b"after")?;
+    let cursor = vt.cursor()?;
+    vt.purge_history()?;
+    assert!(vt.history_lost());
+    assert_eq!(vt.history_len()?, 0);
+    assert_eq!(vt.capture()?, "after\n");
+    assert_eq!(vt.cursor()?, cursor);
+    assert_eq!(vt.modes()?, modes);
+    vt.feed(b"\x1b[?1049h\x1b[Happ\x1b[?1003h\x1b[>11u\x1b]2;partial")?;
+    assert!(vt.modes()?.alternate);
+    assert_eq!(vt.mouse_mode()?.tracking, 4);
+    for result in [vt.clear_view(), vt.purge_history()] {
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Unsupported);
+    }
+    assert_eq!(vt.capture()?, "app\n");
+    vt.reset()?;
+    assert_eq!(vt.mouse_mode()?, MouseMode::default());
+    assert!(!vt.modes()?.alternate && !vt.modes()?.bracketed_paste);
+    assert!(vt.take_replies().is_empty());
+    vt.feed(b"fresh\x1b[?u\x1b[14t\x1b[16t\x1b[18t")?;
+    assert_eq!(
+        vt.take_replies(),
+        b"\x1b[?0u\x1b[4;34;108t\x1b[6;17;9t\x1b[8;2;12t"
+    );
+    assert_eq!(vt.capture()?, "fresh\n");
+    assert!(vt.history_lost());
+    Ok(())
+}
+
+#[test]
 fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
     let mut vt = Terminal::new(40, 3)?;
     let mut out = [0; 512];

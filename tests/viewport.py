@@ -104,7 +104,7 @@ for mode in %r:
         self.target = self.status(self.pane)['target']
         self.cut = self.connect_view(self.target, mouse=True)
         self.rpc, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.mouse',
-                                                  'terminal.paste'])
+                                                  'terminal.paste', 'terminal.maintain'])
         self.view = self.rpc(attach=dict(target=self.target))['attached']['view']
         grant = self.rpc(grant=dict(view=self.view, right='write', expected='0'))
         self.generation = grant['granted']['generation']
@@ -136,6 +136,78 @@ for mode in %r:
         self.cli('send', self.pane, data=b'!')
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_reviewed_emulator_changes_do_not_write_or_advance_guest_bytes(self):
+        self._mouse_guest(b'old\r\n' * 28 + b'visible\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h',
+                          b'fresh', b'\x1b[?1049h\x1b[Hfull-screen\x1b[>11u')
+
+        def maintain(action, cut, **override):
+            record = dict(target=self.target, view=self.view, generation=self.generation,
+                          frame=cut['frame'], operation=action)
+            record.update(override)
+            return self.rpc(maintain=record)
+
+        def history():
+            return json.loads(self.cli('history', self.pane))['history']
+
+        first, _ = self.cut()
+        initial = self.status(self.pane)
+        before = history()
+        self.assertGreater(before['retained'], 0)
+        self.assertEqual(maintain('clear', first, generation='0'), {'refused': 'stale'})
+        self.assertEqual(maintain('reset', first, target=dict(self.target, occupant='2')), {'refused': 'stale'})
+        observer, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.maintain'])
+        other = observer(attach=dict(target=self.target))['attached']['view']
+        self.assertEqual(maintain('purge', first, view=other), {'refused': 'denied'})
+        self.assertEqual(observer(maintain=dict(target=self.target, view=other, generation=self.generation,
+                                                frame=first['frame'], operation='clear')), {'refused': 'denied'})
+        self.assertEqual(self._input(1, b'ab', 'paste_start'), {'staged': {'bytes': 2}})
+        self.assertEqual(maintain('reset', first), {'refused': 'busy'})
+        self.assertEqual(self._input(2, b'c', 'paste_end'), {'written': {'bytes': 3}})
+        self.expected.extend(b'\x1b[200~abc\x1b[201~')
+        epoch = self._epoch(3)
+        self._report(3, mouse(epoch, 1, 1, 2, 3), b'\x1b[<0;3;4M')
+        self.assertEqual(maintain('clear', first), {'refused': 'busy'})
+        self._report(4, mouse(epoch, 2, 1, 2, 3), b'\x1b[<0;3;4m')
+        self.assertEqual(self.status(self.pane), initial)
+        receipt = maintain('clear', first)['status']
+        self.assertEqual(receipt['grants'], initial['grants'])
+        self.assertEqual(maintain('clear', first), {'refused': 'stale'})
+        cleared, _ = self.cut(first['frame'])
+        self.assertEqual(cleared['frame'], receipt['frame'])
+        self.assertEqual(cleared['parsed'], first['parsed'])
+        self.assertEqual(cleared['modes'], first['modes'])
+        self.assertEqual(self.cli('capture', self.pane), '')
+        self.assertEqual(history()['rows'][-1]['text'], 'visible')
+        self._advance(5)
+        fresh, _ = self.cut()
+        self.assertEqual(maintain('purge', cleared), {'refused': 'stale'})
+        self.assertIn('status', maintain('purge', fresh))
+        purged, damage = self.cut(fresh['frame'])
+        self.assertEqual(damage, {})
+        self.assertEqual(purged['parsed'], fresh['parsed'])
+        self.assertEqual(purged['cursor'], fresh['cursor'])
+        self.assertEqual(purged['modes'], fresh['modes'])
+        self.assertEqual(self.cli('capture', self.pane), 'fresh')
+        self.assertEqual(history()['retained'], 0)
+        self.assertTrue(history()['gap'])
+        self.cli('history', self.pane, fresh['frame'], '0', '1', failure='Gap')
+        self._advance(6)
+        alt, _ = self.cut()
+        for op in ('clear', 'purge'):
+            self.assertEqual(maintain(op, alt), {'refused': 'unsupported'})
+        self.assertEqual(self.cli('capture', self.pane), 'full-screen')
+        final = maintain('reset', alt)['status']
+        reset, _ = self.cut(alt['frame'])
+        for key in ('pid', 'target', 'grants', 'size'):
+            self.assertEqual(final[key], initial[key])
+        self.assertEqual(reset['parsed'], alt['parsed'])
+        self.assertEqual(reset['geometry'], first['geometry'])
+        self.assertFalse(reset['modes']['alternate'] or reset['modes']['applicationCursor'] or
+                         reset['modes']['bracketedPaste'])
+        self.assertNotIn('mouse', reset)
+        self.assertEqual(self.cli('capture', self.pane), '')
+        self._detach()
 
     def test_mouse_sgr_writer_paste_and_drag_handoff(self):
         self._mouse_guest(b'\x1b[?1002h\x1b[?1006h\x1b[?2004h')

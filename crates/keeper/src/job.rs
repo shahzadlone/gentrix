@@ -130,7 +130,10 @@ impl Job {
     pub fn request(&self, action: Action, bytes: Vec<u8>) -> Result<Outcome, Refusal> {
         let _permit = if matches!(
             action,
-            Action::Grant { .. } | Action::Input(_) | Action::Resize { .. }
+            Action::Grant { .. }
+                | Action::Input(_)
+                | Action::Resize { .. }
+                | Action::Maintain { .. }
         ) {
             let parked = self.parked.read().unwrap();
             if *parked {
@@ -693,6 +696,7 @@ impl Owner {
                 ..
             }
             | Action::Input(_)
+            | Action::Maintain { .. }
                 if self.paste.blocked() =>
             {
                 Err(Refusal::Busy)
@@ -719,6 +723,42 @@ impl Owner {
                 .control
                 .change(view, right, expected, true)
                 .map(Outcome::Granted),
+            Action::Maintain {
+                target,
+                view,
+                generation,
+                frame,
+                operation,
+            } => {
+                self.control.check(view, Right::Write, generation)?;
+                // The published frame can lag the parser during DEC 2026.
+                if target != self.target || frame != self.frame || self.sync_until.is_some() {
+                    return Err(Refusal::Stale);
+                }
+                if self.exit.is_some() {
+                    return Err(Refusal::Exited);
+                }
+                if self.paste.pending() || self.pointer.held.is_some() || !self.replies.is_empty() {
+                    return Err(Refusal::Busy);
+                }
+                let next = frame.next()?;
+                match operation {
+                    Maintenance::Clear => self.terminal.clear_view(),
+                    Maintenance::Purge => self.terminal.purge_history(),
+                    Maintenance::Reset => self.terminal.reset(),
+                }
+                .map_err(|e| match e.kind() {
+                    io::ErrorKind::WouldBlock => Refusal::Busy,
+                    io::ErrorKind::Unsupported => Refusal::Unsupported,
+                    io::ErrorKind::OutOfMemory => Refusal::Exhausted,
+                    _ => Refusal::Unknown,
+                })?;
+                // Expire every prior cut even for a history-only change.
+                // Neither parsed PTY bytes nor geometry have advanced.
+                self.frame = next;
+                self.sync_mouse(operation == Maintenance::Reset);
+                Ok(Outcome::Status(self.status()))
+            }
             Action::Resize {
                 view,
                 generation,

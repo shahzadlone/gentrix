@@ -78,6 +78,10 @@ static GhosttyResult get_mode(GhosttyTerminal vt, GhosttyMode key, bool *value) 
     return GHOSTTY_SUCCESS;
 }
 
+int gentrix_vt_ground(GhosttyTerminal vt, bool *ground) {
+    return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_VT_GROUND, ground);
+}
+
 int gentrix_vt_synchronized(GhosttyTerminal vt, bool *held) {
     return get_mode(vt, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, held);
 }

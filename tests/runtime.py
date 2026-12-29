@@ -225,6 +225,51 @@ class Runtime(LocalDesk):
         pane = self.cli('open', '--purpose', longest, '--', '/bin/true')
         self.assertEqual(json.loads(self.cli('address', 'label:' + longest))['target']['pane'], pane)
 
+    def test_terminal_review_preserves_the_unsubmitted_shell_draft(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        self.cli('send', pane, data=b'echo keep')
+        self.cli('wait-output', pane, '3', '--screen', 'echo keep')
+        initial = self.status(pane)
+        self.cli('terminal', pane, 'reset', data=f'reset {pane}\n'.encode(), failure='interactive')
+
+        def review(operation, confirm=True, race=False):
+            master, slave = pty.openpty()
+            self.addCleanup(os.close, master)
+            child = sp.Popen([BIN / 'gentrix', 'terminal', pane, operation], stdin=slave, stderr=slave,
+                             stdout=sp.PIPE, env=self.env, cwd=self.root)
+            self.addCleanup(stop, child)
+            os.close(slave)
+            prompt = until(master, b'[Cancel]: ')
+            self.assertIn(f'{operation} {pane}'.encode(), prompt)
+            self.assertNotIn(b'echo keep', prompt)
+            if race:
+                self.cli('send', pane, data=b'-')
+                self.cli('wait-output', pane, '3', '--screen', 'keep-')
+            os.write(master, f'{operation} {pane}\n'.encode() if confirm else b'\n')
+            out = child.communicate(timeout=5)[0]
+            if not confirm or race:
+                self.assertNotEqual(child.returncode, 0)
+                self.assertEqual(out, b'')
+            else:
+                self.assertEqual(child.returncode, 0)
+                self.assertEqual(json.loads(out)['target'], initial['target'])
+
+        review('reset', confirm=False)
+        self.assertEqual(self.status(pane), initial)
+        review('clear', race=True)
+        self.assertIn('keep-', self.cli('capture', pane))
+        review('clear')
+        self.assertEqual(self.cli('capture', pane), '')
+        self.assertIn('keep-', self.cli('history', pane))
+        review('purge')
+        self.assertNotIn('keep-', self.cli('history', pane))
+        review('reset')
+        self.assertEqual(self.status(pane)['pid'], initial['pid'])
+        self.cli('send', pane, data=b'draft > result\nexit 13\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 13)
+        self.assertEqual((self.root / 'result').read_bytes(), b'keep-draft\n')
+
     def test_initial_display_precedes_exec_and_survives_reflow(self):
         code = r'''
 import fcntl, os, struct, termios, tty

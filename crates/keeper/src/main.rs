@@ -288,6 +288,7 @@ impl Keeper {
             Action::Grant { view, .. }
             | Action::Release { view, .. }
             | Action::Resize { view, .. }
+            | Action::Maintain { view, .. }
             | Action::Input(Input { view, .. }) => view,
         };
         let binding = attached

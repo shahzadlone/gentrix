@@ -1,5 +1,6 @@
 use super::{GX_ERROR, GX_FINISHED, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER};
 use gentrix_client::Grid;
+use gentrix_protocol::{Maintenance, Revision};
 use std::{
     collections::VecDeque,
     fs::File,
@@ -17,6 +18,7 @@ const QUEUE_LIMIT: usize = 64;
 pub(super) struct Update {
     pub screen: Option<Arc<Grid>>,
     pub reason: Option<String>,
+    pub maintenance: u8,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub(super) enum Delivery {
     Key,
     Mouse,
     Paste(bool),
+    Maintain(Revision, Maintenance),
 }
 
 pub(super) struct Gesture {
@@ -36,8 +39,9 @@ struct State {
     wake: Option<File>,
     pending: Option<Update>,
     mode: u32,
-    switching: bool, // draining the writer or requesting a new grant
-    uncertain: bool, // lost input credit or an unconfirmed writer release
+    switching: bool,   // draining the writer or requesting a new grant
+    maintaining: bool, // excludes new input until the UI takes the receipt
+    uncertain: bool,   // lost input credit or an unconfirmed writer release
     input: VecDeque<Gesture>,
     bytes: usize, // includes the in-flight write
 }
@@ -45,6 +49,18 @@ struct State {
 impl State {
     fn active(&self) -> bool {
         self.wake.is_some() && !matches!(self.mode, GX_FINISHED | GX_ERROR)
+    }
+
+    fn notify(&mut self) -> &mut Update {
+        if self.pending.is_none() {
+            // Nonblocking; at most one outstanding count under this lock.
+            self.wake
+                .as_mut()
+                .unwrap()
+                .write_all(&1_u64.to_ne_bytes())
+                .unwrap();
+        }
+        self.pending.get_or_insert_default()
     }
 }
 
@@ -68,6 +84,7 @@ impl Mailbox {
                 pending: None,
                 mode: GX_VIEW,
                 switching: false,
+                maintaining: false,
                 uncertain: false,
                 input: VecDeque::new(),
                 bytes: 0,
@@ -115,6 +132,12 @@ impl Mailbox {
         if screen.as_ref().is_some_and(|screen| screen.finished) {
             s.mode = GX_FINISHED;
         }
+        if s.mode != GX_WRITER && s.maintaining {
+            // A maintenance gesture carries no input bytes. Loss of the
+            // observing stream must still discard an undispatched request.
+            s.input.clear();
+            s.uncertain |= s.pending.as_ref().is_none_or(|u| u.maintenance == 0);
+        }
         if s.mode != GX_WRITER && s.bytes != 0 {
             s.uncertain = true;
             if s.mode != GX_VIEW {
@@ -130,16 +153,7 @@ impl Mailbox {
         if !s.active() {
             self.ready.notify_one();
         }
-        if s.pending.is_none() {
-            // Nonblocking, with at most one outstanding count. write_all also
-            // handles EINTR; a counter overflow is impossible by construction.
-            s.wake
-                .as_mut()
-                .unwrap()
-                .write_all(&1_u64.to_ne_bytes())
-                .unwrap();
-        }
-        let update = s.pending.get_or_insert_default();
+        let update = s.notify();
         if screen.is_some() {
             update.screen = screen;
         }
@@ -152,6 +166,9 @@ impl Mailbox {
         let mut s = self.state.lock().unwrap();
         let mut update = s.pending.take()?;
         s.wake.as_mut()?.read_exact(&mut [0; 8]).unwrap();
+        if update.maintenance != 0 || s.mode != GX_WRITER {
+            s.maintaining = false;
+        }
         if matches!(s.mode, GX_RELEASED | GX_IDLE) && s.switching {
             // An intervening screen must not repeat the previous denial.
             update.reason = Some(String::new());
@@ -166,6 +183,7 @@ impl Mailbox {
         if !s.active()
             || s.mode != from
             || s.switching
+            || s.maintaining
             || s.pending.as_ref().is_some_and(|u| u.reason.is_some())
         {
             return false;
@@ -184,10 +202,23 @@ impl Mailbox {
         s.active() && s.mode == GX_RELEASED
     }
 
+    pub fn maintained(&self, receipt: u8) {
+        let mut s = self.state.lock().unwrap();
+        if s.active() && s.mode == GX_WRITER {
+            s.notify().maintenance = receipt;
+        }
+    }
+
     pub fn enqueue(&self, bytes: &[u8], delivery: Delivery) -> bool {
         let mut s = self.state.lock().unwrap();
-        if !s.active() || s.mode != GX_WRITER || s.switching {
+        if !s.active() || s.mode != GX_WRITER || s.switching || s.maintaining {
             return false;
+        }
+        if matches!(delivery, Delivery::Maintain(..)) {
+            if s.bytes != 0 || s.pending.as_ref().is_some_and(|u| u.screen.is_some()) {
+                return false;
+            }
+            s.maintaining = true;
         }
         // Supersede only consecutive motion on the same route with the
         // same buttons and modifiers. Never coalesce across another gesture.
