@@ -50,7 +50,7 @@ class LocalDesk(unittest.TestCase):
         service = sp.Popen([BIN / name], stdin=sp.DEVNULL, stdout=sp.PIPE, env=self.env,
                            cwd=self.root, start_new_session=True)
         self.addCleanup(stop, service)
-        until(service.stdout.fileno(), f'{name} ready'.encode())
+        until(service.stdout.fileno(), f'{Path(name).name} ready'.encode())
         return service
 
     def cli(self, *args, data=b'', failure=None):

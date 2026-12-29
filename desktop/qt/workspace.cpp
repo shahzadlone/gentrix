@@ -7,9 +7,11 @@
 #include "projects.h"
 #include "rearrange.h"
 #include "search.h"
+#include "shelf.h"
 #include "spaces.h"
 #include "terminal.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -19,7 +21,6 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
-#include <QMenu>
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
@@ -32,7 +33,6 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <ctime>
 #include <optional>
 #include <utility>
 #include <unistd.h>
@@ -42,30 +42,6 @@ namespace {
 QString paneId(const QJsonValue &target)
 {
     return target.toObject()["pane"].toString();
-}
-
-// Local Linux keeper deadlines use the boot clock, including suspend. This
-// display has no authority to perform an action when the countdown reaches zero.
-void updateDeadlines(QMenu *menu)
-{
-    timespec time{};
-    const bool known = clock_gettime(CLOCK_BOOTTIME, &time) == 0;
-    const quint64 now = quint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
-    for (auto *action : menu->actions()) {
-        const auto deadline = action->data().toULongLong();
-        if (!deadline)
-            continue;
-        QString timer;
-        if (!known)
-            timer = "Time unavailable";
-        else if (deadline <= now)
-            timer = "Needs review";
-        else {
-            const auto seconds = (deadline - now + 999) / 1000;
-            timer = QString("%1:%2 left").arg(seconds / 60).arg(seconds % 60, 2, 10, QChar('0'));
-        }
-        action->setText("Recover · " + action->objectName().left(8) + " · " + timer);
-    }
 }
 
 QString forkId(const QJsonObject &branch, int index)
@@ -731,14 +707,25 @@ public:
             });
         });
         parked = button("Parked");
-        parked->setMenu(new QMenu(parked));
-        auto *clock = new QTimer(parked);
-        connect(clock, &QTimer::timeout, this, [this] { updateDeadlines(parked->menu()); });
-        connect(parked->menu(), &QMenu::aboutToShow, this, [this, clock] {
-            updateDeadlines(parked->menu());
-            clock->start(1000);
+        parked->setObjectName("parkedShelf");
+        connect(parked, &QPushButton::clicked, this, [this] {
+            const auto layout = snapshot["layout"].toObject();
+            const auto home = layout["space"].toString();
+            showShelf(parked->window(), layout, currentSpace, [this](const QJsonObject &tab) {
+                const auto *page = cached.value(tab["id"].toString());
+                return Page::diagram(tab, true, page, {}, {}, QSize(180, 104));
+            }, [this, home](const QJsonObject &tab) {
+                const auto id = tab["id"].toString();
+                const auto *prior = cached.value(id);
+                const auto pane = prior ? prior->current : paneId(tab["root"]);
+                const auto hold = tab["hold"].toObject()["operation"].toString();
+                run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false,
+                    tab["space"].toString(home));
+            }, [this, home](const QJsonObject &tab) {
+                const auto *row = rows.value(tab["space"].toString(home));
+                reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString());
+            });
         });
-        connect(parked->menu(), &QMenu::aboutToHide, clock, &QTimer::stop);
         reload = button("Refresh");
         reload->setObjectName("refreshDesk");
         if (!readOnly) {
@@ -1143,7 +1130,7 @@ private:
                 return;
             }
             if (args[0] == "park" || args[0] == "recover") {
-                run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString());
+                run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString(), false, destination);
                 return;
             }
             if (args[0] == "open" || args[0] == "split") {
@@ -1196,7 +1183,7 @@ private:
             const bool entering = !destination.isEmpty() && intent == visit;
             if (entering)
                 currentSpace = destination;
-            present(snapshot, intent == visit ? select : QString(), recovered, entering);
+            present(snapshot, intent == visit ? select : QString(), intent == visit ? recovered : QString(), entering);
             watch();
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
@@ -1209,8 +1196,7 @@ private:
         if (first)
             currentSpace = layout["space"].toString();
         const auto preferred = lastTab.value(currentSpace);
-        auto *menu = parked->menu();
-        menu->clear();
+        int held = 0, localHolds = 0;
         QSet<QString> activeIds, retainedIds;
         QHash<QString, QString> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
@@ -1222,21 +1208,16 @@ private:
             const auto id = tab["id"].toString();
             if (tab.contains("end"))
                 continue;
-            if (tab["space"].toString(layout["space"].toString()) != currentSpace) {
+            const bool here = tab["space"].toString(layout["space"].toString()) == currentSpace;
+            if (tab["hold"].isObject()) {
+                ++held;
+                if (here)
+                    ++localHolds;
                 retainedIds.insert(id);
                 continue;
             }
-            const auto hold = tab["hold"].toObject();
-            if (!hold.isEmpty()) {
+            if (!here) {
                 retainedIds.insert(id);
-                const QStringList args{"recover", id, tab["revision"].toString(), hold["operation"].toString()};
-                const auto name = "Recover · " + id.left(8) + " · ";
-                auto *action = menu->addAction(name + (hold["seconds"].isNull() ? "Unlimited" : "Timed"));
-                action->setObjectName(id);
-                action->setData(hold["deadlineMs"].toString());
-                const auto *prior = byId.value(id, cached.value(id));
-                const auto pane = prior ? prior->current : paneId(tab["root"]);
-                connect(action, &QAction::triggered, this, [this, args, pane] { run(args, pane); });
                 continue;
             }
             activeIds.insert(id);
@@ -1280,15 +1261,15 @@ private:
         for (const auto &id : cached.keys())
             if (!retainedIds.contains(id))
                 delete cached.take(id);
-        if (entering && byId.contains(preferred))
+        if (entering && select.isEmpty() && byId.contains(preferred))
             byId[preferred]->button->click();
         if ((first || entering) && active())
             active()->setFocus();
         if (active())
             lastTab[currentSpace] = active()->id;
         updateRail();
-        parked->setVisible(!menu->isEmpty());
-        parked->setText(QString("Parked · %1").arg(menu->actions().size()));
+        parked->setVisible(held > 0);
+        parked->setText(localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held));
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         notice->setVisible(storageBlocked || byId.isEmpty());
@@ -1299,7 +1280,7 @@ private:
             notice->setText(QString("Interrupted · %1 saved tabs · read-only layout, no processes restored. Use gentrix saved to inspect.")
                 .arg(prior["layout"].toObject()["tabs"].toArray().size()));
         } else if (byId.isEmpty()) {
-            notice->setText(readOnly ? "No visible terminals" : menu->isEmpty()
+            notice->setText(readOnly ? "No visible terminals" : !localHolds
                 ? "Empty space · Choose New tab to open a host shell."
                 : "No open tabs. Open a new host shell or recover a parked tab.");
         }

@@ -12,3 +12,4 @@ crate-type = ["staticlib"]
 gentrix-client.workspace = true
 gentrix-protocol.workspace = true
 libc.workspace = true
+serde_json.workspace = true

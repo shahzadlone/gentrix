@@ -127,6 +127,7 @@ dependencies = [
  "gentrix-client",
  "gentrix-protocol",
  "libc",
+ "serde_json",
 ]
 
 [[package]]

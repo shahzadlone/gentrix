@@ -38,6 +38,13 @@ typedef struct {
 // subscription lost. Close after reading or to cancel without blocking the UI.
 int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
 
+// Pass the displayed parked Tab JSON. Returns an owned nonblocking socket or -1.
+// Read one JSON line (operation, members); to confirm within 60s write exactly
+// the operation ID plus LF and shutdown(SHUT_WR). Close to cancel instead.
+// Read a final line (operation, changed). Either stage can return {refused}.
+// Lines are at most 1 MiB. EOF without a receipt after confirmation is unknown.
+int gx_review_end(const uint8_t *tab, size_t len);
+
 // Called on one client thread. GX_VIEW cannot request grants; GX_IDLE observes
 // until an explicit request. Only GX_WRITER requests a grant on initial attach.
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len, uint32_t access);

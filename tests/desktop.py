@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess as sp
+import tempfile
 import unittest
 
 import runtime
@@ -204,6 +205,85 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.status(background['root']['pane'])['grants']['writer']['generation'], '0')
         self.assertIn('draft 日本', self.cli('capture', active))
         self.assertIn('external-local', self.cli('capture', current['splits'][0]['target']['pane']))
+
+    def test_search_parked_across_spaces_and_recover_by_task(self):
+        local = self.cli('open', '--', '/bin/cat')
+        home = json.loads(self.cli('address', local))['tab']
+        self.cli('park', home, '1', 'unlimited')
+        space = self.cli('space-new', 'Studio')
+        pane = self.cli('open', '--space', space, '--', '/bin/sh', '-i')
+        self.cli('send', pane, data=b'echo $$ re-')
+        location = json.loads(self.cli('address', pane))
+        pid = self.status(pane)['pid']
+        self.cli('park', location['tab'], '1', '600')
+        self.cli('open', '--space', space, '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--shelf', local, pane, location['task']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'recovered').read_text(), f'{pid} re-continued\n')
+        held, = json.loads(self.cli('parked'))['layout']['tabs']
+        self.assertEqual(held['id'], home)
+        self.assertEqual(self.status(local)['grants']['writer']['generation'], '0')
+
+    def review_end(self, mode):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
+        self.cli('wait', right, '3')
+        tab = json.loads(self.cli('address', left))['tab']
+        hold = json.loads(self.cli('park', tab, '2', 'unlimited'))['changed']['hold']['operation']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        # Exercise both uninstalled and installed client identities. The node
+        # never grants the test executable a special review exemption.
+        with tempfile.TemporaryDirectory(dir=runtime.BIN.parent) as installation:
+            desktop = runtime.BIN / 'gentrix-qt-test'
+            if mode != 'denied':
+                runtime.stop(self.node)
+                root = Path(installation)
+                for name in ['gentrix', 'gentrix-node', 'gentrix-keeper']:
+                    (root / name).hardlink_to(runtime.BIN / name)
+                (root / 'gentrix-qt').hardlink_to(desktop)
+                desktop = root / 'gentrix-qt'
+                self.node = self.service(root / 'gentrix-node')
+            command = [desktop, '--end', mode, left, right, tab, hold]
+            if mode == 'disconnect':
+                ui = sp.Popen(command, cwd=self.root, env=env, stdout=sp.PIPE)
+                self.addCleanup(runtime.stop, ui)
+                runtime.until(ui.stdout.fileno(), b'review-ready')
+                runtime.stop(self.node)
+                (self.root / 'node-stopped').touch()
+                self.assertEqual(ui.wait(timeout=10), 0)
+                self.node = self.service(root / 'gentrix-node')
+            else:
+                sp.run(command, cwd=self.root, env=env, timeout=25, check=True)
+            current, = json.loads(self.cli('tabs'))['layout']['tabs']
+            if mode == 'approved':
+                receipt = json.loads(self.cli('inspect', current['end']))['changed']
+                self.assertEqual(receipt['stops'], [dict(pane=left, state='requested'), dict(pane=right, state='exited')])
+                self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], -15)
+            else:
+                self.assertNotIn('end', current)
+                self.assertIsNone(self.status(left)['exit'])
+                self.assertEqual(current['hold'] is None, mode == 'stale')
+            self.assertEqual(self.status(right)['exit'], 23)
+            self.assertEqual(self.cli('capture', right), 'final')
+            if mode != 'denied':
+                runtime.stop(self.node)
+
+    def test_desktop_end_distinguishes_signal_from_exit(self):
+        self.review_end('approved')
+
+    def test_desktop_end_loses_to_concurrent_recovery(self):
+        self.review_end('stale')
+
+    def test_desktop_end_never_replays_after_disconnect(self):
+        self.review_end('disconnect')
+
+    def test_uninstalled_client_cannot_end_a_tab(self):
+        self.review_end('denied')
 
     def test_park_and_recover_split_drafts(self):
         left = self.cli('open', '--', '/bin/sh', '-i')

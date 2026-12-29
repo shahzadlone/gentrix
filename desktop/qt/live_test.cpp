@@ -2,6 +2,7 @@
 #include "terminal.h"
 
 #include <QAccessible>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
@@ -19,7 +20,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QPushButton>
-#include <QMenu>
+#include <QAction>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTextBlock>
@@ -573,14 +574,9 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".park.png", "PNG"));
         const auto sizes = split->sizes();
         QTest::mouseClick(confirm, Qt::LeftButton);
-        auto *shelf = [&]() -> QMenu * {
-            for (auto *button : desk->findChildren<QPushButton *>())
-                if (button->accessibleName() == "Parked")
-                    return button->menu();
-            return nullptr;
-        }();
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
         QVERIFY(shelf);
-        QTRY_COMPARE(shelf->actions().size(), 1);
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled());
         QVERIFY(!right->isVisible() && !left->isVisible());
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
         QVERIFY(!park->isEnabled());
@@ -595,9 +591,14 @@ private slots:
         const auto held = data["layout"].toObject()["tabs"].toArray();
         QCOMPARE(held.size(), 1);
         QCOMPARE(held.first().toObject()["hold"].toObject()["seconds"].toInt(), 180);
-        shelf->popup(desk->mapToGlobal(QPoint(40, 40)));
-        QVERIFY(shelf->actions().first()->text().contains("left"));
-        QTest::mouseClick(shelf, Qt::LeftButton, Qt::NoModifier, shelf->actionGeometry(shelf->actions().first()).center());
+        QTest::mouseClick(shelf, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        QTRY_VERIFY(recover && recover->isEnabled());
+        auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        QVERIFY(preview && preview->toPlainText().contains(panes.first()) && preview->toPlainText().contains(panes.last()));
+        QTest::mouseClick(recover, Qt::LeftButton);
         QTRY_VERIFY(park->isEnabled());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -635,7 +636,7 @@ private slots:
         QVERIFY(resume);
         QTRY_VERIFY(resume->isVisible() && resume->isEnabled());
         QVERIFY(!left->testAttribute(Qt::WA_InputMethodEnabled));
-        QVERIFY(shelf->actions().isEmpty());
+        QVERIFY(!shelf->isVisible());
 
         auto other = makeDesk({panes.first()}, false);
         other->show();
@@ -660,6 +661,144 @@ private slots:
         QTRY_VERIFY(QFile::exists("after"));
         QTRY_VERIFY(desk->findChild<QWidget *>(child));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void shelfRecovery()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 820);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+        QTest::mouseClick(shelf, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *scope = dialog->findChild<QComboBox *>("shelfScope");
+        auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        QVERIFY(scope && query && recover && preview);
+        QCOMPARE(scope->currentIndex(), 0);
+        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[0]));
+        query->setText("Studio");
+        QTRY_VERIFY(!recover->isEnabled());
+        scope->setCurrentIndex(1);
+        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        query->setText(panes[2]);
+        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        query->setText(panes[1]);
+        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".shelf.png", "PNG"));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QTRY_COMPARE(rail->currentRow(), 1);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->isVisible() && terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "continued > recovered");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
+        QTest::mouseClick(shelf, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QComboBox *>("shelfScope")->currentIndex(), 1);
+        QTRY_VERIFY(dialog->findChild<QPlainTextEdit *>("shelfPreview")->toPlainText().contains(panes[0]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QCOMPARE(rail->currentRow(), 1);
+    }
+
+    void shelfEnd()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 820);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QWidget *dialog = nullptr;
+        QPushButton *cancel = nullptr, *confirm = nullptr;
+        QCheckBox *saved = nullptr;
+        QLabel *status = nullptr;
+        const auto review = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+            QTest::mouseClick(shelf, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *end = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfEnd");
+            QTRY_VERIFY(end && end->isEnabled());
+            QTest::mouseClick(end, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "endDialog");
+            dialog = QApplication::activeModalWidget();
+            cancel = dialog->findChild<QPushButton *>("endCancel");
+            confirm = dialog->findChild<QPushButton *>("endConfirm");
+            saved = dialog->findChild<QCheckBox *>("endSaved");
+            status = dialog->findChild<QLabel *>("endStatus");
+            QVERIFY(cancel && confirm && saved && status && !confirm->isEnabled());
+            QTRY_VERIFY(cancel->hasFocus() && cancel->isDefault());
+        };
+        review();
+        if (panes[0] == "denied") {
+            QTRY_VERIFY(status->text().contains("blocked"));
+            QVERIFY(!saved->isEnabled() && !confirm->isEnabled());
+            QTest::mouseClick(cancel, Qt::LeftButton);
+            return;
+        }
+        QTRY_VERIFY(saved->isEnabled());
+        auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+        QCOMPARE(members->topLevelItemCount(), 2);
+        QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
+        QCOMPARE(members->topLevelItem(1)->text(0), panes[2]);
+        QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
+        QVERIFY(members->topLevelItem(1)->text(4).contains("23"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".end.png", "PNG"));
+        QTest::keyClick(cancel, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        review();
+        QTRY_VERIFY(saved->isEnabled());
+        QTest::keyClick(saved, Qt::Key_Space);
+        QVERIFY(confirm->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".end-checked.png", "PNG"));
+        if (panes[0] == "disconnect") {
+            QFile notify;
+            QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+            notify.write("review-ready\n");
+            notify.flush();
+            QTRY_VERIFY(QFile::exists("node-stopped"));
+        }
+        if (panes[0] == "stale") {
+            QProcess other;
+            other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"recover", panes[3], "3", panes[4]});
+            QVERIFY(other.waitForFinished(4000));
+            QCOMPARE(other.exitCode(), 0);
+        }
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QVERIFY(!confirm->isEnabled());
+        QTRY_VERIFY(cancel->isEnabled() && status->text().contains("Operation "));
+        if (panes[0] == "disconnect") {
+            QVERIFY(status->text().contains("result unknown") && !confirm->isEnabled());
+            QTest::mouseClick(cancel, Qt::LeftButton);
+            QVERIFY(shelf->isVisible());
+            return;
+        }
+        if (panes[0] == "stale") {
+            QVERIFY(status->text().contains("End refused"));
+        } else {
+            members = dialog->findChild<QTreeWidget *>("endMembers");
+            QCOMPARE(members->topLevelItem(0)->text(4), QString("requested"));
+            QCOMPARE(members->topLevelItem(1)->text(4), QString("exited"));
+            QVERIFY(status->text().contains("does not prove exit"));
+        }
+        QTest::mouseClick(cancel, Qt::LeftButton);
+        QTRY_VERIFY(!shelf->isVisible());
     }
 
     void directPlacement()
@@ -1669,6 +1808,14 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});
+    }
+    if (test.panes.size() == 6 && test.panes.first() == "--end") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfEnd"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--grip") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "directPlacement"});

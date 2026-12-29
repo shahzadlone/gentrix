@@ -385,14 +385,24 @@ pub struct Channel {
     methods: Vec<String>,
 }
 impl Channel {
-    /// Only the installed interactive CLI implements the end-review ceremony.
+    /// Only installed interactive clients implement the end-review ceremony.
     /// This prevents accidental control from other wire clients, not attacks
     /// by programs with unrestricted access to the same user's account.
     pub fn review_client(&self) -> io::Result<bool> {
         let cred = credentials(&self.stream)?;
         let peer = fs::metadata(format!("/proc/{}/exe", cred.pid))?;
-        let cli = fs::metadata(env::current_exe()?.with_file_name("gentrix"))?;
-        Ok((peer.dev(), peer.ino()) == (cli.dev(), cli.ino()))
+        let node = env::current_exe()?;
+        for name in ["gentrix", "gentrix-qt"] {
+            let installed = match fs::metadata(node.with_file_name(name)) {
+                Ok(file) => file,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            if (peer.dev(), peer.ino()) == (installed.dev(), installed.ino()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn new(stream: UnixStream) -> io::Result<Self> {
