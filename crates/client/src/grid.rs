@@ -123,7 +123,35 @@ impl Client {
         previous: Option<&Grid>,
     ) -> io::Result<Option<Grid>> {
         let after = previous.map(|grid| grid.frame);
-        match self.checked(Action::Viewport { target, after })? {
+        self.read_grid(Action::Viewport { target, after }, target, previous)
+    }
+
+    /// Live observers only. Bounded callers such as wait-output keep their
+    /// deadline. An older host still supplies five-second viewport reads.
+    pub fn follow(&mut self, target: Target, previous: Option<&Grid>) -> io::Result<Option<Grid>> {
+        if let Some(grid) = previous
+            && self.supports("viewport.follow")
+        {
+            self.read_grid(
+                Action::Follow {
+                    target,
+                    after: grid.frame,
+                },
+                target,
+                previous,
+            )
+        } else {
+            self.viewport(target, previous)
+        }
+    }
+
+    fn read_grid(
+        &mut self,
+        action: Action,
+        target: Target,
+        previous: Option<&Grid>,
+    ) -> io::Result<Option<Grid>> {
+        match self.checked(action)? {
             Outcome::Unchanged {} if previous.is_some() => Ok(None),
             Outcome::Viewport(packet) if packet.target == target => {
                 Grid::apply(*packet, previous).map(Some).map_err(|e| {

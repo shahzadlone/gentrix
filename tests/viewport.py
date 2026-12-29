@@ -2,6 +2,7 @@
 from base64 import b64encode
 import json
 import os
+import select
 import socket
 import struct
 import unittest
@@ -38,13 +39,16 @@ class Viewport(LocalDesk):
         self.assertEqual(receive()['welcome']['instance'], target['instance'])
         seq = 0
 
-        def rpc(payload=b'', **action):
+        def rpc(payload=b'', defer=False, **action):
             nonlocal seq
             seq += 1
             send(dict(callId=str(seq), action=action), payload)
-            reply = receive()
-            self.assertEqual(reply['callId'], str(seq))
-            return reply['outcome']
+
+            def finish(expected=seq):
+                reply = receive()
+                self.assertEqual(reply['callId'], str(expected))
+                return reply['outcome']
+            return (stream, finish) if defer else finish()
         return rpc, reader
 
     def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False, images=False):
@@ -613,6 +617,115 @@ os.read(0, 1)
         self.assertEqual(legacy('history'), dict(text=text, wrapped=False))
         self.assertEqual(mapped('history'), dict(text=text, wrapped=False, spans=[list(s) for s in spans]))
         self.assertEqual(mapped(), (cut, rows))
+
+    def test_follow_sleeps_through_no_echo_and_wakes_every_view_on_commit_and_exit(self):
+        os.mkfifo(self.root / 'ack')
+        fd = os.open(self.root / 'ack', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready')
+assert os.read(0,1) == b'x'
+os.write(os.open('ack', os.O_WRONLY), b'quiet')
+assert os.read(0,1) == b'y'
+os.write(1, b'\r\nchanged')
+assert os.read(0,1) == b'z'
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        initial = self.status(pane)
+        target = initial['target']
+        request = dict(target=target, after=initial['frame'])
+        methods = ['viewport.v1', 'viewport.follow']
+        for only in methods:
+            old, _ = self._connect(target, [only])
+            with self.assertRaises(EOFError):
+                old(follow=request)
+        attached, _ = self._connect(target, [*methods, 'view.attach'])
+        attached(attach=dict(target=target))
+        self.assertEqual(attached(follow=request), dict(refused='busy'))
+        viewers = []
+        for _ in range(2):
+            rpc, reader = self._connect(target, methods)
+            self.assertEqual(rpc(follow=dict(request, after='18446744073709551615')), dict(refused='gap'))
+            stale = dict(target, occupant='9')
+            self.assertEqual(rpc(follow=dict(request, target=stale)), dict(refused='stale'))
+            stream, finish = rpc(follow=request, defer=True)
+            viewers.append((stream, finish, reader, rpc))
+        self.cli('send', pane, data=b'x')
+        until(fd, b'quiet')
+        # Cross the legacy five-second Unchanged boundary. A live follower
+        # must neither time out nor wake because input was accepted.
+        self.assertFalse(select.select([v[0] for v in viewers], [], [], 5.2)[0])
+        self.cli('send', pane, data=b'y')
+        cuts = []
+        for _, finish, reader, rpc in viewers:
+            cut = finish()['viewport']
+            self.assertEqual(cut['target'], target)
+            body = reader.read(sum(cut['lengths']))
+            self.assertIn(b'changed', body)
+            self.assertFalse(cut['finished'])
+            cuts.append((cut, body))
+        self.assertEqual(*cuts)
+        self.cli('send', pane, data=b'z')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        for _, _, reader, rpc in viewers:
+            final = rpc(follow=dict(request, after=cut['frame']))['viewport']
+            self.assertTrue(final['finished'])
+            reader.read(sum(final['lengths']))
+            self.assertTrue(rpc(follow=dict(request, after=final['frame']))['viewport']['finished'])
+
+    def test_quiet_disconnect_releases_both_connection_slots_without_another_frame(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        target = before['target']
+        # More than the live limit at either hop. Waiting for a timer or
+        # retaining a keeper peer on downstream EOF would exhaust admission.
+        for _ in range(96):
+            rpc, reader = self._connect(target, ['viewport.v1', 'viewport.follow'])
+            stream, _ = rpc(follow=dict(target=target, after=before['frame']), defer=True)
+            reader.close()
+            stream.close()
+        self.assertEqual(self.status(pane), before)
+        self.cli('send', pane, data=b'still-alive')
+        self.cli('wait-output', pane, '2', '--screen', 'still-alive')
+
+    def test_follow_burst_across_29_logs_does_not_block_foreground_editing(self):
+        os.mkfifo(self.root / 'go')
+        gate = os.open(self.root / 'go', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, gate)
+        program = r'''
+import os
+os.read(os.open('go', os.O_RDONLY), 1)
+os.write(1, b'noise\n'*1500 + b'drained\n')
+'''
+        panes = [self.cli('open', '--', '/usr/bin/python3', '-c', program) for _ in range(29)]
+        active = self.cli('open', '--', '/bin/sh', '-i')
+        fd, writer = self.attach(active)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo draft')
+        until(fd, b'echo draft')
+        jobs = {s['target']['pane']: s for s in json.loads(self.cli('list'))}
+        waiting = []
+        for pane in panes:
+            job = jobs[pane]
+            rpc, reader = self._connect(job['target'], ['viewport.v1', 'viewport.follow', 'program.wait'])
+            _, finish = rpc(follow=dict(target=job['target'], after=job['frame']), defer=True)
+            waiting.append((finish, reader, job['target'], rpc))
+        os.write(gate, b'x' * len(waiting))
+        # Leave every log reader unattended while finishing the same line.
+        os.write(fd, b'-complete > proof; echo fin"ished"\r')
+        until(fd, b'finished')
+        self.assertEqual((self.root / 'proof').read_text(), 'draft-complete\n')
+        self.assertEqual(self.status(active)['grants'], jobs[active]['grants'])
+        for finish, reader, target, rpc in waiting:
+            cut = finish()['viewport']
+            self.assertEqual(cut['target'], target)
+            self.assertIn(b'noise', reader.read(sum(cut['lengths'])))
+            end = rpc(wait=dict(target=target, millis=2000))['status']
+            self.assertEqual((end['eof'], end['exit']), (True, 0))
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=3), 0)
 
     def test_cold_viewport_preserves_history_progress_and_rebases_after_idle(self):
         os.mkfifo(self.root / 'ready')

@@ -14,7 +14,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
-    sync::{Arc, Condvar, Mutex, RwLock, mpsc},
+    sync::{Arc, Condvar, Mutex, RwLock, Weak, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -25,9 +25,43 @@ struct Progress {
     parsed: Revision,
     exited: bool,
     eof: bool,
+    offline: bool,
+    followers: Weak<File>,
 }
 
 impl Progress {
+    // A single non-consuming readiness edge per frame, shared by all waiters.
+    // The last disconnected reader releases the fd even on a silent PTY.
+    fn listen(&mut self, after: Revision) -> Result<Option<Arc<File>>, Refusal> {
+        if self.offline {
+            return Err(Refusal::Offline);
+        }
+        if self.frame != after || self.eof && self.exited {
+            return Ok(None);
+        }
+        if let Some(wake) = self.followers.upgrade() {
+            return Ok(Some(wake));
+        }
+        // SAFETY: eventfd takes scalar arguments and returns an owned fd on success.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+        if fd < 0 {
+            return Err(Refusal::Exhausted);
+        }
+        // SAFETY: ownership of the new descriptor passes to File exactly once.
+        let wake = Arc::new(unsafe { File::from_raw_fd(fd) });
+        self.followers = Arc::downgrade(&wake);
+        Ok(Some(wake))
+    }
+
+    fn wake_followers(&mut self) -> io::Result<()> {
+        if let Some(wake) = std::mem::take(&mut self.followers).upgrade() {
+            // Never read the counter. Every observer sees this signal, even
+            // if publication wins the race with entering poll.
+            (&*wake).write_all(&1_u64.to_ne_bytes())?;
+        }
+        Ok(())
+    }
+
     fn waiting(&self, action: &Action) -> bool {
         match action {
             Action::WaitExit { .. } => !self.exited,
@@ -100,6 +134,9 @@ impl Job {
                 };
                 if ready.send(Ok(())).is_ok() && published.recv().is_ok() {
                     let _ = owner.run(reader, rx, &notify);
+                    let mut progress = notify.0.lock().unwrap();
+                    progress.offline = true;
+                    let _ = progress.wake_followers();
                 }
             })?;
         started
@@ -134,6 +171,33 @@ impl Job {
             _ => Err(Refusal::Offline),
         }
     }
+    pub fn follow(
+        &self,
+        channel: &gentrix_local::Channel,
+        after: Revision,
+    ) -> Result<Outcome, Refusal> {
+        loop {
+            let wake = self.done.0.lock().unwrap().listen(after)?;
+            if let Some(wake) = wake {
+                channel
+                    .wait_for_frame(&wake)
+                    .map_err(|_| Refusal::Offline)?;
+            }
+            // The owner's previous reply can reach a local client just before
+            // progress publication. Only the owner can reject a future frame.
+            let cut = self.submit(
+                Order::Client(Action::Viewport {
+                    target: self.target,
+                    after: Some(after),
+                }),
+                Vec::new(),
+            )?;
+            if !matches!(&cut, Outcome::Viewport(v) if v.frame == after && !v.finished) {
+                return Ok(cut);
+            }
+        }
+    }
+
     pub fn request(&self, action: Action, bytes: Vec<u8>) -> Result<Outcome, Refusal> {
         let _permit = if matches!(
             action,
@@ -437,6 +501,9 @@ impl Owner {
                 || progress.eof != self.eof
                 || progress.parsed != self.projection.parsed
             {
+                if progress.frame != self.frame || (self.eof && self.exit.is_some()) {
+                    progress.wake_followers()?;
+                }
                 progress.frame = self.frame;
                 progress.exited = self.exit.is_some();
                 progress.eof = self.eof;

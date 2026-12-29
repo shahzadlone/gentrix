@@ -726,6 +726,13 @@ fn main() -> io::Result<()> {
         client.accept_client(&peer)?;
         loop {
             let (request, bytes) = client.next_request()?;
+            if let Action::Follow { target, after } = request.action {
+                // This read does not touch the catalog. If the viewer goes
+                // away, drop the upstream stream rather than leave it asleep.
+                let outcome = peer.forward_follow(target, after, &client)?;
+                client.respond(request.call_id, outcome)?;
+                continue;
+            }
             if matches!(request.action, Action::Describe {}) {
                 let description = client.description(instance, writer.fault.get().copied())?;
                 client.respond(request.call_id, description)?;

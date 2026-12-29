@@ -420,6 +420,7 @@ fn method(action: &Action) -> &'static str {
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
+        Action::Follow { .. } => "viewport.follow",
         Action::History { .. } => "pane.history",
         Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
@@ -461,6 +462,47 @@ fn method(action: &Action) -> &'static str {
 fn invalid(_: Refusal) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid protocol frame")
 }
+/// A reader can be cancelled without handing out a second protocol writer.
+pub struct Interrupt(UnixStream);
+
+impl Interrupt {
+    pub fn cancel(self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+// Only the initial readiness wait has no timeout. Every partial response
+// still has the normal deadline. Exactly one request can be outstanding, so
+// an early second request also terminates the downstream connection.
+fn wait_readable(source: &impl AsRawFd, downstream: Option<&Channel>) -> io::Result<()> {
+    let mut fds = [
+        libc::pollfd {
+            fd: source.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: downstream.map_or(-1, |c| c.stream.as_raw_fd()),
+            events: libc::POLLIN | libc::POLLRDHUP,
+            revents: 0,
+        },
+    ];
+    loop {
+        // SAFETY: both descriptors are borrowed for the duration of poll;
+        // a negative second descriptor is ignored by the kernel.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } >= 0 {
+            if fds[1].revents != 0 {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
 pub struct Channel {
     stream: UnixStream,
     limits: Limits,
@@ -566,6 +608,7 @@ impl Channel {
                     && (request.directory.is_none()
                         || self.methods.iter().any(|m| m == "shell.directory"))
             }
+            Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
             }
@@ -586,6 +629,10 @@ impl Channel {
             }
             _ => true,
         }
+    }
+
+    pub fn wait_for_frame(&self, wake: &File) -> io::Result<()> {
+        wait_readable(wake, Some(self))
     }
 
     pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
@@ -788,7 +835,12 @@ impl Peer {
     pub fn text_view() -> io::Result<Self> {
         Self::negotiate(
             Service::Node,
-            &["run.inspect", "viewport.v1", "viewport.cells"],
+            &[
+                "run.inspect",
+                "viewport.v1",
+                "viewport.cells",
+                "viewport.follow",
+            ],
         )
     }
 
@@ -823,6 +875,7 @@ impl Peer {
                         | "run.resources"
                         | "pane.retention"
                         | "viewport.cache"
+                        | "viewport.follow"
                         | "run.stop"
                         | "run.emergency"
                 ),
@@ -860,7 +913,30 @@ impl Peer {
     pub fn supports(&self, name: &str) -> bool {
         self.channel.methods.iter().any(|m| m == name)
     }
+    pub fn interrupt_handle(&self) -> io::Result<Interrupt> {
+        self.channel.stream.try_clone().map(Interrupt)
+    }
+
+    pub fn forward_follow(
+        &mut self,
+        target: Target,
+        after: Revision,
+        client: &Channel,
+    ) -> io::Result<Outcome> {
+        self.exchange(Action::Follow { target, after }, &[], Some(client))
+    }
+
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
+        self.exchange(action, bytes, None)
+    }
+
+    fn exchange(
+        &mut self,
+        action: Action,
+        bytes: &[u8],
+        downstream: Option<&Channel>,
+    ) -> io::Result<Outcome> {
+        let follow = matches!(action, Action::Follow { .. });
         if !self.channel.supports(&action) {
             return Ok(Outcome::Refused(Refusal::Unsupported));
         }
@@ -877,6 +953,9 @@ impl Peer {
             action,
         })?;
         self.channel.stream.write_all(bytes)?;
+        if follow {
+            wait_readable(&self.channel.stream, downstream)?;
+        }
         let mut response: Response = self.channel.receive()?;
         if response.call_id != self.call {
             return Err(invalid(Refusal::Stale));

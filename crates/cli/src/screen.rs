@@ -58,7 +58,7 @@ fn observe(
 ) {
     let mut frame = None;
     loop {
-        let result = match reader.viewport(target, frame.as_deref()) {
+        let result = match reader.follow(target, frame.as_deref()) {
             Ok(Some(s)) => {
                 let grid = Arc::new(s);
                 frame = Some(Arc::clone(&grid));

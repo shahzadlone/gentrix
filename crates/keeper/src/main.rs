@@ -228,13 +228,20 @@ impl Keeper {
         loop {
             let (request, bytes) = channel.next_request()?;
             let response = self
-                .handle(&mut attached.0, &mut review, request.action, bytes)
+                .handle(
+                    &channel,
+                    &mut attached.0,
+                    &mut review,
+                    request.action,
+                    bytes,
+                )
                 .unwrap_or_else(Outcome::Refused);
             channel.respond(request.call_id, response)?;
         }
     }
     fn handle(
         &self,
+        channel: &Channel,
         attached: &mut Option<Attachment>,
         review: &mut Option<Approval>,
         action: Action,
@@ -246,6 +253,13 @@ impl Keeper {
             | Action::ReviewProject { .. }
             | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),
             Action::ViewportCache {} => return Ok(Outcome::ViewportCache(viewport::usage())),
+            Action::Follow { target, after } => {
+                // No indefinitely sleeping stream may own an attachment.
+                if attached.is_some() {
+                    return Err(Refusal::Busy);
+                }
+                return self.job(target)?.follow(channel, after);
+            }
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
             Action::CreateSpace { .. } => return self.create(action),

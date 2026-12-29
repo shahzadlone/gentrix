@@ -100,6 +100,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.resources', names)
         self.assertNotIn('pane.retention', names)
         self.assertNotIn('viewport.cache', names)
+        self.assertNotIn('viewport.follow', names)
         self.assertNotIn('viewport.images', names)
         self.cli('cache', failure='Unsupported')
         self.cli('link', pane, initial['frame'], '0', '0', failure='Unsupported')

@@ -159,11 +159,14 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
         .set(reader.supports("terminal.clear_prompt") && reader.supports("terminal.input"));
     let _ = mailbox.marked_supported.set(reader.supports("pane.marked"));
     let _ = mailbox.link_supported.set(reader.supports("pane.link"));
+    // Only the grant-free reader is interruptible. Closing a view must not
+    // abort an in-flight writer receipt or race a new watch into existence.
+    if !mailbox.observe(reader.interrupt_handle()?) {
+        return Ok(());
+    }
     let mut prior = None;
-    // A quiet watch expires in five seconds. Only this reader can outlive an
-    // idle view for that interval; it holds no grant or borrowed UI data.
     loop {
-        let Some(screen) = reader.viewport(target, prior.as_deref())? else {
+        let Some(screen) = reader.follow(target, prior.as_deref())? else {
             if !mailbox.active() {
                 break;
             }

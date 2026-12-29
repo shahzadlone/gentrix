@@ -1,6 +1,7 @@
 //! A connection owns at most one view. A new connection never inherits its grants.
 #![forbid(unsafe_code)]
 mod grid;
+pub use gentrix_local::Interrupt;
 use gentrix_local::{Peer, Service, nonce};
 use gentrix_protocol::*;
 pub use grid::Grid;
@@ -38,6 +39,9 @@ impl Client {
             ));
         }
         Ok(Self { peer })
+    }
+    pub fn interrupt_handle(&self) -> io::Result<Interrupt> {
+        self.peer.interrupt_handle()
     }
     pub fn supports(&self, name: &str) -> bool {
         self.peer.supports(name)

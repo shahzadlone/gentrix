@@ -1,5 +1,5 @@
 use super::{GX_ERROR, GX_FINISHED, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER};
-use gentrix_client::Grid;
+use gentrix_client::{Grid, Interrupt};
 use gentrix_protocol::{Maintenance, Revision};
 use std::{
     collections::VecDeque,
@@ -38,6 +38,7 @@ pub(super) struct Gesture {
 
 struct State {
     wake: Option<File>,
+    observer: Option<Interrupt>,
     hidden: bool,
     pending: Option<Update>,
     mode: u32,
@@ -88,6 +89,7 @@ impl Mailbox {
         Ok(Self {
             state: Mutex::new(State {
                 wake: Some(wake),
+                observer: None,
                 hidden: false,
                 pending: None,
                 mode: GX_VIEW,
@@ -117,6 +119,15 @@ impl Mailbox {
 
     pub fn active(&self) -> bool {
         self.state.lock().unwrap().active()
+    }
+
+    pub fn observe(&self, interrupt: Interrupt) -> bool {
+        let mut s = self.state.lock().unwrap();
+        if !s.active() {
+            return false;
+        }
+        s.observer = Some(interrupt);
+        true
     }
 
     pub fn set_visible(&self, visible: bool) {
@@ -186,6 +197,7 @@ impl Mailbox {
             s.bytes = 0;
         }
         if !s.active() {
+            s.observer = None;
             self.ready.notify_one();
             self.revealed.notify_one();
         }
@@ -322,6 +334,9 @@ impl Mailbox {
     pub fn close(&self) {
         let mut s = self.state.lock().unwrap();
         s.wake = None;
+        if let Some(reader) = s.observer.take() {
+            reader.cancel();
+        }
         s.pending = None;
         s.input.clear();
         self.ready.notify_one();

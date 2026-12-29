@@ -694,6 +694,11 @@ pub enum Action {
         target: Target,
         after: Option<Revision>,
     },
+    /// Dedicated observer stream. Disconnect cancels the wait at both hops.
+    Follow {
+        target: Target,
+        after: Revision,
+    },
     Watch {
         target: Target,
         after: Revision,
