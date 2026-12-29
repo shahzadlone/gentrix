@@ -55,7 +55,7 @@ jobs:
       - run: python3 -B tests/storage.py
       - run: python3 -B tests/events.py
       - run: python3 -B tests/config.py
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-qpa-plugins tmux less vim
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-qpa-plugins libpcre2-dev pkg-config tmux less vim
       - run: python3 -B tests/applications.py
       - run: cmake -S desktop/qt -B target/qt -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/target/debug" && cmake --build target/qt --parallel 2
       - run: python3 -B tests/desktop.py

@@ -1,13 +1,23 @@
 #pragma once
 
 #include "gentrix.h"
+#include "pattern.h"
+#include <QFutureWatcher>
+#include <QTimer>
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QSocketNotifier;
 class QToolButton;
+
+struct FindQuery {
+    QString text;
+    int casing = 0;
+    bool regex = false;
+};
 
 // One bar per held cut. The live stream keeps advancing underneath it.
 class FindBar final : public QWidget {
@@ -15,7 +25,8 @@ class FindBar final : public QWidget {
 public:
     FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alternate);
     ~FindBar() override;
-    void open(const QString &lastQuery);
+    void open(const FindQuery &lastQuery);
+    void cancelPattern();
     bool loading() const { return fd >= 0; }
     bool cancelled() const { return interrupted; }
     QString coverage() const { return description; }
@@ -26,7 +37,7 @@ public:
 
 signals:
     void ready();
-    void queryChanged(const QString &text);
+    void queryChanged(const FindQuery &query);
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -34,7 +45,15 @@ private:
     void readHistory();
     void index(const QString &description);
     void search();
+    void match();
+    void publish(int total, const QString &error = {});
     void select();
+    QTimer debounce;
+    QFutureWatcher<PatternResult> *worker = nullptr;
+    QList<PatternResult::Range> ranges;
+    Qt::CaseSensitivity sensitivity = Qt::CaseInsensitive;
+    QComboBox *casing;
+    QToolButton *regex;
     QPlainTextEdit *screen;
     QLineEdit *query;
     QToolButton *next, *previous;

@@ -222,7 +222,7 @@ rows += [f'page {i}' for i in range(70)]
 rows += ['z'*79+' EdGe', 'hard', 'break', 'q'*79+' edge'] + [f'active {i}' for i in range(19)]
 os.write(1, '\r\n'.join(rows).encode())
 gate('flood')
-os.write(1, b'\r\nflood'*18000 + b'\r\nafter-flood')
+os.write(1, b'\r\nflood'*18000 + b'\r\n' + b'x'*65537 + b'\r\nafter-flood')
 gate('alternate')
 os.write(1, b'\x1b[?1049h\x1b[Hprivate-alt')
 with open('typed', 'wb') as f:

@@ -2,6 +2,9 @@
 #include "rectangle.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QSignalBlocker>
+#include <QtConcurrentRun>
 #include <QHBoxLayout>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -41,6 +44,7 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
         QLineEdit { background: #0b0b0b; border: 1px solid #393939; padding: 4px; selection-background-color: #216539; }
         QToolButton { border: 1px solid #393939; padding: 4px; border-radius: 4px; }
         QToolButton:disabled, QLabel#findScope { color: #aaa; }
+        QToolButton:checked { background: #216539; color: white; }
         QLineEdit:focus, QToolButton:focus { border-color: #39e265; }
         QLabel#findCount { color: #39e265; }
     )");
@@ -60,7 +64,25 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     line->addWidget(query, 1);
     count = new QLabel;
     count->setObjectName("findCount");
-    line->addWidget(count);
+    auto *options = new QHBoxLayout;
+    box->addLayout(options);
+    casing = new QComboBox;
+    casing->setObjectName("findCase");
+    casing->setAccessibleName("Case sensitivity");
+    casing->addItems({"Smart case", "Match case", "Ignore case"});
+    casing->setToolTip("Smart case matches case when the query contains an uppercase letter");
+    casing->installEventFilter(this);
+    options->addWidget(casing);
+    regex = new QToolButton;
+    regex->setObjectName("findRegex");
+    regex->setText("Regex");
+    regex->setAccessibleName("Use regular expressions");
+    regex->setToolTip("PCRE2 · Non-empty, non-overlapping matches · ^ and $ follow logical lines");
+    regex->setCheckable(true);
+    regex->installEventFilter(this);
+    options->addWidget(regex);
+    count->setWordWrap(true);
+    options->addWidget(count, 1);
     auto button = [&](const QString &label, const QString &name) {
         auto *control = new QToolButton;
         control->setText(label);
@@ -77,8 +99,17 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     scope->setObjectName("findScope");
     scope->setWordWrap(true);
     box->addWidget(scope);
-    connect(query, &QLineEdit::textChanged, this, &FindBar::search);
-    connect(query, &QLineEdit::textChanged, this, &FindBar::queryChanged);
+    auto changed = [this] {
+        emit queryChanged({query->text(), casing->currentIndex(), regex->isChecked()});
+        search();
+    };
+    debounce.setSingleShot(true);
+    debounce.setInterval(80);
+    connect(&debounce, &QTimer::timeout, this, &FindBar::match);
+    connect(query, &QLineEdit::textChanged, this, changed);
+    connect(casing, &QComboBox::currentIndexChanged, this, changed);
+    connect(regex, &QToolButton::toggled, this, changed);
+    connect(screen, &QPlainTextEdit::selectionChanged, this, &FindBar::cancelPattern);
     connect(previous, &QToolButton::clicked, this, [this] { step(true); });
     connect(next, &QToolButton::clicked, this, [this] { step(false); });
     connect(close, &QToolButton::clicked, this, &FindBar::dismiss);
@@ -94,7 +125,11 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     }
 }
 
-FindBar::~FindBar() { stop(); }
+FindBar::~FindBar()
+{
+    cancelPattern();
+    stop();
+}
 
 void FindBar::stop()
 {
@@ -104,11 +139,19 @@ void FindBar::stop()
     }
 }
 
-void FindBar::open(const QString &lastQuery)
+void FindBar::open(const FindQuery &lastQuery)
 {
-    if (query->text() != lastQuery)
-        query->setText(lastQuery);
+    const bool restore = query->text() != lastQuery.text || casing->currentIndex() != lastQuery.casing ||
+                         regex->isChecked() != lastQuery.regex;
+    if (restore) {
+        const QSignalBlocker a(query), b(casing), c(regex);
+        casing->setCurrentIndex(lastQuery.casing);
+        regex->setChecked(lastQuery.regex);
+        query->setText(lastQuery.text);
+    }
     show();
+    if (restore || (lastQuery.regex && !hits))
+        search();
     query->setFocus();
     query->selectAll();
 }
@@ -121,6 +164,7 @@ void FindBar::dismiss()
         interrupted = true;
         index("Screen only · History loading cancelled");
     }
+    cancelPattern();
     hide();
     screen->setFocus();
 }
@@ -226,8 +270,21 @@ void FindBar::index(const QString &coverage)
     emit ready();
 }
 
+void FindBar::cancelPattern()
+{
+    if (!worker && !debounce.isActive())
+        return;
+    debounce.stop();
+    if (worker) {
+        worker->cancel();
+        delete std::exchange(worker, nullptr);
+    }
+    count->setText("Search cancelled");
+}
+
 void FindBar::search()
 {
+    cancelPattern();
     if (fd >= 0)
         return;
     const auto needle = query->text();
@@ -239,15 +296,42 @@ void FindBar::search()
             text += block.text();
             if (block.userState() == 1)
                 seams.append(text.size());
-            else
+            else if (block.next().isValid())
                 text += '\n';
         }
     }
-    hits = needle.isEmpty() ? 0 : text.count(needle, Qt::CaseInsensitive);
+    const bool smart = casing->currentIndex() == 0 &&
+        std::any_of(needle.cbegin(), needle.cend(), [](QChar ch) { return ch.isUpper(); });
+    sensitivity = smart || casing->currentIndex() == 1 ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    ranges = {};
+    if (regex->isChecked() && !needle.isEmpty()) {
+        publish(0, "Searching…");
+        debounce.start();
+        return;
+    }
+    publish(needle.isEmpty() ? 0 : text.count(needle, sensitivity));
+}
+
+void FindBar::match()
+{
+    worker = new QFutureWatcher<PatternResult>(this);
+    connect(worker, &QFutureWatcher<PatternResult>::finished, this, [this] {
+        auto *done = std::exchange(worker, nullptr);
+        done->deleteLater();
+        auto result = done->result();
+        ranges = std::move(result.matches);
+        publish(ranges.size(), result.error);
+    });
+    worker->setFuture(QtConcurrent::run(matchPattern, query->text(), text, sensitivity));
+}
+
+void FindBar::publish(int total, const QString &error)
+{
+    hits = total;
     previous->setEnabled(hits != 0);
     next->setEnabled(hits != 0);
     if (!hits) {
-        count->setText(needle.isEmpty() ? "" : "No match");
+        count->setText(!error.isEmpty() ? error : query->text().isEmpty() ? "" : "No match");
         if (offset >= 0) {
             auto cursor = screen->textCursor();
             cursor.clearSelection();
@@ -257,7 +341,7 @@ void FindBar::search()
         return;
     }
     current = 1;
-    offset = text.indexOf(needle, 0, Qt::CaseInsensitive);
+    offset = ranges.isEmpty() ? text.indexOf(query->text(), 0, sensitivity) : ranges.first().start;
     select();
 }
 
@@ -265,14 +349,16 @@ void FindBar::step(bool backwards)
 {
     if (!hits)
         return;
-    const auto needle = query->text();
-    if (backwards) {
+    if (backwards)
         current = current == 1 ? hits : current - 1;
-        offset = text.lastIndexOf(needle, current == hits ? -1 : offset - 1, Qt::CaseInsensitive);
-    } else {
+    else
         current = current == hits ? 1 : current + 1;
-        offset = text.indexOf(needle, current == 1 ? 0 : offset + 1, Qt::CaseInsensitive);
-    }
+    if (!ranges.isEmpty())
+        offset = ranges.at(current - 1).start;
+    else if (backwards)
+        offset = text.lastIndexOf(query->text(), current == hits ? -1 : offset - 1, sensitivity);
+    else
+        offset = text.indexOf(query->text(), current == 1 ? 0 : offset + 1, sensitivity);
     select();
 }
 
@@ -280,7 +366,7 @@ void FindBar::select()
 {
     // One document paragraph separator is absent from the logical text at
     // each soft wrap. A match ending on a seam excludes it; a start skips it.
-    const int end = offset + query->text().size();
+    const int end = ranges.isEmpty() ? offset + query->text().size() : ranges.at(current - 1).end;
     const auto begin = seams.cbegin(), limit = seams.cend();
     QTextCursor cursor(screen->document());
     cursor.setPosition(offset + (std::upper_bound(begin, limit, offset) - begin));

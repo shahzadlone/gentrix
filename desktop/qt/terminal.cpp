@@ -268,7 +268,7 @@ private:
             finder = new FindBar(this, view, *shown, alternate);
             finder->hide();
             static_cast<QVBoxLayout *>(parentWidget()->layout())->insertWidget(0, finder);
-            connect(finder, &FindBar::queryChanged, this, [this](const QString &text) { lastQuery = text; });
+            connect(finder, &FindBar::queryChanged, this, [this](const FindQuery &query) { lastQuery = query; });
             connect(finder, &FindBar::ready, this, [this] {
                 if (std::exchange(allPending, false))
                     selectAll();
@@ -287,6 +287,7 @@ private:
         if (finder && finder->cancelled())
             delete std::exchange(finder, nullptr);
         auto *bar = history();
+        bar->cancelPattern();
         bar->hide();
         setFocus();
         allPending = bar->loading();
@@ -1105,7 +1106,7 @@ private:
     }};
     Rectangle rectangle{this};
     FindBar *finder = nullptr;
-    QString lastQuery;
+    FindQuery lastQuery;
     bool allPending = false;
     bool alternate = false;
     QString explanation, preedit;

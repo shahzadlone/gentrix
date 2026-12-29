@@ -41,7 +41,8 @@ def inventory(component, profile):
                 lock=digest(ROOT / 'Cargo.lock'), component=component, redistribution='not qualified')
     if component == 'desktop':
         info.update(qt=output('pkg-config', '--modversion', 'Qt6Widgets'),
-                    linkage='system Qt6 Widgets, C++20; no Qt runtime bundled')
+                    pcre2=output('pkg-config', '--modversion', 'libpcre2-16'),
+                    linkage='system Qt6 Widgets and Concurrent, PCRE2-16, C++20; no runtime bundled')
     else:
         info.update(defra='0.20.0 lean, upstream declares Apache-2.0 OR MIT',
                     vt='1.1.0 MIT, Zig 0.17.1, ReleaseFast, simd=false, cpu=baseline',

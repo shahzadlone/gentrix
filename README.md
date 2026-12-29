@@ -226,7 +226,7 @@ On a cold return, `gentrix tabs` and `gentrix desk` report the previous checkpoi
 
 ### Native Linux client
 
-With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets and Test development packages, CMake 3.22+ and a C++20 compiler:
+With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets, Concurrent and Test development packages, PCRE2-16 (`libpcre2-dev` on Ubuntu), pkg-config, CMake 3.22+ and a C++20 compiler:
 
 ```sh
 cargo build --locked -p gentrix-desktop
@@ -250,7 +250,9 @@ Tabs and splits opened elsewhere appear automatically. They start as views in th
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 
-**Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Type literal text; Enter and Shift+Enter step through matches without sending input. Search ignores case. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step, and Escape again resumes live output. The query and selection stay in this window. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
+**Find** (`Ctrl+Shift+F`, binding `terminal.find`) holds this pane and reads retained history for that exact screen. Enter and Shift+Enter step through matches without sending input. `Ctrl+Shift+C` copies the selected match with its original case. Both search and copy join soft wraps but preserve real line breaks. Escape closes Find, F3 and Shift+F3 still step through completed results, and Escape again resumes live output. If the frame changed before paging finished, Find reports screen-only results rather than mixing snapshots. Alternate screens never include primary history.
+
+Find starts with literal text and **Smart case**: uppercase in the query makes case significant. Choose **Match case** or **Ignore case** to override it. **Regex** uses PCRE2 on logical lines: `^error: .+$` finds whole lines and `\n` matches a hard line break. It counts nonempty, non-overlapping matches. Narrow the pattern if it exceeds the work limits or 65,536 matches. No partial count is shown. The query and options stay private to this pane and window.
 
 In **Review** or a read-only view, `Ctrl+A` selects the held screen and its retained history. Right-click for the same action. Check the scope below the pane before copying: earlier rows may have been lost, a changed frame limits selection to the screen, and an alternate screen never includes hidden shell history. `Ctrl+A` in live input still goes to the program. Reopening Find recalls the last query for this pane in this window.
 
@@ -266,7 +268,7 @@ Text shaping still uses Qt's document layout, not exact cell positioning for eve
 
 ### Relocatable developer packages
 
-After building, use `python3 -B tools/package-linux.py host` and optionally `python3 -B tools/package-linux.py desktop` (Python 3.12+, GNU binutils, pkg-config). Extract the tar files from `target/packages` in the same fresh private directory. The host runs from `bin/gentrix` without Qt. The desktop adds `bin/gentrix-qt` and needs compatible system Qt 6 Widgets and platform plugins. Keep the host directory in place while sessions are running; do not install over live executables.
+After building, use `python3 -B tools/package-linux.py host` and optionally `python3 -B tools/package-linux.py desktop` (Python 3.12+, GNU binutils, pkg-config). Extract the tar files from `target/packages` in the same fresh private directory. The host runs from `bin/gentrix` without Qt. The desktop adds `bin/gentrix-qt` and needs compatible system Qt 6 Widgets, Concurrent, platform plugins and PCRE2-16. Keep the host directory in place while sessions are running; do not install over live executables.
 
 `python3 -B tests/package.py` checks both packages in a disposable home with IPv4/IPv6 sockets disabled via libseccomp. The archives carry hashes and build/dependency inventories for local evaluation. They are not public releases: the [DefraDB workspace license declaration](https://github.com/sourcenetwork/defradb.rs/blob/v0.20.0/Cargo.toml#L43-L50) alone does not qualify the prebuilt kit and its transitive dependencies for redistribution.
 
