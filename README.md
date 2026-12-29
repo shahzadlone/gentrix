@@ -94,6 +94,17 @@ gentrix config apply examples/gentrix.toml PLAN
 
 Read the changes and replace `PLAN` with the returned `plan` value. This replaces the **whole file**. A different destination, an external edit or even a comment change in the proposal requires a new review. Use `-` for stdin. `config plan --previous` and `config rollback PLAN` review and restore the previous source; `config export --exact` prints expanded portable TOML.
 
+To bring over **selected settings**, choose **Settings → Import settings…**. Paste or open a schema 1 profile. Review the values, check the groups you want, then choose **Stage selected**. Nothing starts checked. This updates the unsaved draft; **Apply replacement** is still a separate step. Both profiles must be valid.
+
+- **Appearance** imports the whole look. Missing appearance fields reset to the `daily-1` defaults, including type and colors.
+- **New spaces**, **Startup tool** and **Terminal default** are independent. **New Bay defaults** and **Navigation** copy only supplied values. Route pins, routes, layouts, attention rules and shortcuts stay as they were. Use **Shortcuts** to review key mappings separately.
+
+```sh
+gentrix config import plan other.toml navigation auto_start
+```
+
+Choose from `appearance`, `auto_start`, `startup`, `environment`, `bay` and `navigation`. Review the returned `changes` and `readiness`. Pass the returned `source` unchanged to `gentrix config apply - PLAN`, not the imported file. For unsaved drafts, `gentrix config import stage [GROUP ...]` reads JSON `{"source":"…","incoming":"…"}` on stdin. Omit the groups to see the choices without changing the draft. Each TOML source is limited to 256 KiB.
+
 If another editor saves while Settings is open, compare the original source, your draft and the file on disk. Independent edits start with the changed version selected. Choose which version to keep for overlapping edits. Staging the result starts a fresh review, **not a save**. Cancel keeps your draft. A changed symlink target requires review even if the bytes are identical. Repair invalid on-disk TOML before applying.
 
 `gentrix config compare ORIGINAL DRAFT` compares two UTF-8 files with the current profile without writing. The JSON result includes the actual disk text (the built-in template if absent), destination, validation error if any, and changed regions. `start` and `end` are byte offsets into `ORIGINAL`, with `end` excluded. The `draft` and `disk` replacements preserve line endings. Keep the result private: comments and values are included.

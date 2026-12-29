@@ -1232,6 +1232,59 @@ os.write(1, b'\x1b]2;done\x07complete')
     def test_reduced_motion_prevents_live_cursor_traces(self):
         self._cursor_motion(True)
 
+    def test_import_settings_stages_only_selected_groups_and_keeps_shell(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b'schema=1\r\n[appearance]\r\ntheme="Source"\r\neffect = "Off" # local look\r\n'
+                            b'[workspace]\r\nauto_start=false\r\nstartup="Plain shell"\r\nenvironment="Host"\r\n'
+                            b'[bay]\r\nmode="original"\r\n'
+                            b'[navigation]\r\ntabs="mini_maps"\r\npark_seconds=31\r\n'
+                            b'[bindings]\r\n"alt+l" = "pane.right"\r\n')
+        original_keys = json.loads(self.cli('config', 'show'))['keyboard']
+        (self.root / 'incoming.toml').write_text('''schema = 1
+[appearance]
+theme = "Tide"
+[workspace]
+auto_start = true
+startup = "Browser"
+environment = "Bay"
+[bay]
+mode = "copy"
+[navigation]
+tabs = "detailed_maps"
+[bindings]
+"alt+k" = "palette"
+[list_keys]
+search_next = "ctrl+j"
+''')
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'printf "ready>"; read line; test "$line" = beforeafter')
+        original = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--import-settings', pane], env=env, cwd=self.root, timeout=35, check=True)
+        raw = profile.read_bytes()
+        self.assertIn(b'effect = "Matrix" # local look\r\n', raw)
+        self.assertIn(b'# unsaved\r\n', raw)
+        self.assertNotIn(b'\n', raw.replace(b'\r\n', b''))
+        saved = json.loads(self.cli('config', 'show'))
+        intent = saved['intent']
+        self.assertEqual(intent['appearance']['theme'], 'Tide')
+        self.assertEqual(intent['navigation']['tabs'], 'detailed_maps')
+        self.assertEqual(intent['navigation']['park_seconds'], 73)
+        self.assertFalse(intent['workspace']['auto_start'])
+        self.assertEqual(intent['workspace']['startup'], 'Plain shell')
+        self.assertEqual(intent['workspace']['environment'], 'Host')
+        self.assertEqual(intent['bay']['mode'], 'original')
+        self.assertEqual(saved['keyboard'], original_keys)
+        self.assertIn(b'[bindings]\r\n"alt+l" = "pane.right"\r\n', raw)
+        self.assertNotIn(b'[list_keys]', raw)
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (original['target'], original['pid']))
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.cli('send', pane, data=b'\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+
     def test_customize_uses_draft_without_touching_pty_or_publishing_on_preview(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

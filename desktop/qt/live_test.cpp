@@ -5328,6 +5328,163 @@ private slots:
         QCOMPARE(shadow->state(), stopped);
     }
 
+    void importSettings()
+    {
+        const auto contents = [] {
+            QFile file(QDir::homePath() + "/.config/gentrix/gentrix.toml");
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto initial = contents();
+        QVERIFY(initial.contains("# local look"));
+        auto desk = makeDesk({}, false);
+        desk->resize(1300, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled) && terminal->toPlainText().contains("ready>"));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "before");
+        QTRY_VERIFY(terminal->toPlainText().contains("ready>before"));
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        auto *start = settings->findChild<QPushButton *>("profileImportSettings");
+        QTRY_VERIFY(start->isEnabled() && draft->toPlainText().contains("Source"));
+        const auto mine = draft->toPlainText().replace("Source", "Iris").replace("31", "73") + "# unsaved\n";
+        draft->setPlainText(mine);
+
+        QWidget *dialog = nullptr;
+        QPlainTextEdit *input = nullptr;
+        QTreeWidget *groups = nullptr;
+        QPushButton *preview = nullptr, *stage = nullptr;
+        QLabel *ignored = nullptr, *status = nullptr;
+        const auto open = [&] {
+            start->click();
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "settingsImport");
+            input = dialog->findChild<QPlainTextEdit *>("importSource");
+            groups = dialog->findChild<QTreeWidget *>("importGroups");
+            preview = dialog->findChild<QPushButton *>("importPreview");
+            stage = dialog->findChild<QPushButton *>("stageImport");
+            ignored = dialog->findChild<QLabel *>("importIgnored");
+            status = dialog->findChild<QLabel *>("importStatus");
+            QVERIFY(!stage->isEnabled() && groups->topLevelItemCount() == 0);
+        };
+        const auto paste = [&](const QString &text) {
+            QApplication::clipboard()->setText(text);
+            input->setFocus();
+            QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+            QVERIFY(!stage->isEnabled() && groups->topLevelItemCount() == 0 && ignored->text().isEmpty());
+        };
+        const auto toggle = [&](const QString &group) {
+            auto rows = groups->findItems(group, Qt::MatchExactly);
+            QCOMPARE(rows.size(), 1);
+            groups->setCurrentItem(rows.first());
+            groups->setFocus();
+            QTest::keyClick(groups, Qt::Key_Space);
+            QCOMPARE(rows.first()->checkState(0), Qt::Checked);
+            QVERIFY(stage->isEnabled());
+        };
+        open();
+        dialog->findChild<QPushButton *>("importOpen")->click();
+        QTRY_VERIFY(qobject_cast<QFileDialog *>(QApplication::activeModalWidget()));
+        auto *picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        picker->selectFile(QDir::current().absoluteFilePath("incoming.toml"));
+        static_cast<QDialog *>(picker)->accept();
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        const auto incoming = input->toPlainText();
+        preview->click();
+        QTRY_COMPARE(groups->topLevelItemCount(), 6);
+        QVERIFY(!stage->isEnabled() && !apply->isEnabled());
+        for (const auto *name : {"Appearance", "New spaces", "Startup tool", "Terminal default", "New Bay defaults", "Navigation"}) {
+            const auto rows = groups->findItems(name, Qt::MatchExactly);
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(rows.first()->checkState(0), Qt::Unchecked);
+        }
+        const auto change = [&](const QString &key, const QString &before, const QString &after) {
+            const auto rows = groups->findItems(key, Qt::MatchExactly | Qt::MatchRecursive);
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(rows.first()->text(1), before);
+            QCOMPARE(rows.first()->text(2), after);
+        };
+        change("appearance.theme", "\"Iris\"", "\"Tide\"");
+        change("appearance.background", "\"Off\"", "\"Matrix\"");
+        change("workspace.auto_start", "false", "true");
+        change("navigation.tabs", "\"mini_maps\"", "\"detailed_maps\"");
+        QVERIFY(ignored->text().contains("bindings") && ignored->text().contains("list_keys"));
+        toggle("Appearance");
+        toggle("Navigation");
+        QTest::keyClick(groups, Qt::Key_Return);
+        stage->setFocus();
+        QTest::keyClick(stage, Qt::Key_Return);
+        QVERIFY(stage->isEnabled() && QApplication::activeModalWidget() == dialog);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".import-settings.png", "PNG"));
+        QTest::keyClick(stage, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QCOMPARE(draft->toPlainText(), mine);
+        QCOMPARE(contents(), initial);
+
+        open();
+        paste(incoming);
+        preview->click();
+        // A late valid preview must not authorize this now-invalid text.
+        input->setPlainText("schema=1\nappearance.theme='Tide'\nnavigation.tabs='compact'\n");
+        QTRY_VERIFY(preview->isEnabled());
+        QCOMPARE(groups->topLevelItemCount(), 0);
+        preview->click();
+        QTRY_VERIFY(preview->isEnabled() && status->text().contains("Cannot import"));
+        QVERIFY(!stage->isEnabled() && groups->topLevelItemCount() == 0);
+        paste(incoming);
+        preview->click();
+        QTRY_COMPARE(groups->topLevelItemCount(), 6);
+        toggle("Startup tool");
+        paste(QString(131073, QChar(0x00e9)));
+        QVERIFY(status->text().contains("256 KiB"));
+        preview->click();
+        QTRY_COMPARE(groups->topLevelItemCount(), 6);
+        toggle("Terminal default");
+        paste("schema=1\nnavigation.tabs='detailed_maps'\n");
+        preview->click();
+        QTRY_COMPARE(groups->topLevelItemCount(), 1);
+        QVERIFY(!stage->isEnabled());
+        toggle("Navigation");
+        stage->click();
+        input->setPlainText(incoming);
+        QTRY_VERIFY(preview->isEnabled());
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(draft->toPlainText(), mine);
+        QVERIFY(!stage->isEnabled() && !apply->isEnabled());
+        preview->click();
+        QTRY_COMPARE(groups->topLevelItemCount(), 6);
+        toggle("Appearance");
+        toggle("Navigation");
+        QTest::keyClick(stage, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() == settings && apply->isEnabled());
+        const auto staged = draft->toPlainText();
+        QVERIFY(staged.contains("Tide") && staged.contains("Matrix") && staged.contains("detailed_maps"));
+        QVERIFY(staged.contains("park_seconds=73") && staged.contains("# unsaved"));
+        QVERIFY(!staged.contains("Browser") && !staged.contains("alt+k") && !staged.contains("search_next"));
+        auto *changes = settings->findChild<QTreeWidget *>("profileChanges");
+        QVERIFY(changes->isVisible());
+        QCOMPARE(changes->findItems("navigation.park_seconds", Qt::MatchExactly).size(), 1);
+        QCOMPARE(contents(), initial);
+        apply->click();
+        QTRY_VERIFY(start->isEnabled() && !apply->isEnabled());
+        QCOMPARE(contents(), QString(staged).replace("\n", "\r\n").toUtf8());
+        QTest::keyClick(settings, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "after");
+        QTRY_VERIFY(terminal->toPlainText().contains("ready>beforeafter"));
+    }
+
     void customize()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -10396,6 +10553,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "safeKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
+    if (test.panes.size() == 2 && test.panes.first() == "--import-settings")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "importSettings"});
     if (test.panes.size() == 2 && test.panes.first() == "--customize")
         return QTest::qExec(&test, QStringList{app.applicationName(), "customize"});
     if (test.panes.size() == 2 && test.panes.first() == "--appearance")

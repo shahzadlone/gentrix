@@ -4,6 +4,7 @@
 #include "duration.h"
 #include "health.h"
 #include "profile_conflict.h"
+#include "profile_import.h"
 #include "list_editor.h"
 #include "shortcuts.h"
 #include "tab_display.h"
@@ -120,9 +121,7 @@ void ProfileDraft::chooseFile(const QString &title, const QString &filter)
     picker->open();
 }
 
-namespace {
-
-constexpr int maxBytes = ProfileDraft::maxBytes;
+namespace ProfileUi {
 
 QPushButton *button(const QString &id, const QString &text)
 {
@@ -167,6 +166,13 @@ QString displayValue(const QJsonValue &value)
     const auto json = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.constData() + 1, json.size() - 2);
 }
+
+} // namespace ProfileUi
+
+namespace {
+using namespace ProfileUi;
+
+constexpr int maxBytes = ProfileDraft::maxBytes;
 
 void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &origins,
              const QString &prefix = {})
@@ -231,6 +237,7 @@ public:
         auto *heading = new QHBoxLayout;
         sourceTitle->setWordWrap(true);
         heading->addWidget(sourceTitle, 1);
+        heading->addWidget(importGroups);
         heading->addWidget(importFile);
         left->addLayout(heading);
         auto *sections = new QHBoxLayout;
@@ -308,6 +315,7 @@ public:
                 });
             }
         };
+        connect(importGroups, &QPushButton::clicked, this, [edit] { edit(importSettings); });
         connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
         connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
@@ -383,6 +391,7 @@ private:
     {
         const bool ready = !busy && !current.isEmpty();
         source->setReadOnly(!ready || isRollback());
+        importGroups->setEnabled(ready && !isRollback());
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
         editLists->setEnabled(ready && !isRollback());
@@ -730,7 +739,8 @@ private:
     bool targetShortcut;
     QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
     QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
-    QPushButton *importFile = button("profileImport", "Import file…"), *plan = button("profilePlan", "Review changes");
+    QPushButton *importGroups = button("profileImportSettings", "Import settings…");
+    QPushButton *importFile = button("profileImport", "Import whole file…"), *plan = button("profilePlan", "Review changes");
     QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");
     QPushButton *closeButton = button("profileClose", "Close");
     QStackedWidget *editors = new QStackedWidget;

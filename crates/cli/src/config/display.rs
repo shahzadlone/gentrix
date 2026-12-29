@@ -7,7 +7,10 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io;
 use std::ops::Range;
-use toml::{Spanned, de::DeValue};
+use toml::{
+    Spanned,
+    de::{DeTable, DeValue},
+};
 
 type Node<'a> = Spanned<DeValue<'a>>;
 type Change = (Range<usize>, String);
@@ -183,27 +186,20 @@ fn insert(
     changes.push((at..at, text));
 }
 
-fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
-    let (mut profile, root) = parse(source)?;
-    let section = editor.section();
-    let group = root.get_ref().get(section);
+// Both direct editors and selective import pass only schema-checked keys
+// and values. Never copy a donor's raw TOML into an existing string token.
+fn section_edits<'a>(
+    source: &str,
+    section: &str,
+    group: Option<&Node<'_>>,
+    expected: &mut Value,
+    updates: impl IntoIterator<Item = (&'a str, Value)>,
+    changes: &mut Vec<Change>,
+) {
     let custom = field(group, "custom");
-    let mut seen = BTreeSet::new();
-    let mut changes = Vec::new();
     let mut fields = Vec::new();
     let mut swatches = Vec::new();
-    for (i, arg) in args.iter().enumerate() {
-        let index = i + 1;
-        let Some((key, raw)) = arg.split_once('=') else {
-            return Err(error(format!("assignment {index}: expected KEY=VALUE")));
-        };
-        let value = assignment(editor, key, raw, index)?;
-        if !seen.insert(key) {
-            return Err(error(format!(
-                "assignment {index}: duplicate {section}.{key}"
-            )));
-        }
-        let expected = &mut profile.intent[section];
+    for (key, value) in updates {
         let swatch = key.strip_prefix("custom.");
         let (existing, target) = if let Some(name) = swatch {
             (field(custom, name), &mut expected["custom"][name])
@@ -246,20 +242,80 @@ fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Dra
         }
         *target = value;
     }
-    insert(source, section, group, fields, &mut changes);
-    insert(source, "appearance.custom", custom, swatches, &mut changes);
-    let source = if changes.is_empty() {
-        Cow::Borrowed(source)
-    } else {
-        changes.sort_unstable_by_key(|(span, _)| span.start);
-        let edited = splice(source, changes)?;
-        if resolve(&edited)?.intent != profile.intent {
+    insert(source, section, group, fields, changes);
+    insert(source, "appearance.custom", custom, swatches, changes);
+}
+
+pub(super) type Updates<'a> = std::collections::BTreeMap<&'a str, Vec<(&'a str, Value)>>;
+
+pub(super) fn patch<'a>(
+    source: &'a str,
+    root: &DeTable<'_>,
+    profile: &mut super::Resolved,
+    mut updates: Updates<'_>,
+) -> io::Result<Cow<'a, str>> {
+    let mut changes = Vec::new();
+    // An existing but empty final header can share its insertion point
+    // with completely new sections. Finish that header before appending.
+    for (section, fields) in updates.extract_if(.., |key, _| root.contains_key(*key)) {
+        section_edits(
+            source,
+            section,
+            root.get(section),
+            &mut profile.intent[section],
+            fields,
+            &mut changes,
+        );
+    }
+    for (section, fields) in updates {
+        section_edits(
+            source,
+            section,
+            None,
+            &mut profile.intent[section],
+            fields,
+            &mut changes,
+        );
+    }
+    if changes.is_empty() {
+        return Ok(Cow::Borrowed(source));
+    }
+    changes.sort_by_key(|(span, _)| span.start);
+    let edited = splice(source, changes)?;
+    let resolved = resolve(&edited)?;
+    if resolved.intent != profile.intent {
+        return Err(error(
+            "edited profile does not match the requested settings",
+        ));
+    }
+    *profile = resolved;
+    Ok(Cow::Owned(edited))
+}
+
+fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Draft<'a>> {
+    let (mut profile, root) = parse(source)?;
+    let section = editor.section();
+    let mut seen = BTreeSet::new();
+    let mut assignments = Vec::with_capacity(args.len());
+    for (i, arg) in args.iter().enumerate() {
+        let index = i + 1;
+        let Some((key, raw)) = arg.split_once('=') else {
+            return Err(error(format!("assignment {index}: expected KEY=VALUE")));
+        };
+        let value = assignment(editor, key, raw, index)?;
+        if !seen.insert(key) {
             return Err(error(format!(
-                "edited profile does not match the requested {section} settings"
+                "assignment {index}: duplicate {section}.{key}"
             )));
         }
-        Cow::Owned(edited)
-    };
+        assignments.push((key, value));
+    }
+    let source = patch(
+        source,
+        root.get_ref(),
+        &mut profile,
+        Updates::from([(section, assignments)]),
+    )?;
     let mut settings = profile.intent;
     settings
         .as_object_mut()

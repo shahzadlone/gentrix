@@ -207,6 +207,156 @@ class Config(unittest.TestCase):
         self.assertEqual(b.read_bytes(), raw)
         self.assertTrue(self.path.is_symlink())
 
+    def stage_import(self, source, incoming, *groups, failure=None):
+        data = json.dumps(dict(source=source, incoming=incoming)).encode()
+        return self.config('import', 'stage', *groups, data=data, failure=failure)
+
+    def test_import_inspection_and_independent_workspace_choices(self):
+        source = ('schema=1\r\nworkspace = { auto_start=false, startup="Work", environment="Host" } # draft\r\n'
+                  'bay.mode="original"\r\nbay.suggestions=false # keep')
+        incoming = ('schema=1\n[workspace]\nauto_start=true\nstartup="Browser"\nenvironment="Bay"\n'
+                    '[bay]\nmode="copy" # donor')
+        choices = [
+            ('auto_start', 'New spaces', 'auto_start=false', 'auto_start=true'),
+            ('startup', 'Startup tool', '"Work"', '"Browser"'),
+            ('environment', 'Terminal default', '"Host"', '"Bay"'),
+            ('bay', 'New Bay defaults', '"original"', '"copy"'),
+        ]
+        review = self.stage_import(source, incoming)
+        self.assertEqual(review['source'], source)
+        self.assertEqual(review['ignored'], [])
+        self.assertCountEqual([(g['id'], g['label'], g['selected']) for g in review['groups']],
+                              [(key, label, False) for key, label, _, _ in choices])
+        for key, _, old, new in choices:
+            with self.subTest(key=key):
+                staged = self.stage_import(source, incoming, key)
+                self.assertEqual(staged['source'], source.replace(old, new))
+                self.assertCountEqual(staged['groups'], [dict(g, selected=g['id'] == key) for g in review['groups']])
+        self.assertFalse(self.path.exists())
+
+    def test_import_partial_appearance_resets_only_on_opt_in(self):
+        source = ('schema=1\r\n[appearance]\r\neffect = "Aurora" # preview\r\nfont="Draft Mono"\r\n'
+                  'custom.accent="#123456"\r\n[navigation]\r\npark_seconds=77 # pending')
+        incoming = 'schema=1\nappearance.theme="Tide" # donor\nnavigation.park_seconds=77'
+        keep = self.stage_import(source, incoming, 'navigation')
+        self.assertEqual(keep['source'], source)
+        rows = {g['id']: g for g in keep['groups']}
+        self.assertEqual(rows['navigation'], dict(id='navigation', label='Navigation', selected=True, changes=[]))
+        self.assertEqual(rows['appearance']['label'], 'Appearance')
+        self.assertCountEqual(rows['appearance']['changes'], [
+            dict(key='appearance.theme', before='Source', after='Tide'),
+            dict(key='appearance.background', before='Aurora', after='Matrix'),
+            dict(key='appearance.font', before='Draft Mono', after='bundled-mono-1'),
+            dict(key='appearance.custom.accent', before='#123456', after='#06b250'),
+        ])
+        staged = self.stage_import(source, incoming, 'appearance')['source']
+        self.assertIn('effect = "Matrix" # preview\r\n', staged)
+        self.assertIn('[navigation]\r\npark_seconds=77 # pending', staged)
+        self.assertNotIn('donor', staged)
+        self.assertNotIn('\n', staged.replace('\r\n', ''))
+        self.assertEqual(self.config('appearance', data=staged.encode())['appearance'],
+                         self.config('appearance', data=incoming.encode())['appearance'])
+
+    def test_import_navigation_order_timers_and_unsaved_dotted_keys(self):
+        source = ('schema=1\r\n"navigation" . park_seconds=77 # mine\r\nnavigation.bay_empty_seconds="unlimited"\r\n'
+                  'navigation.group_by=["project", "host"]\r\nnavigation.tab_width=0xc8\r\n'
+                  '[appearance]\r\ntheme="Tide" # pending')
+        incoming = ('schema=1\n[navigation]\ngroup_by=["host", "project"]\npark_seconds="unlimited"\n'
+                    'bay_empty_seconds=80\ntab_edge="left" # donor')
+        staged = self.stage_import(source, incoming, 'navigation')
+        row, = staged['groups']
+        self.assertCountEqual(row['changes'], [
+            dict(key='navigation.group_by', before=['project', 'host'], after=['host', 'project']),
+            dict(key='navigation.park_seconds', before=77, after='unlimited'),
+            dict(key='navigation.bay_empty_seconds', before='unlimited', after=80),
+            dict(key='navigation.tab_edge', before=None, after='left'),
+        ])
+        text = staged['source']
+        self.assertIn('"navigation" . park_seconds="unlimited" # mine\r\n', text)
+        self.assertIn('navigation.tab_width=0xc8\r\n[appearance]\r\ntheme="Tide" # pending', text)
+        self.assertNotIn('donor', text)
+        before = self.config('check', '-', data=source.encode())['intent']
+        before['navigation'].update(group_by=['host', 'project'], park_seconds='unlimited',
+                                    bay_empty_seconds=80, tab_edge='left')
+        self.assertEqual(self.config('check', '-', data=text.encode())['intent'], before)
+
+    def test_import_never_copies_routes_pins_layouts_attention_or_shortcuts(self):
+        incoming = EXAMPLE.read_text() + '\n[list_keys]\nsearch_next="ctrl+j"\n'
+        source = (incoming.replace('atlas', 'local').replace('62, 38', '50, 50').replace('800', '700')
+                  .replace('primary+k', 'alt+k').replace('ctrl+j', 'alt+up').replace('park_seconds = 600',
+                                                                                     'park_seconds = 77'))
+        staged = self.stage_import(source, incoming, 'navigation', 'startup')
+        self.assertCountEqual(staged['ignored'], ['navigation.pinned', 'route', 'layout', 'attention',
+                                                  'bindings', 'list_keys'])
+        self.assertCountEqual([g['id'] for g in staged['groups']],
+                              ['appearance', 'auto_start', 'startup', 'environment', 'bay', 'navigation'])
+        self.assertCountEqual([g['id'] for g in staged['groups'] if g['selected']], ['navigation', 'startup'])
+        self.assertEqual(staged['source'], source.replace('park_seconds = 77', 'park_seconds = 600'))
+        self.assertEqual(self.stage_import('schema=1', 'schema=1')['groups'], [])
+        self.assertFalse(self.path.exists())
+
+    def test_import_several_sections_after_an_unterminated_header(self):
+        incoming = ('schema=1\nworkspace={auto_start=true,environment="Bay",startup="Work"}\n'
+                    'appearance.theme="Tide"\nbay.mode="copy"\nnavigation.park_seconds=77')
+        for source in ['schema=1\r\n[workspace] # last', 'schema=1\n[appearance.custom]',
+                       'schema=1\n[bay]', 'schema=1\nnavigation={}']:
+            with self.subTest(source=source):
+                staged = self.stage_import(source, incoming, 'appearance', 'startup', 'auto_start',
+                                           'environment', 'bay', 'navigation')
+                actual = self.config('check', '-', data=staged['source'].encode())
+                self.assertEqual(actual['intent'], self.config('check', '-', data=incoming.encode())['intent'])
+                self.assertIn('Bay terminals are unavailable', ' '.join(staged['readiness']))
+                if '\r\n' in source:
+                    self.assertNotIn('\n', staged['source'].replace('\r\n', ''))
+
+    def test_import_plan_applies_only_the_reviewed_merge(self):
+        self.apply(FIRST)
+        incoming = NEXT + b'[workspace]\nauto_start=true\n'
+        donor = self.home / 'incoming.toml'
+        donor.write_bytes(incoming)
+        review = self.config('import', 'plan', donor, 'navigation')
+        self.assertEqual(review['changes'], [dict(key='navigation.park_seconds', before=77, after='unlimited')])
+        self.assertEqual(self.path.read_bytes(), FIRST)
+        edited = FIRST + b'# external\r\n'
+        self.path.write_bytes(edited)
+        self.config('apply', '-', review['plan'], data=review['source'].encode(), failure='review again')
+        self.assertEqual(self.path.read_bytes(), edited)
+        fresh = self.config('import', 'plan', '-', 'navigation', data=incoming)
+        merged = edited.replace(b'77', b'"unlimited"')
+        self.assertEqual(fresh['source'].encode(), merged)
+        self.config('apply', '-', fresh['plan'], data=merged)
+        self.assertEqual(self.path.read_bytes(), merged)
+        self.assertEqual(donor.read_bytes(), incoming)
+
+    def test_import_rejects_invalid_profiles_and_selections_without_disclosure(self):
+        self.apply(FIRST)
+        for groups, reason in [(('bindings',), 'unknown'), (('startup',), 'not provided'),
+                               (('navigation', 'navigation'), 'duplicate')]:
+            self.stage_import(FIRST.decode(), NEXT.decode(), *groups, failure=reason)
+        self.config('import', 'plan', '-', data=NEXT, failure='gentrix:')
+        for invalid in ['schema=2\n', 'navigation.tabs="mini_maps"', NEXT.decode() + 'pinned=["sensitive-token"]',
+                        NEXT.decode() + '[bindings]\n"ctrl+j"="sensitive-token"']:
+            for base, incoming in [(invalid, NEXT.decode()), (FIRST.decode(), invalid)]:
+                error = self.stage_import(base, incoming, 'navigation', failure='gentrix:')
+                self.assertNotIn('sensitive-token', error)
+            error = self.config('import', 'plan', '-', 'navigation', data=invalid.encode(), failure='gentrix:')
+            self.assertNotIn('sensitive-token', error)
+        self.assertEqual(self.path.read_bytes(), FIRST)
+        self.path.write_bytes(b'schema=2\n')
+        self.config('import', 'plan', '-', 'navigation', data=NEXT, failure='gentrix:')
+        self.assertEqual(self.path.read_bytes(), b'schema=2\n')
+
+    def test_import_stage_requires_two_bounded_toml_strings(self):
+        for data in [b'{', NEXT, b'{"incoming":"schema=1"}', b'{"source":"schema=1","incoming":false}',
+                     b'{"source":"schema=1","incoming":"schema=1","other":"sensitive-token"}']:
+            error = self.config('import', 'stage', data=data, failure='gentrix:')
+            self.assertNotIn('sensitive-token', error)
+        full = 'schema=1\n#'.ljust(256 * 1024, 'x')
+        self.assertEqual(self.stage_import(full, full)['source'], full)
+        self.stage_import(full + 'x', NEXT.decode(), failure='256 KiB')
+        self.stage_import(FIRST.decode(), full + 'x', failure='256 KiB')
+        self.assertFalse(self.path.exists())
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')

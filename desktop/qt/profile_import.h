@@ -1,0 +1,21 @@
+#pragma once
+
+#include <QByteArray>
+#include <QStringList>
+#include <functional>
+
+class QJsonValue;
+class QLabel;
+class QPushButton;
+class QTreeWidget;
+class QWidget;
+
+// Use the same controls and value notation in both stages of profile review.
+namespace ProfileUi {
+QPushButton *button(const QString &id, const QString &text);
+QLabel *label(const QString &id);
+QTreeWidget *table(const QString &id, const QString &name, const QStringList &columns);
+QString displayValue(const QJsonValue &value);
+}
+
+void importSettings(QWidget *parent, const QByteArray &source, std::function<void(const QByteArray &)> staged);

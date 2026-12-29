@@ -2,6 +2,7 @@
 mod compare;
 mod display;
 mod edit;
+mod import;
 mod keyboard;
 mod list_keys;
 mod model;
@@ -340,6 +341,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
     };
     match command.as_str() {
         "compare-setups" => return setup::compare(args),
+        "import" if args.first().is_some_and(|s| s == "stage") => return import::stage(&args[1..]),
         "list-keys" => return list_keys::run(args),
         "appearance" => return display::run(display::Editor::Appearance, args),
         "tab-display" => return display::run(display::Editor::Tabs, args),
@@ -356,6 +358,12 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let mut file = Source::load(&path)?;
     match (command.as_str(), args) {
         ("show", []) => report(&file, &Active::read(&file)?, None),
+        ("import", [op, incoming, groups @ ..]) if op == "plan" => {
+            if groups.is_empty() {
+                return Err(error("select at least one settings group to review"));
+            }
+            import::plan(&file, incoming, groups)
+        }
         ("compare", args) => compare_source(&file, args),
         ("keys", []) => {
             let active = Active::read(&file)?;
