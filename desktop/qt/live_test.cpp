@@ -16,6 +16,7 @@ class LiveTest final : public QObject {
 public:
     QStringList panes;
     QString sibling;
+    QString probe;
 
 private slots:
     void nativePath()
@@ -112,6 +113,33 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void styleAndModePath()
+    {
+        auto desk = makeDesk({probe}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *terminal = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
+        QVERIFY(terminal);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(terminal->document()->firstBlock().text(), QString("READY"));
+        auto formats = [terminal] { return terminal->document()->firstBlock().layout()->formats(); };
+        QTRY_COMPARE(formats().size(), 1);
+        auto first = formats().first().format;
+        QCOMPARE(first.foreground().color(), QColor(12, 210, 96));
+        QCOMPARE(first.background().color(), QColor(32, 48, 64));
+        QCOMPARE(first.fontWeight(), int(QFont::Bold));
+        QVERIFY(first.fontUnderline());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".style.png", "PNG"));
+        QTest::keyClick(terminal, Qt::Key_Up);
+        QTRY_VERIFY(formats().size() == 1 && formats().first().format.foreground().color() == QColor(225, 60, 75));
+        QVERIFY(!formats().first().format.fontUnderline());
+        QCOMPARE(terminal->document()->firstBlock().text(), QString("READY"));
+        QTest::keyClick(terminal, Qt::Key_Up);
+        QTRY_VERIFY(terminal->toPlainText().contains("modes confirmed"));
+    }
+
     void workspacePath()
     {
         auto desk = makeDesk({}, false);
@@ -180,10 +208,11 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
-    if (test.panes.size() != 3 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 3) {
-        qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A (three disposable /bin/cat jobs)");
+    if (test.panes.size() != 4 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 4) {
+        qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A MODE_PROBE");
         return 2;
     }
+    test.probe = test.panes.takeLast();
     test.sibling = test.panes.takeLast();
     return QTest::qExec(&test, 1, argv);
 }

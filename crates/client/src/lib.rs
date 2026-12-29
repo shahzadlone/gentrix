@@ -1,7 +1,9 @@
 //! A connection owns at most one view. A new connection never inherits its grants.
 #![forbid(unsafe_code)]
+mod grid;
 use gentrix_local::{Peer, Service, nonce};
 use gentrix_protocol::*;
+pub use grid::Grid;
 use std::io;
 
 pub struct Client {

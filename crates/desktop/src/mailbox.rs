@@ -1,11 +1,11 @@
 use super::{GX_ERROR, GX_FINISHED, GX_VIEW, GX_WRITER};
-use gentrix_client::Snapshot;
+use gentrix_client::Grid;
 use std::{
     collections::VecDeque,
     fs::File,
     io::{self, Read, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
-    sync::{Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex},
 };
 
 const PENDING_BYTES: usize = 64 << 10;
@@ -15,7 +15,7 @@ const QUEUE_LIMIT: usize = 64;
 // lets the UI retain a whole borrowed screen without copying its text.
 #[derive(Default)]
 pub(super) struct Update {
-    pub screen: Option<Snapshot>,
+    pub screen: Option<Arc<Grid>>,
     pub reason: Option<String>,
 }
 
@@ -75,7 +75,7 @@ impl Mailbox {
     // Both transitions of pending and the corresponding eventfd operations
     // occur under one lock. A racing publisher either contributes to this
     // take or arms a new wake; the consumer can never drain the next wake.
-    pub fn publish(&self, screen: Option<Snapshot>, status: Option<(u32, String)>) {
+    pub fn publish(&self, screen: Option<Arc<Grid>>, status: Option<(u32, String)>) {
         let mut s = self.state.lock().unwrap();
         if !s.active() {
             return;

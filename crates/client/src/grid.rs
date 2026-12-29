@@ -1,0 +1,107 @@
+use super::*;
+use std::sync::Arc;
+
+/// A complete cut, never a partially applied transfer. Mailboxes may replace
+/// older grids safely; unchanged rows share their allocation with the reader.
+#[derive(Clone)]
+pub struct Grid {
+    pub target: Target,
+    pub frame: Revision,
+    pub geometry: Revision,
+    pub parsed: Revision,
+    pub size: Size,
+    pub modes: DisplayModes,
+    pub cursor: Option<Caret>,
+    pub finished: bool,
+    pub rows: Vec<Arc<DisplayRow>>,
+}
+
+impl Grid {
+    fn apply(packet: Viewport, previous: Option<&Self>) -> Result<Self, Refusal> {
+        packet.validate()?;
+        if packet.lengths.len() != packet.packets.len() {
+            return Err(Refusal::Invalid);
+        }
+        if let Some(old) = previous
+            && (old.target != packet.target
+                || old.frame > packet.frame
+                || old.geometry > packet.geometry
+                || old.parsed > packet.parsed)
+        {
+            return Err(Refusal::Stale);
+        }
+        let mut rows = match packet.base {
+            Some(base) => {
+                let old = previous.ok_or(Refusal::Gap)?;
+                if old.frame != base
+                    || old.geometry != packet.geometry
+                    || old.size != packet.size
+                    || old.modes.alternate != packet.modes.alternate
+                {
+                    return Err(Refusal::Gap);
+                }
+                old.rows.clone()
+            }
+            None => Vec::with_capacity(packet.size.rows.into()),
+        };
+        let mut last = None;
+        for (body, length) in packet.packets.iter().zip(packet.lengths) {
+            if body.len() != length as usize {
+                return Err(Refusal::Invalid);
+            }
+            let (y, row) = decode_row(body, packet.size, packet.frame)?;
+            if last.is_some_and(|n| y <= n) {
+                return Err(Refusal::Invalid);
+            }
+            last = Some(y);
+            if packet.base.is_some() {
+                rows[usize::from(y)] = Arc::new(row);
+            } else {
+                if usize::from(y) != rows.len() {
+                    return Err(Refusal::Gap);
+                }
+                rows.push(Arc::new(row));
+            }
+        }
+        if let Some(c) = packet.cursor
+            && c.utf16 != 0
+            && rows[usize::from(c.row)]
+                .text
+                .encode_utf16()
+                .nth(c.utf16 as usize - 1)
+                .is_none_or(|u| (0xd800..=0xdbff).contains(&u))
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(Self {
+            target: packet.target,
+            frame: packet.frame,
+            geometry: packet.geometry,
+            parsed: packet.parsed,
+            size: packet.size,
+            modes: packet.modes,
+            cursor: packet.cursor,
+            finished: packet.finished,
+            rows,
+        })
+    }
+}
+
+impl Client {
+    pub fn viewport(
+        &mut self,
+        target: Target,
+        previous: Option<&Grid>,
+    ) -> io::Result<Option<Grid>> {
+        let after = previous.map(|grid| grid.frame);
+        match self.checked(Action::Viewport { target, after })? {
+            Outcome::Unchanged {} if previous.is_some() => Ok(None),
+            Outcome::Viewport(packet) if packet.target == target => {
+                Grid::apply(*packet, previous).map(Some).map_err(|e| {
+                    io::Error::new(io::ErrorKind::InvalidData, format!("viewport: {e:?}"))
+                })
+            }
+            _ => Err(unexpected()),
+        }
+    }
+}

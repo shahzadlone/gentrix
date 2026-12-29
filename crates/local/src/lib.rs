@@ -321,6 +321,7 @@ pub const METHODS: &[&str] = &[
     "terminal.input",
     "terminal.resize",
     "pane.capture",
+    "viewport.v1",
     "pane.history",
     "program.wait",
     "operation.cancel",
@@ -343,6 +344,7 @@ fn method(action: &Action) -> &'static str {
         Action::Processes { .. } => "run.processes",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
+        Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
         Action::Input(_)
         | Action::Grant {
@@ -459,7 +461,27 @@ impl Channel {
                 _ => (),
             }
         }
-        match self.send(&Response { call_id, outcome }) {
+        let response = Response { call_id, outcome };
+        match self.send(&response) {
+            Ok(()) => {
+                if let Outcome::Viewport(cut) = &response.outcome {
+                    let mut parts: Vec<_> = cut
+                        .packets
+                        .iter()
+                        .map(|row| io::IoSlice::new(row))
+                        .collect();
+                    let mut remaining = parts.as_mut_slice();
+                    while !remaining.is_empty() {
+                        match self.stream.write_vectored(remaining) {
+                            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                            Ok(n) => io::IoSlice::advance_slices(&mut remaining, n),
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+                Ok(())
+            }
             Err(e) if e.kind() == io::ErrorKind::FileTooLarge => self.send(&Response {
                 call_id,
                 outcome: Outcome::Refused(Refusal::Exhausted),
@@ -519,9 +541,18 @@ impl Peer {
             action,
         })?;
         self.channel.stream.write_all(bytes)?;
-        let response: Response = self.channel.receive()?;
+        let mut response: Response = self.channel.receive()?;
         if response.call_id != self.call {
             return Err(invalid(Refusal::Stale));
+        }
+        if let Outcome::Viewport(cut) = &mut response.outcome {
+            cut.validate().map_err(invalid)?;
+            cut.packets.reserve(cut.lengths.len());
+            for &length in &cut.lengths {
+                let mut row = vec![0; length as usize];
+                self.channel.stream.read_exact(&mut row)?;
+                cut.packets.push(Arc::new(row));
+            }
         }
         Ok(response.outcome)
     }

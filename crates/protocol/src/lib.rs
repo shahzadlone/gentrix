@@ -77,8 +77,10 @@ macro_rules! record {
 }
 mod layout;
 mod task;
+mod viewport;
 pub use layout::*;
 pub use task::*;
+pub use viewport::*;
 record!(Instance {
     boot: BootId,
     keeper: KeeperId
@@ -270,6 +272,10 @@ pub enum Action {
         start: u32,
         count: u16,
     },
+    Viewport {
+        target: Target,
+        after: Option<Revision>,
+    },
     Watch {
         target: Target,
         after: Revision,
@@ -315,6 +321,7 @@ pub enum Outcome {
     Inventory(Vec<Status>),
     Located(Box<Location>),
     Processes(Box<ProcessTree>),
+    Viewport(Box<Viewport>),
     Snapshot {
         frame: Revision,
         text: String,

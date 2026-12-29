@@ -109,7 +109,10 @@ impl Job {
         };
         let (millis, after) = match action {
             Action::Wait { millis, .. } => (millis, None),
-            Action::Watch { after, .. } => (5000, Some(after)),
+            Action::Watch { after, .. }
+            | Action::Viewport {
+                after: Some(after), ..
+            } => (5000, Some(after)),
             _ => (0, None),
         };
         if millis > 5000 {
@@ -170,6 +173,7 @@ struct Owner {
     target: Target,
     pty: Pty,
     terminal: Terminal,
+    projection: crate::viewport::Projection,
     pidfd: Option<File>,
     control: Control,
     size: Size,
@@ -203,6 +207,7 @@ impl Owner {
             target,
             pty,
             terminal,
+            projection: crate::viewport::Projection::default(),
             pidfd,
             control: Control::new(target, Resource::Terminal),
             size,
@@ -300,6 +305,7 @@ impl Owner {
                             Order::Client(
                                 Action::Capture { .. }
                                     | Action::Watch { .. }
+                                    | Action::Viewport { .. }
                                     | Action::History { .. }
                             )
                         )
@@ -389,6 +395,7 @@ impl Owner {
                         }
                         self.reply_gap = true;
                     }
+                    self.projection.parsed.0 += n as u64;
                     self.advance()?;
                     self.flush_replies()?;
                 }
@@ -483,6 +490,9 @@ impl Owner {
                     rows,
                 })
             }
+            Action::Viewport { after, .. } => {
+                self.projection.render(&self.terminal, self.status(), after)
+            }
             Action::Capture { .. } | Action::Watch { .. } => {
                 let (text, cursor, cursor_utf16) =
                     self.terminal.projection().map_err(|_| Refusal::Offline)?;
@@ -529,6 +539,7 @@ impl Owner {
                         return Err(Refusal::Exhausted);
                     }
                     self.size = size;
+                    self.projection.geometry.0 += 1;
                     self.advance().map_err(|_| Refusal::Unknown)?;
                     self.flush_replies().map_err(|_| Refusal::Unknown)?;
                 }

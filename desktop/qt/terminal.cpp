@@ -14,11 +14,12 @@
 #include <QSet>
 #include <QSocketNotifier>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <optional>
 
 namespace {
 
-QByteArray terminalKey(const QKeyEvent &event)
+QByteArray terminalKey(const QKeyEvent &event, bool applicationCursor)
 {
     const auto mods = event.modifiers();
     if (mods & Qt::MetaModifier)
@@ -42,12 +43,12 @@ QByteArray terminalKey(const QKeyEvent &event)
     };
     QByteArray bytes;
     switch (key) {
-    case Qt::Key_Up: return sequence(1, 'A');
-    case Qt::Key_Down: return sequence(1, 'B');
-    case Qt::Key_Right: return sequence(1, 'C');
-    case Qt::Key_Left: return sequence(1, 'D');
-    case Qt::Key_Home: return sequence(1, 'H');
-    case Qt::Key_End: return sequence(1, 'F');
+    case Qt::Key_Up: return sequence(1, 'A', applicationCursor);
+    case Qt::Key_Down: return sequence(1, 'B', applicationCursor);
+    case Qt::Key_Right: return sequence(1, 'C', applicationCursor);
+    case Qt::Key_Left: return sequence(1, 'D', applicationCursor);
+    case Qt::Key_Home: return sequence(1, 'H', applicationCursor);
+    case Qt::Key_End: return sequence(1, 'F', applicationCursor);
     case Qt::Key_Insert: return sequence(2, '~');
     case Qt::Key_Delete: return sequence(3, '~');
     case Qt::Key_PageUp: return sequence(5, '~');
@@ -187,33 +188,64 @@ private:
         present();
     }
 
+    QTextCharFormat format(const GxPaint &run) const
+    {
+        auto fg = run.fg == UINT32_MAX ? palette().text().color() : QColor::fromRgb(run.fg);
+        auto bg = run.bg == UINT32_MAX ? palette().base().color() : QColor::fromRgb(run.bg);
+        if (run.flags & 32)
+            std::swap(fg, bg);
+        if (run.flags & 16)
+            fg.setAlpha(140);
+        QTextCharFormat result;
+        result.setForeground((run.flags & 64) ? bg : fg);
+        result.setBackground(bg);
+        if (run.flags & 1)
+            result.setFontWeight(QFont::Bold);
+        if (run.flags & 2)
+            result.setFontItalic(true);
+        if (run.flags & 4)
+            result.setFontUnderline(true);
+        if (run.flags & 8)
+            result.setFontStrikeOut(true);
+        return result;
+    }
+
     void present()
     {
-        if (!isVisible() || selecting || review->isChecked() || !frame.text)
+        if (!isVisible() || selecting || review->isChecked() || !frame.count)
             return;
         if (shown != frame.frame) {
-            const auto text = QString::fromUtf8(reinterpret_cast<const char *>(frame.text), frame.len);
-            // Replace only the changed physical rows so native layout, accessibility
-            // and selection don't see a full document reset on every keystroke.
-            if (displayed != text) {
-                qsizetype start = 0, end = displayed.size(), next = text.size();
-                while (start < end && start < next && displayed.at(start) == text.at(start))
-                    ++start;
-                while (start && text.at(start - 1) != '\n')
-                    --start;
-                while (end > start && next > start && displayed.at(end - 1) == text.at(next - 1)) {
-                    --end;
-                    --next;
+            const bool reset = !shown || size_t(document()->blockCount()) != frame.count;
+            if (reset)
+                setPlainText(QString(qsizetype(frame.count - 1), '\n'));
+            for (size_t y = 0; y < frame.count; ++y) {
+                const auto &row = frame.rows[y];
+                if (!reset && row.changed <= *shown)
+                    continue;
+                auto block = document()->findBlockByNumber(int(y));
+                auto text = QString::fromUtf8(reinterpret_cast<const char *>(row.text), row.len);
+                // QTextDocument treats these as structure. Preserve the keeper's
+                // row and UTF-16 coordinates even for a guest printing separators.
+                for (auto &ch : text)
+                    if (ch == QChar::ParagraphSeparator || ch == QChar::LineSeparator ||
+                        ch.unicode() == 0xfdd0 || ch.unicode() == 0xfdd1)
+                        ch = QChar::ReplacementCharacter;
+                if (block.text() != text) {
+                    QTextCursor edit(block);
+                    edit.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+                    if (text.isEmpty())
+                        edit.removeSelectedText();
+                    else
+                        edit.insertText(text);
                 }
-                while (next < text.size() && text.at(next) != '\n') {
-                    ++end;
-                    ++next;
+                QList<QTextLayout::FormatRange> ranges;
+                ranges.reserve(row.count);
+                for (size_t i = 0; i < row.count; ++i) {
+                    const auto &run = row.runs[i];
+                    ranges.append({int(run.start), int(run.len), format(run)});
                 }
-                QTextCursor edit(document());
-                edit.setPosition(int(start));
-                edit.setPosition(int(end), QTextCursor::KeepAnchor);
-                edit.insertText(text.mid(start, next - start));
-                displayed = text;
+                block.layout()->setFormats(ranges);
+                document()->markContentsDirty(block.position(), block.length());
             }
             shown = frame.frame;
         }
@@ -343,7 +375,7 @@ private:
             }
             send(text.toUtf8());
         } else {
-            send(terminalKey(*event));
+            send(terminalKey(*event, frame.application_cursor));
         }
     }
 
@@ -414,7 +446,15 @@ private:
             painter.drawLine(area.bottomLeft(), area.bottomRight());
             caret.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
         }
-        painter.fillRect(caret, writable() ? QColor("#39e265") : palette().text().color());
+        auto color = writable() ? QColor("#39e265") : palette().text().color();
+        if (preedit.isEmpty() && frame.cursor_shape != 1) {
+            caret.setWidth(fontMetrics().horizontalAdvance('M'));
+            if (frame.cursor_shape == 2)
+                caret.setTop(caret.bottom() - 1);
+            else
+                color.setAlpha(145);
+        }
+        painter.fillRect(caret, color);
     }
 
     InputFence &fence;
@@ -426,7 +466,7 @@ private:
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
     std::optional<uint64_t> shown;
-    QString displayed, explanation, preedit;
+    QString explanation, preedit;
     QSet<int> down;
     int preeditCursor = 0;
     uint64_t epoch = 0;

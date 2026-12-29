@@ -2,32 +2,47 @@
 mod mailbox;
 mod session;
 
-use gentrix_client::Snapshot;
-use gentrix_protocol::{INPUT_MAX, PaneId};
+use gentrix_client::Grid;
+use gentrix_protocol::{INPUT_MAX, Paint, PaneId};
 use mailbox::Mailbox;
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 1;
+const GX_ABI: u32 = 2;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
 const GX_ERROR: u32 = 4;
 
 #[repr(C)]
-pub struct GxFrame {
+pub struct GxRow {
     text: *const u8,
     len: usize,
+    runs: *const Paint,
+    count: usize,
+    changed: u64,
+    wrapped: bool,
+}
+
+#[repr(C)]
+pub struct GxFrame {
+    rows: *const GxRow,
+    count: usize,
     reason: *const u8,
     reason_len: usize,
     frame: u64,
     state: u32,
     cursor_x: i32,
     cursor_y: i32,
+    cursor_shape: u8,
+    application_cursor: bool,
+    bracketed_paste: bool,
+    alternate: bool,
 }
 
 pub struct GxView {
     mailbox: Arc<Mailbox>,
-    screen: Option<Snapshot>,
+    screen: Option<Arc<Grid>>,
+    rows: Vec<GxRow>,
     reason: String,
     mode: u32,
 }
@@ -37,6 +52,7 @@ impl GxView {
         Ok(Self {
             mailbox: Arc::new(Mailbox::new()?),
             screen: None,
+            rows: Vec::new(),
             reason: String::new(),
             mode: GX_VIEW,
         })
@@ -46,25 +62,37 @@ impl GxView {
         let (mode, update) = self.mailbox.take()?;
         self.mode = mode;
         if let Some(screen) = update.screen {
+            self.rows.clear();
+            self.rows.extend(screen.rows.iter().map(|row| GxRow {
+                text: row.text.as_ptr(),
+                len: row.text.len(),
+                runs: row.runs.as_ptr(),
+                count: row.runs.len(),
+                changed: row.changed.0,
+                wrapped: row.wrapped,
+            }));
             self.screen = Some(screen);
         }
         if let Some(reason) = update.reason {
             self.reason = reason;
         }
         let screen = self.screen.as_ref();
-        let text = screen.map_or("", |s| s.text.as_str());
         let (cursor_x, cursor_y) = screen
-            .and_then(|s| s.cursor_utf16.zip(s.cursor))
-            .map_or((-1, -1), |(x, (_, y))| (x as i32, i32::from(y)));
+            .and_then(|s| s.cursor)
+            .map_or((-1, -1), |c| (c.utf16 as i32, i32::from(c.row)));
         Some(GxFrame {
-            text: text.as_ptr(),
-            len: text.len(),
+            rows: self.rows.as_ptr(),
+            count: self.rows.len(),
             reason: self.reason.as_ptr(),
             reason_len: self.reason.len(),
             frame: screen.map_or(0, |s| s.frame.0),
             state: mode,
             cursor_x,
             cursor_y,
+            cursor_shape: screen.map_or(0, |s| s.modes.cursor_shape),
+            application_cursor: screen.is_some_and(|s| s.modes.application_cursor),
+            bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
+            alternate: screen.is_some_and(|s| s.modes.alternate),
         })
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use gentrix_protocol::Revision;
+use gentrix_protocol::*;
 use std::{
     mem::MaybeUninit,
     sync::{Barrier, mpsc},
@@ -7,14 +7,41 @@ use std::{
     time::Duration,
 };
 
-fn screen(frame: u64) -> Snapshot {
-    Snapshot {
+fn screen(frame: u64) -> Arc<Grid> {
+    Arc::new(Grid {
+        target: Target {
+            instance: Instance {
+                boot: BootId::new(1).unwrap(),
+                keeper: KeeperId::new(2).unwrap(),
+            },
+            pane: PaneId::new(3).unwrap(),
+            occupant: Revision(1),
+            run: RunId::new(4).unwrap(),
+            attempt: AttemptId::new(5).unwrap(),
+        },
         frame: Revision(frame),
-        text: format!("row {frame}"),
-        cursor: Some((4, 0)),
-        cursor_utf16: Some(4),
+        geometry: Revision(0),
+        parsed: Revision(frame),
+        size: Size { cols: 80, rows: 1 },
+        rows: vec![Arc::new(DisplayRow {
+            changed: Revision(frame),
+            text: format!("row {frame}"),
+            wrapped: false,
+            runs: vec![],
+        })],
+        cursor: Some(Caret {
+            column: 4,
+            row: 0,
+            utf16: 4,
+        }),
+        modes: DisplayModes {
+            application_cursor: false,
+            bracketed_paste: false,
+            alternate: false,
+            cursor_shape: 0,
+        },
         finished: false,
-    }
+    })
 }
 
 fn readable(view: &GxView) -> bool {
@@ -78,7 +105,8 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
     // SAFETY: no further take or close since first. Publishing, including a
     // terminal transition, must not free either borrowed buffer.
     unsafe {
-        assert_eq!(slice::from_raw_parts(first.text, first.len), b"row 0");
+        let row = &*first.rows;
+        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 0");
         assert_eq!(
             slice::from_raw_parts(first.reason, first.reason_len),
             b"busy"
@@ -89,7 +117,8 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
     assert_eq!((last.frame, last.state), (2, GX_ERROR));
     // SAFETY: last is the current frame on the live handle.
     unsafe {
-        assert_eq!(slice::from_raw_parts(last.text, last.len), b"row 2");
+        let row = &*last.rows;
+        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 2");
         assert_eq!(
             slice::from_raw_parts(last.reason, last.reason_len),
             b"offline"
@@ -149,7 +178,7 @@ fn queued_input_is_owned_bounded_and_fenced_before_the_next_take() {
     m.publish(Some(screen(8)), None);
     assert_eq!(take(&mut view).state, GX_VIEW);
     let mut final_screen = screen(9);
-    final_screen.finished = true;
+    Arc::get_mut(&mut final_screen).unwrap().finished = true;
     m.publish(Some(final_screen), None);
     assert_eq!(take(&mut view).state, GX_FINISHED);
     assert!(m.next_input().is_none());

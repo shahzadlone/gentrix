@@ -48,6 +48,82 @@ fn framing_is_bounded_before_allocation() {
     }
 }
 #[test]
+fn viewport_limits_and_utf16_boundaries() {
+    let size = Size { cols: 80, rows: 24 };
+    let style = Paint {
+        start: 2,
+        len: 1,
+        fg: 0xfefefe,
+        bg: DEFAULT_COLOR,
+        flags: 3,
+    };
+    let row = encode_row(0, false, "𐐀x", [style].into_iter()).unwrap();
+    let (_, decoded) = decode_row(&row, size, Revision(0)).unwrap();
+    assert_eq!(decoded.runs, [style]);
+    for n in 0..row.len() {
+        assert!(decode_row(&row[..n], size, Revision(0)).is_err());
+    }
+    for invalid in [
+        Paint { start: 1, ..style },
+        Paint {
+            len: u32::MAX,
+            ..style
+        },
+        Paint {
+            flags: 128,
+            ..style
+        },
+        Paint {
+            fg: 0x1000000,
+            ..style
+        },
+    ] {
+        let bad = encode_row(0, false, "𐐀x", [invalid].into_iter()).unwrap();
+        assert!(decode_row(&bad, size, Revision(0)).is_err());
+    }
+    let mut packet = Viewport {
+        target: Target {
+            instance: Instance {
+                boot: BootId::new(1).unwrap(),
+                keeper: KeeperId::new(2).unwrap(),
+            },
+            pane: PaneId::new(3).unwrap(),
+            occupant: Revision(1),
+            run: RunId::new(4).unwrap(),
+            attempt: AttemptId::new(5).unwrap(),
+        },
+        base: Some(Revision(3)),
+        frame: Revision(4),
+        parsed: Revision(10),
+        geometry: Revision(0),
+        size,
+        modes: DisplayModes {
+            application_cursor: false,
+            bracketed_paste: false,
+            alternate: false,
+            cursor_shape: 1,
+        },
+        cursor: None,
+        finished: false,
+        packets: vec![],
+        lengths: Vec::new(),
+    };
+    for n in [0, 8, 9, ROW_MAX - 1, ROW_MAX, ROW_MAX + 1] {
+        packet.lengths = vec![n as u32];
+        assert_eq!(packet.validate().is_ok(), (9..=ROW_MAX).contains(&n));
+    }
+    packet.lengths = vec![ROW_MAX as u32; 8];
+    packet.validate().unwrap();
+    packet.lengths[0] -= 8;
+    packet.lengths.push(9);
+    assert_eq!(packet.validate(), Err(Refusal::Exhausted));
+    packet.lengths[0] -= 2;
+    packet.validate().unwrap();
+    packet.base = None;
+    assert_eq!(packet.validate(), Err(Refusal::Invalid));
+}
+
+#[test]
 fn refuse_required_extensions_and_ignore_optional_ones() {
     let msg=br#"{"min":1,"max":2,"platform":"linux","role":"client","required":["view"],"optional":["future"],"limits":{"control":4096,"input":16,"outstanding":4}}"#;
     let instance = Instance {

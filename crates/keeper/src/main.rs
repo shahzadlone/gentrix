@@ -4,6 +4,7 @@ mod end;
 mod job;
 mod process;
 mod pty;
+mod viewport;
 use gentrix_core::{Phase, Reservation};
 use gentrix_local::{Channel, Listener, Service, digest, nonce};
 use gentrix_protocol::*;
@@ -188,6 +189,7 @@ impl Keeper {
             Action::Wait { target, .. }
             | Action::Capture { target }
             | Action::History { target, .. }
+            | Action::Viewport { target, .. }
             | Action::Watch { target, .. } => return self.job(target)?.request(action, bytes),
             Action::Detach { view } => {
                 if attached.as_ref().is_none_or(|a| a.view != view) {

@@ -100,7 +100,9 @@ target/debug/gentrix-qt
 
 Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** adds one next to the focused pane. The miniatures show the actual split tree; dragging a divider changes only this view. **Refresh** picks up changes made in the CLI. **Parked** recovers a held layout. These controls currently support host shells only.
 
-Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs. This client projects text, not a full styled terminal grid.
+Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
+
+The desktop displays live palette and RGB colors, text styles and cursor shapes. Arrow keys follow the application's cursor mode. Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics and extended keyboard protocols are not yet supported.
 
 ### Relocatable developer packages
 
