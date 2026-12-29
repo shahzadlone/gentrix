@@ -445,6 +445,9 @@ pub enum Action {
     Processes {
         target: Target,
     },
+    Resources {
+        target: Target,
+    },
     Open(Launch),
     ReviewProject {
         path: String,

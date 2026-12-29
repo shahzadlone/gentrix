@@ -33,7 +33,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
-  gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
+  gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
   gentrix search [QUERY] | evidence task:ID\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
@@ -384,12 +384,24 @@ fn run() -> io::Result<()> {
                     let outcome = tabs::checked(&mut client, action)?;
                     println!("{}", serde_json::to_string(&outcome)?);
                 }
-                ("jobs", []) => {
-                    let Outcome::Processes(tree) =
-                        tabs::checked(&mut client, Action::Processes { target })?
-                    else {
+                ("jobs", args) => {
+                    let action = match args {
+                        [] => Action::Processes { target },
+                        [flag] if flag == "--resources" => Action::Resources { target },
+                        [flag, pin, json] if flag == "--resources" && pin == "--target" => {
+                            if serde_json::from_str::<Target>(json)? != target {
+                                return Err(io::Error::other("Stale resource target"));
+                            }
+                            Action::Resources { target }
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    let Outcome::Processes(tree) = tabs::checked(&mut client, action)? else {
                         return Err(invalid());
                     };
+                    if tree.status.target != target || tree.sample.is_none() != args.is_empty() {
+                        return Err(invalid());
+                    }
                     println!("{}", serde_json::to_string(&tree)?);
                 }
                 ("history", args) => {

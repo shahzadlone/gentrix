@@ -1,6 +1,8 @@
 //! Best-effort observations on the requesting connection, never stop evidence.
-use crate::job::Job;
-use gentrix_protocol::{ProcessInfo, ProcessTree, Refusal, Revision};
+use crate::{desk::clock, job::Job};
+use gentrix_protocol::{
+    ProcessInfo, ProcessTree, ProcessUsage, Refusal, ResourceSample, Revision, valid_title,
+};
 use std::{
     fs::{self, File},
     io::Read,
@@ -14,9 +16,21 @@ const MAX_PROCESSES: usize = 128;
 const MAX_THREADS: usize = 512;
 const MAX_DEPTH: usize = 32;
 
-pub(super) fn observe(job: &Job) -> Result<ProcessTree, Refusal> {
+fn unit(name: libc::c_int) -> Result<u32, Refusal> {
+    // SAFETY: sysconf takes a numeric selector and no pointers.
+    u32::try_from(unsafe { libc::sysconf(name) })
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or(Refusal::Offline)
+}
+
+pub(super) fn observe(job: &Job, resources: bool) -> Result<ProcessTree, Refusal> {
+    let start = resources.then(clock).transpose()?;
     let before = job.status()?;
-    let mut scan = Scan::default();
+    let mut scan = Scan {
+        resources,
+        ..Scan::default()
+    };
     if before.exit.is_none() && scan.visit(before.pid, std::process::id(), 0).is_none() {
         scan.incomplete = true;
     }
@@ -33,8 +47,18 @@ pub(super) fn observe(job: &Job) -> Result<ProcessTree, Refusal> {
                 .foreground
                 .is_some_and(|group| !scan.processes.iter().any(|p| p.group == group));
     }
+    let sample = match start {
+        Some(start_ms) => Some(ResourceSample {
+            start_ms,
+            end_ms: clock()?,
+            ticks_per_second: unit(libc::_SC_CLK_TCK)?,
+            page_bytes: unit(libc::_SC_PAGESIZE)?,
+        }),
+        None => None,
+    };
     Ok(ProcessTree {
         status,
+        sample,
         processes: scan.processes,
         incomplete: scan.incomplete,
     })
@@ -43,6 +67,7 @@ pub(super) fn observe(job: &Job) -> Result<ProcessTree, Refusal> {
 #[derive(Default)]
 struct Scan {
     processes: Vec<ProcessInfo>,
+    resources: bool,
     attempts: usize,
     threads: usize,
     incomplete: bool,
@@ -59,12 +84,12 @@ impl Scan {
         // children have been checked, including across same-tick PID reuse.
         let handle = File::open(format!("/proc/{pid}")).ok()?;
         let dir = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
-        let first = stat(&dir)?;
+        let first = stat(&dir, self.resources)?;
         if first.parent != parent {
             return None;
         }
-        let executable = executable(&dir);
-        self.incomplete |= executable.is_none();
+        let name = executable(&dir);
+        self.incomplete |= name.is_none() || (self.resources && first.usage.is_none());
         let index = self.processes.len();
         self.processes.push(ProcessInfo {
             pid,
@@ -72,15 +97,16 @@ impl Scan {
             group: first.group,
             session: first.session,
             started_ticks: first.started_ticks,
-            executable,
+            executable: name,
             state: first.state.to_string(),
+            usage: first.usage,
         });
         if self.children(&dir, pid, depth).is_none() {
             self.incomplete = true;
         }
         // A stale parent number could have matched a new, unrelated family.
         // Drop that entire branch if the original parent disappeared or moved.
-        let Some(last) = stat(&dir) else {
+        let Some(last) = stat(&dir, false) else {
             self.processes.truncate(index);
             return None;
         };
@@ -89,6 +115,10 @@ impl Scan {
             return None;
         }
         self.incomplete |= last.group != first.group || last.session != first.session;
+        if self.resources && self.processes[index].executable != executable(&dir) {
+            self.processes[index].executable = None;
+            self.incomplete = true;
+        }
         Some(())
     }
 
@@ -131,28 +161,49 @@ struct Stat {
     group: i32,
     session: i32,
     started_ticks: Revision,
+    usage: Option<ProcessUsage>,
 }
 
-fn stat(dir: &Path) -> Option<Stat> {
+fn stat(dir: &Path, resources: bool) -> Option<Stat> {
     let bytes = fs::read(dir.join("stat")).ok()?;
     // Field 2 (comm) can contain whitespace, ')' and non-UTF-8 bytes.
     let end = bytes.iter().rposition(|&b| b == b')')?;
     let mut fields = std::str::from_utf8(&bytes[end + 1..])
         .ok()?
         .split_ascii_whitespace();
+    let state = fields.next()?.parse().ok()?;
+    let parent = fields.next()?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    let session = fields.next()?.parse().ok()?;
+    let user = fields.nth(7)?; // 14: utime
+    let system = fields.next()?; // 15: stime, excluding waited-for children
+    let started_ticks = Revision(fields.nth(6)?.parse().ok()?); // 22
+    let usage = if resources {
+        // A missing counter must not discard otherwise usable ancestry.
+        fields.nth(1).and_then(|rss| {
+            Some(ProcessUsage {
+                user_ticks: Revision(user.parse().ok()?),
+                system_ticks: Revision(system.parse().ok()?),
+                resident_pages: Revision(rss.parse().ok()?), // 24: approximate RSS
+            })
+        })
+    } else {
+        None
+    };
     Some(Stat {
-        state: fields.next()?.parse().ok()?,
-        parent: fields.next()?.parse().ok()?,
-        group: fields.next()?.parse().ok()?,
-        session: fields.next()?.parse().ok()?,
-        started_ticks: Revision(fields.nth(15)?.parse().ok()?), // field 22
+        state,
+        parent,
+        group,
+        session,
+        started_ticks,
+        usage,
     })
 }
 
 fn executable(dir: &Path) -> Option<String> {
     let path = fs::read_link(dir.join("exe")).ok()?;
     let name = path.file_name()?.to_str()?;
-    if name.len() > 255 || name.ends_with(" (deleted)") || name.contains(char::is_control) {
+    if name.len() > 255 || name.ends_with(" (deleted)") || !valid_title(name) {
         return None;
     }
     Some(name.to_owned())

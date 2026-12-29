@@ -76,6 +76,41 @@ exit 23
             ticks = (proc / 'stat').read_bytes().rsplit(b')', 1)[1].split()[19]
             self.assertEqual(process['startedTicks'], ticks.decode())
 
+        self.assertNotIn('sample', tree)
+        self.assertTrue(all('usage' not in p for p in tree['processes']))
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        def counters(pid):
+            fields = Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()
+            return [int(fields[i]) for i in (11, 12, 21)]
+        before = {pid: counters(pid) for pid in expected}
+        start = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        raw = self.cli('jobs', task, '--resources', '--target', json.dumps(status['target']))
+        end = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        self.assertNotIn('private', raw)
+        self.assertNotIn(str(self.root), raw)
+        resources = json.loads(raw)
+        self.assertFalse(resources['incomplete'])
+        sample = resources['sample']
+        self.assertTrue(start <= int(sample['startMs']) <= int(sample['endMs']) <= end)
+        self.assertEqual(sample['pageBytes'], os.sysconf('SC_PAGE_SIZE'))
+        self.assertEqual(sample['ticksPerSecond'], os.sysconf('SC_CLK_TCK'))
+        self.assertCountEqual([p['pid'] for p in resources['processes']], expected.keys())
+        for process in resources['processes']:
+            pid = process['pid']
+            self.assertEqual(process['parent'], expected[pid])
+            values = [int(process['usage'][k]) for k in ('userTicks', 'systemTicks', 'residentPages')]
+            for low, observed, high in zip(before[pid], values, counters(pid)):
+                self.assertLessEqual(min(low, high), observed)
+                self.assertLessEqual(observed, max(low, high))
+        self.assertEqual(self.status(pane)['grants'], status['grants'])
+        wrong = dict(status['target'], occupant='2')
+        self.cli('jobs', task, '--resources', '--target', json.dumps(wrong), failure='Stale')
+        from events import Events
+        rpc = Events.connect(self, ['run.resources'])
+        self.assertEqual(rpc(resources={'target': wrong}), {'refused': 'stale'})
+        self.assertEqual(rpc(resources={'target': status['target']})['processes']['status']['target'],
+                         status['target'])
+
         os.write(release, b'done\n')
         self.cli('send', pane, data=b'output\n')
         self.cli('wait', pane, '3')
@@ -84,6 +119,41 @@ exit 23
         self.assertTrue(ended['status']['eof'])
         self.assertEqual(ended['processes'], [])
         self.assertIn('retained-output', self.cli('capture', pane))
+        after = json.loads(self.cli('jobs', pane, '--resources'))
+        self.assertEqual(after['processes'], [])
+        self.assertEqual(after['status']['exit'], 23)
+        self.assertTrue(after['status']['eof'])
+        self.assertFalse(after['incomplete'])
+
+    def test_resource_usage_tracks_work_not_an_unrelated_shell(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import time
+print("waiting", flush=True)
+input()
+memory = bytearray(16 * 1024 * 1024)
+end = time.process_time() + 0.07
+while time.process_time() < end:
+    pass
+print("sample now", flush=True)
+input()
+''')
+        other = self.cli('open', '--', '/bin/cat')
+        self.cli('wait-output', pane, '3', '--screen', 'waiting')
+        def usage():
+            data = json.loads(self.cli('jobs', pane, '--resources'))
+            process, = data['processes']
+            self.assertNotEqual(process['pid'], self.status(other)['pid'])
+            return process['usage']
+        first = usage()
+        self.cli('send', pane, data=b'compute\n')
+        self.cli('wait-output', pane, '3', '--screen', 'sample now')
+        last = usage()
+        cpu = sum(int(last[k]) - int(first[k]) for k in ('userTicks', 'systemTicks'))
+        self.assertGreater(cpu, 0)
+        pages = int(last['residentPages']) - int(first['residentPages'])
+        self.assertGreater(pages * os.sysconf('SC_PAGE_SIZE'), 8 * 1024 * 1024)
+        self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
+
 
     def test_reaped_leader_is_not_proof_of_an_empty_pty(self):
         release = self.fifo('release')
@@ -109,6 +179,10 @@ with open('release') as gate:
         self.cli('wait', pane, '0', failure='timed out')
         self.assertTrue(tree['incomplete'])
         self.assertEqual(tree['processes'], [])
+        partial = json.loads(self.cli('jobs', pane, '--resources'))
+        self.assertTrue(partial['incomplete'])
+        self.assertEqual(partial['processes'], [])
+        self.assertFalse(partial['status']['eof'])
         os.write(release, b'done\n')
         self.cli('wait', pane, '3')
         self.assertIn('after-leader', self.cli('capture', pane))

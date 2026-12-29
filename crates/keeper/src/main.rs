@@ -246,9 +246,11 @@ impl Keeper {
                 let location = self.state.lock().unwrap().resolve(selector)?;
                 return Ok(Outcome::Located(Box::new(location)));
             }
-            Action::Processes { target } => {
+            Action::Processes { target } | Action::Resources { target } => {
                 let job = self.job(target)?;
-                return process::observe(&job).map(Box::new).map(Outcome::Processes);
+                return process::observe(&job, matches!(action, Action::Resources { .. }))
+                    .map(Box::new)
+                    .map(Outcome::Processes);
             }
             Action::List {} => {
                 let jobs: Vec<_> = self.state.lock().unwrap().jobs.values().cloned().collect();

@@ -45,6 +45,20 @@ pub struct Location {
     pub ended: bool,
 }
 
+// Native Linux units keep counters exact. The interval is CLOCK_BOOTTIME
+// on the target boot; a tree walk is not an atomic system-wide snapshot.
+record!(ResourceSample {
+    start_ms: Revision,
+    end_ms: Revision,
+    ticks_per_second: u32,
+    page_bytes: u32,
+});
+record!(ProcessUsage {
+    user_ticks: Revision,
+    system_ticks: Revision,
+    resident_pages: Revision,
+});
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProcessInfo {
@@ -55,6 +69,8 @@ pub struct ProcessInfo {
     pub started_ticks: Revision,
     pub executable: Option<String>,
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ProcessUsage>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,4 +79,6 @@ pub struct ProcessTree {
     pub status: Status,
     pub processes: Vec<ProcessInfo>,
     pub incomplete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<ResourceSample>,
 }

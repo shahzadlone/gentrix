@@ -193,6 +193,10 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
+**Search → Resources** samples one task on the local machine without jumping to it, recovering a parked tab or taking input. Refresh samples the same occupant. CPU time is cumulative per process, not a load percentage. Estimated resident memory includes shared pages, so adding the rows is not a measure of unique memory. The age is time since the end of the walk, not a live feed.
+
+`gentrix jobs PANE --resources` also accepts `task:ID` in place of `PANE`. Add `--target JSON` with the exact target from `gentrix address` to refuse a changed occupant. `sample.startMs` and `endMs` use the target boot clock including suspend. Divide `usage.userTicks` and `systemTicks` by `sample.ticksPerSecond` for seconds; multiply `residentPages` by `sample.pageBytes` for approximate bytes. This requires `run.resources`; ordinary `jobs` still works on older keepers.
+
 **Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
 
 Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.

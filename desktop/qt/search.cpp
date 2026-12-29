@@ -16,6 +16,7 @@
 #include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTreeWidget>
+#include <ctime>
 #include <QVBoxLayout>
 #include <tuple>
 
@@ -98,6 +99,123 @@ private:
     int ordinal, recency, score = 0;
 };
 
+// Each refresh is an explicit, one-shot observation of this exact occupant.
+class Resources final : public QDialog {
+public:
+    Resources(QWidget *parent, Ticket ticket) : QDialog(parent), ticket(std::move(ticket))
+    {
+        setObjectName("taskResources");
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Resources · Local · " + QSysInfo::machineHostName());
+        resize(790, 430);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("task:" + this->ticket.task + "\nPane: " + this->ticket.pane());
+        scope->setTextFormat(Qt::PlainText);
+        scope->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        box->addWidget(scope);
+        summary->setObjectName("resourceSummary");
+        summary->setWordWrap(true);
+        box->addWidget(summary);
+        rows->setObjectName("resourceRows");
+        rows->setAccessibleName("Observed processes on this machine");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Program", "PID", "Parent", "Group", "State", "CPU time", "RSS (est.)"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        box->addWidget(rows, 1);
+        auto *note = new QLabel("CPU time is cumulative per process, not load. Resident memory includes shared pages. "
+                                "The walk can miss short-lived or detached processes.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *footer = new QHBoxLayout;
+        age->setObjectName("sampleAge");
+        footer->addWidget(age, 1);
+        refresh->setObjectName("refreshResources");
+        refresh->setAutoDefault(false);
+        footer->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        footer->addWidget(close);
+        box->addLayout(footer);
+        connect(close, &QPushButton::clicked, this, &QDialog::accept);
+        connect(refresh, &QPushButton::clicked, this, &Resources::read);
+        connect(&timer, &QTimer::timeout, this, &Resources::updateAge);
+        open();
+        read();
+    }
+
+private:
+    void read()
+    {
+        refresh->setEnabled(false);
+        timer.stop();
+        age->clear();
+        rows->clear();
+        summary->setText("Sampling the original task…");
+        const auto pin = QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+        fetch(this, {"jobs", "task:" + ticket.task, "--resources", "--target", pin},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto status = data["status"].toObject();
+            const auto sample = data["sample"].toObject();
+            const auto hz = sample["ticksPerSecond"].toInt(), page = sample["pageBytes"].toInt();
+            bool startOk, endOk;
+            const auto start = sample["startMs"].toString().toULongLong(&startOk);
+            end = sample["endMs"].toString().toULongLong(&endOk);
+            if (status["target"] != ticket.target || !startOk || !endOk || end < start ||
+                hz <= 0 || page <= 0 || !data["processes"].isArray() || !data["incomplete"].isBool()) {
+                summary->setText("No verified sample. The task changed, the desk is offline or this keeper lacks resource reporting.");
+                return;
+            }
+            for (const auto &value : data["processes"].toArray()) {
+                const auto p = value.toObject(), usage = p["usage"].toObject();
+                bool userOk, systemOk, rssOk;
+                const auto user = usage["userTicks"].toString().toULongLong(&userOk);
+                const auto system = usage["systemTicks"].toString().toULongLong(&systemOk);
+                const auto rss = usage["residentPages"].toString().toULongLong(&rssOk);
+                const QString cpu = userOk && systemOk
+                    ? QString::number((double(user) + system) / hz, 'f', 2) + " s" : "—";
+                const QString memory = rssOk ? QString::number(double(rss) * page / 1048576, 'f', 1) + " MiB" : "—";
+                auto *row = new QTreeWidgetItem(rows, {p["executable"].toString("Unavailable"),
+                    QString::number(p["pid"].toInt()), QString::number(p["parent"].toInt()),
+                    QString::number(p["group"].toInt()), p["state"].toString(), cpu, memory});
+                row->setToolTip(0, "Started at boot tick " + p["startedTicks"].toString());
+            }
+            QString text = QString("Leader PID %1").arg(status["pid"].toInt());
+            if (!status["exit"].isNull())
+                text += QString(" exited (%1)").arg(status["exit"].toInt()) +
+                    (status["eof"].toBool() ? " · Output drained" : " · Output still open");
+            else if (status["foreground"].isDouble())
+                text += QString(" · Foreground group %1").arg(status["foreground"].toInt());
+            text += QString(" · %1 observed").arg(rows->topLevelItemCount());
+            if (data["incomplete"].toBool())
+                text += " · Incomplete observation";
+            summary->setText(text);
+            duration = end - start;
+            updateAge();
+            timer.start(1000);
+        });
+    }
+
+    void updateAge()
+    {
+        timespec now{};
+        const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
+        const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+        age->setText(known && ms >= end
+            ? QString("Sampled %1 s ago · %2 ms walk").arg((ms - end) / 1000).arg(duration)
+            : "Sample age unavailable");
+    }
+
+    const Ticket ticket;
+    QTreeWidget *rows = new QTreeWidget;
+    QLabel *summary = new QLabel;
+    QLabel *age = new QLabel;
+    QPushButton *refresh = new QPushButton("Refresh");
+    QTimer timer;
+    quint64 end = 0, duration = 0;
+};
+
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QString &keeper, const QString &filter, const QStringList &recent, WindowNames names,
@@ -144,6 +262,11 @@ public:
         auto *guide = new QLabel("Down to browse · Enter to jump · No launch or input request");
         guide->setWordWrap(true);
         actions->addWidget(guide, 1);
+        resources->setObjectName("searchResources");
+        resources->setAutoDefault(false);
+        resources->setEnabled(false);
+        connect(resources, &QPushButton::clicked, this, [this] { new Resources(this, current); });
+        actions->addWidget(resources);
         copy->setObjectName("searchCopy");
         copy->setAutoDefault(false);
         copy->setEnabled(false);
@@ -259,6 +382,7 @@ private:
     {
         go->setEnabled(false);
         copy->setEnabled(false);
+        resources->setEnabled(false);
         auto *item = rows->currentItem();
         if (!item || item->isHidden()) {
             preview->setPlainText("No matching local tasks or spaces.");
@@ -269,6 +393,7 @@ private:
         const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
         taskAddress->setEnabled(!current.task.isEmpty());
+        resources->setEnabled(!current.task.isEmpty() && !current.pane().isEmpty());
         paneId->setEnabled(!current.pane().isEmpty());
         exactTarget->setEnabled(!current.pane().isEmpty());
         tabId->setEnabled(!current.tab.isEmpty());
@@ -307,6 +432,7 @@ private:
     QLabel *diagram = new QLabel;
     QPushButton *go = new QPushButton("Jump");
     QPushButton *copy = new QPushButton("Copy address");
+    QPushButton *resources = new QPushButton("Resources");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool composing = false;
     QHash<QString, QJsonObject> tabs;

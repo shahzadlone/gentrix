@@ -395,6 +395,7 @@ fn method(action: &Action) -> &'static str {
         Action::Resolve(_) => "task.resolve",
         Action::Destinations {} => "task.search",
         Action::Processes { .. } => "run.processes",
+        Action::Resources { .. } => "run.resources",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
@@ -729,6 +730,7 @@ impl Peer {
                         | "terminal.clear_prompt"
                         | "pane.marked"
                         | "viewport.title"
+                        | "run.resources"
                 ),
                 Service::Node => s == "run.inspect",
             });

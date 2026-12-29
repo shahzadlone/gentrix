@@ -41,6 +41,7 @@ methods! {
     "task.resolve" => ("address PANE|task:ID|label:TEXT", "Resolve an exact identity without a grant", "Located", false),
     "task.search" => ("search [QUERY]", "Preview live task locations and labels without attaching", "Destinations", false),
     "run.processes" => ("jobs PANE", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
+    "run.resources" => ("jobs PANE --resources [--target JSON]", "Sample Linux process ancestry, cumulative CPU ticks and approximate RSS without attaching", "Processes with sample interval, units and completeness flag", false),
     "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),
     "terminal.input" => ("send PANE", "Acquire a writer and send exact stdin once; no undo", "Written prefix in bytes", false),
     "terminal.key" => ("input kind=key: action:u8 modifiers:u8 code:u16be text:utf8", "Encode one writer gesture in the program's current mode; requires terminal.input", "Keyed: bytes written and whether to send release", false),

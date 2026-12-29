@@ -3516,8 +3516,9 @@ private slots:
         auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         auto *jump = dialog->findChild<QPushButton *>("searchJump");
         auto *copy = dialog->findChild<QPushButton *>("searchCopy");
-        QVERIFY(query && results && preview && jump && copy);
-        QVERIFY(!jump->isEnabled() && !copy->isEnabled());
+        auto *resources = dialog->findChild<QPushButton *>("searchResources");
+        QVERIFY(query && results && preview && jump && copy && resources);
+        QVERIFY(!jump->isEnabled() && !copy->isEnabled() && !resources->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible());
         QTRY_COMPARE(results->topLevelItemCount(), 4);
@@ -3578,9 +3579,42 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".search.png", "PNG"));
+        auto sample = [&] {
+            auto *button = dialog->findChild<QPushButton *>("searchResources");
+            QVERIFY(button && button->isEnabled());
+            QTest::mouseClick(button, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+            auto *view = QApplication::activeModalWidget();
+            QVERIFY(view && view->objectName() == "taskResources");
+            auto *rows = view->findChild<QTreeWidget *>("resourceRows");
+            auto *reload = view->findChild<QPushButton *>("refreshResources");
+            auto *age = view->findChild<QLabel *>("sampleAge");
+            QTRY_COMPARE(rows->topLevelItemCount(), 1);
+            const auto pid = rows->topLevelItem(0)->text(1);
+            QCOMPARE(rows->topLevelItem(0)->text(0), "cat");
+            QVERIFY(rows->topLevelItem(0)->text(5).endsWith(" s"));
+            QVERIFY(rows->topLevelItem(0)->text(6).endsWith(" MiB"));
+            QVERIFY(age->text().contains("s ago"));
+            QVERIFY(view->findChild<QLabel *>("resourceSummary")->text().contains("Leader PID " + pid));
+            QTest::mouseClick(reload, Qt::LeftButton);
+            QVERIFY(!reload->isEnabled() && rows->topLevelItemCount() == 0);
+            QTRY_VERIFY(reload->isEnabled());
+            QCOMPARE(rows->topLevelItemCount(), 1);
+            QCOMPARE(rows->topLevelItem(0)->text(1), pid);
+            if (!capture.isEmpty())
+                QVERIFY(view->grab().save(capture + ".resources.png", "PNG"));
+            QTest::keyClick(view, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            QVERIFY(preview->toPlainText().contains(rightId));
+        };
+        sample();
+        QCOMPARE(origin->textCursor().selectedText(), "l");
+        QVERIFY(!desk->findChild<QWidget *>(rightId));
         query->setFocus();
         query->setText("not in this desk");
-        QVERIFY(!jump->isEnabled() && !copy->isEnabled());
+        QVERIFY(!jump->isEnabled() && !copy->isEnabled() && !resources->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible());
         query->setText("task:" + task);
@@ -3682,6 +3716,7 @@ private slots:
         query->setText("task:" + task);
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Recover this tab"));
+        sample();
         QTest::keyClick(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible() && !dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         copyField(dialog->findChild<QPushButton *>("searchCopy"), "Task address");
@@ -3698,6 +3733,7 @@ private slots:
             QTRY_VERIFY(jump->isEnabled());
             preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
             QVERIFY(preview->toPlainText().contains("No open or parked tabs"));
+            QVERIFY(!dialog->findChild<QPushButton *>("searchResources")->isEnabled());
             QVERIFY(!preview->toPlainText().contains("task:"));
             auto *addresses = dialog->findChild<QPushButton *>("searchCopy");
             for (auto *action : addresses->menu()->actions())

@@ -59,6 +59,11 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('terminal.clear_prompt', names)
         self.assertNotIn('pane.marked', names)
         self.assertNotIn('viewport.title', names)
+        self.assertNotIn('run.resources', names)
+        self.cli('jobs', pane, '--resources', failure='Unsupported')
+        legacy = json.loads(self.cli('jobs', pane))
+        self.assertEqual(legacy['status']['target'], initial['target'])
+        self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(3)
