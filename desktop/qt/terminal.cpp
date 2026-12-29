@@ -550,6 +550,7 @@ private:
 
     void listen(int fd)
     {
+        gx_visible(view, isVisible());
         notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
         connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
     }
@@ -809,6 +810,7 @@ private:
     void showEvent(QShowEvent *event) override
     {
         QPlainTextEdit::showEvent(event);
+        gx_visible(view, true);
         auto *owner = window()->findChild<DeskScene *>("deskScene");
         if (scene != owner) {
             if (scene)
@@ -1197,6 +1199,8 @@ private:
 
     bool event(QEvent *event) override
     {
+        if (event->type() == QEvent::Hide)
+            gx_visible(view, false);
         if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange ||
             event->type() == QEvent::GrabMouse || event->type() == QEvent::WindowDeactivate ||
             event->type() == QEvent::Hide

@@ -753,8 +753,22 @@ with open('typed', 'wb', buffering=0) as f:
     def test_minimized_panes_remain_live_and_restore_the_same_tree(self):
         os.mkfifo(self.root / 'finish')
         left = self.cli('open', '--', '/bin/cat')
-        top = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-c',
-                       'echo ready; cat finish >/dev/null; echo complete')
+        top = self.cli('split', left, 'right', '1', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready\r\n')
+with open('finish', 'rb') as signal:
+    signal.read()
+# Each title is a separately parsed update. The authority still has to answer
+# every cursor query even if this minimized view never projects that frame.
+for n in range(192):
+    os.write(1, f'\x1b]2;burst-{n}\x07line-{n}\r\n\x1b[6n'.encode())
+    reply = b''
+    while not reply.endswith(b'R'):
+        reply += os.read(0, 1)
+    assert reply == f'\x1b[{min(24, n + 3)};1R'.encode(), reply
+os.write(1, b'\x1b]2;done\x07complete')
+''')
         bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')
         before = [self.status(pane) for pane in (left, top, bottom)]
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
@@ -1332,7 +1346,7 @@ with open('typed', 'wb', buffering=0) as record:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--watch', shell], cwd=self.root, env=env, stdout=sp.PIPE)
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--watch-activity', shell], cwd=self.root, env=env, stdout=sp.PIPE)
         self.addCleanup(runtime.stop, ui)
         def phase(message):
             runtime.until(ui.stdout.fileno(), message.encode())

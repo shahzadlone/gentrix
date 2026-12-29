@@ -72,6 +72,7 @@ int gx_review_emergency(const uint8_t *data, size_t len);
 // [task, target, space, tab, tabRevision]; GX_TEMP_* pins [operation, target].
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *address, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
+void gx_visible(const GxView *view, bool visible); // projection cadence only; no grant or geometry change
 // GX_ERROR with a prior screen only. Disable the old notifier first. Returns
 // the replacement borrowed fd or -1. Never requests input or replaces a job.
 int gx_reconnect(GxView *view);

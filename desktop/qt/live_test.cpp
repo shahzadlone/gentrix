@@ -960,6 +960,9 @@ private slots:
         QTRY_VERIFY(list->hasFocus() && !first->isVisible() && !top->isVisible() && !bottom->isVisible());
         QCOMPARE(list->menu()->actions().size(), 3);
         QVERIFY(!split->isEnabled() && park->isEnabled());
+        QSignalSpy titles(top, &QWidget::windowTitleChanged);
+        QElapsedTimer burst;
+        burst.start();
         QFile signal("finish");
         QVERIFY(signal.open(QIODevice::WriteOnly));
         QCOMPARE(signal.write("x"), 1);
@@ -972,6 +975,9 @@ private slots:
             return false;
         };
         QTRY_VERIFY(finished());
+        QCOMPARE(top->windowTitle(), "done");
+        QVERIFY(titles.count() <= 1 + burst.elapsed() / 250);
+        QVERIFY(top->toPlainText().contains("ready") && !top->toPlainText().contains("complete"));
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".minimize-all.png", "PNG"));
         desk->resize(590, 620);
@@ -998,6 +1004,7 @@ private slots:
         QCOMPARE(branch->sizes(), rows);
         QCOMPARE(first->textCursor().selectedText(), "t");
         QTRY_VERIFY(top->toPlainText().contains("complete"));
+        QVERIFY(top->toPlainText().contains("line-191") && !top->toPlainText().contains("ready"));
         key(Qt::Key_N);
         QProcess cli;
         cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[2], "below", "3", "--", "/bin/cat"});
@@ -7871,8 +7878,13 @@ private slots:
         QVERIFY(left->hasFocus());
         auto *right = desk->findChild<QWidget *>(split)->findChild<QPlainTextEdit *>();
         auto *request = right->parentWidget()->findChild<QPushButton *>("resumeInput");
-        QTRY_VERIFY(request->isVisible());
+        // In compact layout the imported sibling can start behind the
+        // composing pane. It must open idle even before both panes fit.
+        QTRY_VERIFY(!request->isHidden());
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+        desk->resize(1560, 790);
+        QTRY_VERIFY(request->isVisible());
+        QVERIFY(left->hasFocus() && !right->testAttribute(Qt::WA_InputMethodEnabled));
         client.setArguments({"send", split});
         client.start();
         client.write("external");
@@ -8679,7 +8691,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
-    if (test.panes.size() == 2 && test.panes.first() == "--watch")
+    if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});

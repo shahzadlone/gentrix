@@ -161,8 +161,11 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
     let mut prior = None;
     // A quiet watch expires in five seconds. Only this reader can outlive an
     // idle view for that interval; it holds no grant or borrowed UI data.
-    while mailbox.active() {
+    loop {
         let Some(screen) = reader.viewport(target, prior.as_deref())? else {
+            if !mailbox.active() {
+                break;
+            }
             continue;
         };
         if !mailbox.active() {
@@ -207,6 +210,9 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
         let screen = Arc::new(screen);
         prior = Some(Arc::clone(&screen));
         mailbox.publish(Some(screen), status);
+        if !mailbox.next_projection() {
+            break;
+        }
     }
     Ok(())
 }

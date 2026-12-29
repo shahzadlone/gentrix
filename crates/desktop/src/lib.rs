@@ -236,6 +236,18 @@ pub unsafe extern "C" fn gx_notify_fd(view: *const GxView) -> i32 {
 }
 
 /// # Safety
+/// `view` must be null or live and borrowed on its owning thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_visible(view: *const GxView, visible: bool) {
+    let _ = panic::catch_unwind(|| {
+        // SAFETY: the handle is borrowed on the caller thread for this call.
+        if let Some(v) = unsafe { view.as_ref() } {
+            v.mailbox.set_visible(visible);
+        }
+    });
+}
+
+/// # Safety
 /// `view` must be null or exclusively held and live. `out` must be null or
 /// writable for one frame. Returned slices expire on the next take or close.
 #[unsafe(no_mangle)]

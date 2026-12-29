@@ -7,6 +7,7 @@ use std::{
     io::{self, Read, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
     sync::{Arc, Condvar, Mutex, OnceLock},
+    time::Duration,
 };
 
 const PENDING_BYTES: usize = gentrix_protocol::PASTE_MAX;
@@ -37,6 +38,7 @@ pub(super) struct Gesture {
 
 struct State {
     wake: Option<File>,
+    hidden: bool,
     pending: Option<Update>,
     mode: u32,
     switching: bool,   // draining the writer or requesting a new grant
@@ -67,6 +69,7 @@ impl State {
 pub(super) struct Mailbox {
     state: Mutex<State>,
     ready: Condvar,
+    revealed: Condvar,
     pub maintenance_supported: OnceLock<bool>,
     pub prompt_clear_supported: OnceLock<bool>,
     pub marked_supported: OnceLock<bool>,
@@ -84,6 +87,7 @@ impl Mailbox {
         Ok(Self {
             state: Mutex::new(State {
                 wake: Some(wake),
+                hidden: false,
                 pending: None,
                 mode: GX_VIEW,
                 switching: false,
@@ -93,6 +97,7 @@ impl Mailbox {
                 bytes: 0,
             }),
             ready: Condvar::new(),
+            revealed: Condvar::new(),
             maintenance_supported: OnceLock::new(),
             prompt_clear_supported: OnceLock::new(),
             marked_supported: OnceLock::new(),
@@ -110,6 +115,28 @@ impl Mailbox {
 
     pub fn active(&self) -> bool {
         self.state.lock().unwrap().active()
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        let mut s = self.state.lock().unwrap();
+        s.hidden = !visible;
+        if visible {
+            self.revealed.notify_one();
+        }
+    }
+
+    // Only the viewport worker waits here, and only after a changed cut.
+    // Do not steal the input worker's wake or delay first attach/verification.
+    pub fn next_projection(&self) -> bool {
+        let s = self.state.lock().unwrap();
+        if !s.hidden || !s.active() {
+            return s.active();
+        }
+        let (s, _) = self
+            .revealed
+            .wait_timeout_while(s, Duration::from_millis(250), |s| s.hidden && s.active())
+            .unwrap();
+        s.active()
     }
 
     pub fn uncertain(&self) -> bool {
@@ -158,6 +185,7 @@ impl Mailbox {
         }
         if !s.active() {
             self.ready.notify_one();
+            self.revealed.notify_one();
         }
         let update = s.notify();
         if screen.is_some() {
@@ -295,5 +323,6 @@ impl Mailbox {
         s.pending = None;
         s.input.clear();
         self.ready.notify_one();
+        self.revealed.notify_one();
     }
 }
