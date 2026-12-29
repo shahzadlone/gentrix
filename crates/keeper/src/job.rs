@@ -1,6 +1,7 @@
 //! The only thread allowed to parse, resize or write one terminal. Clients
 //! block on their own connection, never on this owner's output path.
 mod mouse;
+mod reading;
 
 use crate::pty::Pty;
 use gentrix_core::Control;
@@ -609,99 +610,19 @@ impl Owner {
                 }
                 self.paste.acknowledge(generation)
             }
-            Action::Marked { frame, scope, .. } => {
-                if frame.is_some_and(|f| f != self.frame) {
-                    return Err(Refusal::Gap);
-                }
-                let rows =
-                    self.terminal
-                        .marked(scope == MarkedScope::Output)
-                        .map_err(|e| match e.kind() {
-                            io::ErrorKind::NotFound => Refusal::Missing,
-                            io::ErrorKind::Unsupported => Refusal::Unsupported,
-                            io::ErrorKind::OutOfMemory | io::ErrorKind::FileTooLarge => {
-                                Refusal::Exhausted
-                            }
-                            _ => Refusal::Offline,
-                        })?;
-                Ok(Outcome::Marked {
-                    target: self.target,
-                    frame: self.frame,
-                    scope,
-                    rows: rows
-                        .into_iter()
-                        .map(|(text, wrapped)| HistoryRow {
-                            text,
-                            wrapped,
-                            spans: None,
-                        })
-                        .collect(),
-                })
-            }
+            Action::Marked {
+                frame,
+                scope,
+                styled,
+                ..
+            } => self.marked(frame, scope, styled),
             Action::History {
                 frame,
                 start,
                 count,
+                styled,
                 ..
-            } => {
-                if !(1..=64).contains(&count) || (frame.is_none() && start != 0) {
-                    return Err(Refusal::Invalid);
-                }
-                if frame.is_some_and(|f| f != self.frame) {
-                    return Err(Refusal::Gap);
-                }
-                let retained = self.terminal.history_len().map_err(|_| Refusal::Offline)? as u32;
-                if start > retained {
-                    return Err(Refusal::Gap);
-                }
-                let end = retained.min(start + u32::from(count));
-                let mut rows = Vec::with_capacity((end - start) as usize);
-                let mut bytes = 0;
-                for i in start..end {
-                    let mut row = self
-                        .terminal
-                        .history_row(i as usize)
-                        .map_err(|_| Refusal::Offline)?;
-                    if !row.wrapped {
-                        row.text.truncate(row.text.trim_end_matches(' ').len());
-                    }
-                    let spans: Vec<_> = row
-                        .cells
-                        .into_iter()
-                        .filter_map(|cell| {
-                            let s = row.text.get(cell.bytes)?;
-                            if cell.width == 1 && s.len() == 1 {
-                                return None;
-                            }
-                            let units = s.encode_utf16().count() as u32;
-                            (cell.width != 1 || units != 1).then_some(CellSpan(
-                                cell.column,
-                                cell.width,
-                                units,
-                            ))
-                        })
-                        .collect();
-                    bytes += row.text.len() + spans.len() * 18;
-                    if bytes > 120 * 1024 {
-                        if rows.is_empty() {
-                            return Err(Refusal::Exhausted);
-                        }
-                        break;
-                    }
-                    rows.push(HistoryRow {
-                        text: row.text,
-                        wrapped: row.wrapped,
-                        spans: Some(spans),
-                    });
-                }
-                Ok(Outcome::History {
-                    frame: self.frame,
-                    retained,
-                    gap: self.terminal.history_lost(),
-                    start,
-                    rows,
-                })
-            }
+            } => self.history(frame, start, count, styled),
             Action::Viewport { after, .. } => {
                 self.projection
                     .render(&self.terminal, self.status(), after, self.mouse_route())

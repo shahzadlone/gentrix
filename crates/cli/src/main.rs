@@ -423,6 +423,7 @@ fn run() -> io::Result<()> {
                             frame,
                             start,
                             count,
+                            styled: false,
                         },
                     )?;
                     // Keep the text-only CLI contract independent of cell transport.
@@ -444,9 +445,13 @@ fn run() -> io::Result<()> {
                         "--output" => MarkedScope::Output,
                         _ => return Err(invalid()),
                     };
-                    let rows = client.marked(target, None, scope)?.map_err(|reason| {
-                        io::Error::other(format!("Marked display range unavailable: {reason:?}"))
-                    })?;
+                    let rows = client
+                        .marked(target, None, scope, false)?
+                        .map_err(|reason| {
+                            io::Error::other(format!(
+                                "Marked display range unavailable: {reason:?}"
+                            ))
+                        })?;
                     let mut out = io::stdout().lock();
                     let mut newline = false;
                     for row in rows {

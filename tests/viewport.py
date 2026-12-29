@@ -13,7 +13,7 @@ def mouse(epoch, action, button, col, row, mods=0, x=0, y=0):
 
 
 class Viewport(LocalDesk):
-    def _connect(self, target, methods):
+    def _connect(self, target, methods, control=65536):
         stream = socket.socket(socket.AF_UNIX)
         self.addCleanup(stream.close)
         stream.settimeout(5)
@@ -26,11 +26,14 @@ class Viewport(LocalDesk):
             stream.sendall(struct.pack('>I', len(data)) + data + payload)
 
         def receive():
-            length, = struct.unpack('>I', reader.read(4))
+            header = reader.read(4)
+            if not header:
+                raise EOFError('closed before response')
+            length, = struct.unpack('>I', header)
             return json.loads(reader.read(length))
 
         send(dict(min=1, max=1, platform='linux', role='client', required=methods,
-                  optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
+                  optional=[], limits=dict(control=control, input=1024, outstanding=1)))
         self.assertEqual(receive()['welcome']['instance'], target['instance'])
         seq = 0
 
@@ -202,6 +205,68 @@ for mode in %r:
         self._advance(2)
         self.cli('capture', self.pane, '--output', failure='Unsupported')
         self._detach()
+
+    def test_styled_reads_require_negotiation_and_the_exact_presentation(self):
+        self._mouse_guest(('\x1b]133;A\x07$ \x1b]133;B\x07a\x1b[1;38;2;23;45;67m𐐀e\u0301\x1b[0m\r\n'
+                           '\x1b]133;C\x07\x1b[3;48;2;1;2;3m界\x1b[0m!\r\n\x1b]133;D\x07' +
+                           '\r\n' * 25 + 'ready').encode(), b'changed')
+        target, cut = self.target, self.cut()[0]['frame']
+        initial = self.status(self.pane)
+        rpc, _ = self._connect(target, ['pane.history', 'pane.marked', 'pane.styled', 'viewport.cells'])
+        page = dict(target=target, frame=cut, start=0, count=3, styled=True)
+        mark = dict(target=target, frame=cut, scope='command', styled=True)
+        rows = rpc(history=page)['history']['rows']
+        self.assertEqual([r['text'] for r in rows], ['$ a𐐀é', '界!', ''])
+        ink = [0x172d43, 0xffffffff, 1]
+        self.assertEqual(rows[0]['paint'], [[3, 4, *ink]])
+        self.assertEqual(rows[1]['paint'], [[0, 1, 0xffffffff, 0x010203, 2]])
+        self.assertEqual(rows[1]['spans'], [[0, 2, 1]])
+        self.assertEqual(rows[2]['paint'], [])
+        command = rpc(marked=mark)['marked']['rows']
+        self.assertEqual(command[0], dict(text='a𐐀é', wrapped=False, paint=[[1, 4, *ink]]))
+        self.assertEqual(rpc(marked=dict(mark, scope='output'))['marked']['rows'][0]['paint'], rows[1]['paint'])
+        for action, request in [('history', page), ('marked', mark)]:
+            plain = rpc(**{action: dict(request, styled=False)})[action]
+            self.assertNotIn('paint', plain['rows'][0])
+            self.assertEqual(rpc(**{action: dict(request, frame=None)}), {'refused': 'invalid'})
+            self.assertEqual(rpc(**{action: dict(request, target=dict(target, occupant='2'))}), {'refused': 'stale'})
+            legacy, _ = self._connect(target, ['pane.' + action])
+            with self.assertRaises(EOFError):
+                legacy(**{action: request})
+        self.assertEqual(self.status(self.pane), initial)
+        self._advance(1)
+        self.assertEqual(rpc(marked=mark), {'refused': 'gap'})
+        self.assertEqual(rpc(history=page), {'refused': 'gap'})
+        self._detach()
+
+    def test_dense_paint_pages_and_atomic_marked_plain_text(self):
+        # Dense SGR changes must not silently truncate the marked range or
+        # displace a history row at a style-dependent page boundary.
+        script = r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C\x07')
+for _ in range(155):
+    os.write(1, b'\x1b[31mx\x1b[32my' * 40 + b'\x1b[0m\r\n')
+os.write(1, b'\x1b]133;D\x07ready')
+os.read(0, 1)
+'''
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', script)
+        self.cli('wait-output', pane, '5', '--screen', 'ready')
+        status = self.status(pane)
+        target, frame = status['target'], status['frame']
+        rpc, _ = self._connect(target, ['pane.history', 'pane.marked', 'pane.styled'], control=1 << 20)
+        rows = rpc(marked=dict(target=target, frame=frame, scope='output', styled=True))['marked']['rows']
+        self.assertTrue(all('paint' not in row for row in rows))
+        self.assertEqual([r['text'] for r in rows], ['xy' * 40] * 155 + [''])
+        page = dict(target=target, frame=frame, start=1, count=64, styled=True)
+        styled = rpc(history=page)['history']['rows']
+        self.assertTrue(0 < len(styled) < 64)
+        rest = rpc(history=dict(page, start=1 + len(styled), count=1))['history']['rows']
+        for row in styled + rest:
+            self.assertEqual(row['text'], 'xy' * 40)
+            self.assertEqual([paint[0] for paint in row['paint']], list(range(80)))
+        self.assertEqual(self.status(pane), status)
 
     def test_reviewed_emulator_changes_do_not_write_or_advance_guest_bytes(self):
         self._mouse_guest(b'old\r\n' * 28 + b'visible\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h',

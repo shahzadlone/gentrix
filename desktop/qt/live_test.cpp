@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QMimeData>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -36,6 +37,55 @@
 #include <QTextBlock>
 #include <QToolButton>
 #include <QtTest>
+
+static QTextCharFormat paintAt(QPlainTextEdit *view, int row, int offset)
+{
+    auto block = view->document()->findBlockByNumber(row);
+    if (block.isValid())
+        for (const auto &part : block.layout()->formats())
+            if (part.start <= offset && offset < part.start + part.length)
+                return part.format;
+    return {};
+}
+
+static void compareClipboard(const QString &plain)
+{
+    const auto *data = QApplication::clipboard()->mimeData();
+    QVERIFY(data->hasText() && data->hasHtml());
+    QCOMPARE(data->text(), plain);
+    QTextDocument imported;
+    imported.setHtml(data->html());
+    QCOMPARE(imported.toPlainText(), plain);
+}
+
+static void plainRetained(QPlainTextEdit *screen, bool dense)
+{
+    screen->setFocus();
+    QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
+    QTRY_VERIFY(QApplication::activeModalWidget());
+    auto *dialog = QApplication::activeModalWidget();
+    auto *styled = dialog->findChild<QCheckBox *>("copyStyled");
+    auto *scope = dialog->findChild<QComboBox *>("copyScope");
+    scope->setCurrentText("Screen grid");
+    QVERIFY(styled->isEnabled() && !styled->isChecked());
+    QTest::keyClick(styled, Qt::Key_Space);
+    scope->setCurrentText("Retained history + screen");
+    auto *confirm = dialog->findChild<QPushButton *>("copyConfirm");
+    QTRY_VERIFY_WITH_TIMEOUT(confirm->isEnabled(), 20000);
+    QVERIFY(!styled->isEnabled() && !styled->isChecked());
+    confirm->click();
+    const auto *data = QApplication::clipboard()->mimeData();
+    QVERIFY(!data->hasHtml());
+    QVERIFY(data->text().startsWith("older-history\n"));
+    if (dense)
+        QCOMPARE(data->text(), "older-history\n" + (QString("xy").repeated(80) + "\n").repeated(2050) + "budget-ready");
+    else
+        QVERIFY(data->text().contains("echo preserved"));
+    screen->window()->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(screen->window()));
+    QTest::keyClick(screen, Qt::Key_Escape);
+}
 
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
 // makes cat itself return the composed line, not just the line discipline.
@@ -1026,10 +1076,13 @@ private slots:
         QTest::keyClick(screen, Qt::Key_P, Qt::AltModifier);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
-        QCOMPARE(dialog->findChild<QPlainTextEdit *>("copyText")->toPlainText(), wide);
+        auto *copy = dialog->findChild<QPlainTextEdit *>("copyText");
+        QCOMPARE(copy->toPlainText(), wide);
         QVERIFY(!dialog->findChild<QCheckBox *>("copyPhysical")->isEnabled());
+        QTest::keyClick(dialog->findChild<QCheckBox *>("copyStyled"), Qt::Key_Space);
+        QCOMPARE(paintAt(copy, 0, 0).foreground().color(), QColor("#123456"));
         QTest::mouseClick(dialog->findChild<QPushButton *>("copyConfirm"), Qt::LeftButton);
-        QCOMPARE(QApplication::clipboard()->text(), wide);
+        compareClipboard(wide);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(screen->hasFocus());
@@ -1132,13 +1185,26 @@ private slots:
         QTRY_COMPARE(text->toPlainText(), full);
         QVERIFY(coverage->text().contains("2 history rows"));
         auto *physical = dialog->findChild<QCheckBox *>("copyPhysical");
+        auto *styled = dialog->findChild<QCheckBox *>("copyStyled");
+        QVERIFY(styled && !styled->isChecked());
+        QTest::keyClick(styled, Qt::Key_Space);
+        QCOMPARE(paintAt(text, 0, 2).foreground().color(), QColor("#0c2238"));
+        QCOMPARE(paintAt(text, 1, 9).foreground().color(), QColor("#de5a13"));
+        QCOMPARE(paintAt(text, 1, 10).foreground().color(), QColor("#de5a13"));
         QTest::keyClick(physical, Qt::Key_Space);
         QCOMPARE(text->toPlainText(), "early\n0123456789\nmore123456\n7\nab界éY\nTAIL\nEND");
+        QVERIFY(paintAt(text, 2, 0).fontItalic());
+        QVERIFY(!paintAt(text, 2, 4).fontItalic());
         scope->setCurrentText("Last marked command");
         QVERIFY(!confirm->isEnabled());
         QTRY_COMPARE(text->toPlainText(), "arly\n");
+        QVERIFY(!styled->isChecked());
+        QTest::keyClick(styled, Qt::Key_Space);
+        QCOMPARE(paintAt(text, 0, 0).fontWeight(), int(QFont::Bold));
         scope->setCurrentText("Last marked output");
         QTRY_COMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
+        QTest::keyClick(styled, Qt::Key_Space);
+        QVERIFY(paintAt(text, 1, 4).fontUnderline() && !paintAt(text, 1, 5).fontUnderline());
         QVERIFY(coverage->text().contains("OSC 133"));
         const auto markedCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!markedCapture.isEmpty())
@@ -1158,6 +1224,7 @@ private slots:
         QTRY_COMPARE(screen->document()->blockCount(), 7);
         QTest::keyClick(query, Qt::Key_Escape);
         QCOMPARE(screen->textCursor().selectedText(), "a");
+        QCOMPARE(paintAt(screen, 0, 1).foreground().color(), QColor("#0c2238"));
         open();
         scope->setCurrentText("Last marked output");
         QTRY_COMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
@@ -1172,25 +1239,37 @@ private slots:
         QCOMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
         scope->setCurrentText("Screen before program cursor");
         QCOMPARE(text->toPlainText(), "more1234567\nab界é");
+        styled = dialog->findChild<QCheckBox *>("copyStyled");
+        QTest::keyClick(styled, Qt::Key_Space);
+        QCOMPARE(paintAt(text, 1, 4).foreground().color(), QColor("#23cf78"));
         scope->setCurrentText("Retained history + screen");
         QCOMPARE(text->toPlainText(), full);
+        QTest::keyClick(styled, Qt::Key_Space);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".capture.png", "PNG"));
         QTest::mouseClick(confirm, Qt::LeftButton);
         back();
-        QCOMPARE(clipboard->text(), full);
+        compareClipboard(full);
+        const auto rich = clipboard->mimeData()->html();
+        QVERIFY(rich.contains("#0c2238") && rich.contains("#de5a13") && rich.contains("#23cf78"));
+        QVERIFY(!rich.contains("undisplayed"));
         QCOMPARE(screen->textCursor().selectedText(), "a");
         QTest::keyClick(screen, Qt::Key_Escape);
-        QTRY_COMPARE(screen->document()->firstBlock().text(), "alt");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "<img>&alt");
         open(true);
         QCOMPARE(scope->count(), 1);
         QCOMPARE(scope->currentText(), "Screen grid");
         QVERIFY(coverage->text().contains("cursor hidden"));
-        QCOMPARE(text->toPlainText(), "alt\n\n\n\n");
-        QTest::keyClick(dialog, Qt::Key_Escape);
+        QCOMPARE(text->toPlainText(), "<img>&alt\n\n\n\n");
+        QTest::keyClick(dialog->findChild<QCheckBox *>("copyStyled"), Qt::Key_Space);
+        QCOMPARE(paintAt(text, 0, 1).foreground().color(), QColor("#664422"));
+        QCOMPARE(paintAt(text, 0, 1).background().color(), QColor("#123456"));
+        confirm->click();
         back();
-        QCOMPARE(clipboard->text(), full);
+        const auto html = clipboard->mimeData()->html();
+        QVERIFY(!html.contains("<img", Qt::CaseInsensitive) && html.contains("&lt;img&gt;&amp;alt"));
+        compareClipboard("<img>&alt\n\n\n\n");
         QTest::keyClick(screen, Qt::Key_Escape);
         QTest::keyClicks(screen, "!");
         QTRY_VERIFY(screen->toPlainText().contains("done"));
@@ -1406,8 +1485,11 @@ private slots:
         gate.close();
         QTRY_VERIFY(hint->text().contains("New output"));
         QCOMPARE(text->toPlainText(), exact);
+        QTest::keyClick(dialog->findChild<QCheckBox *>("copyStyled"), Qt::Key_Space);
         QTest::keyClick(split, Qt::Key_Space);
         QCOMPARE(text->toPlainText(), exact.left(80) + "\n" + exact.mid(80));
+        QCOMPARE(paintAt(text, 1, 0).foreground().color(), QColor("#616365"));
+        QVERIFY(paintAt(text, 2, 11).fontStrikeOut());
         QTest::keyClick(split, Qt::Key_Space);
         QTest::keyClick(clean, Qt::Key_Space);
         QTest::keyClick(newline, Qt::Key_Space);
@@ -1418,11 +1500,13 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".copy.png", "PNG"));
         QTest::mouseClick(dialog->findChild<QPushButton *>("copyConfirm"), Qt::LeftButton);
         QTRY_VERIFY(!QApplication::activeModalWidget());
-        QCOMPARE(QApplication::clipboard()->text(), adjusted);
+        compareClipboard(adjusted);
+        QVERIFY(QApplication::clipboard()->mimeData()->html().contains("#c77a40"));
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(screen->hasFocus());
         QCOMPARE(copied(), exact);
+        QVERIFY(!QApplication::clipboard()->mimeData()->hasHtml());
         QTest::keyClick(screen, Qt::Key_Escape);
         QTRY_COMPARE(screen->document()->firstBlock().text(), "only-alt");
         QTest::keyClick(screen, Qt::Key_S, chord);
@@ -1702,6 +1786,16 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
+    void plainHistory()
+    {
+        auto desk = makeDesk({panes.last()}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->toPlainText().contains("budget-ready"));
+        plainRetained(screen, true);
+    }
+
     void olderKeeper()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -1710,6 +1804,8 @@ private slots:
         auto *screen = desk->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_VERIFY(screen->toPlainText().contains("echo preserved"));
+        plainRetained(screen, false);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         auto *view = screen->viewport();
         const auto point = view->rect().center();
         QContextMenuEvent menuEvent(QContextMenuEvent::Keyboard, point, view->mapToGlobal(point));
@@ -4755,6 +4851,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
+    if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")

@@ -56,6 +56,7 @@ methods! {
     "viewport.cells" => ("viewport | history", "Include sparse terminal column and UTF-16 spans in negotiated rows", "Cluster boundaries; requires viewport.v1 or pane.history", false),
     "viewport.title" => ("viewport", "Include a bounded, untrusted program title on live viewport cuts only", "Optional plain text; requires viewport.v1; never an address", false),
     "pane.history" => ("history PANE [FRAME START COUNT]", "Read retained rows pinned to one frame", "History or Gap", false),
+    "pane.styled" => ("Capture output → Styled HTML", "Request resolved cell styles with pane.history or pane.marked at a held frame", "UTF-16 paints or explicitly unstyled rows when over budget", false),
     "program.wait" => ("wait PANE SECONDS", "Wait for both leader exit and output drain", "Status", false),
     "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),
     "output.wait" => ("output-cursor PANE | wait-output PANE SECONDS --after CURSOR | --screen TEXT | --recent ROWS TEXT [--physical] [--line]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),

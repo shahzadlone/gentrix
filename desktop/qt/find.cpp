@@ -1,5 +1,6 @@
 #include "find.h"
 #include "history.h"
+#include "paint.h"
 #include "rectangle.h"
 
 #include <QApplication>
@@ -200,13 +201,18 @@ void FindBar::readHistory(const QJsonArray &rows, const QString &coverage)
         QTextCursor(document).insertText(displayText(std::move(prefix)));
         auto block = document->firstBlock();
         for (const auto &row : rows) {
-            block.setUserState(row.toObject()["wrapped"].toBool());
-            CellMap::install(block, row.toObject()["spans"]);
+            const auto source = row.toObject();
+            Paint paint;
+            paint.append(source["paint"], screen->palette(), 0);
+            block.setUserState(source["wrapped"].toBool());
+            CellMap::install(block, source["spans"], paint.available);
+            block.layout()->setFormats(paint.ranges);
             block = block.next();
         }
         block.setUserState(state);
         cells.store(block);
         block.layout()->setFormats(formats);
+        document->markContentsDirty(0, shift + block.length());
         QTextCursor cursor(document);
         cursor.setPosition(shift + anchor);
         cursor.setPosition(shift + position, QTextCursor::KeepAnchor);

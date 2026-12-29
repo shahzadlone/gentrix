@@ -1,4 +1,5 @@
 #include "rectangle.h"
+#include "paint.h"
 
 #include <QJsonArray>
 #include <QPlainTextEdit>
@@ -30,10 +31,11 @@ void CellMap::install(QTextBlock row, const GxRow &source)
     map.store(row);
 }
 
-void CellMap::install(QTextBlock row, const QJsonValue &spans)
+void CellMap::install(QTextBlock row, const QJsonValue &spans, bool painted)
 {
     CellMap map;
     map.mapped = spans.isArray();
+    map.painted = painted;
     const auto values = spans.toArray();
     map.spans.reserve(values.size());
     for (const auto &value : values) {
@@ -51,7 +53,7 @@ CellMap CellMap::get(const QTextBlock &row)
 
 void CellMap::store(QTextBlock row) const
 {
-    if (!mapped || !spans.isEmpty())
+    if (!mapped || !painted || !spans.isEmpty())
         row.setUserData(new Data(*this));
     else if (row.userData())
         row.setUserData(nullptr);
@@ -144,7 +146,7 @@ void Rectangle::clear()
     }
 }
 
-QString Rectangle::text() const
+QString Rectangle::text(Paint *paint) const
 {
     QString result;
     const auto area = bounds();
@@ -152,7 +154,12 @@ QString Rectangle::text() const
     for (int y = area.top(); y <= area.bottom(); ++y, row = row.next()) {
         if (y != area.top())
             result += '\n';
-        result += slice(row, CellMap::get(row), area).selectedText();
+        const auto map = CellMap::get(row);
+        const auto part = slice(row, map, area);
+        if (paint)
+            paint->append(row, map.painted, part.selectionStart() - row.position(),
+                          part.selectionEnd() - row.position(), result.size());
+        result += part.selectedText();
     }
     return result;
 }

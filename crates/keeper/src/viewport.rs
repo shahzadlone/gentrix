@@ -1,6 +1,16 @@
 use gentrix_protocol::*;
-use gentrix_terminal::Terminal;
+use gentrix_terminal::{StyleRun, Terminal};
 use std::sync::Arc;
+
+pub(super) fn paint(r: StyleRun) -> Paint {
+    Paint {
+        start: r.start,
+        len: r.len,
+        fg: r.fg.unwrap_or(DEFAULT_COLOR),
+        bg: r.bg.unwrap_or(DEFAULT_COLOR),
+        flags: r.flags,
+    }
+}
 
 struct Row {
     changed: Revision,
@@ -64,13 +74,7 @@ impl Projection {
                     y,
                     row.wrapped,
                     &row.text,
-                    row.runs.into_iter().map(|r| Paint {
-                        start: r.start,
-                        len: r.len,
-                        fg: r.fg.unwrap_or(DEFAULT_COLOR),
-                        bg: r.bg.unwrap_or(DEFAULT_COLOR),
-                        flags: r.flags,
-                    }),
+                    row.runs.into_iter().map(paint),
                     row.spans
                         .into_iter()
                         .map(|(x, width, units)| CellSpan(x, width, units)),

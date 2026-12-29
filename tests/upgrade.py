@@ -35,7 +35,9 @@ class Upgrade(runtime.LocalDesk):
         super().setUp()
 
     def test_old_keeper_across_node_upgrade_and_rollback(self):
-        pane = self.cli('open', '--', '/bin/sh', '-i')
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'echo older-history; i=0; while [ "$i" -lt 24 ]; do echo row; i=$((i+1)); done; '
+                        'export PS1="gx-ready> "; exec /bin/sh -i')
         self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
         self.cli('send', pane, data=b'echo preserved')
         self.cli('wait-output', pane, '3', '--screen', 'echo preserved')
@@ -58,6 +60,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('terminal.maintain', names)
         self.assertNotIn('terminal.clear_prompt', names)
         self.assertNotIn('pane.marked', names)
+        self.assertNotIn('pane.styled', names)
         self.assertNotIn('viewport.title', names)
         self.assertNotIn('run.resources', names)
         self.cli('jobs', pane, '--resources', failure='Unsupported')

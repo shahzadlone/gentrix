@@ -8,18 +8,20 @@
 
 class QJsonValue;
 class QPlainTextEdit;
+struct Paint;
 
 // A null block attachment is the common one-unit, one-column case. Unmapped
 // legacy rows are distinct: we must not guess their widths from the font.
 class CellMap {
 public:
     static void install(QTextBlock row, const GxRow &source);
-    static void install(QTextBlock row, const QJsonValue &spans);
+    static void install(QTextBlock row, const QJsonValue &spans, bool painted);
     static CellMap get(const QTextBlock &row);
     void store(QTextBlock row) const;
     int column(int offset) const;
     int offset(int column, bool trailing = false) const;
     bool mapped = true;
+    bool painted = true;
 
 private:
     QList<GxSpan> spans;
@@ -33,7 +35,7 @@ public:
     bool move(int dx, int dy);
     void clear();
     bool active() const { return columns > 0; }
-    QString text() const;
+    QString text(Paint *paint = nullptr) const;
     QRect bounds() const
     {
         return QRect({qMin(anchor.x(), tip.x()), qMin(anchor.y(), tip.y())},

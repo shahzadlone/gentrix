@@ -3,6 +3,7 @@
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "paint.h"
 #include "pointer.h"
 #include "rectangle.h"
 #include "selection.h"
@@ -125,12 +126,12 @@ QByteArray terminalKey(const QKeyEvent &event)
     return keyRecord(code, event.isAutoRepeat() ? 2 : 1, modifiers(event), layout);
 }
 
-class Terminal final : public QPlainTextEdit {
+class Terminal final : public Selection::PlainOutput {
 public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
-        : QPlainTextEdit(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
+        : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
           reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -525,13 +526,6 @@ private:
         connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
     }
 
-    QMimeData *createMimeDataFromSelection() const override
-    {
-        auto *data = new QMimeData;
-        data->setText(Selection::text(textCursor()));
-        return data;
-    }
-
     bool writable() const { return !observer && !draining && !maintenance && frame.state == GX_WRITER; }
     bool canRequest() const { return !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
     bool acceptsInput() const
@@ -665,28 +659,6 @@ private:
             released(frame.state == GX_RELEASED);
     }
 
-    QTextCharFormat format(const GxPaint &run) const
-    {
-        auto fg = run.fg == UINT32_MAX ? palette().text().color() : QColor::fromRgb(run.fg);
-        auto bg = run.bg == UINT32_MAX ? palette().base().color() : QColor::fromRgb(run.bg);
-        if (run.flags & 32)
-            std::swap(fg, bg);
-        if (run.flags & 16)
-            fg.setAlpha(140);
-        QTextCharFormat result;
-        result.setForeground((run.flags & 64) ? bg : fg);
-        result.setBackground(bg);
-        if (run.flags & 1)
-            result.setFontWeight(QFont::Bold);
-        if (run.flags & 2)
-            result.setFontItalic(true);
-        if (run.flags & 4)
-            result.setFontUnderline(true);
-        if (run.flags & 8)
-            result.setFontStrikeOut(true);
-        return result;
-    }
-
     void present()
     {
         if (!isVisible() || selecting || review->isChecked() || !frame.count)
@@ -713,7 +685,7 @@ private:
                 ranges.reserve(row.count);
                 for (size_t i = 0; i < row.count; ++i) {
                     const auto &run = row.runs[i];
-                    ranges.append({int(run.start), int(run.len), format(run)});
+                    ranges.append({int(run.start), int(run.len), Paint::format(run, palette())});
                 }
                 block.setUserState(row.wrapped);
                 CellMap::install(block, row);

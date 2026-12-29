@@ -181,6 +181,7 @@ fn command_marks_track_cells_not_metadata_through_scrollback() -> io::Result<()>
     vt.feed("界e\u{301}\r\n\x1b]133;C;cmdline_url=SECRET\x07".as_bytes())?;
     vt.feed(b"one\r\nlong line\r\n")?;
     assert!(vt.marked(false).is_err());
+    assert!(vt.styled_marked(false).is_err());
     vt.feed(b"\x1b]133;D;1;err=hidden\x07\x1b]133;A\x07$ \x1b]133;B\x07next")?;
     assert!(vt.history_len()? > 0);
     assert_eq!(
@@ -200,17 +201,77 @@ fn command_marks_track_cells_not_metadata_through_scrollback() -> io::Result<()>
             (String::new(), false)
         ]
     );
+    for output in [false, true] {
+        let rows = vt.styled_marked(output)?;
+        assert_eq!(
+            rows.into_iter()
+                .map(|row| (row.text, row.wrapped))
+                .collect::<Vec<_>>(),
+            vt.marked(output)?
+        );
+    }
     vt.feed(b"\x1b[?1049h")?;
     assert_eq!(
         vt.marked(true).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    assert_eq!(
+        vt.styled_marked(true).unwrap_err().kind(),
         io::ErrorKind::Unsupported
     );
     vt.feed(b"\x1b[?1049l")?;
     vt.purge_history()?;
     assert!(vt.marked(false).is_err());
     assert!(vt.marked(true).is_err());
+    assert!(vt.styled_marked(false).is_err());
+    assert!(vt.styled_marked(true).is_err());
     vt.feed(b"\r\n\x1b]133;B\x07\x1b]133;C\x07fake\x1b]133;D\x07")?;
     assert!(vt.marked(true).is_err());
+    Ok(())
+}
+
+#[test]
+fn marked_styles_are_relative_to_the_verified_text_not_the_prompt() -> io::Result<()> {
+    let mut vt = Terminal::new(20, 2)?;
+    vt.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07\x1b[1;3;4;7;9;31m")?;
+    vt.feed("界e\u{301} \x1b[m\x1b]133;C;cmdline_url=SECRET\x07".as_bytes())?;
+    vt.feed("\x1b[2;8;41;38;2;1;2;3m𐐀!\x1b[m\x1b[44m\x1b[K\x1b[m\r\n".as_bytes())?;
+    vt.feed(b"\x1b]133;D;0\x07after\r\nlast\x1b]4;1;#102030\x07")?;
+    assert_eq!(
+        vt.styled_marked(false)?,
+        [StyledRow {
+            text: "界e\u{301} ".into(),
+            wrapped: false,
+            runs: vec![StyleRun {
+                start: 0,
+                len: 4,
+                fg: Some(0x102030),
+                bg: None,
+                flags: 1 | 2 | 4 | 8 | 32,
+            }],
+            spans: vec![(0, 2, 1), (2, 1, 2)],
+            cursor_utf16: None,
+        }]
+    );
+    let output = vt.styled_marked(true)?;
+    assert_eq!(
+        output[0],
+        StyledRow {
+            text: "𐐀!".into(),
+            wrapped: false,
+            runs: vec![StyleRun {
+                start: 0,
+                len: 3,
+                fg: Some(0x010203),
+                bg: Some(0x102030),
+                flags: 16 | 64,
+            }],
+            spans: vec![(0, 1, 2)],
+            cursor_utf16: None,
+        }
+    );
+    assert_eq!(output.len(), 2);
+    assert!(output[1].text.is_empty() && output[1].runs.is_empty());
     Ok(())
 }
 
@@ -222,11 +283,19 @@ fn marked_ranges_reject_wrong_cell_roles_and_overflow() -> io::Result<()> {
     assert_eq!(vt.marked(true)?, [("reply".into(), false)]);
     vt.feed(b"\x1b[1;3H!")?;
     assert!(vt.marked(false).is_err());
+    assert_eq!(
+        vt.styled_marked(false).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
     vt.feed(b"\r\n\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C\x07")?;
     vt.feed(&b"row\r\n".repeat(512))?;
     vt.feed(b"\x1b]133;D\x07")?;
     assert_eq!(
         vt.marked(true).unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    assert_eq!(
+        vt.styled_marked(true).unwrap_err().kind(),
         io::ErrorKind::FileTooLarge
     );
     assert_eq!(
@@ -507,6 +576,10 @@ fn history_preserves_physical_rows_across_screen_switches() -> io::Result<()> {
             vt.history_row(index).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+        assert_eq!(
+            vt.styled_history_row(index).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
     vt.feed(b"\x1b[?1049ha\r\nb\r\nc\r\n")?;
     assert_eq!(vt.history_len()?, 0);
@@ -519,6 +592,74 @@ fn history_preserves_physical_rows_across_screen_switches() -> io::Result<()> {
     assert_eq!(vt.history_len()?, 0);
     assert!(vt.history_lost());
     assert_eq!(vt.capture()?, "new\nlast");
+    Ok(())
+}
+
+#[test]
+fn retained_styles_clip_at_the_last_nonspace_cluster_and_follow_osc4() -> io::Result<()> {
+    let mut vt = Terminal::new(16, 2)?;
+    let cluster = format!("e{}", "\u{301}".repeat(10));
+    vt.feed(b"\x1b]4;1;#123456\x07")?;
+    vt.feed(format!("𐐀\x1b[31;48;2;0;0;0m界{cluster}  \x1b[0;4m  \x1b[m").as_bytes())?;
+    vt.feed(b"\r\nnext\r\nlast")?;
+    let row = vt.styled_history_row(0)?;
+    assert_eq!(row.text, format!("𐐀界{cluster}"));
+    assert!(!row.wrapped);
+    assert_eq!(row.cursor_utf16, None);
+    assert_eq!(row.spans, [(0, 1, 2), (1, 2, 1), (3, 1, 11)]);
+    assert_eq!(
+        row.runs,
+        [StyleRun {
+            start: 2,
+            len: 12,
+            fg: Some(0x123456),
+            bg: Some(0),
+            flags: 0,
+        }]
+    );
+    vt.feed(b"\x1b]4;1;#ffffff\x07")?;
+    assert_eq!(vt.styled_history_row(0)?.runs[0].fg, Some(0xffffff));
+    assert_eq!(row.runs[0].fg, Some(0x123456));
+    Ok(())
+}
+
+#[test]
+fn wrapped_history_keeps_painted_gaps_and_trailing_columns() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 2)?;
+    vt.feed(b"\x1b]4;1;#123456\x07A\x1b[41m\x1b[K\x1b[m\x1b[4GB")?;
+    vt.feed(b"\x1b[48;2;1;2;3m\x1b[K\x1b[m\x1b[7G\x1b[4m  \x1b[mQ")?;
+    let active = vt.styled_row(0)?;
+    vt.feed(b"\r\nlast")?;
+    let row = vt.styled_history_row(0)?;
+    assert_eq!(row, active);
+    assert!(row.wrapped);
+    assert_eq!(row.text, "A  B    ");
+    assert_eq!(
+        row.runs,
+        [
+            StyleRun {
+                start: 1,
+                len: 2,
+                fg: None,
+                bg: Some(0x123456),
+                flags: 0,
+            },
+            StyleRun {
+                start: 4,
+                len: 2,
+                fg: None,
+                bg: Some(0x010203),
+                flags: 0,
+            },
+            StyleRun {
+                start: 6,
+                len: 2,
+                fg: None,
+                bg: None,
+                flags: 4,
+            }
+        ]
+    );
     Ok(())
 }
 

@@ -1,7 +1,9 @@
 //! Read history only on demand. Never splice an older page into a newer grid.
 use super::GxView;
 use gentrix_client::Client;
-use gentrix_protocol::{Action, MarkedScope, Outcome, Refusal, Revision, Target, validate_spans};
+use gentrix_protocol::{
+    Action, MarkedScope, Outcome, Refusal, Revision, Target, validate_paints, validate_spans,
+};
 use std::{
     io::{self, Read, Write},
     os::{fd::IntoRawFd, unix::net::UnixStream},
@@ -23,10 +25,11 @@ fn load(
     if client.instance() != target.instance {
         return Ok(());
     }
+    let mut styled = client.supports("pane.styled");
     if let Some(scope) = marked {
         socket.set_nonblocking(false)?;
         socket.set_write_timeout(Some(Duration::from_secs(5)))?;
-        match client.marked(target, Some(frame), scope)? {
+        match client.marked(target, Some(frame), scope, styled)? {
             Ok(rows) => {
                 let mut body = serde_json::to_vec(&rows)?;
                 body.push(b'+');
@@ -41,7 +44,7 @@ fn load(
     let mut metadata = None;
     let mut start = 0;
     let mut body = vec![b'['];
-    loop {
+    'page: loop {
         // The reader sends nothing. Closing the socket cancels between pages.
         match socket.read(&mut [0]) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
@@ -52,6 +55,7 @@ fn load(
             frame: Some(frame),
             start,
             count: 64,
+            styled,
         })?;
         if let Outcome::Refused(Refusal::Gap) = reply {
             return socket.write_all(b"changed");
@@ -80,6 +84,10 @@ fn load(
         for row in rows {
             if row.text.contains(['\r', '\n', '\0'])
                 || row
+                    .paint
+                    .as_ref()
+                    .is_some_and(|runs| !styled || validate_paints(&row.text, runs).is_err())
+                || row
                     .spans
                     .as_ref()
                     .is_some_and(|spans| validate_spans(&row.text, 512, spans).is_err())
@@ -91,7 +99,16 @@ fn load(
             }
             serde_json::to_writer(&mut body, &row)?;
             if body.len() > MAX_BYTES - 2 {
-                return Ok(());
+                if !styled {
+                    return Ok(());
+                }
+                // Paint must not displace previously readable text. Discard
+                // every styled page, then request plain rows at the same cut.
+                // Keep the metadata check, including the original gap flag.
+                styled = false;
+                body.truncate(1);
+                start = 0;
+                continue 'page;
             }
             start += 1;
         }

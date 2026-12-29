@@ -135,6 +135,7 @@ unsafe extern "C" {
         scalars: *mut u32,
         capacity: usize,
         count: *mut usize,
+        paint: *mut GridPaint,
     ) -> c_int;
 }
 
@@ -304,6 +305,43 @@ pub(super) struct Paint {
     pub flags: u16,
 }
 
+impl Paint {
+    fn new(fg: u32, bg: u32, flags: u16) -> Self {
+        Self {
+            fg: (fg != u32::MAX).then_some(fg),
+            bg: (bg != u32::MAX).then_some(bg),
+            flags,
+        }
+    }
+}
+
+// Mirrors GridPaint in bridge.c. Only C accesses the palette, filling it
+// before the first indexed lookup. Never reuse across terminal mutations.
+#[repr(C)]
+pub(super) struct GridPaint {
+    fg: u32,
+    bg: u32,
+    flags: u16,
+    ready: bool,
+    palette: mem::MaybeUninit<[[u8; 3]; 256]>,
+}
+
+impl GridPaint {
+    pub(super) fn new() -> Self {
+        Self {
+            fg: u32::MAX,
+            bg: u32::MAX,
+            flags: 0,
+            ready: false,
+            palette: mem::MaybeUninit::uninit(),
+        }
+    }
+
+    pub(super) fn paint(&self) -> Paint {
+        Paint::new(self.fg, self.bg, self.flags)
+    }
+}
+
 impl Render {
     fn row(&mut self, y: u16) -> io::Result<bool> {
         let mut wrapped = false;
@@ -346,12 +384,7 @@ impl Render {
                 )
             }
         })?;
-        let paint = Paint {
-            fg: (fg != u32::MAX).then_some(fg),
-            bg: (bg != u32::MAX).then_some(bg),
-            flags,
-        };
-        Ok((width, scalars, paint))
+        Ok((width, scalars, Paint::new(fg, bg, flags)))
     }
 }
 
@@ -694,6 +727,7 @@ impl Terminal {
         line: Line,
         wrapped: &mut bool,
         scratch: &'a mut Cluster,
+        paint: Option<&mut GridPaint>,
     ) -> io::Result<(u8, &'a [u32])> {
         let (y, source, first) = match line {
             Line::Active(y) => (u32::from(y), 0, 0),
@@ -701,6 +735,7 @@ impl Terminal {
             Line::Marked { row, start, output } => (row, 2 + u8::from(output), start),
         };
         let mut width = 0;
+        let paint = paint.map_or(ptr::null_mut(), ptr::from_mut);
         let scalars = scratch.read(|buf, count| {
             // SAFETY: all outputs are separate writable values, capacity is in
             // scalars, and the native grid reference never escapes the call.
@@ -715,6 +750,7 @@ impl Terminal {
                     buf.as_mut_ptr(),
                     buf.len(),
                     count,
+                    paint,
                 )
             }
         })?;

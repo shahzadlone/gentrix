@@ -533,6 +533,9 @@ impl Channel {
             return false;
         }
         match action {
+            Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
+                self.methods.iter().any(|m| m == "pane.styled")
+            }
             Action::Maintain { .. }
             | Action::Input(Input {
                 kind: InputKind::Key | InputKind::Mouse,
@@ -729,6 +732,7 @@ impl Peer {
                     "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"
+                        | "pane.styled"
                         | "viewport.title"
                         | "run.resources"
                 ),

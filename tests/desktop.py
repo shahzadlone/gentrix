@@ -349,7 +349,7 @@ with open('input', 'wb', buffering=0) as log:
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
-rows = ['ab界Z', 'a界!Z', 'abe\u0301xZ', 'a\U0001f600QZ', 'a', 'abRTZ']
+rows = ['ab\x1b[38;2;18;52;86m界\x1b[0mZ', 'a界!Z', 'abe\u0301xZ', 'a\U0001f600QZ', 'a', 'abRTZ']
 os.write(1, ('\r\n'.join(rows + ['middle']*18 + rows)).encode())
 with open('typed', 'wb') as log:
     while True:
@@ -369,17 +369,18 @@ os.write(1, b'\r\nfinished')
         pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty
 tty.setraw(0)
-os.write(1, ('\x1b]133;A\x07e\x1b]133;B\x07arly\r\n\x1b]133;C;cmdline_url=undisplayed\x07'
-             '0123456789more1234567\r\nab界e\u0301Y\r\nTAIL\x1b]133;D;0\x07\r\nEND\x1b[3;6H').encode())
+os.write(1, ('\x1b]133;A\x07e\x1b]133;B\x07\x1b[1;38;2;12;34;56marly\x1b[0m\r\n\x1b]133;C;cmdline_url=undisplayed\x07'
+             '0123456\x1b[3;38;2;222;90;19m789more\x1b[0m1234567\r\nab\x1b[4;38;2;35;207;120m界e\u0301\x1b[0mY\r\n'
+             'TAIL\x1b]133;D;0\x07\r\nEND\x1b[3;6H').encode())
 while not os.path.exists('alternate'):
     time.sleep(.01)
-os.write(1, b'\x1b[?1049h\x1b[?25l\x1b[Halt')
+os.write(1, b'\x1b[?1049h\x1b[?25l\x1b[H\x1b[7;38;2;18;52;86;48;2;102;68;34m<img>&alt\x1b[0m')
 with open('typed', 'wb') as log:
     while True:
         data = os.read(0, 64)
         log.write(data)
         if b'!' in data: break
-os.write(1, b'done')
+os.write(1, b'\r\ndone')
 ''')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -387,6 +388,22 @@ os.write(1, b'done')
         sp.run([runtime.BIN / 'gentrix-qt-test', '--capture', pane],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(), b'!')
+
+    def test_history_paint_limit_preserves_plain_rows_at_the_same_frame(self):
+        pane = self.cli('open', '--grid', '160x6', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'older-history\r\n')
+for _ in range(2050):
+    os.write(1, b'\x1b[31mx\x1b[32my' * 80 + b'\x1b[0m\r\n')
+os.write(1, b'budget-ready')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '10', '--screen', 'budget-ready')
+        original = self.status(pane)
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--plain-history', pane], cwd=self.root,
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=40, check=True)
+        self.assertEqual(self.status(pane), original)
 
     def test_keyboard_copy_tracks_cells_and_never_writes_pending_motion(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
@@ -417,7 +434,8 @@ os.write(1, b'complete')
 import os, time, tty
 tty.setraw(0)
 # Styled blanks belong to the selection even at the end of a logical line.
-os.write(1, ('x'*72+' [/tmp/cafe\u0301/東京-42.rs:18]\x1b[42m  \x1b[0m\r\n  indented，final').encode())
+os.write(1, ('x'*72+' [\x1b[1;38;2;97;99;101m/tmp/cafe\u0301/東京-42.rs:18\x1b[0m]\x1b[42m  \x1b[0m\r\n'
+             '  indented，\x1b[3;9;38;2;199;122;64mfinal\x1b[0m').encode())
 while not os.path.exists('alternate'):
     time.sleep(.01)
 os.write(1, b'\x1b[?1049h\x1b[Honly-alt')

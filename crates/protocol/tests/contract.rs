@@ -204,6 +204,74 @@ fn viewport_limits_and_utf16_boundaries() {
 }
 
 #[test]
+fn paint_cannot_split_surrogates_overlap_or_escape_the_held_text() {
+    let glyph = Paint {
+        start: 1,
+        len: 2,
+        fg: 0x123456,
+        bg: DEFAULT_COLOR,
+        flags: 127,
+    };
+    let following = Paint {
+        start: 3,
+        len: 2,
+        ..glyph
+    };
+    let text = "a𐐀é";
+    validate_paints(text, &[glyph, following]).unwrap();
+    for bad in [
+        Paint { len: 0, ..glyph },
+        Paint { len: 1, ..glyph },
+        Paint { start: 2, ..glyph },
+        Paint {
+            len: u32::MAX,
+            ..glyph
+        },
+        Paint {
+            start: u32::MAX,
+            ..glyph
+        },
+        Paint {
+            fg: 0x1000000,
+            ..glyph
+        },
+        Paint {
+            bg: 0xff000000,
+            ..glyph
+        },
+        Paint {
+            flags: 128,
+            ..glyph
+        },
+    ] {
+        assert_eq!(validate_paints(text, &[bad]), Err(Refusal::Invalid));
+    }
+    assert_eq!(
+        validate_paints(text, &[glyph, glyph]),
+        Err(Refusal::Invalid)
+    );
+    assert_eq!(
+        validate_paints(text, &[following, glyph]),
+        Err(Refusal::Invalid)
+    );
+    let mut runs: Vec<_> = (0..512)
+        .map(|start| Paint {
+            start,
+            len: 1,
+            ..glyph
+        })
+        .collect();
+    let long = "x".repeat(513);
+    validate_paints(&long, &runs).unwrap();
+    runs.push(Paint {
+        start: 512,
+        len: 1,
+        ..glyph
+    });
+    assert_eq!(validate_paints(&long, &runs), Err(Refusal::Invalid));
+}
+
+#[test]
 fn refuse_required_extensions_and_ignore_optional_ones() {
     let msg=br#"{"min":1,"max":2,"platform":"linux","role":"client","required":["view"],"optional":["future"],"limits":{"control":4096,"input":16,"outstanding":4}}"#;
     let instance = Instance {

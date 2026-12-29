@@ -213,9 +213,81 @@ int gentrix_vt_cursor(GhosttyTerminal vt, uint16_t *x, uint16_t *y, bool *visibl
     return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, pending_wrap);
 }
 
+static uint16_t style_flags(GhosttyStyle style) {
+    return (style.flags & GHOSTTY_STYLE_FLAG_BOLD ? 1 : 0) |
+           (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? 2 : 0) |
+           (GHOSTTY_STYLE_UNDERLINE(style) ? 4 : 0) |
+           (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH ? 8 : 0) |
+           (style.flags & GHOSTTY_STYLE_FLAG_FAINT ? 16 : 0) |
+           (style.flags & GHOSTTY_STYLE_FLAG_INVERSE ? 32 : 0) |
+           (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE ? 64 : 0);
+}
+
+static uint32_t pack_rgb(GhosttyColorRgb rgb) {
+    return (uint32_t)rgb.r << 16 | (uint32_t)rgb.g << 8 | rgb.b;
+}
+
+// Shared by cells of one immutable read. Only indexed colors need a palette.
+typedef struct {
+    uint32_t fg, bg;
+    uint16_t flags;
+    bool ready;
+    GhosttyColorRgb palette[256];
+} GridPaint;
+
+_Static_assert(sizeof(GhosttyColorRgb) == 3 && _Alignof(GhosttyColorRgb) == 1,
+               "unexpected palette entry layout");
+
+static GhosttyResult grid_color(GhosttyTerminal vt, GridPaint *paint,
+                                GhosttyStyleColor color, uint32_t *out) {
+    switch (color.tag) {
+        case GHOSTTY_STYLE_COLOR_NONE:
+            *out = UINT32_MAX;
+            break;
+        case GHOSTTY_STYLE_COLOR_RGB:
+            *out = pack_rgb(color.value.rgb);
+            break;
+        case GHOSTTY_STYLE_COLOR_PALETTE:
+            if (!paint->ready) {
+                TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, &paint->palette));
+                paint->ready = true;
+            }
+            *out = pack_rgb(paint->palette[color.value.palette]);
+            break;
+        default:
+            return GHOSTTY_INVALID_VALUE;
+    }
+    return GHOSTTY_SUCCESS;
+}
+
+static GhosttyResult grid_paint(GhosttyTerminal vt, const GhosttyGridRef *ref,
+                                GhosttyCell cell, bool empty, GridPaint *paint) {
+    GhosttyStyle style = {0};
+    bool styled;
+    TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_STYLING, &styled));
+    if (styled) TRY(ghostty_grid_ref_style(ref, &style));
+    // Match the render API's precedence: an erased cell can carry its
+    // background directly, independently of its style ID.
+    if (empty) {
+        GhosttyCellContentTag tag;
+        TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag));
+        if (tag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) {
+            style.bg_color.tag = GHOSTTY_STYLE_COLOR_PALETTE;
+            TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &style.bg_color.value.palette));
+        } else if (tag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) {
+            style.bg_color.tag = GHOSTTY_STYLE_COLOR_RGB;
+            TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &style.bg_color.value.rgb));
+        }
+    }
+    paint->flags = style_flags(style);
+    TRY(grid_color(vt, paint, style.fg_color, &paint->fg));
+    return grid_color(vt, paint, style.bg_color, &paint->bg);
+}
+
 // A grid ref borrows a mutable page; resolve all fields before returning.
 int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t source, bool *wrapped,
-                    uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count) {
+                    uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count,
+                    GridPaint *paint) {
     GhosttyPoint point = {
         .tag = source >= 2 ? GHOSTTY_POINT_TAG_SCREEN :
                source == 1 ? GHOSTTY_POINT_TAG_HISTORY : GHOSTTY_POINT_TAG_ACTIVE,
@@ -245,7 +317,7 @@ int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t source, 
         if (kind != (source == 2 ? GHOSTTY_CELL_SEMANTIC_INPUT : GHOSTTY_CELL_SEMANTIC_OUTPUT))
             return GHOSTTY_NO_VALUE;
     }
-    return GHOSTTY_SUCCESS;
+    return paint ? grid_paint(vt, &ref, cell, !*count, paint) : GHOSTTY_SUCCESS;
 }
 
 // Keep sequential viewport reads linear. Rebind both iterators after an
@@ -278,7 +350,7 @@ static GhosttyResult render_color(GhosttyRenderStateRowCells cells,
     GhosttyResult result = ghostty_render_state_row_cells_get(cells, key, &rgb);
     if (result == GHOSTTY_NO_VALUE) return GHOSTTY_SUCCESS;
     if (result != GHOSTTY_SUCCESS) return result;
-    *color = (uint32_t)rgb.r << 16 | (uint32_t)rgb.g << 8 | rgb.b;
+    *color = pack_rgb(rgb);
     return GHOSTTY_SUCCESS;
 }
 
@@ -312,12 +384,6 @@ int gentrix_vt_render_cell(GhosttyRenderStateRowCells cells, uint16_t x, uint8_t
     TRY(render_color(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, fg));
     GhosttyStyle style;
     TRY(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style));
-    *flags = (style.flags & GHOSTTY_STYLE_FLAG_BOLD ? 1 : 0) |
-             (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? 2 : 0) |
-             (GHOSTTY_STYLE_UNDERLINE(style) ? 4 : 0) |
-             (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH ? 8 : 0) |
-             (style.flags & GHOSTTY_STYLE_FLAG_FAINT ? 16 : 0) |
-             (style.flags & GHOSTTY_STYLE_FLAG_INVERSE ? 32 : 0) |
-             (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE ? 64 : 0);
+    *flags = style_flags(style);
     return GHOSTTY_SUCCESS;
 }

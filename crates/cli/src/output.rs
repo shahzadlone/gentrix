@@ -136,6 +136,7 @@ fn recent(
                 frame: Some(grid.frame),
                 start,
                 count: limit,
+                styled: false,
             },
         )?
         else {

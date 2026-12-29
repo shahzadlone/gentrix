@@ -156,13 +156,65 @@ impl Viewport {
 /// Style ranges index UTF-16 code units, not byte or cell positions. The
 /// native client borrows this in-memory representation, not the wire layout.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "PaintRecord", into = "PaintRecord")]
 pub struct Paint {
     pub start: u32,
     pub len: u32,
     pub fg: u32,
     pub bg: u32,
     pub flags: u16,
+}
+
+// Compact on the control channel; viewport packets keep their binary layout.
+type PaintRecord = (u32, u32, u32, u32, u16);
+
+impl From<PaintRecord> for Paint {
+    fn from((start, len, fg, bg, flags): PaintRecord) -> Self {
+        Self {
+            start,
+            len,
+            fg,
+            bg,
+            flags,
+        }
+    }
+}
+
+impl From<Paint> for PaintRecord {
+    fn from(paint: Paint) -> Self {
+        (paint.start, paint.len, paint.fg, paint.bg, paint.flags)
+    }
+}
+
+pub fn validate_paints(text: &str, runs: &[Paint]) -> Result<(), Refusal> {
+    if runs.len() > 512 {
+        return Err(Refusal::Invalid);
+    }
+    let mut units = text.encode_utf16();
+    let mut end = 0;
+    for run in runs {
+        if run.start < end
+            || run.len == 0
+            || run.flags & !127 != 0
+            || [run.fg, run.bg]
+                .into_iter()
+                .any(|c| c != DEFAULT_COLOR && c > 0xffffff)
+        {
+            return Err(Refusal::Invalid);
+        }
+        for width in [run.start - end, run.len] {
+            if width > 0
+                && units
+                    .nth(width as usize - 1)
+                    .is_none_or(|u| (0xd800..=0xdbff).contains(&u))
+            {
+                return Err(Refusal::Invalid);
+            }
+        }
+        end = run.start.checked_add(run.len).ok_or(Refusal::Invalid)?;
+    }
+    Ok(())
 }
 
 fn prefix(packet: &[u8]) -> Result<usize, Refusal> {
@@ -245,8 +297,6 @@ pub fn decode_row(
         return Err(Refusal::Invalid);
     }
     let mut runs = Vec::with_capacity(count.into());
-    let mut units = text.encode_utf16();
-    let mut end = 0;
     for chunk in packet[HEADER + len..end_of_styles].as_chunks::<RUN>().0 {
         let u32_at = |i: usize| u32::from_be_bytes(chunk[i..i + 4].try_into().unwrap());
         let run = Paint {
@@ -256,27 +306,9 @@ pub fn decode_row(
             bg: u32_at(12),
             flags: u16::from_be_bytes(chunk[16..].try_into().unwrap()),
         };
-        if run.start < end
-            || run.len == 0
-            || run.flags & !127 != 0
-            || [run.fg, run.bg]
-                .into_iter()
-                .any(|c| c != DEFAULT_COLOR && c > 0xffffff)
-        {
-            return Err(Refusal::Invalid);
-        }
-        for width in [run.start - end, run.len] {
-            if width > 0
-                && units
-                    .nth(width as usize - 1)
-                    .is_none_or(|u| (0xd800..=0xdbff).contains(&u))
-            {
-                return Err(Refusal::Invalid);
-            }
-        }
-        end = run.start + run.len;
         runs.push(run);
     }
+    validate_paints(text, &runs)?;
     let spans = if mapped {
         let spans: Vec<_> = packed
             .as_chunks::<SPAN>()

@@ -383,6 +383,10 @@ pub struct HistoryRow {
     pub wrapped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spans: Option<Vec<CellSpan>>,
+    /// Omitted on plain reads or when the whole cut cannot carry paint.
+    /// An empty array means the complete row uses default attributes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<Vec<Paint>>,
 }
 
 /// Displayed text between guest marks; never command metadata from OSC.
@@ -542,12 +546,16 @@ pub enum Action {
         target: Target,
         frame: Option<Revision>,
         scope: MarkedScope,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        styled: bool,
     },
     History {
         target: Target,
         frame: Option<Revision>,
         start: u32,
         count: u16,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        styled: bool,
     },
     Viewport {
         target: Target,

@@ -81,11 +81,13 @@ impl Client {
         target: Target,
         frame: Option<Revision>,
         scope: MarkedScope,
+        styled: bool,
     ) -> io::Result<Result<Vec<HistoryRow>, Refusal>> {
         match self.request(Action::Marked {
             target,
             frame,
             scope,
+            styled,
         })? {
             Outcome::Refused(reason) => Ok(Err(reason)),
             Outcome::Marked {
@@ -98,9 +100,13 @@ impl Client {
                 && kind == scope
                 && (1..=512).contains(&rows.len())
                 && !rows.last().unwrap().wrapped
-                && rows
-                    .iter()
-                    .all(|row| !row.text.contains(['\0', '\n', '\r']) && row.spans.is_none())
+                && rows.iter().all(|row| {
+                    !row.text.contains(['\0', '\n', '\r'])
+                        && row.spans.is_none()
+                        && row.paint.as_ref().is_none_or(|runs| {
+                            styled && gentrix_protocol::validate_paints(&row.text, runs).is_ok()
+                        })
+                })
                 && rows.iter().map(|row| row.text.len()).sum::<usize>() <= 64 * 1024 =>
             {
                 Ok(Ok(rows))

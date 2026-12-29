@@ -78,8 +78,8 @@ pub struct StyleRun {
     pub flags: u16,
 }
 
-/// A physical row for display, with no trailing unstyled padding beyond
-/// the cursor. A visible cursor is anchored at its cluster's start.
+/// A physical row with cluster-aligned styles. Only active display rows
+/// have a cursor, anchored at its cluster's start when visible.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StyledRow {
     pub text: String,
@@ -89,6 +89,113 @@ pub struct StyledRow {
     /// (starting column, occupied columns, UTF-16 units).
     pub spans: Vec<(u16, u8, u32)>,
     pub cursor_utf16: Option<u32>,
+}
+
+#[inline]
+fn append_cluster(text: &mut String, scalars: &[u32], measure: bool) -> io::Result<u32> {
+    if scalars.is_empty() {
+        text.push(' ');
+        return Ok(1);
+    }
+    let mut units = 0;
+    for &scalar in scalars {
+        let ch = char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?;
+        text.push(ch);
+        if measure {
+            units += ch.len_utf16() as u32;
+        }
+    }
+    Ok(units)
+}
+
+#[derive(Default)]
+struct RowBuilder {
+    text: String,
+    utf16: u32,
+    runs: Vec<StyleRun>,
+    spans: Vec<(u16, u8, u32)>,
+    keep: usize,
+    kept_utf16: u32,
+    kept_spans: usize,
+}
+
+impl RowBuilder {
+    fn new(cols: u16) -> Self {
+        Self {
+            text: String::with_capacity(cols.into()),
+            ..Self::default()
+        }
+    }
+
+    // Each source decides which trailing blanks are part of its text.
+    fn keep(&mut self) {
+        self.keep = self.text.len();
+        self.kept_utf16 = self.utf16;
+        self.kept_spans = self.spans.len();
+    }
+
+    fn push(
+        &mut self,
+        column: u16,
+        width: u8,
+        scalars: &[u32],
+        paint: Option<native::Paint>,
+        limit: usize,
+    ) -> io::Result<bool> {
+        let len = append_cluster(&mut self.text, scalars, paint.is_some())?;
+        if self.text.len() > limit {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        let Some(paint) = paint else {
+            return Ok(false);
+        };
+        let start = self.utf16;
+        self.utf16 += len;
+        if width != 1 || len != 1 {
+            self.spans.push((column, width, len));
+        }
+        if paint.fg.is_none() && paint.bg.is_none() && paint.flags == 0 {
+            return Ok(false);
+        }
+        if let Some(last) = self.runs.last_mut()
+            && last.start + last.len == start
+            && last.fg == paint.fg
+            && last.bg == paint.bg
+            && last.flags == paint.flags
+        {
+            last.len += len;
+        } else {
+            self.runs.push(StyleRun {
+                start,
+                len,
+                fg: paint.fg,
+                bg: paint.bg,
+                flags: paint.flags,
+            });
+        }
+        Ok(true)
+    }
+
+    fn finish(mut self, wrapped: bool, cursor_utf16: Option<u32>) -> StyledRow {
+        if !wrapped && self.keep < self.text.len() {
+            self.text.truncate(self.keep);
+            self.spans.truncate(self.kept_spans);
+            while let Some(last) = self.runs.last_mut() {
+                if last.start < self.kept_utf16 {
+                    last.len = last.len.min(self.kept_utf16 - last.start);
+                    break;
+                }
+                self.runs.pop();
+            }
+        }
+        StyledRow {
+            text: self.text,
+            wrapped,
+            runs: self.runs,
+            spans: self.spans,
+            cursor_utf16,
+        }
+    }
 }
 
 pub struct Terminal {
@@ -264,6 +371,21 @@ impl Terminal {
     /// Never consult the shell's optional command string or join separate
     /// submissions. Refuse an incomplete, overwritten or oversized interval.
     pub fn marked(&self, output: bool) -> io::Result<Vec<(String, bool)>> {
+        self.read_marked(output, None, |row| (row.text, row.wrapped))
+    }
+
+    /// The same verified interval as `marked`, with live colors and offsets
+    /// relative to the returned text, not the prompt or preceding command.
+    pub fn styled_marked(&self, output: bool) -> io::Result<Vec<StyledRow>> {
+        self.read_marked(output, Some(&mut native::GridPaint::new()), |row| row)
+    }
+
+    fn read_marked<T>(
+        &self,
+        output: bool,
+        mut paint: Option<&mut native::GridPaint>,
+        project: impl Fn(StyledRow) -> T,
+    ) -> io::Result<Vec<T>> {
         if self.modes()?.alternate {
             return Err(io::ErrorKind::Unsupported.into());
         }
@@ -286,50 +408,84 @@ impl Terminal {
                 output,
             };
             let stop = if y == bottom { right } else { cols };
-            let mut text = String::new();
-            let mut keep = 0;
-            let mut wrapped = false;
-            for x in start..stop {
-                let (width, scalars) = self.vt.cell(x, line, &mut wrapped, &mut scratch)?;
-                if width == 0 {
-                    if x == start {
-                        return Err(io::ErrorKind::NotFound.into());
-                    }
-                    continue;
-                }
-                if x + u16::from(width) > stop {
-                    return Err(io::ErrorKind::NotFound.into());
-                }
-                if scalars.is_empty() {
-                    text.push(' ');
-                } else {
-                    for &scalar in scalars {
-                        text.push(char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?);
-                    }
-                    keep = text.len();
-                }
-                if text.len() > remaining {
-                    return Err(io::ErrorKind::FileTooLarge.into());
-                }
-            }
-            wrapped &= y != bottom;
-            if !wrapped {
-                text.truncate(keep);
-            }
-            remaining -= text.len();
-            rows.push((text, wrapped));
+            let row = self.capture_range(
+                line,
+                start..stop,
+                y == bottom,
+                remaining,
+                &mut scratch,
+                paint.as_deref_mut(),
+            )?;
+            remaining -= row.text.len();
+            rows.push(project(row));
         }
         Ok(rows)
+    }
+
+    fn capture_range(
+        &self,
+        line: Line,
+        columns: Range<u16>,
+        last: bool,
+        limit: usize,
+        scratch: &mut native::Cluster,
+        mut paint: Option<&mut native::GridPaint>,
+    ) -> io::Result<StyledRow> {
+        let marked = matches!(line, Line::Marked { .. });
+        let (start, stop) = (columns.start, columns.end);
+        let mut row = RowBuilder::new(stop - start);
+        let mut wrapped = false;
+        for x in columns {
+            let (width, scalars) =
+                self.vt
+                    .cell(x, line, &mut wrapped, scratch, paint.as_deref_mut())?;
+            if width == 0 {
+                if marked && x == start {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
+                continue;
+            }
+            if marked && x + u16::from(width) > stop {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            let style = paint.as_deref().map(native::GridPaint::paint);
+            row.push(x - start, width, scalars, style, limit)?;
+            // A literal space belongs to a command, unlike cursor gaps and
+            // erased cells. Non-wrapped history trims all trailing spaces.
+            if !scalars.is_empty() && (marked || scalars != [32]) {
+                row.keep();
+            }
+        }
+        Ok(row.finish(wrapped && !last, None))
+    }
+
+    fn history_line(&self, index: usize) -> io::Result<(Line, u16)> {
+        if index >= self.history_len()? {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let y = u32::try_from(index).map_err(|_| io::ErrorKind::InvalidInput)?;
+        Ok((Line::History(y), self.vt.size()?.0))
     }
 
     /// Read a retained physical row, oldest first. Indices are valid only
     /// until the next feed or resize; the returned row is owned.
     pub fn history_row(&self, index: usize) -> io::Result<Row> {
-        if index >= self.history_len()? {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let y = u32::try_from(index).map_err(|_| io::ErrorKind::InvalidInput)?;
-        self.read_row(Line::History(y), self.vt.size()?.0)
+        let (line, cols) = self.history_line(index)?;
+        self.read_row(line, cols)
+    }
+
+    /// Read retained text and styles together, trimming ASCII spaces only
+    /// at hard breaks. Soft wraps retain all columns except wide spacers.
+    pub fn styled_history_row(&self, index: usize) -> io::Result<StyledRow> {
+        let (line, cols) = self.history_line(index)?;
+        self.capture_range(
+            line,
+            0..cols,
+            false,
+            MAX_CAPTURE_BYTES,
+            &mut native::Cluster::default(),
+            Some(&mut native::GridPaint::new()),
+        )
     }
 
     fn row_cols(&self, y: u16) -> io::Result<u16> {
@@ -353,13 +509,9 @@ impl Terminal {
         let cols = self.row_cols(y)?;
         let cursor = self.cursor()?;
         let (mut render, wrapped) = self.vt.render_row(y)?;
-        let mut text = String::with_capacity(cols.into());
-        let mut runs: Vec<StyleRun> = Vec::new();
-        let mut spans = Vec::new();
+        let mut row = RowBuilder::new(cols);
         let mut scratch = native::Cluster::default();
         let mut cursor_utf16 = None;
-        let mut utf16 = 0;
-        let mut keep = 0;
         for column in 0..cols {
             let (width, scalars, paint) = render.cell(column, &mut scratch)?;
             if cursor.visible
@@ -367,67 +519,18 @@ impl Terminal {
                 && cursor_utf16.is_none()
                 && (cursor.x == column || (width == 2 && cursor.x == column + 1))
             {
-                cursor_utf16 = Some(utf16);
-                keep = text.len();
+                cursor_utf16 = Some(row.utf16);
+                row.keep();
             }
             if width == 0 {
                 continue;
             }
-
-            let start = utf16;
-            if scalars.is_empty() {
-                text.push(' ');
-                utf16 += 1;
-            } else {
-                for &scalar in scalars {
-                    let ch = char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?;
-                    text.push(ch);
-                    utf16 += ch.len_utf16() as u32;
-                }
-            }
-            if text.len() > MAX_CAPTURE_BYTES {
-                return Err(io::ErrorKind::FileTooLarge.into());
-            }
-            if width != 1 || utf16 - start != 1 {
-                spans.push((column, width, utf16 - start));
-            }
-            if paint.fg.is_none() && paint.bg.is_none() && paint.flags == 0 {
-                if !scalars.is_empty() && scalars != [32] {
-                    keep = text.len();
-                }
-                continue;
-            }
-
-            keep = text.len();
-            if let Some(last) = runs.last_mut()
-                && last.start + last.len == start
-                && last.fg == paint.fg
-                && last.bg == paint.bg
-                && last.flags == paint.flags
-            {
-                last.len += utf16 - start;
-            } else {
-                runs.push(StyleRun {
-                    start,
-                    len: utf16 - start,
-                    fg: paint.fg,
-                    bg: paint.bg,
-                    flags: paint.flags,
-                });
+            let painted = row.push(column, width, scalars, Some(paint), MAX_CAPTURE_BYTES)?;
+            if painted || (!scalars.is_empty() && scalars != [32]) {
+                row.keep();
             }
         }
-        // The next physical row continues this text. Even unstyled trailing
-        // blanks occupy columns inside that logical line.
-        if !wrapped {
-            text.truncate(keep);
-        }
-        Ok(StyledRow {
-            text,
-            wrapped,
-            runs,
-            spans,
-            cursor_utf16,
-        })
+        Ok(row.finish(wrapped, cursor_utf16))
     }
 
     fn read_row(&self, line: Line, cols: u16) -> io::Result<Row> {
@@ -491,17 +594,15 @@ impl Terminal {
         let mut wrapped = false;
         let mut scratch = native::Cluster::default();
         for column in 0..cols {
-            let (width, scalars) = self.vt.cell(column, line, &mut wrapped, &mut scratch)?;
+            let (width, scalars) = self
+                .vt
+                .cell(column, line, &mut wrapped, &mut scratch, None)?;
             if width == 0 {
                 continue;
             }
-            if scalars.is_empty() {
-                text.push(' ');
-            } else {
-                let start = text.len();
-                for &scalar in scalars {
-                    text.push(char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?);
-                }
+            let start = text.len();
+            append_cluster(text, scalars, false)?;
+            if !scalars.is_empty() {
                 record(Cell {
                     column,
                     width,

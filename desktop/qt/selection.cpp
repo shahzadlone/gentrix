@@ -1,6 +1,7 @@
 #include "selection.h"
 #include "find.h"
 #include "history.h"
+#include "paint.h"
 #include "rectangle.h"
 
 #include <QApplication>
@@ -11,8 +12,10 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTextBlock>
 #include <QVBoxLayout>
 #include <utility>
@@ -54,36 +57,103 @@ bool adjacent(QTextCursor &at, bool forward)
     return true;
 }
 
-QString extract(const QTextCursor &selection, QList<int> *seams)
+struct Text {
+    QString content;
+    QList<int> seams;
+    Paint paint;
+};
+
+Text extract(const QTextCursor &selection, bool capture = true)
 {
     const int start = selection.selectionStart(), end = selection.selectionEnd();
-    QString result;
-    result.reserve(end - start);
+    Text result;
+    result.content.reserve(end - start);
     for (auto block = selection.document()->findBlock(start); block.isValid() && block.position() < end;
          block = block.next()) {
         const int first = qMax(0, start - block.position());
         const int limit = end - block.position();
-        result += QStringView(block.text()).sliced(first, qMin(limit, block.length() - 1) - first);
+        const int last = qMin(limit, block.length() - 1);
+        if (capture)
+            result.paint.append(block, CellMap::get(block).painted, first, last, result.content.size());
+        result.content += QStringView(block.text()).sliced(first, last - first);
         if (limit >= block.length()) {
             if (!more(block))
-                result += '\n';
-            else if (seams)
-                seams->append(result.size());
+                result.content += '\n';
+            else if (capture)
+                result.seams.append(result.content.size());
         }
     }
     return result;
 }
 
+QString cssColor(QColor color)
+{
+    if (color.alpha() == 255)
+        return color.name();
+    return QStringLiteral("rgba(%1,%2,%3,%4)").arg(color.red()).arg(color.green()).arg(color.blue())
+        .arg(color.alphaF(), 0, 'f', 3);
+}
+
+QString styledHtml(const QString &text, const Paint::Ranges &ranges, const QPalette &palette)
+{
+    constexpr int limit = 16 * 1024 * 1024;
+    if (text.size() > limit)
+        return {};
+    QString html = QStringLiteral("<pre style=\"white-space:pre;font-family:monospace;color:%1;background-color:%2\">")
+        .arg(cssColor(palette.text().color()), cssColor(palette.base().color()));
+    html.reserve(text.size());
+    // Wrap even default text: HTML drops an initial LF directly inside
+    // <pre>, and Qt's importer also strips a final LF before </pre>.
+    auto span = [&](int first, int end, const QTextCharFormat *style) {
+        if (first == end)
+            return true;
+        if (style) {
+            html += QStringLiteral("<span style=\"color:%1;background-color:%2;")
+                .arg(cssColor(style->foreground().color()), cssColor(style->background().color()));
+            if (style->fontWeight() == QFont::Bold)
+                html += QLatin1String("font-weight:bold;");
+            if (style->fontItalic())
+                html += QLatin1String("font-style:italic;");
+            if (style->fontUnderline() || style->fontStrikeOut()) {
+                html += QLatin1String("text-decoration:");
+                if (style->fontUnderline())
+                    html += QLatin1String(" underline");
+                if (style->fontStrikeOut())
+                    html += QLatin1String(" line-through");
+                html += ';';
+            }
+            html += QLatin1String("\">");
+        } else {
+            html += QLatin1String("<span>");
+        }
+        // Bound temporary escaping storage even for a single long plain run.
+        constexpr int chunk = 16384;
+        for (int i = first; i < end; i += chunk) {
+            html += text.mid(i, qMin(chunk, end - i)).toHtmlEscaped();
+            if (html.size() > limit)
+                return false;
+        }
+        html += QLatin1String("</span>");
+        return true;
+    };
+    int at = 0;
+    for (const auto &run : ranges) {
+        if (!span(at, run.start, nullptr) || !span(run.start, run.start + run.length, &run.format))
+            return {};
+        at = run.start + run.length;
+    }
+    if (!span(at, text.size(), nullptr))
+        return {};
+    html += QLatin1String("</pre>");
+    return html.size() <= limit ? html : QString();
+}
+
 class Preview final : public QDialog {
     enum Scope { Selected, Grid, Before, Retained, Command, Output };
-    struct Text {
-        QString content;
-        QList<int> seams;
-    };
 
 public:
     Preview(QPlainTextEdit *screen, Cut held, const Rectangle &rectangle)
-        : QDialog(screen), cut(std::move(held))
+        : QDialog(screen), cut(std::move(held)), colors(screen->palette())
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("copyPreview");
@@ -113,7 +183,10 @@ public:
         scope->setObjectName("copyScope");
         scope->setAccessibleName("Output to capture");
         if (rectangle.active() || selection.hasSelection()) {
-            selected.content = rectangle.active() ? rectangle.text() : extract(selection, &selected.seams);
+            if (rectangle.active())
+                selected.content = rectangle.text(&selected.paint);
+            else
+                selected = extract(selection);
             scope->addItem(rectangle.active() ? "Rectangle" : "Selection", Selected);
         }
         scope->addItem("Screen grid", Grid);
@@ -138,7 +211,7 @@ public:
         const auto first = doc->findBlockByNumber(preceding);
         QTextCursor heldGrid(first);
         heldGrid.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
-        grid.content = extract(heldGrid, &grid.seams);
+        grid = extract(heldGrid);
         if (cut.cursor.y() >= 0) {
             auto row = first;
             for (int i = 0; i < cut.cursor.y(); ++i, row = row.next())
@@ -149,10 +222,11 @@ public:
             history = QTextCursor(doc);
             history.setPosition(first.position(), QTextCursor::KeepAnchor);
         }
-        contents = new QPlainTextEdit;
+        contents = new PlainOutput;
         contents->setObjectName("copyText");
         contents->setAccessibleName("Text to copy");
         contents->setFont(screen->font());
+        contents->setPalette(colors);
         contents->setReadOnly(true);
         contents->setLineWrapMode(QPlainTextEdit::NoWrap);
         box->addWidget(contents, 1);
@@ -160,12 +234,15 @@ public:
             auto *check = new QCheckBox(label);
             check->setObjectName(name);
             box->addWidget(check);
-            connect(check, &QCheckBox::clicked, this, &Preview::render);
             return check;
         };
         physical = option("copyPhysical", {});
         clean = option("copyClean", "Remove trailing spaces from each line · keep indentation");
         newline = option("copyNewline", "End with a line break");
+        styled = option("copyStyled", {});
+        for (auto *flag : {physical, clean, newline})
+            connect(flag, &QCheckBox::clicked, this, &Preview::render);
+        connect(styled, &QCheckBox::toggled, this, &Preview::render);
         receipt = new QLabel;
         receipt->setObjectName("copySummary");
         box->addWidget(receipt);
@@ -177,7 +254,11 @@ public:
         cancel->setDefault(true);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-            QApplication::clipboard()->setText(output);
+            auto *data = new QMimeData;
+            data->setText(output);
+            if (!html.isEmpty() && styled->isChecked())
+                data->setHtml(html);
+            QApplication::clipboard()->setMimeData(data);
             accept();
         });
         box->addWidget(buttons);
@@ -192,24 +273,24 @@ private:
     {
         delete std::exchange(reader, nullptr);
         const auto choice = Scope(scope->currentData().toInt());
-        const auto &source = choice == Selected ? selected : grid;
-        original = source.content;
-        seams = source.seams;
+        source = choice == Selected ? selected : grid;
         if (choice == Selected) {
             coverage->setText(range + (cut.coverage.isEmpty() ? QString() : " · " + cut.coverage));
         } else if (choice == Grid) {
             coverage->setText(QString("All %1 grid rows · No history").arg(cut.rows) +
                               (cut.cursor.y() < 0 ? " · Program cursor hidden" : ""));
         } else if (choice == Before) {
-            original.truncate(before);
-            while (!seams.isEmpty() && seams.last() >= before)
-                seams.removeLast();
+            source.content.truncate(before);
+            while (!source.seams.isEmpty() && source.seams.last() >= before)
+                source.seams.removeLast();
+            source.paint.ranges = {};
+            qsizetype next = 0;
+            Paint::clip(source.paint.ranges, grid.paint.ranges, next, 0, before, 0);
             coverage->setText(QString("Grid start to row %1 · Cursor cell excluded · No history")
                               .arg(cut.cursor.y() + 1));
         } else if (choice == Command || choice == Output) {
             auto &held = choice == Command ? command : outputRows;
-            original = held.content;
-            seams = held.seams;
+            source = held;
             if (held.content.isNull()) {
                 reader = HistoryRead::start(this, cut.view, cut.frame, choice == Command ? GX_COMMAND : GX_OUTPUT);
                 coverage->setText(reader ? "Reading marked rows for this frame…" : "Marked text unavailable");
@@ -220,13 +301,12 @@ private:
             }
         } else {
             if (!history.isNull()) {
-                retained.content = extract(history, &retained.seams);
+                retained = extract(history);
                 history = {};
                 finishHistory();
             }
             if (!loaded) {
-                original.clear();
-                seams.clear();
+                source = {};
                 reader = HistoryRead::start(this, cut.view, cut.frame);
                 if (reader) {
                     coverage->setText("Reading retained rows for this frame…");
@@ -235,8 +315,7 @@ private:
                     coverage->setText("History unavailable · Choose Screen grid for visible rows only");
                 }
             } else {
-                original = retained.content;
-                seams = retained.seams;
+                source = retained;
                 coverage->setText(cut.coverage + " · Not a recording");
             }
         }
@@ -255,6 +334,7 @@ private:
         target.content = QStringLiteral("");
         for (qsizetype i = 0; i < rows.size(); ++i) {
             const auto row = rows.at(i).toObject();
+            target.paint.append(row["paint"], colors, target.content.size());
             target.content += FindBar::displayText(row["text"].toString());
             if (row["wrapped"].toBool())
                 target.seams.append(target.content.size());
@@ -272,31 +352,47 @@ private:
     {
         for (int seam : grid.seams)
             retained.seams.append(retained.content.size() + seam);
+        retained.paint.append(grid.paint, retained.content.size());
         retained.content += grid.content;
         loaded = true;
     }
 
     void adjust()
     {
-        physical->setText(QString("Insert line breaks at soft wraps (%1)").arg(seams.size()));
-        physical->setEnabled(!seams.isEmpty());
+        physical->setText(QString("Insert line breaks at soft wraps (%1)").arg(source.seams.size()));
+        physical->setEnabled(!source.seams.isEmpty());
         physical->setChecked(false);
         clean->setChecked(false);
-        newline->setChecked(original.endsWith('\n'));
+        newline->setChecked(source.content.endsWith('\n'));
+        const QSignalBlocker blocker(styled);
+        styled->setChecked(false);
+        styled->setEnabled(source.paint.available && !source.content.isEmpty());
+        styled->setText(!source.paint.available ? "Include styled HTML · Styles unavailable for this range" :
+                        source.content.isEmpty() ? "Include styled HTML · No text loaded" :
+                        "Include styled HTML alongside plain text");
         render();
     }
 
     void render()
     {
+        const auto &original = source.content;
+        const auto &seams = source.seams;
         const bool trim = clean->isChecked(), split = physical->isChecked();
+        const bool rich = styled->isEnabled() && styled->isChecked();
+        Paint::Ranges formats;
         if (!split && !trim) {
             output = original;
+            if (rich)
+                formats = source.paint.ranges;
         } else {
             output.clear();
             output.reserve(original.size() + seams.size());
+            qsizetype next = 0;
             auto append = [&](qsizetype start, qsizetype end) {
                 while (trim && end > start && original[end - 1] == ' ')
                     --end;
+                if (rich)
+                    Paint::clip(formats, source.paint.ranges, next, start, end, output.size());
                 output += QStringView(original).sliced(start, end - start);
             };
             qsizetype start = 0, seam = 0;
@@ -321,6 +417,25 @@ private:
             while (output.endsWith('\n'))
                 output.chop(1);
         contents->setPlainText(output);
+        html.clear();
+        if (rich) {
+            // Apply the same adjusted ranges directly. Never ask a rich-text
+            // parser or resource loader to interpret terminal output.
+            auto *doc = contents->document();
+            qsizetype next = 0;
+            for (auto row = doc->firstBlock(); row.isValid() && next < formats.size(); row = row.next()) {
+                Paint::Ranges line;
+                Paint::clip(line, formats, next, row.position(), row.position() + row.length() - 1, 0);
+                row.layout()->setFormats(line);
+            }
+            doc->markContentsDirty(0, doc->characterCount());
+            html = styledHtml(output, formats, colors);
+            if (html.isEmpty()) {
+                receipt->setText("Styled HTML too large · Choose a smaller range or uncheck styled HTML");
+                confirm->setEnabled(false);
+                return;
+            }
+        }
         receipt->setText(QString("%1 · %2 UTF-8 bytes · %3")
             .arg(output == original ? "Exact displayed text" : "Adjusted text").arg(output.toUtf8().size())
             .arg(output.endsWith('\n') ? "Final line break" : "No final line break"));
@@ -328,17 +443,17 @@ private:
     }
 
     Cut cut;
-    QString range, original, output;
+    const QPalette colors;
+    QString range, output, html;
     QTextCursor history;
-    Text selected, grid, retained, command, outputRows;
+    Text source, selected, grid, retained, command, outputRows;
     int before = 0;
     bool loaded = false;
     HistoryRead *reader = nullptr;
     QComboBox *scope;
     QLabel *coverage;
-    QList<int> seams;
     QPlainTextEdit *contents;
-    QCheckBox *physical, *clean, *newline;
+    QCheckBox *physical, *clean, *newline, *styled;
     QPushButton *confirm;
     QLabel *receipt;
 };
@@ -374,7 +489,14 @@ QTextCursor expand(QTextCursor hit, Unit unit)
     return head;
 }
 
-QString text(const QTextCursor &selection) { return extract(selection, nullptr); }
+QString text(const QTextCursor &selection) { return extract(selection, false).content; }
+
+QMimeData *PlainOutput::createMimeDataFromSelection() const
+{
+    auto *data = new QMimeData;
+    data->setText(Selection::text(textCursor()));
+    return data;
+}
 
 void preview(QPlainTextEdit *screen, Cut cut, const Rectangle &rectangle)
 {
