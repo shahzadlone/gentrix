@@ -188,6 +188,24 @@ gentrix arrange TAB REV --operation ID place PANE below ANCHOR
 
 Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentrix tabs`. Use `arrange` with the reviewed arguments to commit. A concurrent change invalidates the old revision; refresh and review again. Parked tabs must first be recovered. A client without `pane.arrange` can still inspect individual jobs but cannot treat a rearranged tab as an append-only tree.
 
+### Move a pane between tabs
+
+With `pane.transfer`, move a running pane into a new tab or place it beside an exact pane in another tab. Both tabs must be live, in the same space and bound to the same project (or both without a project). Recover parked tabs first. A new tab needs at least one pane left behind. Moving the last pane into an existing tab retires the empty source tab, not the job.
+
+```sh
+gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new
+gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE
+```
+
+Get IDs and revisions from `gentrix tabs`. Choose `left`, `right`, `above` or `below` for `SIDE`. Review `before` and `after`, the space and any project root. Review changes nothing. Use the returned `request` exactly, including its instance, layout and tab revisions, pane IDs, operation ID and, for `new`, the proposed tab ID. Use `retire` when `request.retire` is true and `keep` otherwise.
+
+```sh
+gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep new NEW_TAB --operation ID
+gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire beside DEST_TAB DEST_REV ANCHOR SIDE --operation ID
+```
+
+Both tabs change together or neither does. The same task, terminal, working directory and input and size control follow the pane. If the layout changed before confirmation, review again. If the reply was lost, use `gentrix inspect ID --instance BOOT KEEPER` or repeat the **identical** commit to get the original receipt, even after the source tab has gone. Don't generate a fresh request to recover an uncertain move.
+
 ### Watch without attaching
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.
@@ -331,6 +349,7 @@ Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps
 
 Right-click a split terminal and choose **Float this pane**, or press `F6` then `F` for the active pane. Repeat or choose **Dock** to return it to its place. One pane stays tiled. Drag the header to move, or drag an edge or corner to resize. Escape cancels a drag. For keyboard control, press `F6` then `Shift+F`, use arrows to move or Shift+arrows to resize, and Enter to return to the terminal. Selecting a float raises it. Zoom, narrow layouts and minimizing preserve its position. Splitting beside a floating pane docks it when the split is confirmed.
 
+Drag the pane grip onto another tab, choose **Move pane to tab…** from the terminal menu, or press `F6` then `T`. Choose a new tab for a split, or choose a pane and side in another open tab in the same space and project. Review both layouts before moving. Moving the last pane removes the empty source tab; unpin it first. Escape cancels. This placement changes in all windows, but the running job and input owner stay the same. If the result is uncertain, inspect the operation ID in **Operations** rather than moving again.
 Right-click a terminal and choose **Minimize pane in this window**, or press `F6` then `N` for the active pane. `Shift+N` on the tab minimizes all panes, including the last one. The remaining splits expand. This keeps jobs, selections and input grants in place; it does not Park the tab or change other windows.
 
 Choose a pane on the minimized strip or open its count menu to see all of them. **Updated** means the view changed while hidden. **Finished** and **Offline** are separate states. Drag **Move** to a corner, click it to cycle, or focus it and use arrow keys. **Restore all** or `F6` then `U` restores the split layout. Jumping to an exact pane from Search restores just that pane.

@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "rearrange.h"
+#include <QPushButton>
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -13,6 +14,7 @@ namespace {
 struct Drop {
     QString pane, side;
     QRect cell;
+    QString tab;
     bool operator==(const Drop &) const = default;
 };
 
@@ -20,26 +22,42 @@ struct Drop {
 // escape to another window, text editor or terminal.
 class Grip final : public QToolButton {
 public:
-    Grip(QWidget *page, const QString &pane, const QString &revision,
-         const QHash<QString, QWidget *> &leaves, std::function<void(QStringList)> commit)
-        : QToolButton(page), page(page), pane(pane), revision(revision), leaves(leaves), commit(std::move(commit))
+    explicit Grip(const QString &pane) : pane(pane)
     {
         setObjectName("paneGrip");
         setAccessibleName("Arrange pane " + pane);
-        setToolTip("Click to arrange · Drag to another pane's center to swap, or an edge to place · Esc cancels");
+        setToolTip("Drag to a pane to swap or place · Drop on another tab to review a move · Esc cancels");
         setFocusPolicy(Qt::StrongFocus);
         setFixedSize(26, 34);
         setCursor(Qt::OpenHandCursor);
     }
 
+    void place(const GripHost *next)
+    {
+        cancel();
+        host = next;
+        if (!host)
+            setEnabled(false);
+    }
+
 private:
-    QRect bounds(QWidget *leaf) const { return QRect(leaf->mapTo(page, QPoint()), leaf->size()); }
+    QRect bounds(QWidget *leaf) const { return QRect(leaf->mapTo(host->page, QPoint()), leaf->size()); }
 
     Drop hit(QPoint global) const
     {
+        auto *page = host->page;
         const auto point = page->mapFromGlobal(global);
+        if (!page->rect().contains(point)) {
+            auto *top = page->window();
+            auto *over = top->childAt(top->mapFromGlobal(global));
+            if (over && over->parentWidget() && over->parentWidget()->objectName() == "tabs" &&
+                qobject_cast<QPushButton *>(over) && !over->accessibleName().isEmpty() &&
+                over->accessibleName() != page->objectName())
+                return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->accessibleName()};
+            return {};
+        }
         auto *leaf = page->childAt(point);
-        while (leaf && leaf != page && leaves.value(leaf->objectName()) != leaf)
+        while (leaf && leaf != page && host->leaves.value(leaf->objectName()) != leaf)
             leaf = leaf->parentWidget();
         if (!leaf || leaf == page || leaf->objectName() == pane)
             return {};
@@ -61,7 +79,7 @@ private:
                     cell.translate(0, cell.height());
             }
         }
-        return {leaf->objectName(), side, cell};
+        return {leaf->objectName(), side, cell, {}};
     }
 
     void cancel()
@@ -99,7 +117,7 @@ private:
             return;
         }
         setFocus(Qt::MouseFocusReason);
-        pressed = revision;
+        pressed = host->revision;
         origin = event->globalPosition().toPoint();
         setDown(true);
     }
@@ -113,13 +131,14 @@ private:
             if ((pos - origin).manhattanLength() < QApplication::startDragDistance())
                 return;
             setCursor(Qt::ClosedHandCursor);
+            auto *page = host->page;
             source = new QWidget(page);
             source->setAttribute(Qt::WA_TransparentForMouseEvents);
             source->setObjectName("dragSource");
             deskStyle(source, "#dragSource { background: transparent; border: 2px dashed palette(window-text); }");
-            source->setGeometry(bounds(leaves.value(pane)));
+            source->setGeometry(bounds(host->leaves.value(pane)));
             source->show();
-            marker = new QLabel(page);
+            marker = new QLabel(page->window());
             marker->setObjectName("dropCell");
             marker->setAttribute(Qt::WA_TransparentForMouseEvents);
             marker->setAlignment(Qt::AlignCenter);
@@ -131,12 +150,18 @@ private:
         if (next == drop)
             return;
         drop = next;
+        if (!drop.tab.isEmpty()) {
+            marker->setText("Review move");
+            marker->setGeometry(drop.cell);
+            marker->show();
+            return;
+        }
         if (drop.pane.isEmpty()) {
             marker->hide();
             return;
         }
         marker->setText(drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
-        marker->setGeometry(drop.cell);
+        marker->setGeometry(drop.cell.translated(host->page->mapTo(host->page->window(), QPoint())));
         marker->show();
     }
 
@@ -146,8 +171,10 @@ private:
             return;
         const bool open = !marker && rect().contains(event->position().toPoint());
         QStringList args;
-        if (marker && !drop.pane.isEmpty() && pressed == revision && hit(event->globalPosition().toPoint()) == drop) {
-            args = {"arrange", page->objectName(), pressed};
+        const bool confirmed = marker && pressed == host->revision && hit(event->globalPosition().toPoint()) == drop;
+        const auto tab = confirmed ? drop.tab : QString();
+        if (confirmed && !drop.pane.isEmpty()) {
+            args = {"arrange", host->page->objectName(), pressed};
             if (drop.side.isEmpty())
                 args << "swap" << pane << drop.pane;
             else
@@ -157,9 +184,11 @@ private:
         if (open) {
             click();
         } else {
-            leaves.value(pane)->setFocus();
-            if (!args.isEmpty())
-                commit(std::move(args));
+            host->leaves.value(pane)->setFocus();
+            if (!tab.isEmpty())
+                host->transfer(pane, tab);
+            else if (!args.isEmpty())
+                host->commit(std::move(args));
         }
     }
 
@@ -167,7 +196,7 @@ private:
     {
         if (event->key() == Qt::Key_Escape) {
             cancel();
-            leaves.value(pane)->setFocus();
+            host->leaves.value(pane)->setFocus();
         } else if (pressed.isEmpty()) {
             QToolButton::keyPressEvent(event);
         }
@@ -186,11 +215,8 @@ private:
                 p.drawEllipse(QPointF(x, y), 1.5, 1.5);
     }
 
-    QWidget *page;
+    const GripHost *host = nullptr;
     const QString pane;
-    const QString &revision;
-    const QHash<QString, QWidget *> &leaves;
-    std::function<void(QStringList)> commit;
     QString pressed;
     QPoint origin;
     QWidget *source = nullptr;
@@ -199,8 +225,12 @@ private:
 };
 } // namespace
 
-QToolButton *makeGrip(QWidget *page, const QString &pane, const QString &revision,
-                      const QHash<QString, QWidget *> &leaves, std::function<void(QStringList)> commit)
+QToolButton *makeGrip(const QString &pane)
 {
-    return new Grip(page, pane, revision, leaves, std::move(commit));
+    return new Grip(pane);
+}
+
+void placeGrip(QToolButton *grip, const GripHost *host)
+{
+    static_cast<Grip *>(grip)->place(host);
 }

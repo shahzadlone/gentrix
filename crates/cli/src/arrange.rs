@@ -1,12 +1,7 @@
 use super::*;
 
 pub(super) fn parse(client: &mut Client, args: &[String]) -> io::Result<Arrangement> {
-    let mut pane = |value: &str| -> io::Result<PaneId> {
-        match selector(value, false)? {
-            Selector::Pane(id) => Ok(id),
-            task => Ok(client.resolve(task)?.target.pane),
-        }
-    };
+    let mut pane = |value: &str| pane_id(client, value);
     match args {
         [action] if action == "rotate" => Ok(Arrangement::Rotate),
         [action, first, second] if action == "swap" => Ok(Arrangement::Swap {

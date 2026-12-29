@@ -201,6 +201,230 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void externalTransfer()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1460, 800);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *moved = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+        auto *survivor = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *target = desk->findChild<QWidget *>(panes[2]);
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        auto *source = strip->findChildren<QPushButton *>().first();
+        auto *dest = strip->findChildren<QPushButton *>().last();
+        auto *page = desk->findChild<QWidget *>(dest->accessibleName());
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(moved->testAttribute(Qt::WA_InputMethodEnabled));
+        moved->setFocus();
+        QTest::keyClicks(moved, "moving");
+        QTRY_COMPARE(moved->document()->firstBlock().text(), "moving");
+        puts("moving-root");
+        fflush(stdout);
+        QTRY_VERIFY(page->isAncestorOf(moved));
+        QVERIFY(source->isChecked() && survivor->isVisible() && !moved->isVisible());
+        QVERIFY(!survivor->hasFocus() && !moved->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "stale");
+        QTest::keyClicks(moved, "late");
+        QTest::keyClicks(survivor, "wrong");
+        QVERIFY(!QApplication::activeModalWidget());
+        dest->click();
+        moved->setFocus();
+        QTest::keyClicks(moved, "-there");
+        QTRY_COMPARE(moved->document()->firstBlock().text(), "moving-there");
+        QCOMPARE(QApplication::focusWidget(), moved);
+        QTest::keyClick(moved, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QApplication::focusWidget(), moved);
+        QVERIFY(!moved->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(moved, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(moved->textCursor().selectedText(), "e");
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+        QTRY_VERIFY(strip->findChildren<QPushButton *>().isEmpty());
+        puts("hidden-transfer");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("transfer-done"), 8000);
+        QTRY_VERIFY(!page->isAncestorOf(moved));
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(0)).center());
+        QTRY_COMPARE(strip->findChildren<QPushButton *>().size(), 3);
+        QVERIFY(page->isAncestorOf(target));
+        auto *fresh = strip->findChildren<QPushButton *>().last();
+        fresh->click();
+        QTRY_VERIFY(moved->hasFocus());
+        QCOMPARE(moved->textCursor().selectedText(), "e");
+        QCOMPARE(desk->findChildren<QWidget *>(panes[0]).size(), 1);
+        QTest::keyClick(moved, Qt::Key_Escape);
+        QTest::keyClicks(moved, "-again");
+        QTRY_COMPARE(moved->document()->firstBlock().text(), "moving-there-again");
+        QVERIFY(survivor->document()->firstBlock().text().isEmpty());
+    }
+
+    void transferPane()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1500, 860);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        auto *source = strip->findChildren<QPushButton *>().first();
+        auto *dest = strip->findChildren<QPushButton *>().last();
+        auto *first = desk->findChild<QWidget *>(panes[0]);
+        auto *leaf = desk->findChild<QWidget *>(panes[1]);
+        auto *other = desk->findChild<QWidget *>(panes[2]);
+        auto *grip = leaf->findChild<QToolButton *>("paneGrip");
+        auto *input = leaf->findChild<QPlainTextEdit *>();
+        auto *untouched = first->findChild<QPlainTextEdit *>();
+        auto *from = desk->findChild<QWidget *>(source->accessibleName());
+        auto *to = desk->findChild<QWidget *>(dest->accessibleName());
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QVERIFY(from && to && from != to && grip);
+        QTRY_VERIFY(input->testAttribute(Qt::WA_InputMethodEnabled) && untouched->testAttribute(Qt::WA_InputMethodEnabled));
+        untouched->setFocus();
+        QTest::keyClicks(untouched, "original");
+        QTRY_COMPARE(untouched->document()->firstBlock().text(), "original");
+        input->setFocus();
+        QTest::keyClicks(input, "moved");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "moved");
+        QTest::keyClick(input, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(input, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(input->textCursor().selectedText(), "d");
+        auto observer = makeDesk({}, true);
+        observer->resize(1380, 740);
+        observer->show();
+        QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+        QTRY_VERIFY(observer->findChild<QWidget *>(panes[1]));
+        auto *privateLeaf = observer->findChild<QWidget *>(panes[1]);
+        privateLeaf->setFocus();
+        privateLeaf->findChild<QAction *>("minimizePane")->trigger();
+        QVERIFY(!privateLeaf->isVisible() && !privateLeaf->findChild<QAction *>("moveFromPane"));
+        auto *privateDest = observer->findChild<QWidget *>(dest->accessibleName());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto drag = [&](bool cancel) {
+            const auto p = grip->mapFromGlobal(dest->mapToGlobal(dest->rect().center()));
+            QTest::mousePress(grip, Qt::LeftButton);
+            QTest::mouseMove(grip, p);
+            auto *label = desk->findChild<QLabel *>("dropCell");
+            QVERIFY(label && label->isVisible() && label->text().contains("Review move"));
+            if (cancel)
+                QTest::keyClick(grip, Qt::Key_Escape);
+            QTest::mouseRelease(grip, Qt::LeftButton, {}, p);
+        };
+        drag(true);
+        QVERIFY(!QApplication::activeModalWidget() && input->hasFocus() && from->isAncestorOf(input));
+        drag(false);
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "transferDialog");
+        auto *tabs = review->findChild<QComboBox *>("moveDestination");
+        auto *side = review->findChild<QComboBox *>("moveSide");
+        auto *apply = review->findChild<QPushButton *>("moveApply");
+        QCOMPARE(tabs->currentData().toString(), dest->accessibleName());
+        QTRY_VERIFY(apply->isEnabled());
+        side->setCurrentIndex(side->findData("below"));
+        QVERIFY(!apply->isEnabled());
+        QTRY_VERIFY(apply->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(review->grab().save(capture + ".transfer.png", "PNG"));
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", source->accessibleName(), "2", "rotate"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        apply->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(qobject_cast<QSplitter *>(leaf->parentWidget())->orientation() == Qt::Vertical && grip->isEnabled());
+        QVERIFY(from->isAncestorOf(input) && !to->isAncestorOf(input));
+        QCOMPARE(input->textCursor().selectedText(), "d");
+        leaf->findChild<QAction *>("floatFromPane")->trigger();
+        QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        const auto bounds = leaf->parentWidget()->geometry();
+        drag(false);
+        review = QApplication::activeModalWidget();
+        QVERIFY(review);
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(to->isAncestorOf(input) && input->hasFocus() && dest->isChecked());
+        QTRY_VERIFY(privateDest->isAncestorOf(privateLeaf));
+        QVERIFY(privateDest->findChild<QWidget *>("minimizedPanes") && !privateLeaf->isVisibleTo(privateDest));
+        QCOMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        QCOMPARE(leaf->parentWidget()->geometry(), bounds);
+        QCOMPARE(input->textCursor().selectedText(), "d");
+        QVERIFY(first->parentWidget() != other->parentWidget());
+        QTest::keyClick(input, Qt::Key_Escape);
+        QTest::keyClicks(input, "-first");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first");
+        auto *move = leaf->findChild<QAction *>("moveFromPane");
+        move->trigger();
+        review = QApplication::activeModalWidget();
+        QVERIFY(review && review->findChild<QComboBox *>("moveDestination")->currentData().toString().isEmpty());
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(strip->findChildren<QPushButton *>().size(), 3);
+        QTRY_VERIFY(leaf->isVisible() && input->hasFocus() && !to->isAncestorOf(input));
+        QVERIFY(!qobject_cast<QSplitter *>(leaf->parentWidget()) && leaf->parentWidget()->objectName() != "paneFloat");
+        QTest::keyClicks(input, "-new");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first-new");
+        QTest::keyClick(input, Qt::Key_F6);
+        auto *fresh = qobject_cast<QPushButton *>(QApplication::focusWidget());
+        QVERIFY(fresh && fresh != dest && fresh != source && fresh->isChecked());
+        auto *pin = fresh->findChild<QAction *>("pinTab");
+        pin->trigger();
+        QVERIFY(!move->isEnabled());
+        pin->trigger();
+        fresh->setFocus();
+        QTest::keyClick(fresh, Qt::Key_T);
+        review = QApplication::activeModalWidget();
+        QVERIFY(review);
+        tabs = review->findChild<QComboBox *>("moveDestination");
+        tabs->setCurrentIndex(tabs->findData(source->accessibleName()));
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
+        if (!capture.isEmpty())
+            QVERIFY(review->grab().save(capture + ".merge.png", "PNG"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QCOMPARE(strip->findChildren<QPushButton *>().size(), 3);
+        move->trigger();
+        review = QApplication::activeModalWidget();
+        QVERIFY(review);
+        tabs = review->findChild<QComboBox *>("moveDestination");
+        tabs->setCurrentIndex(tabs->findData(source->accessibleName()));
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(input->hasFocus() && from->isAncestorOf(input));
+        QCOMPARE(strip->findChildren<QPushButton *>().size(), 2);
+        QTest::keyClicks(input, "-home");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first-new-home");
+        QCOMPARE(untouched->document()->firstBlock().text(), "original");
+        QTRY_VERIFY(notice->text().contains("Pane moved"));
+        const auto operation = notice->text().right(32);
+        desk->findChild<QPushButton *>("operations")->click();
+        auto *ops = QApplication::activeModalWidget();
+        auto *inspect = ops->findChild<QPushButton *>("inspectOperation");
+        auto *id = ops->findChild<QLineEdit *>("operationId");
+        QTRY_VERIFY(id->isEnabled());
+        id->setText(operation);
+        QTRY_VERIFY(inspect->isEnabled());
+        inspect->click();
+        auto *details = ops->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Empty tab removed") && details->toPlainText().contains(panes[1]));
+        QTest::keyClick(ops, Qt::Key_Escape);
+        QTRY_VERIFY(observer->findChild<QWidget *>(source->accessibleName())->isAncestorOf(privateLeaf));
+        QCOMPARE(observer->findChildren<QWidget *>(panes[1]).size(), 1);
+    }
+
     void floatingPanes()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -7289,6 +7513,14 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if (test.panes.size() == 4 && test.panes.first() == "--external-transfer") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "externalTransfer"});
+    }
+    if (test.panes.size() == 4 && test.panes.first() == "--transfer") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "transferPane"});
     }
     if (test.panes.size() == 4 && test.panes.first() == "--float") {
         test.panes.removeFirst();

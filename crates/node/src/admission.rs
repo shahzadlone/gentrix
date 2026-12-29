@@ -107,7 +107,9 @@ pub(super) fn open(
         if intent.version != VERSION {
             return Err(damaged());
         }
-        if intent.rescue.is_some() && intent.adoption.is_some() {
+        if (intent.rescue.is_some() && intent.adoption.is_some())
+            || (intent.transfer && (intent.rescue.is_some() || intent.adoption.is_some()))
+        {
             return Err(damaged());
         }
         let operation = record

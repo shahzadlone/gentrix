@@ -9,6 +9,7 @@ mod search;
 mod spaces;
 mod tabs;
 mod terminal;
+mod transfer;
 use gentrix_client::Client;
 use gentrix_protocol::*;
 use std::{
@@ -51,6 +52,11 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix arrange-review TAB REV ACTION  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
+  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new\n\
+  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE\n\
+  gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire new NEW_TAB --operation ID\n\
+  gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire beside DEST_TAB DEST_REV ANCHOR SIDE --operation ID\n\
+      move-pane requires the reviewed pane IDs; SIDE: left|right|above|below\n\
   gentrix move-review TAB REV DEST\n\
   gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
   gentrix move-tabs-review DEST TAB REV TAB REV ...\n\
@@ -107,6 +113,13 @@ fn selector(value: &str, allow_label: bool) -> io::Result<Selector> {
         return Ok(Selector::Purpose(label.into()));
     }
     Ok(Selector::Pane(value.parse().map_err(io::Error::other)?))
+}
+
+fn pane_id(client: &mut Client, value: &str) -> io::Result<PaneId> {
+    match selector(value, false)? {
+        Selector::Pane(id) => Ok(id),
+        task => Ok(client.resolve(task)?.target.pane),
+    }
 }
 
 fn shell() -> String {
@@ -205,6 +218,14 @@ fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
     Ok(target)
 }
 
+fn print_outcome(outcome: Outcome) -> io::Result<()> {
+    println!("{}", serde_json::to_string(&outcome)?);
+    if let Outcome::Refused(reason) = outcome {
+        return Err(io::Error::other(format!("{reason:?}")));
+    }
+    Ok(())
+}
+
 fn run() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
@@ -240,7 +261,7 @@ fn run() -> io::Result<()> {
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
-        ("move-tabs" | "park-tabs", [boot, keeper, args @ ..]) => (
+        ("move-tabs" | "park-tabs" | "move-pane", [boot, keeper, args @ ..]) => (
             args,
             Some(Instance {
                 boot: boot.parse().map_err(io::Error::other)?,
@@ -323,6 +344,8 @@ fn run() -> io::Result<()> {
         ("move-tabs-review", args) => spaces::review_tabs(&mut client, args)?,
         ("move-tabs", args) => spaces::move_tabs(&mut client, args)?,
         ("arrange-review", args) => arrange::review(&mut client, args)?,
+        ("move-pane-review", args) => transfer::review(&mut client, args)?,
+        ("move-pane", args) => transfer::apply(&mut client, args)?,
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("park-tabs-review", args) => tabs::review_park_tabs(&mut client, args)?,
         ("park-tabs", args) => tabs::park_tabs(&mut client, args)?,
@@ -396,11 +419,7 @@ fn run() -> io::Result<()> {
             } else {
                 Action::Cancel { operation }
             };
-            let outcome = client.request(action)?;
-            println!("{}", serde_json::to_string(&outcome)?);
-            if let Outcome::Refused(reason) = outcome {
-                return Err(io::Error::other(format!("{reason:?}")));
-            }
+            print_outcome(client.request(action)?)?;
         }
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,

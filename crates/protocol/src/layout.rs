@@ -138,6 +138,11 @@ pub struct Layout {
     pub spaces: Vec<Space>,
     pub revision: Revision,
     pub tabs: Vec<Tab>,
+    /// Present after the first cross-tab transfer, even before a retirement.
+    /// Empty layouts that were merged away cannot donate their ID or lose
+    /// their revision contribution to the keeper's monotonic desk counter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired: Option<Vec<TabVersion>>,
     /// Pre-addressing checkpoints contain no bindings and remain evidence only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tasks: Vec<Binding>,
@@ -169,6 +174,80 @@ record!(TabVersion {
     tab: TabId,
     revision: Revision,
 });
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum PaneDestination {
+    New {
+        tab: TabId,
+    },
+    Beside {
+        tab: TabVersion,
+        anchor: PaneId,
+        side: Side,
+    },
+}
+
+impl PaneDestination {
+    pub fn id(self) -> TabId {
+        match self {
+            Self::New { tab } => tab,
+            Self::Beside { tab, .. } => tab.tab,
+        }
+    }
+}
+
+record!(TransferPane {
+    operation: OperationId,
+    instance: Instance,
+    layout: Revision,
+    source: TabVersion,
+    pane: PaneId,
+    retire: bool,
+    destination: PaneDestination,
+});
+
+record!(TransferredPane {
+    request: TransferPane,
+    layout: Revision,
+    source: TabVersion,
+    destination: TabVersion,
+});
+
+impl TransferPane {
+    /// The receipt is derivable from the pinned intent alone, even if both
+    /// tabs have since disappeared. Live membership is checked at commit.
+    pub fn receipt(self) -> Result<TransferredPane, Refusal> {
+        if self.source.tab == self.destination.id()
+            || self.source.revision.0 == 0
+            || self.layout.0 == 0
+        {
+            return Err(Refusal::Invalid);
+        }
+        let revision = match self.destination {
+            PaneDestination::New { .. } if self.retire => return Err(Refusal::Invalid),
+            PaneDestination::New { .. } => Revision(1),
+            PaneDestination::Beside { tab, anchor, .. } => {
+                if anchor == self.pane || tab.revision.0 == 0 {
+                    return Err(Refusal::Invalid);
+                }
+                tab.revision.next()?
+            }
+        };
+        Ok(TransferredPane {
+            request: self,
+            layout: self.layout.next()?.next()?,
+            source: TabVersion {
+                tab: self.source.tab,
+                revision: self.source.revision.next()?,
+            },
+            destination: TabVersion {
+                tab: self.destination.id(),
+                revision,
+            },
+        })
+    }
+}
 
 pub const MAX_TAB_SET: usize = 128;
 

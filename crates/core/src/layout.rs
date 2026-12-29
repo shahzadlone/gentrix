@@ -4,7 +4,7 @@ use gentrix_protocol::*;
 use std::collections::BTreeSet;
 
 mod arrange;
-pub use arrange::arrange;
+pub use arrange::{arrange, transfer_pane};
 
 const MAX_SPACES: usize = 64;
 
@@ -222,8 +222,18 @@ pub fn park_tabs(
     })
 }
 
+// Each retirement consumes one of the keeper's lifetime decision slots.
+pub const MAX_OPERATIONS: usize = 1024;
 pub const MAX_PANES: usize = 128;
 pub const MAX_SECONDS: u32 = i32::MAX as u32;
+
+pub fn tab_id_in_use(layout: &Layout, id: TabId) -> bool {
+    layout.tabs.iter().any(|tab| tab.id == id)
+        || layout
+            .retired
+            .as_ref()
+            .is_some_and(|tabs| tabs.iter().any(|t| t.tab == id))
+}
 
 pub fn validate(layout: &Layout) -> Result<(), Refusal> {
     let mut tabs = BTreeSet::new();
@@ -244,6 +254,20 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
         }
     }
     let mut revisions = layout.spaces.len() as u64;
+    if let Some(retired) = &layout.retired {
+        if retired.len() > MAX_OPERATIONS {
+            return Err(Refusal::Invalid);
+        }
+        for member in retired {
+            // A tab starts at one and retiring its final pane advances it.
+            if member.revision.0 < 2 || !tabs.insert(member.tab) {
+                return Err(Refusal::Invalid);
+            }
+            revisions = revisions
+                .checked_add(member.revision.0)
+                .ok_or(Refusal::Invalid)?;
+        }
+    }
     for tab in &layout.tabs {
         if tab.space.is_some_and(|id| !spaces.contains(&id)) {
             return Err(Refusal::Invalid);

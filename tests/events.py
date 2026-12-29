@@ -59,6 +59,7 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
+        self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
@@ -283,6 +284,118 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(projected['layout']['tabs'][0]['root']['pane'], right)
         self.assertEqual({p['target']['pane'] for p in projected['programs']}, {left, right})
         self.cli('wait-close', tab, '0', failure='timed out')
+
+    def test_transfer_routes_both_scopes_then_program_changes_to_destination(self):
+        moved = self.cli('open', '--', '/bin/cat')
+        remaining = self.cli('split', moved, 'right', '1', '--', '/bin/cat')
+        anchor = self.cli('open', '--', '/bin/cat')
+        self.cli('open', '--', '/bin/cat')
+        methods = ['events.subscribe', 'tab.inspect', 'layout.saved', 'task.search', 'task.resolve',
+                   'run.inspect', 'space.list', 'pane.arrange']
+        legacy = self.connect(methods)
+        rpc = self.connect(methods + ['pane.transfer'])
+        initial = legacy(tabs={})['tabs']['layout']
+        source, dest, unrelated = [t['id'] for t in initial['tabs']]
+        target = initial['tabs'][0]['root']
+        self.assertEqual(target['pane'], moved)
+
+        def cursor(tab):
+            return rpc(observe=dict(tab=tab))['observation']['cursor']
+
+        def changes(after):
+            return rpc(events=dict(after=after, millis=0))['events']['events']
+
+        global_cut, left, right, other = map(cursor, [None, source, dest, unrelated])
+        beside = dict(tab=dict(tab=dest, revision='1'), anchor=anchor, side='left')
+        request = dict(operation=OP, instance=initial['instance'], layout=initial['revision'],
+                       source=dict(tab=source, revision='2'), pane=moved, retire=False,
+                       destination=dict(beside=beside))
+        with self.assertRaises(EOFError):
+            self.connect(['pane.arrange'])(transfer_pane=request)
+        stale = dict(request, instance=dict(initial['instance'], keeper='b' * 32))
+        self.assertEqual(rpc(transfer_pane=stale), {'refused': 'stale'})
+        for invalid in [dict(layout='0'), dict(source=dict(tab=source, revision='0')),
+                        dict(destination=dict(new=dict(tab=source))),
+                        dict(destination=dict(beside=dict(beside, anchor=moved))),
+                        dict(retire=True, destination=dict(new=dict(tab='a' * 32)))]:
+            self.assertEqual(rpc(transfer_pane=dict(request, **invalid)), {'refused': 'invalid'})
+        self.assertEqual(rpc(inspect=dict(operation=OP)), {'refused': 'missing'})
+        self.assertEqual(rpc(tabs={})['tabs']['layout'], initial)
+        result = rpc(transfer_pane=request)
+        post = dict(source=dict(tab=source, revision='3'), destination=dict(tab=dest, revision='2'))
+        self.assertEqual(result, {'transferred_pane': dict(request=request, **post,
+                         layout=str(int(initial['revision']) + 2))})
+        self.assertEqual(rpc(transfer_pane=request), result)
+        self.assertEqual(rpc(inspect=dict(operation=OP)), result)
+        altered = dict(request, destination=dict(beside=dict(beside, side='below')))
+        self.assertEqual(rpc(transfer_pane=altered), {'refused': 'conflict'})
+        layout = rpc(tabs={})['tabs']['layout']
+        self.assertEqual(layout['retired'], [])
+        self.assertEqual(rpc(saved={})['saved']['layout'], layout)
+        for response in (legacy(tabs={}), legacy(saved={}), legacy(destinations={}),
+                         legacy(observe=dict(tab=source)), legacy(observe=dict(tab=None)),
+                         legacy(inspect=dict(operation=OP)), legacy(events=dict(after=left, millis=0))):
+            self.assertEqual(response, {'refused': 'unsupported'})
+        self.assertEqual(legacy(resolve=dict(pane=moved))['located']['tab'], dest)
+
+        self.cli('resize', moved, '101', '33')
+        outgoing, incoming, resized = changes(global_cut)
+        self.assertEqual([e['tab'] for e in (outgoing, incoming, resized)], [source, dest, dest])
+        self.assertEqual(int(incoming['sequence']), int(outgoing['sequence']) + 1)
+        for event in (outgoing, incoming):
+            self.assertEqual(event['activity'], {'transferred': dict(
+                operation=OP, pane=moved, retired=False, **post)})
+        program = resized['activity']['program']
+        self.assertEqual(program['target'], target)
+        self.assertEqual(program['size'], dict(cols=101, rows=33))
+        self.assertEqual(changes(left), [outgoing])
+        self.assertEqual(changes(right), [incoming, resized])
+        for tab, panes in [(source, {remaining}), (dest, {anchor, moved})]:
+            programs = rpc(observe=dict(tab=tab))['observation']['programs']
+            self.assertEqual({p['target']['pane'] for p in programs}, panes)
+
+        # The old source cursor must see the operation that retires its tab.
+        left, right = cursor(source), cursor(dest)
+        last = dict(operation='2' * 32, instance=initial['instance'], layout=layout['revision'],
+                    source=post['source'], pane=remaining, retire=True,
+                    destination=dict(beside=dict(beside, tab=post['destination'])))
+        merged = rpc(transfer_pane=last)
+        source_cut = dict(tab=source, revision='4')
+        dest_cut = dict(tab=dest, revision='3')
+        self.assertEqual(merged, {'transferred_pane': dict(request=last, source=source_cut,
+                         destination=dest_cut, layout=str(int(layout['revision']) + 2))})
+        for token, tab in [(left, source), (right, dest)]:
+            event, = changes(token)
+            self.assertEqual(event['tab'], tab)
+            self.assertEqual(event['activity'], {'transferred': dict(operation=last['operation'],
+                             pane=remaining, source=source_cut, destination=dest_cut, retired=True)})
+        self.assertEqual(changes(other), [])
+        self.assertEqual(rpc(observe=dict(tab=source)), {'refused': 'missing'})
+        final = rpc(tabs={})['tabs']['layout']
+        self.assertEqual(final['retired'], [source_cut])
+        scoped = rpc(observe=dict(tab=dest))['observation']['layout']
+        self.assertEqual(scoped['retired'], [])
+        self.assertEqual(legacy(tabs={}), {'refused': 'unsupported'})
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        rpc = self.connect(methods + ['pane.transfer'])
+        self.assertEqual(rpc(saved={})['saved']['layout'], final)
+        self.assertEqual(rpc(transfer_pane=request), result)
+        self.assertEqual(rpc(inspect=dict(operation=last['operation'])), merged)
+        self.assertEqual(rpc(tabs={})['tabs']['layout'], final)
+
+    def test_transfer_requires_writable_storage_before_dispatch(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        self.cli('split', pane, 'below', '1', '--', '/bin/cat')
+        rpc = self.connect(['events.subscribe', 'pane.transfer', 'pane.arrange'])
+        cut = rpc(observe=dict(tab=None))['observation']
+        layout = cut['layout']
+        request = dict(operation=OP, instance=layout['instance'], layout=layout['revision'],
+                       source=dict(tab=layout['tabs'][0]['id'], revision='2'), pane=pane,
+                       retire=False, destination=dict(new=dict(tab='a' * 32)))
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.assertEqual(rpc(transfer_pane=request), {'refused': 'storage_blocked'})
+        self.assertEqual(rpc(observe=dict(tab=None))['observation'], cut)
 
     def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
         root = self.root / 'adopted'

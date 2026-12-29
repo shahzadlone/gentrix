@@ -17,6 +17,13 @@ record!(Program {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Activity {
+    Transferred {
+        operation: OperationId,
+        pane: PaneId,
+        source: TabVersion,
+        destination: TabVersion,
+        retired: bool,
+    },
     Rearranged {
         operation: OperationId,
         revision: Revision,

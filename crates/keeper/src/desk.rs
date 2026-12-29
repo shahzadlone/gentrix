@@ -1,11 +1,9 @@
 use super::*;
 use gentrix_core::layout::{
-    MAX_PANES, arrange, check_park_tabs, check_split, create_space, edit, has_space, move_tab,
-    move_tabs, park_tabs,
+    MAX_OPERATIONS, MAX_PANES, arrange, check_park_tabs, check_split, create_space, edit,
+    has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
 };
 use std::{collections::BTreeSet, sync::RwLockWriteGuard};
-
-const MAX_OPERATIONS: usize = 1024;
 
 pub fn clock() -> Result<Revision, Refusal> {
     let mut time = libc::timespec {
@@ -26,6 +24,7 @@ pub fn clock() -> Result<Revision, Refusal> {
 enum Decision {
     Tab(Changed),
     Moved(MovedTabs),
+    Transferred(Box<TransferredPane>),
     Parked(ParkedTabs),
     Space(CreatedSpace),
 }
@@ -34,6 +33,7 @@ impl Decision {
         match self {
             Self::Tab(changed) => Outcome::Changed(changed),
             Self::Moved(moved) => Outcome::MovedTabs(moved),
+            Self::Transferred(receipt) => Outcome::TransferredPane(receipt),
             Self::Parked(parked) => Outcome::ParkedTabs(parked),
             Self::Space(created) => Outcome::CreatedSpace(created),
         }
@@ -75,6 +75,7 @@ impl State {
                 spaces: Vec::new(),
                 revision: Revision(0),
                 tabs: Vec::new(),
+                retired: None,
                 tasks: Vec::new(),
             },
             pending: BTreeSet::new(),
@@ -241,7 +242,7 @@ impl State {
                 }
                 tab.space
             } else {
-                if self.tab(id).is_ok() {
+                if tab_id_in_use(&self.layout, id) {
                     return Err(Refusal::Conflict);
                 }
                 if destination.is_some_and(|space| !has_space(&self.layout, space)) {
@@ -323,15 +324,17 @@ impl State {
         let target = job.target;
         if let Some(p) = placement {
             let tab = self.layout.tabs.iter_mut().find(|t| t.id == id).unwrap();
+            // A transfer can remove the last fork. Never recycle its ordinal
+            // when a later launch splits that single pane again.
+            let explicit = tab
+                .splits
+                .first()
+                .map_or(self.layout.retired.is_some(), |b| b.fork.is_some());
             tab.splits.push(Branch {
                 anchor: p.anchor.pane,
                 side: p.side,
                 target,
-                fork: tab
-                    .splits
-                    .first()
-                    .and_then(|b| b.fork)
-                    .map(|_| Revision(tab.revision.0 + 1)),
+                fork: explicit.then_some(Revision(tab.revision.0 + 1)),
             });
             tab.revision.0 += 1;
         } else {
@@ -411,6 +414,30 @@ impl Keeper {
             .decisions
             .insert(op, (fingerprint, result.clone().map(Decision::Moved)));
         result.map(Outcome::MovedTabs)
+    }
+
+    pub fn transfer(&self, request: TransferPane) -> Result<Outcome, Refusal> {
+        if request.instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let op = request.operation;
+        let fingerprint = digest(&Action::TransferPane(request));
+        let mut state = self.state.lock().unwrap();
+        if let Some(prior) = state.previous(op, Some(fingerprint)) {
+            return prior;
+        }
+        state.capacity()?;
+        let result = if state.pending.contains(&request.source.tab)
+            || state.pending.contains(&request.destination.id())
+        {
+            Err(Refusal::Conflict)
+        } else {
+            self.feed.transfer(&mut state.layout, request).map(Box::new)
+        };
+        state
+            .decisions
+            .insert(op, (fingerprint, result.clone().map(Decision::Transferred)));
+        result.map(Outcome::TransferredPane)
     }
 
     pub fn park_group(&self, action: Action) -> Result<Outcome, Refusal> {
@@ -752,6 +779,165 @@ mod tests {
             }
         };
         (keeper, request, job)
+    }
+
+    fn pane_move() -> (Keeper, Arc<Job>, TransferPane, PaneDestination) {
+        let (keeper, selection, job) = live_selection();
+        let state = keeper.state.lock().unwrap();
+        let tab = (1..)
+            .map(|n| TabId::new(n).unwrap())
+            .find(|id| !tab_id_in_use(&state.layout, *id))
+            .unwrap();
+        let request = TransferPane {
+            instance: keeper.instance,
+            operation: selection.operation,
+            layout: selection.layout,
+            source: selection.tabs[1],
+            pane: job.target.pane,
+            retire: false,
+            destination: PaneDestination::New { tab },
+        };
+        let other = selection.tabs[0];
+        let beside = PaneDestination::Beside {
+            tab: other,
+            anchor: state.tab(other.tab).unwrap().root.pane,
+            side: Side::Below,
+        };
+        drop(state);
+        (keeper, job, request, beside)
+    }
+
+    #[test]
+    fn transfer_fences_pending_source_existing_and_fresh_destinations() {
+        let (keeper, _, mut request, beside) = pane_move();
+        let before = keeper.observe(None).unwrap();
+        let new = request.destination;
+        for (index, (id, destination)) in [
+            (request.source.tab, beside),
+            (beside.id(), beside),
+            (new.id(), new),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            request.operation = OperationId::new(index as u128 + 4).unwrap();
+            request.destination = destination;
+            keeper.state.lock().unwrap().pending.insert(id);
+            assert_eq!(keeper.transfer(request), Err(Refusal::Conflict));
+            keeper.state.lock().unwrap().release(id);
+            assert_eq!(keeper.transfer(request), Err(Refusal::Conflict));
+            assert_eq!(keeper.observe(None).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn transfer_preserves_the_size_lease_and_routes_the_next_event_once() {
+        let (keeper, job, request, beside) = pane_move();
+        let attach = Action::Attach { target: job.target };
+        let Ok(Outcome::Attached { view, .. }) = job.request(attach, Vec::new()) else {
+            panic!()
+        };
+        let grant = Action::Grant {
+            view,
+            right: Right::Size,
+            expected: Revision(0),
+        };
+        let Ok(Outcome::Granted(lease)) = job.request(grant, Vec::new()) else {
+            panic!()
+        };
+        let Ok(Outcome::TransferredPane(first)) = keeper.transfer(request) else {
+            panic!()
+        };
+        let source = first.destination;
+        let Ok(Outcome::Observation(scoped)) = keeper.observe(Some(source.tab)) else {
+            panic!()
+        };
+        let Ok(Outcome::Observation(before)) = keeper.observe(None) else {
+            panic!()
+        };
+        let merge = TransferPane {
+            operation: OperationId::new(5).unwrap(),
+            source,
+            layout: first.layout,
+            retire: true,
+            destination: beside,
+            ..request
+        };
+        let Ok(Outcome::TransferredPane(second)) = keeper.transfer(merge) else {
+            panic!()
+        };
+        assert_eq!(
+            keeper.transfer(request),
+            Ok(Outcome::TransferredPane(first))
+        );
+        assert_eq!(
+            keeper.transfer(merge),
+            Ok(Outcome::TransferredPane(second.clone()))
+        );
+        let mut other = merge;
+        other.retire = false;
+        assert_eq!(keeper.transfer(other), Err(Refusal::Conflict));
+        let size = Size { cols: 93, rows: 25 };
+        job.request(
+            Action::Resize {
+                view,
+                generation: lease.generation,
+                size,
+            },
+            Vec::new(),
+        )
+        .unwrap();
+
+        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, 0) else {
+            panic!()
+        };
+        let activity = Activity::Transferred {
+            operation: merge.operation,
+            pane: request.pane,
+            source: second.source,
+            destination: second.destination,
+            retired: true,
+        };
+        assert_eq!(events.len(), 3);
+        for (i, id) in [source.tab, beside.id()].into_iter().enumerate() {
+            assert_eq!(
+                events[i].sequence.0,
+                before.cursor.sequence.0 + i as u64 + 1
+            );
+            assert_eq!(events[i].tab, Some(id));
+            assert_eq!(events[i].activity, activity);
+        }
+        assert_eq!(events[2].tab, Some(beside.id()));
+        assert!(matches!(events[2].activity, Activity::Program(p)
+            if p.target == job.target && p.size == size));
+        let Ok(Outcome::Events { events: last, .. }) = keeper.events(scoped.cursor, 0) else {
+            panic!()
+        };
+        assert_eq!(last, events[..1]);
+        assert_eq!(keeper.observe(Some(source.tab)), Err(Refusal::Missing));
+        let Ok(Outcome::Observation(after)) = keeper.observe(Some(beside.id())) else {
+            panic!()
+        };
+        assert_eq!(after.layout.retired, Some(Vec::new()));
+        let mut state = keeper.state.lock().unwrap();
+        let location = state.resolve(Selector::Task(job.task)).unwrap();
+        assert_eq!(location.tab, beside.id());
+        assert_eq!(location.target, job.target);
+        let pane = (1..)
+            .map(|n| PaneId::new(n).unwrap())
+            .find(|id| !state.jobs.contains_key(id))
+            .unwrap();
+        assert_eq!(
+            state.reserve(
+                OperationId::new(6).unwrap(),
+                [0; 32],
+                (source.tab, pane),
+                None,
+                None,
+                None,
+            ),
+            Err(Refusal::Conflict)
+        );
     }
 
     #[test]

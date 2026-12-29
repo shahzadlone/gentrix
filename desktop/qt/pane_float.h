@@ -13,6 +13,8 @@ public:
     void project(bool visible, bool maximized, bool zoomed);
     void focusHandle();
     QWidget *slot() const { return anchor; }
+    QRect bounds() const { return preferred; }
+    void restoreBounds(QRect bounds) { preferred = bounds; }
 
 private:
     void paintEvent(QPaintEvent *) override;

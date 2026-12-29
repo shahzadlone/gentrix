@@ -373,6 +373,7 @@ fn method(action: &Action) -> &'static str {
         Action::CreateSpace { .. } => "space.create",
         Action::MoveTabs(_) => "tab.move_many",
         Action::ParkTabs(_) => "tab.park_many",
+        Action::TransferPane(_) => "pane.transfer",
         Action::Edit(Edit {
             change: Change::Arrange(_),
             ..
@@ -625,37 +626,39 @@ impl Channel {
                 }
             }
         }
-        // Append-only clients cannot safely reconcile a rewritten tree. Do
-        // not hide fork IDs and let an old view display stale pane positions.
-        if !self.methods.iter().any(|m| m == "pane.arrange") {
-            let rewritten = |layout: &Layout| {
-                layout
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.splits.first().is_some_and(|b| b.fork.is_some()))
-            };
-            let incompatible = match &outcome {
-                Outcome::Tabs { layout, .. } => rewritten(layout),
-                Outcome::Destinations { layout, .. } => rewritten(layout),
-                Outcome::Saved(Some(saved)) => rewritten(&saved.layout),
-                Outcome::Observation(s) => rewritten(&s.layout),
-                Outcome::Events { events, .. } => events
-                    .iter()
-                    .any(|e| matches!(e.activity, Activity::Rearranged { .. })),
-                _ => false,
-            };
-            if incompatible {
-                outcome = Outcome::Refused(Refusal::Unsupported);
-            }
-        }
-        // An inspection can encounter a newer receipt even on an old
-        // connection. A grouped result cannot stand in for a single tab.
-        let required = match &outcome {
-            Outcome::MovedTabs(_) => Some("tab.move_many"),
-            Outcome::ParkedTabs(_) => Some("tab.park_many"),
-            _ => None,
+        // Hiding fork IDs or retirements would leave old clients with stale
+        // pane positions. Even an empty retirement list marks a transfer.
+        let supports = |name: &str| self.methods.iter().any(|m| m == name);
+        let incompatible = |layout: &Layout| {
+            (layout.retired.is_some() && !supports("pane.transfer"))
+                || (!supports("pane.arrange")
+                    && layout
+                        .tabs
+                        .iter()
+                        .any(|tab| tab.splits.first().is_some_and(|b| b.fork.is_some())))
         };
-        if required.is_some_and(|method| !self.methods.iter().any(|m| m == method)) {
+        let unsupported = match &outcome {
+            Outcome::Tabs { layout, .. } => incompatible(layout),
+            Outcome::Destinations { layout, .. } => incompatible(layout),
+            Outcome::Saved(Some(saved)) => incompatible(&saved.layout),
+            Outcome::Observation(s) => incompatible(&s.layout),
+            Outcome::Events { events, .. } => {
+                let arrange = supports("pane.arrange");
+                let transfer = supports("pane.transfer");
+                (!arrange || !transfer)
+                    && events.iter().any(|e| match e.activity {
+                        Activity::Rearranged { .. } => !arrange,
+                        Activity::Transferred { .. } => !transfer,
+                        _ => false,
+                    })
+            }
+            // Inspect may encounter a newer receipt on an older connection.
+            Outcome::TransferredPane(_) => !supports("pane.transfer"),
+            Outcome::MovedTabs(_) => !supports("tab.move_many"),
+            Outcome::ParkedTabs(_) => !supports("tab.park_many"),
+            _ => false,
+        };
+        if unsupported {
             outcome = Outcome::Refused(Refusal::Unsupported);
         }
         // Never flatten a multi-space desk into the old single-space schema.
@@ -759,6 +762,7 @@ impl Peer {
                         | "operation.finish"
                         | "tab.move_many"
                         | "tab.park_many"
+                        | "pane.transfer"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"

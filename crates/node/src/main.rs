@@ -21,6 +21,10 @@ struct Intent {
     version: u16,
     instance: Instance,
     digest: [u8; 32],
+    // A digest alone cannot distinguish a substituted single-tab success
+    // whose receipt lacks enough fields to reconstruct the original action.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    transfer: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     adoption: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,6 +35,7 @@ enum Transaction {
     Reserve {
         operation: OperationId,
         digest: [u8; 32],
+        transfer: bool,
         initial: bool,
         check_only: bool,
         project: Option<(ProjectId, [u8; 32])>,
@@ -67,6 +72,7 @@ fn lookup(
         if intent.version != expected.version
             || intent.instance != expected.instance
             || intent.digest != expected.digest
+            || intent.transfer != expected.transfer
             || intent.adoption != expected.adoption
         {
             return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
@@ -130,6 +136,17 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
     }
     let instance = intent.instance;
     let valid = match result {
+        Outcome::Refused(e) => definitive(*e),
+        Outcome::TransferredPane(receipt) => {
+            let request = receipt.request;
+            intent.transfer
+                && intent.rescue.is_none()
+                && request.operation == operation
+                && request.instance == instance
+                && request.receipt() == Ok(**receipt)
+                && digest(&Action::TransferPane(request)) == intent.digest
+        }
+        _ if intent.transfer => false,
         Outcome::Opened(t) => t.instance == instance && intent.rescue.is_none(),
         Outcome::CreatedSpace(c) => {
             c.instance == instance && c.revision.0 > 0 && intent.rescue.is_none()
@@ -169,7 +186,6 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
                     })
                 })
         }
-        Outcome::Refused(e) => definitive(*e),
         _ => false,
     };
     valid
@@ -230,6 +246,7 @@ fn transact(
         Transaction::Reserve {
             operation,
             digest,
+            transfer,
             initial,
             check_only,
             project,
@@ -276,6 +293,7 @@ fn transact(
                     version: VERSION,
                     instance,
                     digest,
+                    transfer,
                     adoption: None,
                     rescue: None,
                 },
@@ -480,6 +498,7 @@ impl Writer {
                 let tx = Transaction::Reserve {
                     operation,
                     digest: digest(&action),
+                    transfer: false,
                     initial: request.origin == ShellOrigin::Initial,
                     check_only: *check,
                     project: request
@@ -517,6 +536,7 @@ impl Writer {
                     Transaction::Reserve {
                         operation: launch.operation,
                         digest: digest(&action),
+                        transfer: false,
                         initial: matches!(action, Action::Initialize(_)),
                         check_only: false,
                         edit: None,
@@ -548,6 +568,11 @@ impl Writer {
                 instance,
                 ..
             })
+            | Action::TransferPane(TransferPane {
+                operation,
+                instance,
+                ..
+            })
             | Action::Edit(Edit {
                 operation,
                 instance,
@@ -558,6 +583,9 @@ impl Writer {
                 }
                 match &action {
                     Action::MoveTabs(group) => validate_tab_set(&group.tabs)?,
+                    Action::TransferPane(request) => {
+                        request.receipt()?;
+                    }
                     Action::ParkTabs(group) => {
                         validate_tab_set(&group.tabs)?;
                         gentrix_core::layout::deadline(Revision(0), group.seconds)?;
@@ -569,6 +597,7 @@ impl Writer {
                     Transaction::Reserve {
                         operation: *operation,
                         digest: digest(&action),
+                        transfer: matches!(action, Action::TransferPane(_)),
                         initial: false,
                         check_only: false,
                         project: None,
@@ -599,11 +628,17 @@ impl Writer {
             | Outcome::Changed(_)
             | Outcome::MovedTabs(_)
             | Outcome::ParkedTabs(_)
+            | Outcome::TransferredPane(_)
             | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
                     return Err(Refusal::Unknown);
                 };
                 if layout.instance != peer.instance {
+                    return Err(Refusal::Unknown);
+                }
+                if let Outcome::TransferredPane(receipt) = &outcome
+                    && (layout.retired.is_none() || layout.revision < receipt.layout)
+                {
                     return Err(Refusal::Unknown);
                 }
                 Some(layout)

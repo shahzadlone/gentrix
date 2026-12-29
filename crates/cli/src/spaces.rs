@@ -109,7 +109,7 @@ pub(super) fn reviewed_create(
     Ok(())
 }
 
-fn names(layout: &Layout) -> impl Iterator<Item = (SpaceId, &str)> {
+pub(super) fn names(layout: &Layout) -> impl Iterator<Item = (SpaceId, &str)> {
     std::iter::once((layout.space, "Home"))
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())))
 }
@@ -134,7 +134,7 @@ pub fn list(client: &mut Client) -> io::Result<()> {
     Ok(())
 }
 
-fn version(id: &str, revision: &str) -> io::Result<TabVersion> {
+pub(super) fn version(id: &str, revision: &str) -> io::Result<TabVersion> {
     Ok(TabVersion {
         tab: id.parse().map_err(io::Error::other)?,
         revision: Revision(revision.parse().map_err(|_| invalid())?),

@@ -3,11 +3,26 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import pty
+import socket
 import subprocess as sp
 import time
 import unittest
 
 from runtime import BIN, LocalDesk, OP, stop, until
+
+
+def transfer_args(request):
+    instance, source = request['instance'], request['source']
+    destination = request['destination']
+    if 'new' in destination:
+        placement = ('new', destination['new']['tab'])
+    else:
+        beside = destination['beside']
+        placement = ('beside', beside['tab']['tab'], beside['tab']['revision'],
+                     beside['anchor'], beside['side'])
+    return ('move-pane', instance['boot'], instance['keeper'], request['layout'],
+            source['tab'], source['revision'], request['pane'],
+            'retire' if request['retire'] else 'keep', *placement, '--operation', request['operation'])
 
 
 class Layout(LocalDesk):
@@ -249,11 +264,15 @@ class Layout(LocalDesk):
         pane = self.cli('open', '--', '/bin/cat')
         self.cli('split', pane, 'above', '1', '--', '/bin/cat')
         tab, = self.tabs()
+        args = ('move-pane-review', tab['id'], '2', pane, 'new')
+        request = json.loads(self.cli(*args))['request']
         stop(self.node)
         (self.root / 'state/gentrix').rename(self.root / 'held')
         self.node = self.service('gentrix-node')
         self.cli('arrange-review', tab['id'], '2', 'rotate', failure='Storage blocked')
         self.cli('arrange', tab['id'], '2', 'rotate', failure='StorageBlocked')
+        self.cli(*args, failure='Storage blocked')
+        self.cli(*transfer_args(request), failure='StorageBlocked')
         self.assertEqual(self.tabs(), [tab])
 
     def test_arrange_revision_race(self):
@@ -275,6 +294,248 @@ class Layout(LocalDesk):
         self.assertEqual(json.loads(results[winner].stdout)['changed']['revision'], '3')
         self.assertEqual(self.tabs(), [previews[winner]])
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['tabs'], self.tabs())
+
+    def test_transfer_nested_root_to_new_tab_keeps_writer_and_changes_park_scope(self):
+        from events import Events
+
+        space = self.cli('space-new', 'Work')
+        root = self.root / 'project'
+        (root / 'sub').mkdir(parents=True)
+        token = json.loads(self.cli('project-review', root))['review']
+        project = self.cli('project-add', root, token)
+        shell = self.cli('project-open', project, space)
+        middle = self.cli('split', shell, 'right', '1', '--', '/bin/cat')
+        last = self.cli('split', middle, 'below', '2', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, = layout['tabs']
+        address = json.loads(self.cli('address', shell))
+        task = 'task:' + address['task']
+        fd, writer = self.attach(task)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'cd sub\necho $$ private-dra')
+        until(fd, b'private-dra')
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=tab['root']))['attached']['view']
+        rpc(grant=dict(view=view, right='size', expected='0'))
+        original = self.status(shell)
+        self.assertEqual(original['grants']['size']['owner'], view)
+        self.assertIsNotNone(original['grants']['writer']['owner'])
+
+        args = ('move-pane-review', tab['id'], '3', task, 'new')
+        budget = self.cli('journal')
+        preview = json.loads(self.cli(*args))
+        request = preview['request']
+        fresh = request['destination']['new']['tab']
+        again = json.loads(self.cli(*args))['request']
+        self.assertNotEqual(request['operation'], again['operation'])
+        self.assertNotEqual(fresh, again['destination']['new']['tab'])
+        source = dict(tab, revision='4', root=tab['splits'][0]['target'],
+                      splits=[dict(tab['splits'][1], fork='3')])
+        destination = dict(tab, id=fresh, revision='1', splits=[])
+        self.assertEqual(preview, dict(
+            request=dict(operation=request['operation'], instance=layout['instance'],
+                         layout=layout['revision'], source=dict(tab=tab['id'], revision='3'),
+                         pane=shell, retire=False, destination=dict(new=dict(tab=fresh))),
+            before=dict(source=tab, destination=None), after=dict(source=source, destination=destination),
+            space=space, spaceName='Work', project=dict(id=project, root=str(root))))
+        self.assertEqual(self.cli('journal'), budget)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.status(shell)['grants'], original['grants'])
+        commit = transfer_args(request)
+        self.cli(*commit[:-2], failure='--operation')
+        self.cli('inspect', request['operation'], failure='Missing')
+        receipt = self.cli(*commit)
+        self.assertEqual(json.loads(receipt)['transferred_pane'], dict(
+            request=request, layout=str(int(layout['revision']) + 2),
+            source=dict(tab=tab['id'], revision='4'), destination=dict(tab=fresh, revision='1')))
+        self.assertEqual(self.tabs(), [source, destination])
+        self.assertEqual(json.loads(self.cli('address', task)), dict(address, tab=fresh, tabRevision='1'))
+        current = self.status(shell)
+        for key in ('target', 'pid', 'size', 'grants'):
+            self.assertEqual(current[key], original[key])
+
+        # A live writer and size controller belong only to the new tab now.
+        self.cli('park', tab['id'], '4', '--operation', OP)
+        self.cli('park', fresh, '1', failure='Conflict')
+        for pane in (middle, last):
+            self.cli('send', pane, data=b'blocked', failure='Busy')
+        os.write(fd, b'ft > proof; echo saved-$$\n')
+        until(fd, f"saved-{original['pid']}".encode())
+        self.assertEqual((root / 'sub/proof').read_text(), f"{original['pid']} private-draft\n")
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=4), 0)
+        rpc(detach=dict(view=view))
+        self.cli('send', task, data=b'echo still-live\n')
+        self.cli('park', fresh, '1')
+        self.cli('recover', tab['id'], '5', OP)
+        self.cli('send', middle, data=b'live\n')
+        self.cli('send', task, data=b'blocked', failure='Busy')
+        self.cli('resize', shell, '90', '30', failure='Busy')
+        self.assertEqual(self.cli(*commit), receipt)
+        self.assertEqual(self.tabs('parked')[0]['id'], fresh)
+
+    def test_transfer_split_then_retire_source_lost_reply_and_node_restart(self):
+        first = self.cli('open', '--', '/bin/cat')
+        split = self.cli('split', first, 'left', '1', '--', '/bin/cat')
+        root = self.cli('open', '--', '/bin/cat')
+        anchor = self.cli('split', root, 'right', '1', '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        source, dest = before['tabs']
+        owner = before['instance']
+        jobs = {s['target']['pane']: (s['target'], s['pid']) for s in json.loads(self.cli('list'))}
+        preview = json.loads(self.cli('move-pane-review', source['id'], '2', split, 'beside',
+                                      dest['id'], '2', anchor, 'left'))
+        self.assertEqual((preview['space'], preview['spaceName']), (before['space'], 'Home'))
+        self.assertNotIn('project', preview)
+        self.assertEqual(preview['before'], dict(source=source, destination=dest))
+        surviving = dict(source, revision='3', splits=[])
+        joined = dict(dest, revision='3', splits=[
+            dict(dest['splits'][0], fork='2'),
+            dict(anchor=anchor, side='left', target=source['splits'][0]['target'], fork='3')])
+        self.assertEqual(preview['after'], dict(source=surviving, destination=joined))
+        move = transfer_args(preview['request'])
+        receipt = self.cli(*move)
+        self.assertEqual(self.tabs(), [surviving, joined])
+        self.cli(*move[:-3], 'right', *move[-2:], failure='Conflict')
+
+        merge = json.loads(self.cli('move-pane-review', source['id'], '3', first, 'beside',
+                                    dest['id'], '3', split, 'above'))
+        request = merge['request']
+        self.assertTrue(request['retire'])
+        merged = dict(joined, revision='4', splits=[*joined['splits'],
+                      dict(anchor=split, side='above', target=source['root'], fork='4')])
+        self.assertEqual(merge['after'], dict(source=None, destination=merged))
+        remaining = json.loads(self.cli('journal'))['journal']['ordinaryRemaining']
+        # Discard the complete response without consuming a byte of it.
+        with socket.socket(socket.AF_UNIX) as stream:
+            stream.settimeout(5)
+            stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+
+            def send(record):
+                payload = json.dumps(record).encode()
+                stream.sendall(len(payload).to_bytes(4, 'big') + payload)
+
+            send(dict(min=1, max=1, platform='linux', role='client', required=['pane.transfer'],
+                      optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
+            with stream.makefile('rb') as reader:
+                welcome = json.loads(reader.read(int.from_bytes(reader.read(4), 'big')))['welcome']
+                self.assertEqual(welcome['instance'], owner)
+                send(dict(callId='1', action=dict(transfer_pane=request)))
+                self.assertTrue(stream.recv(1, socket.MSG_PEEK))
+        retired = dict(tab=source['id'], revision='4')
+        after = dict(before, revision=str(int(before['revision']) + 4), tabs=[merged], retired=[retired])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        result = self.cli('inspect', request['operation'], '--instance', owner['boot'], owner['keeper'])
+        self.assertEqual(json.loads(result), dict(transferred_pane=dict(
+            request=request, layout=after['revision'], source=retired,
+            destination=dict(tab=dest['id'], revision='4'))))
+        self.assertEqual(self.cli(*transfer_args(request)), result)
+        self.assertEqual(self.cli(*move), receipt)
+        self.assertEqual(json.loads(self.cli('journal'))['journal']['ordinaryRemaining'], remaining - 1)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
+        self.assertEqual({s['target']['pane']: (s['target'], s['pid'])
+                          for s in json.loads(self.cli('list'))}, jobs)
+        for binding in before['tasks']:
+            location = json.loads(self.cli('address', 'task:' + binding['task']))
+            self.assertEqual((location['tab'], location['target']['run']), (dest['id'], binding['run']))
+        self.cli('move-pane', owner['boot'], owner['keeper'], after['revision'], dest['id'], '4',
+                 first, 'keep', 'new', source['id'], '--operation', OP, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+
+    def test_transfer_refuses_unreviewed_retirement_stale_parked_and_foreign_targets(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        split = self.cli('split', pane, 'below', '1', '--', '/bin/cat')
+        anchor = self.cli('open', '--', '/bin/cat')
+        parked = self.cli('open', '--', '/bin/cat')
+        home = json.loads(self.cli('tabs'))['layout']['space']
+        away = self.cli('space-new', 'Away')
+        foreign = self.cli('open', '--space', away, '--', '/bin/cat')
+        root = self.root / 'project'
+        root.mkdir()
+        token = json.loads(self.cli('project-review', root))['review']
+        project = self.cli('project-add', root, token)
+        bound = self.cli('project-open', project, home)
+        source, dest, held, other, project_tab = [t['id'] for t in self.tabs()]
+        args = (source, '2', pane, 'beside', dest, '1', anchor, 'right')
+        review = json.loads(self.cli('move-pane-review', *args))
+        self.cli('park', held, '1')
+        before = json.loads(self.cli('tabs'))['layout']
+        owner = before['instance']
+        prefix = ('move-pane', owner['boot'], owner['keeper'], before['revision'])
+        current = dict(review['request'], layout=before['revision'])
+        self.cli(*transfer_args(review['request']), failure='Stale')
+        for field in ('boot', 'keeper'):
+            stale = dict(current, instance=dict(owner, **{field: 'f' * 32}), operation=OP)
+            self.cli(*transfer_args(stale), failure='Stale')
+        self.cli('inspect', OP, failure='Missing')
+
+        # Explicit keep/retire is a precondition, not an instruction to
+        # discard the other panes or leave an empty tab behind.
+        self.cli(*prefix, source, '2', pane, 'retire', 'beside', dest, '1', anchor,
+                 'right', '--operation', OP, failure='Conflict')
+        self.cli(*prefix, dest, '1', anchor, 'keep', 'beside', source, '2', pane,
+                 'below', '--operation', '2' * 32, failure='Conflict')
+        self.cli('move-pane-review', dest, '1', anchor, 'new', failure='Invalid')
+        self.cli(*prefix, dest, '1', anchor, 'retire', 'new', '4' * 32,
+                 '--operation', '3' * 32, failure='Invalid')
+        self.cli(*prefix, source, '2', pane, 'keep', 'new', dest,
+                 '--operation', '4' * 32, failure='Conflict')
+
+        cases = [
+            (source, '1', pane, 'keep', dest, '1', anchor, 'Stale'),
+            (source, '2', pane, 'keep', dest, '2', anchor, 'Stale'),
+            (source, '2', pane, 'keep', dest, '1', split, 'Stale'),
+            (source, '2', foreign, 'keep', dest, '1', anchor, 'Stale'),
+            (source, '2', pane, 'keep', source, '2', split, 'Invalid'),
+            (source, '2', pane, 'keep', held, '2', parked, 'Conflict'),
+            (held, '2', parked, 'retire', dest, '1', anchor, 'Conflict'),
+            (source, '2', pane, 'keep', other, '1', foreign, 'Conflict'),
+            (source, '2', pane, 'keep', project_tab, '1', bound, 'Conflict'),
+        ]
+        for i, (tab, rev, target, mode, to, expected, beside, error) in enumerate(cases, 5):
+            with self.subTest(tab=tab, rev=rev, target=target, to=to, beside=beside):
+                placement = ('beside', to, expected, beside, 'left')
+                self.cli('move-pane-review', tab, rev, target, *placement, failure=error)
+                refusal = self.cli(*prefix, tab, rev, target, mode, *placement,
+                                   '--operation', f'{i:032x}', failure=error)
+                self.assertEqual(json.loads(refusal), dict(refused=error.lower()))
+                self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], before)
+        self.cli('send', parked, data=b'blocked', failure='Busy')
+        self.cli('send', pane, data=b'live\n')
+        self.cli('send', anchor, data=b'live\n')
+
+    def test_competing_transfers_change_only_the_winning_pair(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        self.cli('split', pane, 'below', '1', '--', '/bin/cat')
+        for _ in range(2):
+            self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        source, *others = layout['tabs']
+        reviews = [json.loads(self.cli('move-pane-review', source['id'], '2', pane,
+                                       'beside', t['id'], '1', t['root']['pane'], 'right'))
+                   for t in others]
+
+        def submit(review):
+            return sp.run([BIN / 'gentrix', *transfer_args(review['request'])],
+                          cwd=self.root, env=self.env, capture_output=True, timeout=10)
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(submit, reviews))
+        winner, = [i for i, result in enumerate(results) if not result.returncode]
+        self.assertEqual(json.loads(results[winner].stdout)['transferred_pane']['request'],
+                         reviews[winner]['request'])
+        self.assertIn(json.loads(results[1 - winner].stdout)['refused'], ('stale', 'conflict'))
+        changed = reviews[winner]['after']
+        others[winner] = changed['destination']
+        expected = dict(layout, revision=str(int(layout['revision']) + 2),
+                        tabs=[changed['source'], *others], retired=[])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], expected)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], expected)
 
     def test_park_review_preserves_writers_and_private_input(self):
         left = self.cli('open', '--', '/usr/bin/python3', '-c', '''

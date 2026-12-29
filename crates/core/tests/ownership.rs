@@ -192,6 +192,7 @@ fn move_selection(count: u128) -> (Layout, MoveTabs) {
         }],
         revision: Revision(1),
         tabs: Vec::new(),
+        retired: None,
         tasks: Vec::new(),
     };
     for n in 1..=count {
@@ -227,6 +228,306 @@ fn move_selection(count: u128) -> (Layout, MoveTabs) {
             .collect(),
     };
     (desk, request)
+}
+
+fn transfer_selection() -> (Layout, TransferPane) {
+    let (mut desk, selection) = move_selection(2);
+    for tab in &mut desk.tabs {
+        tab.space = Some(selection.destination);
+    }
+    for (index, anchor, pane) in [(0, 1, 3), (0, 1, 4), (0, 4, 5), (1, 2, 6)] {
+        let tab = &mut desk.tabs[index];
+        tab.splits.push(Branch {
+            anchor: PaneId::new(anchor).unwrap(),
+            side: Side::Right,
+            target: Target {
+                pane: PaneId::new(pane).unwrap(),
+                run: RunId::new(pane).unwrap(),
+                ..target()
+            },
+            fork: None,
+        });
+        tab.revision.0 += 1;
+        desk.revision.0 += 1;
+    }
+    desk.tasks = (1..=6)
+        .map(|n| Binding {
+            task: TaskId::new(n).unwrap(),
+            run: RunId::new(n).unwrap(),
+            project: ProjectId::new(1),
+        })
+        .collect();
+    let version = |tab: &Tab| TabVersion {
+        tab: tab.id,
+        revision: tab.revision,
+    };
+    let request = TransferPane {
+        instance: desk.instance,
+        operation: selection.operation,
+        layout: desk.revision,
+        source: version(&desk.tabs[0]),
+        pane: desk.tabs[0].root.pane,
+        retire: false,
+        destination: PaneDestination::Beside {
+            tab: version(&desk.tabs[1]),
+            anchor: desk.tabs[1].splits[0].target.pane,
+            side: Side::Above,
+        },
+    };
+    (desk, request)
+}
+
+#[test]
+fn transfer_promotes_a_whole_subtree_and_preserves_surviving_forks() {
+    let (mut desk, request) = transfer_selection();
+    let before = desk.clone();
+    let moved = layout::transfer_pane(&mut desk, request).unwrap();
+    let promoted = before.tabs[0].splits[1].target;
+    let source = &desk.tabs[0];
+    assert_eq!(source.root, promoted);
+    assert_eq!(
+        source.splits,
+        [
+            Branch {
+                anchor: promoted.pane,
+                fork: Some(Revision(2)),
+                ..before.tabs[0].splits[0]
+            },
+            Branch {
+                fork: Some(Revision(4)),
+                ..before.tabs[0].splits[2]
+            },
+        ]
+    );
+    assert_eq!(
+        desk.tabs[1].splits,
+        [
+            Branch {
+                fork: Some(Revision(2)),
+                ..before.tabs[1].splits[0]
+            },
+            Branch {
+                anchor: before.tabs[1].splits[0].target.pane,
+                side: Side::Above,
+                target: before.tabs[0].root,
+                fork: Some(Revision(4)),
+            },
+        ]
+    );
+    assert_eq!(source.revision, Revision(5));
+    assert_eq!(desk.tabs[1].revision, Revision(4));
+    assert_eq!(desk.revision, Revision(before.revision.0 + 2));
+    assert_eq!(moved.layout, desk.revision);
+    assert_eq!(desk.tasks, before.tasks);
+    assert_eq!(desk.retired, Some(Vec::new()));
+    layout::validate(&desk).unwrap();
+}
+
+#[test]
+fn transfer_retirement_keeps_the_revision_and_permanently_reserves_the_id() {
+    let (mut desk, request) = transfer_selection();
+    let tab = TabId::new(3).unwrap();
+    let detach = TransferPane {
+        destination: PaneDestination::New { tab },
+        ..request
+    };
+    let original = desk.tabs[0].root;
+    let first = layout::transfer_pane(&mut desk, detach).unwrap();
+    let new = &desk.tabs[2];
+    assert_eq!(new.root, original);
+    assert_eq!(new.revision, Revision(1));
+    assert_eq!(new.space, desk.tabs[0].space);
+    assert_eq!(desk.retired, Some(Vec::new()));
+    layout::validate(&desk).unwrap();
+
+    let merge = TransferPane {
+        operation: OperationId::new(2).unwrap(),
+        source: first.destination,
+        layout: first.layout,
+        retire: true,
+        ..request
+    };
+    let before = desk.clone();
+    for invalid in [
+        TransferPane {
+            retire: false,
+            ..merge
+        },
+        TransferPane {
+            destination: PaneDestination::New {
+                tab: TabId::new(4).unwrap(),
+            },
+            ..merge
+        },
+    ] {
+        assert!(layout::transfer_pane(&mut desk, invalid).is_err());
+        assert_eq!(desk, before);
+    }
+    let second = layout::transfer_pane(&mut desk, merge).unwrap();
+    assert_eq!(desk.tabs.len(), 2);
+    assert_eq!(desk.tabs[1].splits.last().unwrap().target, original);
+    assert_eq!(second.source.revision, Revision(2));
+    assert_eq!(desk.retired, Some(vec![second.source]));
+    assert_eq!(desk.revision, Revision(first.layout.0 + 2));
+    layout::validate(&desk).unwrap();
+
+    let before = desk.clone();
+    let reuse = TransferPane {
+        operation: OperationId::new(3).unwrap(),
+        layout: second.layout,
+        source: second.destination,
+        ..detach
+    };
+    assert_eq!(
+        layout::transfer_pane(&mut desk, reuse),
+        Err(Refusal::Conflict)
+    );
+    assert_eq!(desk, before);
+    desk.retired = None;
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    desk.retired = Some(vec![TabVersion {
+        tab: desk.tabs[0].id,
+        ..second.source
+    }]);
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    desk.retired = Some(vec![second.source, second.source]);
+    desk.revision.0 += second.source.revision.0;
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    desk.retired = Some(vec![TabVersion {
+        revision: Revision(1),
+        ..second.source
+    }]);
+    desk.revision = Revision(second.layout.0 - 1);
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+}
+
+#[test]
+fn transfer_retirement_cannot_overrun_the_keeper_history() {
+    let (mut desk, request) = transfer_selection();
+    let first = layout::transfer_pane(
+        &mut desk,
+        TransferPane {
+            destination: PaneDestination::New {
+                tab: TabId::new(3).unwrap(),
+            },
+            ..request
+        },
+    )
+    .unwrap();
+    let retired = |n| TabVersion {
+        tab: TabId::new(4 + n as u128).unwrap(),
+        revision: Revision(2),
+    };
+    desk.retired = Some((0..layout::MAX_OPERATIONS).map(retired).collect());
+    desk.revision.0 += 2 * layout::MAX_OPERATIONS as u64;
+    layout::validate(&desk).unwrap();
+    let before = desk.clone();
+    let merge = TransferPane {
+        operation: OperationId::new(2).unwrap(),
+        layout: desk.revision,
+        source: first.destination,
+        retire: true,
+        ..request
+    };
+    assert_eq!(
+        layout::transfer_pane(&mut desk, merge),
+        Err(Refusal::Exhausted)
+    );
+    assert_eq!(desk, before);
+    desk.retired
+        .as_mut()
+        .unwrap()
+        .push(retired(layout::MAX_OPERATIONS));
+    desk.revision.0 += 2;
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+}
+
+#[test]
+fn transfer_checks_both_live_ends_and_the_entire_counter_before_writing() {
+    let (mut desk, request) = transfer_selection();
+    let PaneDestination::Beside { tab, anchor, side } = request.destination else {
+        unreachable!()
+    };
+    let refused = |desk: &mut Layout, request, reason| {
+        let before = desk.clone();
+        assert_eq!(layout::transfer_pane(desk, request), Err(reason));
+        assert_eq!(*desk, before);
+    };
+    for stale in [
+        TransferPane {
+            layout: Revision(1),
+            ..request
+        },
+        TransferPane {
+            source: TabVersion {
+                revision: Revision(1),
+                ..request.source
+            },
+            ..request
+        },
+        TransferPane {
+            pane: desk.tabs[1].root.pane,
+            ..request
+        },
+        TransferPane {
+            destination: PaneDestination::Beside {
+                tab: TabVersion {
+                    revision: Revision(1),
+                    ..tab
+                },
+                anchor,
+                side,
+            },
+            ..request
+        },
+        TransferPane {
+            destination: PaneDestination::Beside {
+                tab,
+                anchor: PaneId::new(3).unwrap(),
+                side,
+            },
+            ..request
+        },
+    ] {
+        refused(&mut desk, stale, Refusal::Stale);
+    }
+    let mut bad = request;
+    bad.retire = true;
+    refused(&mut desk, bad, Refusal::Conflict);
+    bad.retire = false;
+    bad.destination = PaneDestination::New { tab: tab.tab };
+    refused(&mut desk, bad, Refusal::Conflict);
+    for index in 0..2 {
+        desk.tabs[index].hold = Some(Hold {
+            operation: request.operation,
+            accepted_ms: Revision(1),
+            seconds: None,
+            deadline_ms: None,
+        });
+        refused(&mut desk, request, Refusal::Conflict);
+        desk.tabs[index].hold = None;
+        desk.tabs[index].end = Some(request.operation);
+        refused(&mut desk, request, Refusal::Exited);
+        desk.tabs[index].end = None;
+    }
+    desk.tabs[1].space = None;
+    refused(&mut desk, request, Refusal::Conflict);
+    desk.tabs[1].space = desk.tabs[0].space;
+    for i in [1, 5] {
+        desk.tasks[i].project = None;
+    }
+    refused(&mut desk, request, Refusal::Conflict);
+    desk.tasks[5].project = desk.tasks[0].project;
+    refused(&mut desk, request, Refusal::Conflict);
+    desk.tasks[1].project = desk.tasks[0].project;
+
+    let mut overflow = request;
+    desk.tabs[0].revision.0 += u64::MAX - 1 - desk.revision.0;
+    desk.revision = Revision(u64::MAX - 1);
+    overflow.layout = desk.revision;
+    overflow.source.revision = desk.tabs[0].revision;
+    layout::validate(&desk).unwrap();
+    refused(&mut desk, overflow, Refusal::Exhausted);
 }
 
 #[test]

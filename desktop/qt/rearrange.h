@@ -9,8 +9,16 @@
 class QWidget;
 class QToolButton;
 
-QToolButton *makeGrip(QWidget *page, const QString &pane, const QString &revision,
-                      const QHash<QString, QWidget *> &leaves, std::function<void(QStringList)> commit);
+struct GripHost {
+    QWidget *page;
+    const QString &revision;
+    const QHash<QString, QWidget *> &leaves;
+    const std::function<void(QStringList)> &commit;
+    const std::function<void(QString, QString)> &transfer;
+};
+
+QToolButton *makeGrip(const QString &pane);
+void placeGrip(QToolButton *grip, const GripHost *host);
 
 void reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
                        const std::function<QIcon(const QJsonObject &, const QString &)> &diagram,

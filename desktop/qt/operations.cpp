@@ -46,6 +46,15 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
                "\nRun: " + opened["run"].toString() + "\nAttempt: " + opened["attempt"].toString();
     if (created["instance"] == instance)
         return "Space creation recorded.\nSpace: " + created["space"].toString() + "\nLayout revision: " + created["revision"].toString();
+    const auto transfer = data["transferred_pane"].toObject();
+    const auto request = transfer["request"].toObject();
+    if (request["instance"] == instance) {
+        const auto source = transfer["source"].toObject(), destination = transfer["destination"].toObject();
+        return "Pane move recorded. Check the live desk for current placement.\nPane: " + request["pane"].toString() +
+               "\nFrom tab: " + source["tab"].toString() + (request["retire"].toBool() ? " · Empty tab removed" : "") +
+               "\nTo tab: " + destination["tab"].toString() + " · Revision: " + destination["revision"].toString() +
+               "\nLayout revision: " + transfer["layout"].toString();
+    }
     const auto moved = data["moved_tabs"].toObject();
     const auto parked = data["parked_tabs"].toObject();
     if (moved["instance"] == instance || parked["instance"] == instance) {

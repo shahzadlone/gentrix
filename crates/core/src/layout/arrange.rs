@@ -59,30 +59,7 @@ pub fn arrange(tab: &mut Tab, expected: Revision, arrangement: Arrangement) -> R
             }
             let source = target(pane)?;
             target(anchor)?;
-            // The last split mentioning this pane is its immediate parent.
-            // Promote the sibling, preserving every split below that sibling.
-            let parent = tab
-                .splits
-                .iter()
-                .rposition(|b| b.anchor == pane || b.target == source)
-                .unwrap();
-            identify(tab);
-            let removed = tab.splits.remove(parent);
-            if removed.anchor == pane {
-                // Only records BEFORE the removed fork can name the old pane.
-                // Later anchors already name the promoted sibling.
-                if tab.root == source {
-                    tab.root = removed.target;
-                }
-                for branch in &mut tab.splits[..parent] {
-                    if branch.target == source {
-                        branch.target = removed.target;
-                    }
-                    if branch.anchor == pane {
-                        branch.anchor = removed.target.pane;
-                    }
-                }
-            }
+            promote_sibling(tab, source);
             tab.splits.push(Branch {
                 anchor,
                 side,
@@ -96,10 +73,147 @@ pub fn arrange(tab: &mut Tab, expected: Revision, arrangement: Arrangement) -> R
     Ok(())
 }
 
+// The last split mentioning this pane is its immediate parent. Freeze the
+// original fork ordinals before removing it, including on an append-only tab.
+fn promote_sibling(tab: &mut Tab, source: Target) {
+    let parent = tab
+        .splits
+        .iter()
+        .rposition(|b| b.anchor == source.pane || b.target == source)
+        .unwrap();
+    identify(tab);
+    let removed = tab.splits.remove(parent);
+    if removed.anchor == source.pane {
+        // Only earlier records can name the old pane. Later anchors already
+        // name the promoted sibling, whose entire subtree stays intact.
+        if tab.root == source {
+            tab.root = removed.target;
+        }
+        for branch in &mut tab.splits[..parent] {
+            if branch.target == source {
+                branch.target = removed.target;
+            }
+            if branch.anchor == source.pane {
+                branch.anchor = removed.target.pane;
+            }
+        }
+    }
+}
+
 fn identify(tab: &mut Tab) {
-    if tab.splits[0].fork.is_none() {
+    if tab.splits.first().is_some_and(|b| b.fork.is_none()) {
         for (index, branch) in tab.splits.iter_mut().enumerate() {
             branch.fork = Some(Revision(index as u64 + 2));
         }
     }
+}
+
+fn transfer_member(
+    layout: &Layout,
+    version: TabVersion,
+    pane: PaneId,
+) -> Result<(usize, Target, Option<ProjectId>), Refusal> {
+    let (index, tab) = layout
+        .tabs
+        .iter()
+        .enumerate()
+        .find(|(_, t)| t.id == version.tab && t.revision == version.revision)
+        .ok_or(Refusal::Stale)?;
+    if tab.end.is_some() {
+        return Err(Refusal::Exited);
+    }
+    if tab.hold.is_some() {
+        return Err(Refusal::Conflict);
+    }
+    let target = tab
+        .targets()
+        .find(|t| t.pane == pane && t.instance == layout.instance)
+        .ok_or(Refusal::Stale)?;
+    // An unbound historical layout is not proof of a projectless launch.
+    let project = layout
+        .tasks
+        .iter()
+        .find(|binding| binding.run == target.run)
+        .ok_or(Refusal::Stale)?
+        .project;
+    if tab.targets().any(|other| {
+        other != target
+            && !layout
+                .tasks
+                .iter()
+                .any(|b| b.run == other.run && b.project == project)
+    }) {
+        return Err(Refusal::Conflict);
+    }
+    Ok((index, target, project))
+}
+
+/// Move the exact existing occupant. Resolve both ends and all counters
+/// before rewriting either tree; a preview uses the same transition.
+pub fn transfer_pane(
+    layout: &mut Layout,
+    request: TransferPane,
+) -> Result<TransferredPane, Refusal> {
+    if request.instance != layout.instance || request.layout != layout.revision {
+        return Err(Refusal::Stale);
+    }
+    let receipt = request.receipt()?;
+    let (source, target, project) = transfer_member(layout, request.source, request.pane)?;
+    let origin = &layout.tabs[source];
+    if request.retire != origin.splits.is_empty() {
+        return Err(Refusal::Conflict);
+    }
+    if request.retire
+        && layout
+            .retired
+            .as_ref()
+            .is_some_and(|tabs| tabs.len() >= super::MAX_OPERATIONS)
+    {
+        return Err(Refusal::Exhausted);
+    }
+
+    // Insert before removing the source so destination indices stay valid
+    // even when the source is an earlier tab that will be retired.
+    match request.destination {
+        PaneDestination::New { tab } => {
+            if super::tab_id_in_use(layout, tab) {
+                return Err(Refusal::Conflict);
+            }
+            layout.tabs.push(Tab {
+                id: tab,
+                space: origin.space,
+                revision: receipt.destination.revision,
+                root: target,
+                splits: Vec::new(),
+                hold: None,
+                end: None,
+            });
+        }
+        PaneDestination::Beside { tab, anchor, side } => {
+            let (index, _, destination_project) = transfer_member(layout, tab, anchor)?;
+            if origin.space != layout.tabs[index].space || project != destination_project {
+                return Err(Refusal::Conflict);
+            }
+            let destination = &mut layout.tabs[index];
+            identify(destination);
+            destination.revision = receipt.destination.revision;
+            destination.splits.push(Branch {
+                anchor,
+                side,
+                target,
+                fork: Some(destination.revision),
+            });
+        }
+    }
+    let retired = layout.retired.get_or_insert_with(Vec::new);
+    if request.retire {
+        layout.tabs.remove(source);
+        retired.push(receipt.source);
+    } else {
+        let tab = &mut layout.tabs[source];
+        promote_sibling(tab, target);
+        tab.revision = receipt.source.revision;
+    }
+    layout.revision = receipt.layout;
+    Ok(receipt)
 }

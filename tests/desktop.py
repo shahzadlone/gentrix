@@ -1044,6 +1044,61 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.cli('capture', added['target']['pane']), 'gx-ready> echo tab-draft')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_external_transfer_never_retargets_input_and_reuses_hidden_writers(self):
+        from layout import transfer_args
+
+        moving = self.cli('open', '--', '/bin/cat')
+        survivor = self.cli('split', moving, 'right', '1', '--', '/bin/cat')
+        anchor = self.cli('open', '--', '/bin/cat')
+        self.cli('space-new', 'Elsewhere')
+        source, dest = json.loads(self.cli('tabs'))['layout']['tabs']
+        ui = sp.Popen([runtime.BIN / 'gentrix-qt-test', '--external-transfer', moving, survivor, anchor],
+                      cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'moving-root')
+        before = self.status(moving)
+        request = json.loads(self.cli('move-pane-review', source['id'], '2', moving,
+                                      'beside', dest['id'], '1', anchor, 'below'))['request']
+        self.cli(*transfer_args(request))
+        runtime.until(ui.stdout.fileno(), b'hidden-transfer')
+        request = json.loads(self.cli('move-pane-review', dest['id'], '2', moving, 'new'))['request']
+        self.cli(*transfer_args(request))
+        self.assertEqual(self.status(moving)['grants'], before['grants'])
+        (self.root / 'transfer-done').touch()
+        out, _ = ui.communicate(timeout=22)
+        self.assertEqual(ui.returncode, 0, out.decode())
+        self.assertEqual(self.status(moving)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', moving), 'moving-there-again')
+        self.assertEqual(self.cli('capture', survivor), '')
+        self.assertEqual(self.cli('capture', anchor), '')
+
+    def test_transfer_keeps_the_original_widget_draft_and_private_observer(self):
+        source = self.cli('open', '--', '/bin/cat')
+        moving = self.cli('split', source, 'right', '1', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        initial = json.loads(self.cli('tabs'))['layout']
+        before = [self.status(pane) for pane in (source, moving, other)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--transfer', source, moving, other],
+               cwd=self.root, env=env, timeout=45, check=True)
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(layout['revision'], '10')  # rotation and three transfers only
+        self.assertEqual(layout['tasks'], initial['tasks'])
+        self.assertEqual([tab['id'] for tab in layout['tabs']], [tab['id'] for tab in initial['tabs']])
+        self.assertEqual(layout['tabs'][0]['splits'][0]['target'], before[1]['target'])
+        self.assertEqual(layout['tabs'][1]['splits'], [])
+        retired, = layout['retired']
+        self.assertEqual(retired['revision'], '2')
+        for old, text in zip(before, ('original', 'moved-first-new-home', '')):
+            pane = old['target']['pane']
+            new = self.status(pane)
+            self.assertEqual((new['target'], new['pid']), (old['target'], old['pid']))
+            self.assertEqual(new['grants']['size'], old['grants']['size'])
+            self.assertEqual(new['grants']['writer']['generation'], '1')
+            self.assertEqual(self.cli('capture', pane), text)
+
     def test_grip_only_commits_the_displayed_drop(self):
         source = self.cli('open', '--', '/bin/sh', '-i')
         target = self.cli('split', source, 'right', '1', '--', '/bin/cat')

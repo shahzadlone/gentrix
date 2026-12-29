@@ -74,6 +74,7 @@ pub(super) fn adopt(
         version: VERSION,
         instance,
         digest,
+        transfer: false,
         adoption: Some(project::fingerprint(&project)),
         rescue: None,
     };

@@ -65,6 +65,11 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('operation.finish', names)
         self.assertNotIn('tab.move_many', names)
         self.assertNotIn('tab.park_many', names)
+        self.assertNotIn('pane.transfer', names)
+        source = json.loads(self.cli('address', pane))['tab']
+        self.cli('move-pane-review', source, '1', pane, 'new', failure='Unsupported')
+        self.cli('move-pane', original['boot'], original['keeper'], '1', source, '1', pane,
+                 'keep', 'new', '2' * 32, '--operation', runtime.OP, failure='Unsupported')
         # Do not implement a grouped move as a sequence of older mutations.
         pair = ['1' * 32, '1', '2' * 32, '1']
         self.cli('move-tabs-review', '3' * 32, *pair, failure='Unsupported')
@@ -86,16 +91,17 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(3)
-            sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))
-            hello = dict(min=1, max=1, platform='linux', role='client', required=['terminal.maintain'],
-                         optional=[], limits=dict(control=4096, input=128, outstanding=1))
-            body = json.dumps(hello).encode()
-            sock.sendall(len(body).to_bytes(4, 'big') + body)
-            with sock.makefile('rb') as reader:
-                size = int.from_bytes(reader.read(4), 'big')
-                self.assertEqual(json.loads(reader.read(size)), {'refused': 'unsupported'})
+        for method in ('terminal.maintain', 'pane.transfer'):
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(3)
+                sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+                hello = dict(min=1, max=1, platform='linux', role='client', required=[method],
+                             optional=[], limits=dict(control=4096, input=128, outstanding=1))
+                body = json.dumps(hello).encode()
+                sock.sendall(len(body).to_bytes(4, 'big') + body)
+                with sock.makefile('rb') as reader:
+                    size = int.from_bytes(reader.read(4), 'big')
+                    self.assertEqual(json.loads(reader.read(size)), {'refused': 'unsupported'})
         for operation in ('clear', 'clear-above', 'purge', 'reset'):
             self.cli('terminal', pane, operation, failure='unavailable on this host')
         self.assertEqual(self.status(pane), initial)

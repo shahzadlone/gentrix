@@ -54,6 +54,7 @@ fn parked() -> (SavedLayout, Edit) {
                 spaces: vec![],
                 revision: tab.revision,
                 tabs: vec![tab],
+                retired: None,
                 tasks: vec![],
             },
         },
@@ -233,6 +234,7 @@ fn park_set_receipt_must_invert_to_the_exact_ordered_reservation() {
         version: VERSION,
         instance,
         digest: digest(&Action::ParkTabs(request)),
+        transfer: false,
         adoption: None,
         rescue: None,
     };
@@ -277,6 +279,90 @@ fn park_set_receipt_must_invert_to_the_exact_ordered_reservation() {
 }
 
 #[test]
+fn transfer_receipt_binds_both_cuts_and_the_exact_reserved_action() {
+    let (saved, _) = parked();
+    let tab = &saved.layout.tabs[0];
+    let destination = TabVersion {
+        tab: TabId::new(8).unwrap(),
+        revision: Revision(3),
+    };
+    let anchor = PaneId::new(9).unwrap();
+    let request = TransferPane {
+        operation: op(10),
+        instance: saved.layout.instance,
+        layout: Revision(5),
+        source: TabVersion {
+            tab: tab.id,
+            revision: tab.revision,
+        },
+        pane: tab.root.pane,
+        retire: true,
+        destination: PaneDestination::Beside {
+            tab: destination,
+            anchor,
+            side: Side::Above,
+        },
+    };
+    let mut intent = Intent {
+        version: VERSION,
+        instance: request.instance,
+        digest: digest(&Action::TransferPane(request)),
+        transfer: true,
+        adoption: None,
+        rescue: None,
+    };
+    let outcome = |r| Outcome::TransferredPane(Box::new(r));
+    let receipt = request.receipt().unwrap();
+    let read = |r, intent: &Intent, id| {
+        decode_receipt(&serde_json::to_string(&outcome(r)).unwrap(), intent, id)
+    };
+    let id = request.operation;
+    assert_eq!(read(receipt, &intent, id).unwrap(), outcome(receipt));
+    assert!(read(receipt, &intent, op(11)).is_err());
+    let wrong_instance = Intent {
+        instance: Instance {
+            keeper: KeeperId::new(13).unwrap(),
+            ..request.instance
+        },
+        ..intent
+    };
+    assert!(read(receipt, &wrong_instance, id).is_err());
+    assert!(validate_receipt(&Outcome::Opened(tab.root), &intent, id).is_err());
+    let invalid: &[fn(&mut TransferredPane)] = &[
+        |r| r.layout.0 += 1,
+        |r| r.source.revision.0 -= 1,
+        |r| r.destination.revision.0 += 1,
+        |r| r.destination.tab = r.source.tab,
+        |r| r.request.pane = PaneId::new(12).unwrap(),
+        |r| r.request.retire = false,
+        |r| {
+            if let PaneDestination::Beside { side, .. } = &mut r.request.destination {
+                *side = Side::Below;
+            }
+        },
+    ];
+    for mutate in invalid {
+        let mut changed = receipt;
+        mutate(&mut changed);
+        assert!(read(changed, &intent, id).is_err());
+    }
+    let detached = TransferPane {
+        destination: PaneDestination::New {
+            tab: destination.tab,
+        },
+        retire: false,
+        ..request
+    };
+    let mut fresh = detached.receipt().unwrap();
+    assert!(read(fresh, &intent, id).is_err());
+    intent.digest = digest(&Action::TransferPane(detached));
+    assert_eq!(read(fresh, &intent, id).unwrap(), outcome(fresh));
+    fresh.request.retire = true;
+    intent.digest = digest(&Action::TransferPane(fresh.request));
+    assert!(read(fresh, &intent, id).is_err());
+}
+
+#[test]
 fn last_reservation_survives_restart_and_can_still_publish() {
     struct Temp(PathBuf);
     impl Drop for Temp {
@@ -293,6 +379,7 @@ fn last_reservation_survives_restart_and_can_still_publish() {
         version: VERSION,
         instance: request.instance,
         digest: digest(&Action::Edit(request)),
+        transfer: false,
         adoption: None,
         rescue: None,
     };

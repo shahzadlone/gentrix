@@ -557,6 +557,7 @@ pub enum Action {
     Saved {},
     Edit(Edit),
     MoveTabs(MoveTabs),
+    TransferPane(TransferPane),
     ParkTabs(ParkTabs),
     ReviewEnd {
         tab: TabId,
@@ -678,6 +679,7 @@ pub enum Outcome {
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
     MovedTabs(MovedTabs),
+    TransferredPane(Box<TransferredPane>),
     ParkedTabs(ParkedTabs),
     Review {
         review: ReviewId,

@@ -6,6 +6,7 @@
 #include "keys.h"
 #include "palette.h"
 #include "pane_float.h"
+#include "pane_transfer.h"
 #include "pane_tray.h"
 #include "lifecycle.h"
 #include "park.h"
@@ -76,11 +77,26 @@ bool targetFirst(const QString &side)
 
 // Terminal widgets follow occupants. Private divider shares follow logical
 // forks, even when both occupants and the physical split axis have changed.
+class Page;
+
+// The placement changes; the PTY view, history, selection, keyboard state
+// and any existing grants stay with the same widget for its entire life.
+struct PaneLink final : QObject {
+    Page *page = nullptr;
+    QWidget *leaf = nullptr;
+    QToolButton *grip = nullptr;
+    QAction *lift = nullptr, *move = nullptr;
+    QRect bounds;
+    bool minimized = false;
+};
+using PaneLinks = QHash<QString, PaneLink *>;
+
 class Page final : public QWidget {
 public:
     Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot,
-         std::function<void(QStringList)> commit)
-        : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), commit(std::move(commit))
+         PaneLinks &moving, std::function<void(QStringList)> commit, std::function<void(QString, QString)> transfer)
+        : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), moving(moving),
+          commit(std::move(commit)), transfer(std::move(transfer))
     {
         setObjectName(id);
         canvas = new QWidget(this);
@@ -88,8 +104,10 @@ public:
         box->setContentsMargins(0, 0, 0, 0);
         box->setSizeConstraint(QLayout::SetNoConstraint);
         current = paneId(tab["root"]);
-        box->addWidget(add(current, claimRoot));
-        setFocusProxy(leaves[current]);
+        auto *root = add(current, claimRoot);
+        box->addWidget(root);
+        root->show();
+        setFocusProxy(root);
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *before, QWidget *next) {
             for (auto *frame : std::as_const(floats))
                 if (frame == before || frame->isAncestorOf(before))
@@ -136,6 +154,9 @@ public:
             connect(action, &QAction::triggered, this, run);
             return action;
         };
+        if (!readOnly)
+            transferPane = visibility("transferPane", "Move pane to tab…", Qt::Key_T,
+                                      [this] { transfer(current, {}); });
         floatPane = visibility("toggleFloat", "Float active pane", Qt::Key_F,
                                [this] { toggleFloat(leaves.value(current)); });
         moveFloat = visibility("moveFloat", "Move or resize floating pane", Qt::SHIFT | Qt::Key_F, [this] {
@@ -276,12 +297,51 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
-    void enableArrangement(bool enabled)
+    void enableArrangement(bool enabled, bool otherTabs)
     {
-        const bool allowed = enabled && !dividers.isEmpty() && !collapsed();
-        rearrange->setEnabled(allowed);
-        for (auto *grip : std::as_const(grips))
-            grip->setEnabled(allowed);
+        const bool allowed = enabled && !collapsed();
+        rearrange->setEnabled(allowed && !dividers.isEmpty());
+        const bool movable = allowed && (!dividers.isEmpty() || (otherTabs && !button->pinned));
+        if (transferPane)
+            transferPane->setEnabled(movable);
+        for (auto *link : std::as_const(links)) {
+            if (link->grip) {
+                link->grip->setEnabled(movable);
+                link->move->setEnabled(movable);
+            }
+        }
+    }
+
+    void releasePane(const QString &pane, QWidget *waiting)
+    {
+        rebuilding = departed = true;
+        auto *link = links.take(pane);
+        auto *leaf = leaves.take(pane);
+        if (focusProxy() == leaf)
+            setFocusProxy(nullptr);
+        if (current == pane)
+            explicitZoom = false;
+        if (link->grip)
+            placeGrip(link->grip, nullptr);
+        link->page = nullptr;
+        link->minimized = tray && tray->contains(leaf);
+        if (link->minimized)
+            tray->remove(leaf);
+        if (auto *frame = floats.take(leaf)) {
+            link->bounds = frame->bounds();
+            frame->dock();
+        }
+        // Keep the old fork geometry intact until all outgoing leaves have
+        // moved, even when the destination occurs first in the next cut.
+        auto *vacated = new QWidget(this);
+        if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
+            parent->replaceWidget(parent->indexOf(leaf), vacated);
+        else
+            delete box->replaceWidget(leaf, vacated);
+        leaf->setParent(waiting);
+        leaf->hide();
+        tasks.remove(pane);
+        moving.insert(pane, link);
     }
 
     void review(const QString &initial)
@@ -346,19 +406,24 @@ public:
         previousEdge.reset();
         rebuilding = true;
         rememberSizes();
-        if (auto *existing = floats.take(leaf)) {
+        if (auto *existing = floats.take(leaf))
             existing->dock();
-        } else {
-            auto *frame = new PaneFloat(canvas, leaf, int(floats.size()), [this, leaf] { toggleFloat(leaf); }, [this, leaf] {
-                if (!fence.composing) {
-                    leaf->setFocus();
-                    setZoom(!zoomed());
-                }
-            });
-            floats.insert(leaf, frame);
-        }
+        else
+            lift(leaf);
         current = leaf->objectName();
         finishProjection();
+    }
+
+    PaneFloat *lift(QWidget *leaf)
+    {
+        auto *frame = new PaneFloat(canvas, leaf, int(floats.size()), [this, leaf] { toggleFloat(leaf); }, [this, leaf] {
+            if (!fence.composing) {
+                leaf->setFocus();
+                setZoom(!zoomed());
+            }
+        });
+        floats.insert(leaf, frame);
+        return frame;
     }
 
     bool showBranch(QWidget *node, bool editing)
@@ -530,13 +595,13 @@ public:
         const auto old = tree["splits"].toArray();
         const auto branches = tab["splits"].toArray();
         const auto root = tab["root"].toObject();
-        bool rewrite = !tree.isEmpty() && tree["root"] != tab["root"];
+        bool rewrite = departed || (!tree.isEmpty() && tree["root"] != tab["root"]) || old.size() > branches.size();
         for (int i = 0; !rewrite && i < old.size(); ++i)
             rewrite = old.at(i) != branches.at(i);
         const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
         const bool focused = isAncestorOf(QApplication::focusWidget());
         QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
-        if (changed && (single() || partial())) {
+        if (changed && (single() || partial() || !savedSizes.isEmpty())) {
             // Expand offscreen at the last full size before editing branches.
             rebuilding = true;
             canvas->resize(canvas->size().expandedTo(fullSize));
@@ -573,9 +638,10 @@ public:
             box->removeWidget(previous);
             for (auto *leaf : std::as_const(leaves))
                 seat(leaf)->setParent(this);
-            if (!dividers.isEmpty())
+            if (previous->parentWidget() == canvas)
                 delete previous;
             dividers.clear();
+            departed = false;
             box->insertWidget(0, first);
             first->show();
         }
@@ -626,11 +692,26 @@ public:
             }
             split->setSizes({weights[0] * scale, weights[1] * scale});
         }
-        if (rebuilding && focused)
-            (prior ? prior.data() : leaves.value(current))->setFocus();
-        rebuilding = false;
         if (changed) {
+            for (auto *link : std::as_const(links)) {
+                if (std::exchange(link->minimized, false))
+                    ensureTray()->add(link->leaf);
+                if (link->bounds.isValid()) {
+                    if (floats.size() + 1 < leaves.size()) {
+                        rememberSizes();
+                        lift(link->leaf)->restoreBounds(link->bounds);
+                    }
+                    link->bounds = {};
+                }
+            }
+            // A layout with no tiled surface left docks one survivor.
+            if (!floats.isEmpty() && floats.size() == leaves.size()) {
+                auto *survivor = floats.contains(leaves.value(current)) ? leaves.value(current) : leaves.value(paneId(root));
+                floats.take(survivor)->dock();
+            }
             measureVisible();
+            if (!canZoom())
+                explicitZoom = false;
             canvas->resize(size().expandedTo(required).expandedTo(compact ? fullSize : QSize()));
             box->activate();
             if (partial()) {
@@ -639,6 +720,9 @@ public:
             }
             fit(partial());
         }
+        if (rebuilding && focused && prior && prior->isVisibleTo(this))
+            prior->setFocus();
+        rebuilding = false;
         updateMap();
     }
 
@@ -751,7 +835,7 @@ public:
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
     TabButton *button = nullptr;
-    QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers;
+    QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers, transferPane;
     QPointer<QDialog> placement;
 
     QSize minimumSizeHint() const override { return {360, 200}; }
@@ -764,14 +848,20 @@ protected:
     }
 
 private:
-    void changeVisibility(QWidget *leaf, bool minimize)
+    PaneTray *ensureTray()
     {
-        if (!button || rebuilding || fence.composing || !isEnabled())
-            return;
         if (!tray) {
             tray = new PaneTray(this, [this](QWidget *pane) { changeVisibility(pane, false); });
             tray->moved = [this] { fit(); };
         }
+        return tray;
+    }
+
+    void changeVisibility(QWidget *leaf, bool minimize)
+    {
+        if (!button || rebuilding || fence.composing || !isEnabled())
+            return;
+        ensureTray();
         if (leaf && tray->contains(leaf) == minimize)
             return;
         if (!isVisible())
@@ -815,10 +905,10 @@ private:
         ordered.clear();
         visibleTiles = 0;
         required = measure(box->itemAt(0)->widget());
-        for (auto it = floatActions.cbegin(); it != floatActions.cend(); ++it) {
-            const bool lifted = floats.contains(it.key());
-            it.value()->setText(lifted ? "Dock this pane" : "Float this pane");
-            it.value()->setEnabled(lifted || floats.size() + 1 < leaves.size());
+        for (auto *link : std::as_const(links)) {
+            const bool lifted = floats.contains(link->leaf);
+            link->lift->setText(lifted ? "Dock this pane" : "Float this pane");
+            link->lift->setEnabled(lifted || floats.size() + 1 < leaves.size());
         }
         if (visibleTiles < ordered.size() && ordered.size() > 1)
             required = required.expandedTo(QSize(680, 350));
@@ -958,43 +1048,59 @@ private:
 
     QWidget *add(const QString &pane, bool claim)
     {
-        const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
-        auto *grip = readOnly ? nullptr : makeGrip(this, pane, revision, leaves, commit);
-        if (grip) {
-            grips.append(grip);
-            connect(grip, &QToolButton::clicked, this, [this, pane] {
-                if (rearrange && rearrange->isEnabled() && !fence.composing) {
-                    leaves.value(pane)->setFocus();
-                    review("place");
+        auto *link = moving.take(pane);
+        if (!link) {
+            link = new PaneLink;
+            const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
+            link->grip = readOnly ? nullptr : makeGrip(pane);
+            auto *hide = new QAction("Minimize pane in this window", link);
+            hide->setObjectName("minimizePane");
+            auto *leaf = makePane(this, pane, access, fence, [link] {
+                if (!link->page || !link->page->zoomed())
+                    return false;
+                link->page->setZoom(false);
+                return true;
+            }, link->grip, {}, hide);
+            leaf->setObjectName(pane);
+            link->setParent(leaf);
+            link->leaf = leaf;
+            connect(hide, &QAction::triggered, link, [link] { link->page->changeVisibility(link->leaf, true); });
+            link->lift = new QAction(leaf->focusProxy());
+            link->lift->setObjectName("floatFromPane");
+            connect(link->lift, &QAction::triggered, link, [link] { link->page->toggleFloat(link->leaf); });
+            if (link->grip) {
+                link->move = new QAction("Move pane to tab…", leaf->focusProxy());
+                link->move->setObjectName("moveFromPane");
+                connect(link->move, &QAction::triggered, link, [link, pane] { link->page->transfer(pane, {}); });
+                connect(link->grip, &QToolButton::clicked, link, [link] {
+                    auto *page = link->page;
+                    if (!page || page->fence.composing)
+                        return;
+                    link->leaf->setFocus();
+                    if (page->rearrange && page->rearrange->isEnabled())
+                        page->review("place");
+                    else if (link->move->isEnabled())
+                        link->move->trigger();
+                });
+            }
+            connect(leaf->focusProxy(), &QWidget::windowTitleChanged, link, [link, pane] {
+                auto *page = link->page;
+                if (page && page->button && pane == page->current && page->fixedName.isEmpty() && !page->titlePending) {
+                    page->titlePending = true;
+                    QTimer::singleShot(120, page, [page] {
+                        page->titlePending = false;
+                        if (page->button && !page->rebuilding)
+                            page->updateTitle();
+                    });
                 }
             });
         }
-        auto *hide = new QAction("Minimize pane in this window", this);
-        hide->setObjectName("minimizePane");
-        connect(hide, &QAction::triggered, this, [this, pane] { changeVisibility(leaves.value(pane), true); });
-        auto *leaf = makePane(this, pane, access, fence, [this] {
-            if (!zoomed())
-                return false;
-            setZoom(false);
-            return true;
-        }, grip, {}, hide);
-        leaf->setObjectName(pane);
-        leaves.insert(pane, leaf);
-        auto *action = new QAction(leaf->focusProxy());
-        action->setObjectName("floatFromPane");
-        connect(action, &QAction::triggered, this, [this, leaf] { toggleFloat(leaf); });
-        floatActions.insert(leaf, action);
-        connect(leaf->focusProxy(), &QWidget::windowTitleChanged, this, [this, pane] {
-            if (button && pane == current && fixedName.isEmpty() && !titlePending) {
-                titlePending = true;
-                QTimer::singleShot(120, this, [this] {
-                    titlePending = false;
-                    if (button && !rebuilding)
-                        updateTitle();
-                });
-            }
-        });
-        return leaf;
+        link->page = this;
+        if (link->grip)
+            placeGrip(link->grip, &gripHost);
+        links.insert(pane, link);
+        leaves.insert(pane, link->leaf);
+        return link->leaf;
     }
 
     void updateMap()
@@ -1048,6 +1154,7 @@ private:
         balance->setEnabled(visibleTiles > 1 && !single());
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
+                         (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
                          (dividers.isEmpty() ? QString() : "\nF floats or docks · Shift+F moves a float") +
                          (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                          (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
@@ -1062,8 +1169,11 @@ private:
 
     InputFence &fence;
     bool readOnly;
+    PaneLinks &moving;
+    PaneLinks links;
     std::function<void(QStringList)> commit;
-    QList<QToolButton *> grips;
+    std::function<void(QString, QString)> transfer;
+    bool departed = false;
     struct Edge {
         QWidget *source; // Owned by this page; rebuilding invalidates the edge.
         bool horizontal;
@@ -1071,6 +1181,7 @@ private:
     };
     std::optional<Edge> previousEdge;
     QHash<QString, QWidget *> leaves;
+    GripHost gripHost{this, revision, leaves, commit, transfer};
     QHash<QString, QSplitter *> dividers;
     QHash<QSplitter *, QList<int>> savedSizes;
     QWidget *canvas, *pager = nullptr;
@@ -1080,7 +1191,6 @@ private:
     QSize required, fullSize;
     bool compact = false, explicitZoom = false, isolated = false;
     QHash<QWidget *, PaneFloat *> floats;
-    QHash<QWidget *, QAction *> floatActions;
     int visibleTiles = 0;
     QAction *floatPane = nullptr, *moveFloat = nullptr;
     PaneTray *tray = nullptr;
@@ -1546,6 +1656,25 @@ private:
         }, selected, *fence.keys);
     }
 
+    void reviewTransfer(const QString &id, const QString &pane, const QString &destination)
+    {
+        auto *page = byId.value(id);
+        if (!page || !page->transferPane || !page->transferPane->isEnabled() || fence.composing || busy ||
+            !page->members().contains(pane) || (!destination.isEmpty() && !byId.contains(destination)))
+            return;
+        QHash<QString, QString> names;
+        for (auto *tab : strip.ordered())
+            names.insert(tab->accessibleName(), tab->text());
+        reviewPaneTransfer(page->window(), snapshot["layout"].toObject(), id, pane, destination, names,
+            [this](const QJsonObject &tab, const QString &focus) {
+                return Page::diagram(pages->window()->palette(), tab, true, byId.value(tab["id"].toString()),
+                                     focus, {}, QSize(188, 100));
+            }, [this](const PaneTransfer &change) {
+                if (!busy && !readOnly && !storageBlocked && !fence.composing)
+                    run(change.args, change.request["pane"].toString(), visit, {}, false, {}, {}, {}, change);
+            });
+    }
+
     void reviewLayout(Page *page)
     {
         if (!page || !page->rearrange->isEnabled() || fence.composing)
@@ -1752,7 +1881,7 @@ private:
         });
         for (auto *page : std::as_const(byId)) {
             if (page->rearrange)
-                page->enableArrangement(canEdit);
+                page->enableArrangement(canEdit, byId.size() > 1);
             if (page->button)
                 page->button->pin->setEnabled(!releasing.contains(page));
             if (page->parkReview)
@@ -1863,14 +1992,14 @@ private:
         QString unavailable;
         if (!ticket.tab.isEmpty()) {
             found = locate(layout, ticket.pane());
-            if (found.tab != ticket.tab || found.task != ticket.task || found.target != ticket.target)
+            if (found.task != ticket.task || found.target != ticket.target)
                 unavailable = "The original task is no longer in this layout.";
             else if (route.direction == Direction::Jump && found != ticket)
                 unavailable = "The preview changed. Search again to review its new location.";
             else {
                 for (const auto &v : layout["tabs"].toArray()) {
                     const auto tab = v.toObject();
-                    if (tab["id"].toString() != ticket.tab)
+                    if (tab["id"].toString() != found.tab)
                         continue;
                     if (tab.contains("end"))
                         unavailable = "The original tab has ended.";
@@ -2022,7 +2151,8 @@ private:
     }
     void run(QStringList args, const QString &select = {}, quint64 intent = 0,
              const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
-             const std::optional<Travel> &route = {}, const QJsonObject &allocation = {})
+             const std::optional<Travel> &route = {}, const QJsonObject &allocation = {},
+             const std::optional<PaneTransfer> &transfer = {})
     {
         if (busy)
             return;
@@ -2039,7 +2169,7 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
-                issued = visit, style = styleRevision, route, allocation](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route, allocation, transfer](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = navigating = false;
             if (route && (intent != visit || interacting())) {
@@ -2048,6 +2178,16 @@ private:
             }
             const auto out = proc->readAllStandardOutput();
             const auto diagnostic = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+            if (transfer && args[0] == "move-pane") {
+                const auto result = QJsonDocument::fromJson(out).object();
+                if (code || status != QProcess::NormalExit || !transfer->accepted(result["transferred_pane"].toObject())) {
+                    error("Move not confirmed. Refresh and inspect operation " + transfer->request["operation"].toString() +
+                          (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+                    return;
+                }
+                run({"tabs"}, select, intent, {}, false, {}, {}, {}, transfer);
+                return;
+            }
             if (code || status != QProcess::NormalExit) {
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
                 return;
@@ -2085,7 +2225,7 @@ private:
                 error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
                 return;
             }
-            if (automatic && interacting()) {
+            if ((automatic || transfer) && interacting()) {
                 controls();
                 refresh.start(100);
                 return;
@@ -2118,7 +2258,8 @@ private:
             }
             const bool lifecycle = !receipt.operation.isEmpty();
             const bool matches = lifecycle && receipt.matches(snapshot["layout"].toObject(), layout);
-            const bool follow = intent == visit && (!lifecycle || (matches && !interacting()));
+            const bool follow = intent == visit && (!lifecycle || (matches && !interacting())) &&
+                                (!transfer || transfer->matches(layout));
             const auto anchor = matches && receipt.recovering ? motion->anchor() : QRect();
             QList<QRectF> cells;
             if (matches && follow && !receipt.recovering && receipt.versions.size() == 1 &&
@@ -2142,6 +2283,11 @@ private:
                 currentSpace = destination;
             const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
             present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering);
+            if (transfer) {
+                notice->setText((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
+                                "Operation " + transfer->request["operation"].toString());
+                notice->show();
+            }
             if (lifecycle && follow) {
                 pages->window()->layout()->activate();
                 if (receipt.recovering && active() && active()->id == receipt.tab())
@@ -2184,6 +2330,53 @@ private:
         controls();
     }
 
+    // A cut may contain several moves in either direction. Detach all
+    // departures first, then let visible destinations take the exact views.
+    // Off-space and held destinations defer adoption without dropping grants.
+    bool reconcileMembership(const QJsonObject &layout)
+    {
+        if (!layout.contains("retired") || membership == revision)
+            return false;
+        membership = revision;
+        bool interrupted = false;
+        QHash<QString, QString> owners;
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            if (tab.contains("end"))
+                continue;
+            const auto id = tab["id"].toString();
+            owners.insert(paneId(tab["root"]), id);
+            for (const auto &entry : tab["splits"].toArray())
+                owners.insert(paneId(entry.toObject()["target"]), id);
+        }
+        const auto detach = [this, &owners, &interrupted](Page *page) {
+            for (const auto &pane : page->members()) {
+                if (owners.value(pane) == page->id)
+                    continue;
+                // The next character cannot go to a promoted sibling or a tab
+                // mnemonic. The stack itself has no editing or letter actions.
+                if (page == active() && page->current == pane && page->isAncestorOf(QApplication::focusWidget())) {
+                    pages->setFocus();
+                    interrupted = true;
+                }
+                page->releasePane(pane, pages);
+            }
+        };
+        for (auto *page : std::as_const(byId))
+            detach(page);
+        for (auto *page : std::as_const(cached))
+            detach(page);
+        for (auto it = moving.begin(); it != moving.end();) {
+            if (owners.contains(it.key())) {
+                ++it;
+            } else {
+                delete it.value()->leaf;
+                it = moving.erase(it);
+            }
+        }
+        return interrupted;
+    }
+
     void render(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
     {
         QScopedValueRollback guard(presenting, true);
@@ -2192,6 +2385,7 @@ private:
         const auto layout = data["layout"].toObject();
         if (first)
             currentSpace = layout["space"].toString();
+        const bool interrupted = reconcileMembership(layout);
         const auto preferred = lastTab.value(currentSpace);
         int held = 0, localHolds = 0;
         QSet<QString> activeIds, retainedIds;
@@ -2223,8 +2417,9 @@ private:
             if (!page) {
                 page = cached.take(id);
                 if (!page)
-                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select,
-                                    [this](const QStringList &args) { commitArrangement(args); });
+                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select, moving,
+                                    [this](const QStringList &args) { commitArrangement(args); },
+                                    [this, id](const QString &pane, const QString &dest) { reviewTransfer(id, pane, dest); });
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
                 page->visibilityChanged = [this] { controls(); };
@@ -2319,6 +2514,9 @@ private:
             notice->setText(readOnly ? "No visible terminals" : !localHolds
                 ? "Empty space · Choose New tab to open a host shell."
                 : "No open tabs. Open a new host shell or recover a parked tab.");
+        } else if (interrupted && select.isEmpty() && !entering) {
+            notice->setText("The focused pane left this tab. Input paused here. Select a pane or press F6 to choose a tab.");
+            notice->show();
         }
     }
     QWidget *rail;
@@ -2347,6 +2545,8 @@ private:
     bool readOnly, busy = false, ready = false, storageBlocked = false;
     Strip strip;
     QHash<QString, Page *> byId, cached;
+    PaneLinks moving;
+    quint64 membership = 0;
     QSet<Page *> releasing;
     qsizetype draining = 0;
     bool releaseFailed = false;

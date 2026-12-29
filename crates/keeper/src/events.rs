@@ -2,6 +2,7 @@
 //! only touch the journal on size, exit or EOF transitions. Subscribers never
 //! wait with the desk locked and serialization happens after both locks drop.
 use super::*;
+use gentrix_core::layout::{tab_id_in_use, transfer_pane};
 use std::{collections::VecDeque, sync::Condvar, time::Duration};
 
 const RETAIN: usize = 256;
@@ -82,6 +83,30 @@ impl Feed {
         });
     }
 
+    pub fn transfer(
+        &self,
+        layout: &mut Layout,
+        request: TransferPane,
+    ) -> Result<TransferredPane, Refusal> {
+        // The desk is already locked. No size/exit/EOF transition can race
+        // the cutover or appear between the two scoped notifications.
+        let mut journal = self.journal.lock().unwrap();
+        let receipt = transfer_pane(layout, request)?;
+        let activity = Activity::Transferred {
+            operation: request.operation,
+            pane: request.pane,
+            source: receipt.source,
+            destination: receipt.destination,
+            retired: request.retire,
+        };
+        journal.programs.get_mut(&request.pane).unwrap().0 = receipt.destination.tab;
+        journal.append(Some(receipt.source.tab), activity);
+        journal.append(Some(receipt.destination.tab), activity);
+        drop(journal);
+        self.changed.notify_all();
+        Ok(receipt)
+    }
+
     pub fn parked(&self, receipt: &ParkedTabs) {
         self.group(&receipt.tabs, |revision| Activity::Changed {
             operation: receipt.hold.operation,
@@ -116,16 +141,36 @@ impl Feed {
 impl Keeper {
     pub fn observe(&self, tab: Option<TabId>) -> Result<Outcome, Refusal> {
         let state = self.state.lock().unwrap();
-        let mut layout = state.layout.clone();
-        if let Some(id) = tab {
-            layout.tabs.retain(|t| t.id == id);
-            let selected = layout.tabs.first().ok_or(Refusal::Missing)?;
-            layout
-                .tasks
-                .retain(|binding| selected.targets().any(|t| t.run == binding.run));
-            layout.spaces.retain(|s| Some(s.id) == selected.space);
-            layout.revision = selected.revision;
-        }
+        let live = &state.layout;
+        let layout = if let Some(id) = tab {
+            let selected = live
+                .tabs
+                .iter()
+                .find(|t| t.id == id)
+                .ok_or(Refusal::Missing)?;
+            Layout {
+                instance: live.instance,
+                space: live.space,
+                spaces: live
+                    .spaces
+                    .iter()
+                    .filter(|s| Some(s.id) == selected.space)
+                    .cloned()
+                    .collect(),
+                revision: selected.revision,
+                tabs: vec![selected.clone()],
+                // Preserve the compatibility marker, not other tabs' IDs.
+                retired: live.retired.as_ref().map(|_| Vec::new()),
+                tasks: live
+                    .tasks
+                    .iter()
+                    .filter(|binding| selected.targets().any(|t| t.run == binding.run))
+                    .copied()
+                    .collect(),
+            }
+        } else {
+            live.clone()
+        };
         let journal = self.feed.journal.lock().unwrap();
         let programs = layout
             .tabs
@@ -152,15 +197,9 @@ impl Keeper {
         if after.keeper != self.instance.keeper {
             return Err(Refusal::Stale);
         }
+        // A cursor acquired before retirement still needs its final event.
         if let Some(id) = after.tab
-            && !self
-                .state
-                .lock()
-                .unwrap()
-                .layout
-                .tabs
-                .iter()
-                .any(|t| t.id == id)
+            && !tab_id_in_use(&self.state.lock().unwrap().layout, id)
         {
             return Err(Refusal::Missing);
         }
