@@ -25,9 +25,21 @@ def unique(entries):
     return result
 
 
+def source_ids(ranges):
+    for token in ranges.split():
+        start, _, end = token.partition('–')
+        first, last = int(start[1:]), int((end or start)[1:])
+        if (end and end[0] != start[0]) or first > last:
+            raise ValueError(f'Invalid source range: {token}')
+        for number in range(first, last + 1):
+            yield f'{start[0]}{number:02}'
+
+
 def build():
-    requirements = unique((key.split()[0], [key.split()[-1], text]) for key, text, _ in
-                          rows(ROOT / 'FEATURES.md', r'^\| [A-GK]\d\d ·'))
+    master = list(rows(ROOT / 'FEATURES.md', r'^\| [A-GK]\d\d ·'))
+    requirements = unique((key.split()[0], [key.split()[-1], text]) for key, text, _ in master)
+    crosswalk = {key.split()[0]: set(source_ids(refs)) for key, _, refs in master
+                 if not key.startswith('K')}
     cases = unique((key, [setup, expected]) for key, setup, expected in
                    rows(ROOT / 'PLAN.md', r'^\| [TAWRP]\d\d '))
     stages = unique((key[0], key.split(' · ')[1]) for key, _, _ in
@@ -69,6 +81,16 @@ def build():
                 raise ValueError(f'Invalid decision: {key}')
             decisions[key] = dict(choice=choice, surface=surface, behavior=behavior, source=source.stem)
     covered = set()
+    evidence = {}
+    for source in {d['source'] for d in decisions.values()}:
+        path = f'research/{source}.md'
+        for number, line in enumerate((ROOT / path).read_text(encoding='utf-8').splitlines(), 1):
+            match = re.match(r'^\| ([HTOR]\d+) \|', line)
+            if match:
+                code = match[1]
+                if code in evidence:
+                    raise ValueError(f'Duplicate dossier row: {code}')
+                evidence[code] = f'{path}:{number}'
     with (ROOT / 'inventory.csv').open(encoding='utf-8', newline='') as fp:
         for row in csv.DictReader(fp):
             item = decisions[row['source_id']]
@@ -76,8 +98,20 @@ def build():
             if (not parents or set(parents) - groups.keys() or 'groups' in item
                     or item['source'] != row['dossier']):
                 raise ValueError(f"Bad source mapping: {row['source_id']}")
+            code = row['source_id']
+            refs = row['references'].split()
+            if (evidence.pop(code, None) != row['source_row'] or not row['detail_and_limits']
+                    or not refs or not all(url.startswith('https://') for url in refs)):
+                raise ValueError(f'Check dossier location or evidence for {code}')
+            for parent in parents:
+                if code not in crosswalk.get(parent, ()):
+                    raise ValueError(f'Add {code} to {parent} in FEATURES.md or correct inventory.csv')
+                crosswalk[parent].remove(code)
             covered.update(parents)
-            item.update(groups=parents, name=row['capability'])
+            item.update(groups=parents, name=row['capability'], detail=row['detail_and_limits'], refs=refs)
+    if evidence or any(crosswalk.values()):
+        remaining = {key: sorted(ids) for key, ids in crosswalk.items() if ids}
+        raise ValueError(f'Unmapped dossier rows: {list(evidence)}; unmatched master IDs: {remaining}')
     if any('groups' not in item for item in decisions.values()):
         raise ValueError('Orphan decision')
     if covered != {key for key in groups if not key.startswith('K')}:

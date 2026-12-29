@@ -193,6 +193,18 @@
       .record .small {
         font-size: 11px;
       }
+      .record .evidence {
+        border-left: 2px solid var(--line);
+        margin: 10px 0;
+        padding-left: 12px;
+        overflow-wrap: anywhere;
+      }
+      .evidence summary {
+        font-size: 13px;
+      }
+      .evidence[open] {
+        border-left-color: var(--accent);
+      }
       .Include {
         color: var(--green);
       }
@@ -319,8 +331,8 @@
       <input
         type="search"
         id="q"
-        aria-label="Search features, IDs and surfaces"
-        placeholder="Search features, IDs, or UI paths…"
+        aria-label="Search features, IDs, UI paths and source evidence"
+        placeholder="Search features, IDs or evidence…"
       />
       <select id="stage" aria-label="Delivery stage">
         <option value="">All stages</option>

@@ -4,6 +4,8 @@
 
 This extends the [runtime contract](architecture.md), in particular **Typed panes and point-in-time context**, **Focus control** and **One operation contract**. It covers [C04–C06, C09–C11, D06, F01–F04, F09, K07 and K11](../FEATURES.md). The [integration review](../research/integrations.md) covers earlier Gents builds. Source observations below use **[gents-ai/gents at 58fa7f92][g]** (the repository linked by this project) and **[earendil-works/pi at 79ebc061][p]** (`apps/roam`). These are source pins, not proof that a package is published, installed or interoperable. Proposed operations are labelled separately from upstream wire formats.
 
+**Implementation follow-up:** the [workspace review](../research/gents-navigation.md) and [session review](../research/gents-session.md) inspect a newer Gents source pin, `03923865`. Apply their interruption and accessibility cases to the host controls as well as the integrated pane. Keep the earlier ABI observations below tied to their original source.
+
 ## What opens where
 
 | User choice | Runs or renders where | Who owns the work |

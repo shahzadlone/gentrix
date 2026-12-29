@@ -131,6 +131,8 @@ Rust owns the sessions. Compare **the same four-pane workspace** in Qt Widgets, 
 
 ## Inside Gentrix
 
+- **[What we’re building first](design/build.md)** — leave a shell mid-command, replace the coordinator and finish it once. [Runtime design](design/runtime-v1.md) · [Gents navigation](research/gents-navigation.md) · [Gents sessions](research/gents-session.md) · [Herdr comparisons](research/peer-benchmarks.md).
+
 - **[Interaction decisions](design/decisions.md)** — selected defaults, small behaviors to preserve, open questions and regression walkthroughs. [Studio](design/decisions-studio.md) · [Sessions and machines](design/decisions-sessions.md).
 - **[Interaction design](design/product.md)** — how a shell grows into a workspace, what gets attention and how tools behave on smaller screens.
 - **[Master requirements](FEATURES.md)** — 89 workflow groups. The [landing map](design/landing.md) connects each one to a surface, dependencies and acceptance scenarios.
@@ -175,17 +177,17 @@ The three strokes of the Gentrix **G** double as a motion system. The workspace 
 
 ## Research ledger
 
-The [interactive feature map](http://localhost:8080/design/feature-map.html) connects **744 evidence records** to design decisions: 344 Include, 233 Adapt, 148 Gate and 19 Avoid. These are not counts of shipped features. Each [inventory row](inventory.csv) links back to its source. An exported plan may list the same record under multiple workflows.
+The [interactive feature map](http://localhost:8080/design/feature-map.html) connects **1,053 evidence records** to design decisions: 514 Include, 281 Adapt, 237 Gate and 21 Avoid. These are not counts of shipped features. Browse the [four-product master index](FEATURES.md#four-product-index), search a capability or open [the Rex selection example](http://localhost:8080/design/feature-map.html#R156). Expand **behavior and limits** to compare the evidence with the Gentrix design. Each [inventory row](inventory.csv) links back to its source. The export includes those references and can list the same record under multiple workflows.
 
 <details>
 <summary>Sources, video coverage and limits</summary>
 
 | Evidence | Numbered feature / constraint records | Video reviews | What to read first |
 |---|---:|---:|---|
-| [T3 Code](research/t3.md) | 216 | 10 | T189–T198 [full video crosswalk](research/comparisons.md#tv03--full-walkthrough-crosswalk); T43–T62 turn control and handoffs; T91–T101 review; T120–T152 remote and durable work; T199–T216 machine routes, grouping and tool scope |
-| [Orca](research/orca.md) | 220 | 10 | O01–O27 workspace boundaries; O86–O117 agent interaction; O118–O147 orchestration and bots |
-| [Herdr](research/herdr.md) | 158 | 17 | H27–H39 status; H65–H88 core; H89–H139 desktop; do not merge TUI and core claims |
-| [Rex](research/rex.md) | 150 | 14 | R06–R12 mirroring and parking; R32–R38 live undo; R56–R62 restore; R73–R83 host-aware conveniences; R84–R109 control; R141–R150 [non-terminal blocks](research/rex.md#rv15--non-terminal-blocks) |
+| [T3 Code](research/t3.md) | 292 | 10 | T189–T198 [video crosswalk](research/comparisons.md#tv03--full-walkthrough-crosswalk); T43–T62 turn control; T91–T101 review; T120–T152 remote; T199–T216 routes; T217–T292 provider, handoff, preview and mobile details |
+| [Orca](research/orca.md) | 331 | 10 | O01–O27 workspaces; O86–O117 agents; O118–O147 orchestration and bots; O221–O331 terminal, editor, devices, phone, skills and job recovery |
+| [Herdr](research/herdr.md) | 246 | 17 | H27–H39 status; H65–H88 core; H89–H139 desktop; H159–H197 desktop panels and machines; H198–H246 TUI navigation, input, agents and resume |
+| [Rex](research/rex.md) | 184 | 14 | R06–R12 mirroring and parking; R32–R38 undo; R56–R62 restore; R73–R83 host-aware conveniences; R84–R109 control; R141–R157 [the Rex test](FEATURES.md#the-rex-test); R158–R184 service and client details |
 | [Additional comparisons](research/comparisons.md) | — | 3 | [T3 vs Orca: 31:53 walkthrough and navigation audit](research/comparisons.md#c3--t3-code-vs-orca-after-a-month); runtime vs worktree vs chat; compositing vs mirroring. TV04 and TV09 in the T3 dossier also compare products and are counted only there. |
 
 **Source deep dives:** [Herdr](research/herdr-audit.md) · [Orca](research/orca-audit.md) · [T3 Code](research/t3-audit.md) · [Rex](research/rex-audit.md). These follow existing records down to file trees, Git review, peer delivery and agent-controlled layouts. The [agent and recovery cases](PLAN.md#agents-and-human-attention) distinguish message receipts from work completion, stopping a wait from stopping an agent, and reachable reviewers from the full requested roster. Rex evidence is limited to published contracts and public adapter source. The desktop exercises use in-memory examples, not a real repository or agent transport.
@@ -199,7 +201,7 @@ The [interactive feature map](http://localhost:8080/design/feature-map.html) con
 <details>
 <summary>Rebuild the map, render the artwork and run the small experiments</summary>
 
-Edit `design/landing.md` or `design/decisions/*.json`, then run `python3 lab/build_map.py`. The `--check` option verifies coverage, dependency order, scenario IDs and freshness. To regenerate the artwork from Weave and the bundled fonts, install `rsvg-convert` and run `uv run lab/weave.py`.
+For a new source record, append a numbered row in `research/<tool>.md`, add the same ID to `inventory.csv` with the dossier line and HTTPS references, update the family ranges in `FEATURES.md` and record the choice in `design/decisions/<tool>.json`. Map new requirements and scenarios through `design/landing.md` and `PLAN.md`. Run `python3 lab/build_map.py`, then `python3 lab/build_map.py --check` to check dossier locations, crosswalks, coverage, dependency order, scenario IDs and freshness. To regenerate the artwork from Weave and the bundled fonts, install `rsvg-convert` and run `uv run lab/weave.py`.
 
 The [example profile](examples/gentrix.toml) shows portable navigation, appearance, bindings and layout settings.
 

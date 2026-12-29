@@ -4,6 +4,8 @@
 
 This updates [the source-stack study](source.md), not its inventory. Four consequential differences: there is an actual Gents framed client; a Defra update cursor is **not** an authorized inventory cursor; some refused replicated writes **can** be retried after a grant; Bay now has code for verified-empty grace and group observations, but still explicitly denies group Move. These are public source observations, not linked builds, performance results or release qualification. Recommendations and experiments below are for Gentrix.
 
+**Later evidence:** [Gents navigation](gents-navigation.md) and [session behavior](gents-session.md) add the `03923865` source fixture. Keep it separate from the published build below. The [implementation order](../design/build.md) uses private DefraDB.rs first and retains SQLite WAL only as a comparison control.
+
 ## What to pin together
 
 | Evidence | Compatibility decision |

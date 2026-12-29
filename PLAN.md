@@ -6,9 +6,11 @@
 
 **Interaction gate:** use the [decision register](design/decisions.md), [Studio checks](design/decisions-studio.md) and [session checks](design/decisions-sessions.md) alongside each matching case. Record intentional deviations explicitly. A renamed control must retain its keyboard, touch, preview, help and return paths.
 
+**[Implementation order](design/build.md)** · [First Linux runtime](design/runtime-v1.md) · [Gents navigation](research/gents-navigation.md) · [Gents session regressions](research/gents-session.md) · [Herdr comparison protocol](research/peer-benchmarks.md). Start with the first merge sequence. The experiments below explain the choices; they are not a backlog of framework votes.
+
 ## Technical planning baseline
 
-**Decisions before Stage 0** · [Rationale and alternatives](research/architecture.md)
+**Stage 0 engineering decisions** · [Rationale and alternatives](research/architecture.md)
 
 **Agreed direction: adopt a native framework, then specialize where the evidence warrants it (A → B).** Build one Rust multiplexer. A desktop window, terminal client, phone or authorized agent presents the same work; none owns the running job. A pane represents a resource and its operations. It may have a PTY, but Files, Changes, a page or a structured Gents view need not. Switching from a table to cards or from desktop to phone must not create a second job or grant access. Keep an ordinary shell useful with every optional integration absent.
 
@@ -22,7 +24,7 @@ Gentrix owns stable identities, the pane protocol, layout, input rights, recover
 | Database | **DefraDB.rs first for integration** | The [native workbench](research/desktop-workbench.html#catalog) uses one private embedded DefraDB.rs catalog for durable workspace decisions. SQLite WAL remains an experimental control, never a second write path. Production adoption still requires K08 recovery and K09 policy review. |
 | Development | **Selected: engineering prototypes first** | Build falsifiable experiments with real processes and stores before committing to the production stack. Preserve fixtures and failure transcripts. Promote code only after the corresponding correctness, performance, portability and distribution checks. |
 | Browser depth | **A1 · integrated browser now** | Multiple simultaneous pages, separate persistent and disposable profiles, supported sign-ins, downloads, developer tools, evidence and explicitly delegated control of the visible page. Keep a daily browser possible without requiring broad extension compatibility now. [What changes now and later](research/desktop.md). |
-| Desktop technology | **B1 · prefer native Rust, toolkit open** | Accept more integration work when measurements justify it. Compare a native Rust shell with a separate browser, a system-engine client and a bundled Chromium client against the same [desktop trial](research/desktop.md#the-trial). No browser dependency in the headless runtime. |
+| Desktop technology | **B1 · native client, Rust session model** | Use Qt 6 Widgets for the first Linux adapter and an on-demand isolated Chromium browser. Preserve the [comparison](research/desktop.md#direction) as evidence, not three parallel implementations. No browser or Qt dependency in the headless runtime. |
 | Product scope | **D · terminal-first, peer pane types** | Open a plain host shell by default, without a provider, Git checkout, browser process or Bay. Browsers, cooperative GUI apps, agents and review tools share the layout without pretending to be terminals. An optional pane must not become the owner of the workspace. |
 | Presentation strategy | **C · adopt, then specialize** | Use an existing native framework. Gentrix owns its visual language, interaction semantics, motion and pane composition. Replace a component only after reproducing a real limitation and measuring the replacement. Avoid designing a general-purpose toolkit or parallel desktop product lines. |
 | OS behavior | **C · shared identity, native integration** | Keep the same session model, navigation and reversible actions. Adapt text services, accessibility, shortcuts, window controls, GPU fallback and packaging to each OS. Consistency means the same outcome, not identical pixels. |
@@ -169,6 +171,8 @@ Milestones are dependency and evidence gates, not calendar estimates. Every capa
 **Parallel discovery before Stage 1:** verify Windows console lifetime, mobile background limits, accessible rendering, Gents/Bay version compatibility and whether a public terminal library exposes complete render data and terminal responses. Start with keeper-owned state and a grid projection. Lossless parser continuation is a separate gate for raw mirrors and emulator eviction. Do not extrapolate Rex's private implementation or timings. Subrequirements follow their actual dependencies: K06b/c local in Stage 3, B09a remote viewing in Stage 4, E03a and K06a/d with distributed handoff in Stage 5.
 
 ## Engineering sequence inside the first slice
+
+Use the [ordered changes and first demonstration](design/build.md#first-merge-sequence) and [wire, ownership and recovery rules](design/runtime-v1.md) for implementation. The numbered outline below spans more than Stage 0.
 
 1. Freeze a protocol fixture for identities, incarnation, size ownership, snapshot cut, capture range, event cursor, disconnect, decisions and cancellation. Write the reference transition model first. Define exact terms for `running`, `unknown`, `exited`, `view closed`, `retained` and `resumed`.
 2. Implement a Linux PTY keeper and private endpoint. Child group supervision, exit/signal receipt, byte sequence, bounded journal, alternate screen and server query responses. Exercise plain shell, editors, pager, REPL, nested tmux, TUI agent, detached background writer and empty environment.
@@ -352,6 +356,7 @@ Each scenario has an observable oracle. Run every relevant row on the native pro
 | W19 | Compare same-named datasets on host and Bay. Reorder rows, filter out a pinned key, swap sides, replace a viewer, revoke a field and reconnect with a result lacking stable keys. | Keep source, revision, units and selection per side. Reveal missing or unmatched data. No accidental joins, full download, query rerun, restored authority or position-based substitution. |
 | W20 | From a draft ask for a two-release investigation. Allow arrangement only, then approve a Bay run and two delegates. Deny one disclosure. Lose an acknowledgement, edit the layout and retry. | A single background tab. No implicit launch, focus change or duplicate effects. Respect newer user edits. Link completed results, explain blocked steps and retain disagreement. |
 | W21 | Borrow a live terminal, keep a result, leave a worker running and edit a note. Dismiss, cancel, park and recover, then replace the original terminal. | Protect drafts and active work before dismissal. Preserve kept views and source navigation. Never end a borrowed job, reconnect a replacement occupant, restore grants or repeat work. |
+| W22 | Register Files and two viewers independently. Select A in Files, open it in a split, advance the viewer to B, then ask about the selection in Files from a third pane. Rebind the opener, rename A, revoke a delegate, restart the viewer, then repeat across a host and Bay with a delayed drop. | An authorized handler gets one bounded resource, never the whole desk. Keep two independent cursors. The agent identifies the intended pane, returns metadata first and reads only the approved revision. No terminal, OCR, input grant or replacement file required. Preserve a stale reference on denial. Verify copy, refresh and insertion separately; no repeated transfer. |
 
 ### Remote conveniences and portability
 

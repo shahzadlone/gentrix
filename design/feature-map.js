@@ -23,7 +23,7 @@ for (const [id, d] of decisions) {
   for (const g of d.groups) byGroup.get(g).push(id);
   searchable.set(
     id,
-    [id, d.name, d.surface, d.behavior, d.choice, sourceName[d.source]].join(' ').toLowerCase(),
+    [id, d.name, d.surface, d.behavior, d.choice, sourceName[d.source], d.detail].join(' ').toLowerCase(),
   );
 }
 for (const [id, g] of groups)
@@ -39,10 +39,19 @@ let active = '',
   matches = new Map();
 const link = (id) =>
   `<a class="link" href="#${id}"><code>${id}</code> ${escapeText(plan.groups[id].name)}</a>`;
-function record(id) {
+function record(id, target) {
   const d = plan.decisions[id];
   const other = d.groups.filter((g) => g !== active);
-  return `<section id="${id}" class="record"><div class="row"><a class="id" href="#${id}">${id}</a><h3><a href="#${id}">${escapeText(d.name)}</a></h3><span class="badge ${d.choice}">${d.choice} · ${choiceNames[d.choice]}</span></div><strong class="trail">${escapeText(d.surface)}</strong><p>${escapeText(d.behavior)}</p><span class="small"><a href="../research/${d.source}.md">${sourceName[d.source]} evidence · ${id}</a>${other.length ? ' · Also ' + other.map(link).join('') : ''}</span></section>`;
+  const sources = d.refs.map((url, i) => {
+    const href = escapeText(url).replaceAll('"', '&quot;');
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${i + 1} · ${escapeText(host)} ↗</a>`;
+  });
+  return `<section id="${id}" class="record"><div class="row"><a class="id" href="#${id}">${id}</a><h3><a href="#${id}">${escapeText(d.name)}</a></h3><span class="badge ${d.choice}">${d.choice} · ${choiceNames[d.choice]}</span></div>
+    <strong class="trail">${escapeText(d.surface)}</strong><p>${escapeText(d.behavior)}</p>
+    <details class="evidence" ${id === target ? 'open' : ''}><summary>${sourceName[d.source]} · behavior and limits</summary>
+    <p>${escapeText(d.detail)}</p><div class="small">${sources.join(' · ')} · <a href="../research/${d.source}.md">Full dossier</a></div></details>
+    ${other.length ? `<div class="small">Also ${other.map(link).join('')}</div>` : ''}</section>`;
 }
 function render(target = '') {
   const group = plan.groups[active];
@@ -79,7 +88,7 @@ function render(target = '') {
     `<div class="inner"><div class="row eyebrow"><span class="id">${active}</span> / ${names[active[0]]} / ${group.tier}</div><h2>${escapeText(group.name)}</h2><p class="lead">${escapeText(group.flow)}</p>
     <dl class="kv"><dt>Entry point</dt><dd class="accent">${escapeText(group.surface)}</dd><dt>Target stage</dt><dd>${proofs.has(active) ? '0 · feasibility → ' : ''}${group.stage} · ${plan.stages[group.stage]} <span class="sub"> / proposed</span></dd><dt>Depends on</dt><dd>${group.requires.map(link).join('') || 'Runtime foundation'}</dd></dl>
     <details><summary>Full requirement</summary><p>${escapeText(group.scope)}</p></details><details ${original ? 'open' : ''}><summary>Acceptance · ${group.cases.join(' / ')}</summary>${cases}</details>
-    ${original ? '<p class="legend">Original combination for Gentrix. No one-to-one source feature. See the product and architecture designs for the surrounding workflow.</p>' : `<h3 class="count-label">${ids.length} of ${byGroup.get(active).length} related decisions</h3><p class="legend">Include adopts a capability. Adapt changes the interaction. Gate requires support or consent. Avoid rejects a behavior, not the need behind it. Stage applies to the group; platform-specific details also require platform qualification.</p>${ids.map(record).join('')}`}
+    ${original ? '<p class="legend">Original combination for Gentrix. No one-to-one source feature. See the product and architecture designs for the surrounding workflow.</p>' : `<h3 class="count-label">${ids.length} of ${byGroup.get(active).length} related decisions</h3><p class="legend">Include adopts a capability. Adapt changes the interaction. Gate requires support or consent. Avoid rejects a behavior, not the need behind it. Stage applies to the group; platform-specific details also require platform qualification.</p>${ids.map((id) => record(id, target)).join('')}`}
     <p class="small"><a href="studio.html#/help/${active}">Open FAQ &amp; interactive demo</a> · <a href="landing.md">Landing ledger</a> · <a href="../PLAN.md">Acceptance plan</a> · <a href="../FEATURES.md">Master list</a></p></div>`;
   $('detail').scrollTop = 0;
   if (target && ids.includes(target)) $(target).scrollIntoView({ block: 'start' });
@@ -160,14 +169,19 @@ $('export').onclick = () => {
       'Decision',
       'Entry point',
       'Proposed behavior',
+      'Source',
+      'Capability',
+      'Source behavior and limits',
+      'References',
     ],
   ];
   for (const [id, g] of groups) {
     const common = [id, g.name, g.stage, g.requires.join(' '), g.cases.join(' ')];
-    rows.push([...common, '', g.tier, g.surface, g.flow]);
+    rows.push([...common, '', g.tier, g.surface, g.flow, '', '', '', '']);
     for (const key of byGroup.get(id)) {
       const d = plan.decisions[key];
-      rows.push([...common, key, d.choice, d.surface, d.behavior]);
+      rows.push([...common, key, d.choice, d.surface, d.behavior,
+        sourceName[d.source], d.name, d.detail, d.refs.join(' ')]);
     }
   }
   const csv = rows

@@ -2,7 +2,7 @@
 
 [Decision brief](architecture.md) · [Terminal engines](terminal-engines.md) · [Requirements](../FEATURES.md) · [Experiments](../lab/continuity.py)
 
-**Desktop decision open.** The [Rust host is selected](../PLAN.md#technical-planning-baseline); it must run without a desktop framework. Pick contrasting desktop prototypes only after discussing the browser and workspace requirements below. Include the terminal UI and CLI in the first attach test. A toolkit passing a counter demo is not evidence it can compose a shell, browser, selection overlay and a live input method.
+**Historical comparison.** The [first Linux build](../design/build.md) pairs the Rust host with a replaceable Qt Widgets client. The host must run without a desktop framework. Include the terminal UI and CLI in the first attach test. A toolkit passing a counter demo is not evidence it can compose a shell, browser, selection overlay and a live input method.
 
 This is a source and API review plus three small Linux experiments, not a framework benchmark. Source links pin inspected revisions; documentation links describe upstream contracts and can change. Development snapshots are not recommended release pins. The full release bill of materials, distribution terms and update support need review separately.
 

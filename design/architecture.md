@@ -1,6 +1,6 @@
 # Runtime contract · Gentrix
 
-**Selected:** build Gentrix's own multiplexer runtime in Rust, starting with engineering prototypes. **Open:** the desktop toolkit, terminal library and catalog. The following is a proposed engineering specification, not APIs claimed to exist upstream. [Decision record](../PLAN.md#technical-planning-baseline) · [Architecture research](../research/architecture.md) · [Source integrations](../research/integrations.md) · [Portable profiles](profiles.md).
+**Selected for the first build:** a Gentrix-owned Rust multiplexer, libghostty-vt, a private DefraDB.rs catalog and a replaceable Qt Widgets client. These are engineering choices, not a release claim or APIs claimed to exist upstream. [Build order](build.md) · [First runtime](runtime-v1.md) · [Decision record](../PLAN.md#technical-planning-baseline) · [Architecture research](../research/architecture.md) · [Source integrations](../research/integrations.md) · [Portable profiles](profiles.md).
 
 ## Desktop boundary · agreed direction
 
@@ -158,4 +158,4 @@ Prove built-in Files → Viewer → Ask first. Next use the same contract for Ch
 
 ## Decision gates, not assumed dependencies
 
-Prototype Linux PTYs first; parallel feasibility for macOS app lifecycle/input and Windows ConPTY/WSL paths before promising cross-platform fidelity. Compare native render surfaces vs a webview shell with a native VT host on cold start, shaping, IME, accessibility, drag/drop, GPU and battery. Run the same protocol against desktop, headless CLI and read-only tiny viewer before locking toolkit. Build the minimal authoritative state machine in a deterministic model; check control exclusivity, stale labels, duplicate operations, irreversible effects and cancellation races before adding multi-host placement. Full clients, sharing and scheduling depend on these contracts, not the reverse.
+Build Linux PTYs first; probe macOS lifecycle/input and Windows ConPTY/WSL in parallel before promising cross-platform fidelity. Exercise the same protocol from desktop, headless CLI, TUI and narrow reader. Model control exclusivity, stale labels, duplicate operations, irreversible effects and cancellation races before adding multi-host placement. Only reopen a framework choice for a specific measured problem. Use the [peer workloads](../research/peer-benchmarks.md) to distinguish a presentation bottleneck from a problem with terminal ownership, transport or recovery.
