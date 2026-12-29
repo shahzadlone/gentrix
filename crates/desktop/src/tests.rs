@@ -35,6 +35,7 @@ fn screen(frame: u64) -> Arc<Grid> {
             row: 0,
             utf16: 4,
         }),
+        mouse: None,
         modes: DisplayModes {
             application_cursor: false,
             bracketed_paste: false,
@@ -110,6 +111,41 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
         assert!(!gx_resume(ptr::null_mut()));
         gx_close(ptr::null_mut());
     }
+}
+
+#[test]
+fn pointer_motion_coalesces_only_until_an_intervening_gesture() {
+    let mut view = GxView::new().unwrap();
+    let mut cut = screen(1);
+    Arc::get_mut(&mut cut).unwrap().mouse = Some(MouseRoute {
+        epoch: Revision(7),
+        tracking: 4,
+        pixels: false,
+    });
+    view.mailbox
+        .publish(Some(cut), Some((GX_WRITER, String::new())));
+    let frame = take(&mut view);
+    assert_eq!(frame.mouse_epoch, 7);
+    let motion = |view: &mut GxView, epoch, col| {
+        let mut packet = [0; MouseEvent::LEN];
+        packet[7] = epoch;
+        packet[8] = 3;
+        packet[12] = col;
+        // SAFETY: synchronous call with a live handle and a full pointer record.
+        unsafe { gx_mouse(view, packet.as_ptr(), packet.len()) }
+    };
+    assert!(!motion(&mut view, 6, 2));
+    assert!(!motion(&mut view, 7, 80));
+    assert!(motion(&mut view, 7, 2));
+    assert!(motion(&mut view, 7, 3));
+    assert!(send(&mut view, b"x"));
+    assert!(motion(&mut view, 7, 4));
+    assert!(drain(&mut view));
+    let next = || view.mailbox.next_input().unwrap().bytes;
+    assert_eq!(MouseEvent::parse(&next()).unwrap().col, 3);
+    assert_eq!(&*next(), b"x");
+    assert_eq!(MouseEvent::parse(&next()).unwrap().col, 4);
+    assert!(view.mailbox.next_input().is_none());
 }
 
 #[test]

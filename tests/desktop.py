@@ -240,6 +240,29 @@ os.write(1, b'completed')
         self.assertEqual((self.root / 'typed').read_bytes(), b'\x06\x01!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_mouse_reports_follow_the_press_and_never_the_scrollbar(self):
+        pane = self.cli('open', '--grid', '80x48', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, '\x1b[?1002h\x1b[?1006hlocal selection\r\nab界e\u0301X'.encode())
+with open('typed', 'wb', buffering=0) as log:
+    while True:
+        data = os.read(0, 1024)
+        log.write(data)
+        if data.endswith(b'!'): break
+os.write(1, b'\x1b[?1002l\r\ndone')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--mouse', pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(),
+                         b'\x1b[<16;1;1M\x1b[<36;6;2M\x1b[<0;6;2m'
+                         b'\x1b[<64;1;1M\x1b[<65;6;2M'
+                         b'\x1b[<1;1;1M\x1b[<1;1;1m\x1b[<2;1;1M\x1b[<2;1;1m!')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_keyboard_protocol_is_owned_by_the_live_guest(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

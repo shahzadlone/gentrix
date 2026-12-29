@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 6, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 7, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -40,6 +40,9 @@ typedef struct {
     uint16_t cols; // actual PTY columns, independent of the widget width
     uint8_t cursor_shape;
     bool bracketed_paste, alternate;
+    uint64_t mouse_epoch;
+    uint8_t mouse_tracking; // 0 off, 1 X10, 2 normal, 3 drag, 4 all motion
+    bool mouse_pixels;
 } GxFrame;
 
 // Owned one-shot socket: one byte invalidates the displayed layout. EOF means
@@ -74,6 +77,8 @@ bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for del
 // action (1 press, 2 repeat, 3 release), Shift/Alt/Ctrl mask, big-endian
 // unshifted ASCII or Kitty functional number, then at most 64 UTF-8 bytes.
 bool gx_key(GxView *view, const uint8_t *data, size_t len);
+// Epoch:u64be, action/button/modifiers, col/row:u16be, x/y in 1/256ths.
+bool gx_mouse(GxView *view, const uint8_t *data, size_t len);
 bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
 // Accepted drain fences input immediately. Only GX_RELEASED confirms all writes
 // and detach. Screen updates may still report GX_WRITER while draining.

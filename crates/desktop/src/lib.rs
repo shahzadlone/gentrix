@@ -11,7 +11,7 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Paint, PaneId};
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 6;
+const GX_ABI: u32 = 7;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -45,6 +45,9 @@ pub struct GxFrame {
     cursor_shape: u8,
     bracketed_paste: bool,
     alternate: bool,
+    mouse_epoch: u64,
+    mouse_tracking: u8,
+    mouse_pixels: bool,
 }
 
 pub struct GxView {
@@ -94,6 +97,7 @@ impl GxView {
         let (cursor_x, cursor_y) = screen
             .and_then(|s| s.cursor)
             .map_or((-1, -1), |c| (c.utf16 as i32, i32::from(c.row)));
+        let mouse = screen.and_then(|s| s.mouse);
         Some(GxFrame {
             rows: self.rows.as_ptr(),
             count: self.rows.len(),
@@ -107,6 +111,9 @@ impl GxView {
             cursor_shape: screen.map_or(0, |s| s.modes.cursor_shape),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
             alternate: screen.is_some_and(|s| s.modes.alternate),
+            mouse_epoch: mouse.map_or(0, |m| m.epoch.0),
+            mouse_tracking: mouse.map_or(0, |m| m.tracking),
+            mouse_pixels: mouse.is_some_and(|m| m.pixels),
         })
     }
 }
@@ -264,6 +271,33 @@ pub unsafe extern "C" fn gx_key(view: *mut GxView, data: *const u8, len: usize) 
         let bytes = unsafe { slice::from_raw_parts(data, len) };
         gentrix_protocol::KeyEvent::parse(bytes).is_ok()
             && view.mailbox.enqueue(bytes, Delivery::Key)
+    })
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// Same borrowing rules as `gx_send`. One fixed-size pointer gesture.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_mouse(view: *mut GxView, data: *const u8, len: usize) -> bool {
+    use gentrix_protocol::MouseEvent;
+    panic::catch_unwind(|| {
+        // SAFETY: caller retains the live handle for this synchronous call.
+        let Some(view) = (unsafe { view.as_ref() }) else {
+            return false;
+        };
+        if view.mode != GX_WRITER || data.is_null() || len != MouseEvent::LEN {
+            return false;
+        }
+        // SAFETY: caller provides exactly one readable record.
+        let bytes = unsafe { slice::from_raw_parts(data, len) };
+        let Ok(event) = MouseEvent::parse(bytes) else {
+            return false;
+        };
+        view.screen.as_ref().is_some_and(|s| {
+            s.mouse.is_some_and(|m| m.epoch == event.epoch)
+                && event.col < s.size.cols
+                && event.row < s.size.rows
+        }) && view.mailbox.enqueue(bytes, Delivery::Mouse)
     })
     .unwrap_or(false)
 }

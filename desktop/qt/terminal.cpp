@@ -2,6 +2,7 @@
 #include "find.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "pointer.h"
 #include "rectangle.h"
 #include "selection.h"
 #include "sizing.h"
@@ -241,6 +242,7 @@ public:
 
     void drain(std::function<void(bool)> done)
     {
+        pointer.cancel();
         if (!writable() || !gx_drain(view)) {
             done(!writable() && canDrain());
             return;
@@ -310,7 +312,8 @@ private:
 
     void contextMenuEvent(QContextMenuEvent *event) override
     {
-        if (!shown || selecting || !preedit.isEmpty())
+        if (!shown || selecting || !preedit.isEmpty() ||
+            (event->reason() == QContextMenuEvent::Mouse && pointer.suppressMenu()))
             return;
         auto *menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -319,6 +322,17 @@ private:
         menu->addAction(alternate ? "Select alternate screen" : "Select all retained output",
                         this, &Terminal::selectOutput);
         menu->addAction("Find in output…", this, &Terminal::findOutput);
+        if (!observer) {
+            menu->addSeparator();
+            auto *route = menu->addAction("Send mouse to program when requested");
+            route->setObjectName("followMouse");
+            route->setCheckable(true);
+            route->setChecked(pointer.enabled());
+            connect(route, &QAction::toggled, this, [this](bool enabled) {
+                pointer.setEnabled(enabled);
+                updateMode();
+            });
+        }
         menu->popup(event->globalPos());
     }
 
@@ -387,7 +401,8 @@ private:
             else if (observer)
                 detail = "Opened without requesting input control";
             else if (writable())
-                detail = held ? "Input paused" : "Input enabled";
+                detail = held ? "Input paused" : pointer.active() ? "Program mouse · Shift to select or open menu"
+                    : frame.mouse_tracking ? "Local mouse · Right-click for routing" : "Input enabled";
             else
                 detail = "Waiting for the initial view";
         }
@@ -416,9 +431,11 @@ private:
         // gx_take consumes the wake and replaces the entire borrowed snapshot.
         // Hidden and reviewing views drain too, but don't shape new text.
         const auto state = frame.state;
+        const auto epochBefore = frame.mouse_epoch;
         const bool atHead = shown && *shown == frame.frame;
         if (!gx_take(view, &frame))
             return;
+        pointer.project(view, frame);
         if (frame.state == GX_ERROR || frame.state == GX_FINISHED)
             notifier->setEnabled(false);
         const auto message = QString::fromUtf8(reinterpret_cast<const char *>(frame.reason), frame.reason_len);
@@ -428,7 +445,7 @@ private:
         const bool answered = requesting && (!canRequest() || !message.isEmpty());
         if (answered)
             requesting = false;
-        if (answered || state != frame.state || message != explanation ||
+        if (answered || state != frame.state || epochBefore != frame.mouse_epoch || message != explanation ||
             (atHead && review->isChecked() && *shown != frame.frame)) {
             if (state != frame.state)
                 resetInput();
@@ -603,6 +620,8 @@ private:
 
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
+        if (pointer.press(event, livePointer()))
+            return;
         if (event->button() != Qt::LeftButton || !shown || !preedit.isEmpty())
             return QPlainTextEdit::mouseDoubleClickEvent(event);
         clearRectangle();
@@ -614,6 +633,10 @@ private:
     void mousePressEvent(QMouseEvent *event) override
     {
         cancelSelectAll();
+        if (pointer.press(event, livePointer())) {
+            doubleClick.invalidate();
+            return;
+        }
         if (event->button() == Qt::RightButton)
             return;
         const auto point = event->position().toPoint();
@@ -622,7 +645,8 @@ private:
             && (doublePoint - point).manhattanLength() < QApplication::startDragDistance();
         stopSelection();
         clearRectangle();
-        if (event->button() == Qt::LeftButton && event->modifiers() == Qt::AltModifier) {
+        if (event->button() == Qt::LeftButton && (event->modifiers() == Qt::AltModifier ||
+            event->modifiers() == (Qt::AltModifier | Qt::ShiftModifier))) {
             startRectangle(hit(point));
             selecting = rectangle.active();
             return;
@@ -631,12 +655,17 @@ private:
             beginSelection(Selection::Unit::Line, point);
             return;
         }
+        const bool override = pointer.active() && livePointer() && (event->modifiers() & Qt::ShiftModifier);
         selecting = event->button() == Qt::LeftButton;
+        if (selecting && override)
+            setTextCursor(cursorForPosition(point));
         QPlainTextEdit::mousePressEvent(event);
     }
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
+        if (pointer.move(event, livePointer()))
+            return;
         if (!unit && !(selecting && rectangle.active()))
             return QPlainTextEdit::mouseMoveEvent(event);
         dragPoint = event->position().toPoint();
@@ -653,6 +682,8 @@ private:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
+        if (pointer.release(event))
+            return;
         if (!unit && !rectangle.active())
             QPlainTextEdit::mouseReleaseEvent(event);
         if (event->button() == Qt::LeftButton) {
@@ -666,8 +697,23 @@ private:
         }
     }
 
+    bool livePointer() const
+    {
+        return acceptsInput() && preedit.isEmpty() && !selecting && shown == frame.frame;
+    }
+
+    void wheelEvent(QWheelEvent *event) override
+    {
+        if (pointer.wheel(event, livePointer())) {
+            event->accept();
+            return;
+        }
+        QPlainTextEdit::wheelEvent(event);
+    }
+
     void resetInput()
     {
+        pointer.cancel();
         ++epoch;
         down.clear();
         if (fence.keys)
@@ -717,6 +763,7 @@ private:
 
     void pasteText()
     {
+        pointer.cancel();
         const auto started = epoch;
         auto text = QGuiApplication::clipboard()->text();
         if (started != epoch || !acceptsInput() || text.isEmpty())
@@ -778,11 +825,21 @@ private:
         dialog->open();
     }
 
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel)
+            pointer.cancel();
+        return QPlainTextEdit::viewportEvent(event);
+    }
+
     bool event(QEvent *event) override
     {
-        if (selecting && (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide
-                          || event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel))
-            stopSelection();
+        if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide
+            || event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel) {
+            pointer.cancel();
+            if (selecting)
+                stopSelection();
+        }
         if (event->type() == QEvent::ShortcutOverride && fence.keys && hasFocus()) {
             auto *key = static_cast<QKeyEvent *>(event);
             if (!preedit.isEmpty() || (acceptsInput() && layoutCommit(*key)) ||
@@ -959,6 +1016,7 @@ private:
             resetInput();
             return;
         }
+        pointer.cancel();
         if (!event->commitString().isEmpty()) {
             if (fence.cancelledPreedit)
                 reason->setText("Composition cancelled · Start a new composition here");
@@ -1041,6 +1099,10 @@ private:
     GxFrame frame{};
     std::optional<uint64_t> shown;
     int shownColumns = 0;
+    Pointer pointer{this, [this] {
+        review->setChecked(true);
+        reason->setText("Mouse input not accepted · Check the program before resuming");
+    }};
     Rectangle rectangle{this};
     FindBar *finder = nullptr;
     QString lastQuery;

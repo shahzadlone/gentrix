@@ -27,6 +27,28 @@ pub struct Modes {
     pub cursor_shape: u8,
 }
 
+/// Routing state at the parser, not an inference from displayed text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MouseMode {
+    /// Off, X10, normal, button motion or all motion.
+    pub tracking: u8,
+    /// X10, UTF-8, SGR, URxvt or SGR pixels.
+    pub format: u8,
+    pub alternate: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Mouse {
+    pub action: u8,
+    pub button: u8,
+    pub mods: u8,
+    pub col: u16,
+    pub row: u16,
+    /// Position inside the cell, in 1/256ths.
+    pub x: u8,
+    pub y: u8,
+}
+
 /// One displayed cluster. `bytes` indexes the owning row's UTF-8 text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cell {
@@ -125,6 +147,14 @@ impl Terminal {
     ) -> io::Result<(&'a [u8], bool)> {
         let (written, release) = self.vt.key(code, action, mods, text, out)?;
         Ok((&out[..written], release))
+    }
+
+    pub fn mouse_mode(&self) -> io::Result<MouseMode> {
+        self.vt.mouse_mode()
+    }
+
+    pub fn mouse(&mut self, event: Mouse, out: &mut [u8]) -> io::Result<usize> {
+        self.vt.mouse(event, self.cell_pixels, out)
     }
 
     /// Drain the ordered answer bytes from both writes and resizes.

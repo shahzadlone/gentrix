@@ -1,5 +1,7 @@
 //! The only thread allowed to parse, resize or write one terminal. Clients
 //! block on their own connection, never on this owner's output path.
+mod mouse;
+
 use crate::pty::Pty;
 use gentrix_core::Control;
 use gentrix_protocol::*;
@@ -202,12 +204,26 @@ impl Job {
     }
 }
 
+// A short escape sequence is not a completed gesture. Never retry an
+// ambiguous write or submit the remaining suffix as a new gesture.
+fn write_gesture(pty: &mut Pty, encoded: &[u8]) -> Result<(), Refusal> {
+    if encoded.is_empty() {
+        return Ok(());
+    }
+    match pty.write(encoded) {
+        Ok(n) if n == encoded.len() => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Err(Refusal::Busy),
+        _ => Err(Refusal::Unknown),
+    }
+}
+
 struct Owner {
     target: Target,
     feed: Arc<crate::events::Feed>,
     pty: Pty,
     terminal: Terminal,
     projection: crate::viewport::Projection,
+    pointer: mouse::Pointer,
     paste: crate::paste::Paste,
     pidfd: Option<File>,
     control: Control,
@@ -255,6 +271,7 @@ impl Owner {
             pty,
             terminal,
             projection: crate::viewport::Projection::default(),
+            pointer: mouse::Pointer::default(),
             paste: crate::paste::Paste::default(),
             pidfd,
             control: Control::new(target, Resource::Terminal),
@@ -401,9 +418,16 @@ impl Owner {
     }
     fn respond(&mut self, cmd: Command) {
         if let Order::Client(Action::Input(input)) = &cmd.order
-            && !matches!(input.kind, InputKind::Bytes | InputKind::Key)
+            && !matches!(
+                input.kind,
+                InputKind::Bytes | InputKind::Key | InputKind::Mouse
+            )
         {
-            if self.eof || self.paste.blocked() || !self.replies.is_empty() {
+            if self.eof
+                || self.paste.blocked()
+                || !self.replies.is_empty()
+                || self.pointer.held.is_some()
+            {
                 let _ = cmd.reply.send(Outcome::Refused(if self.eof {
                     Refusal::Exited
                 } else {
@@ -486,6 +510,7 @@ impl Owner {
                         }
                         self.reply_gap = true;
                     }
+                    self.sync_mouse(false);
                     self.projection.parsed.0 += n as u64;
                     self.advance()?;
                     self.flush_replies()?;
@@ -530,15 +555,7 @@ impl Owner {
             .terminal
             .key(key.code, key.action, key.mods, key.text, &mut out)
             .map_err(|_| Refusal::Exhausted)?;
-        // A short escape sequence is not a completed key. No suffix or
-        // replacement gesture may be submitted on an ambiguous receipt.
-        if !encoded.is_empty() {
-            match self.pty.write(encoded) {
-                Ok(n) if n == encoded.len() => (),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Err(Refusal::Busy),
-                _ => return Err(Refusal::Unknown),
-            }
-        }
+        write_gesture(&mut self.pty, encoded)?;
         Ok(Outcome::Keyed {
             bytes: encoded.len() as u32,
             release,
@@ -554,11 +571,15 @@ impl Owner {
                 Ok(Outcome::Attached { view, grants })
             }
             Action::Detach { view } => {
+                let mut result = Ok(());
                 if self.control.grants().writer.owner == Some(view) {
                     self.paste.discard();
+                    if !self.eof {
+                        result = self.release_mouse();
+                    }
                 }
                 self.control.detach(view);
-                Ok(Outcome::Accepted {})
+                result.map(|()| Outcome::Accepted {})
             }
             Action::Wait { .. } | Action::WaitExit { .. } => Ok(Outcome::Status(self.status())),
             Action::WaitOutput { after, .. } => {
@@ -649,7 +670,8 @@ impl Owner {
                 })
             }
             Action::Viewport { after, .. } => {
-                self.projection.render(&self.terminal, self.status(), after)
+                self.projection
+                    .render(&self.terminal, self.status(), after, self.mouse_route())
             }
             Action::Capture { .. } | Action::Watch { .. } => {
                 let (text, cursor, cursor_utf16) =
@@ -679,10 +701,15 @@ impl Owner {
                 view,
                 right,
                 expected,
-            } => self
-                .control
-                .change(view, right, expected, false)
-                .map(Outcome::Granted),
+            } => {
+                if right == Right::Write && !self.eof {
+                    self.control.check(view, right, expected)?;
+                    self.release_mouse()?;
+                }
+                self.control
+                    .change(view, right, expected, false)
+                    .map(Outcome::Granted)
+            }
             _ if self.eof => Err(Refusal::Exited),
             Action::Grant {
                 view,
@@ -700,6 +727,7 @@ impl Owner {
                 self.control.check(view, Right::Size, generation)?;
                 size.validate()?;
                 if size != self.size {
+                    self.release_mouse()?;
                     self.pty.resize(size, self.cell_pixels).map_err(|e| {
                         if e.kind() == io::ErrorKind::InvalidInput {
                             Refusal::Invalid
@@ -716,6 +744,7 @@ impl Owner {
                     self.size = size;
                     self.lifecycle();
                     self.projection.geometry.0 += 1;
+                    self.sync_mouse(true);
                     self.advance().map_err(|_| Refusal::Unknown)?;
                     self.flush_replies().map_err(|_| Refusal::Unknown)?;
                 }
@@ -724,6 +753,13 @@ impl Owner {
             Action::Input(input) => {
                 if !self.replies.is_empty() {
                     return Err(Refusal::Busy);
+                }
+                if input.kind == InputKind::Mouse {
+                    let event = MouseEvent::parse(bytes)?;
+                    self.control.begin(&input)?;
+                    let result = self.write_mouse(event);
+                    self.control.written();
+                    return result;
                 }
                 if input.kind == InputKind::Key {
                     let key = KeyEvent::parse(bytes)?;

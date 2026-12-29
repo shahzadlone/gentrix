@@ -35,6 +35,33 @@ unsafe extern "C" {
         written: *mut usize,
         release: *mut bool,
     ) -> c_int;
+    fn ghostty_mouse_encoder_free(encoder: Handle);
+    fn ghostty_mouse_event_free(event: Handle);
+    fn gentrix_vt_mouse_mode(
+        vt: Handle,
+        encoder: *mut Handle,
+        event: *mut Handle,
+        tracking: *mut u8,
+        format: *mut u8,
+        alternate: *mut bool,
+    ) -> c_int;
+    fn gentrix_vt_mouse(
+        vt: Handle,
+        encoder: *mut Handle,
+        event: *mut Handle,
+        action: u8,
+        button: u8,
+        mods: u8,
+        col: u16,
+        row: u16,
+        x: u8,
+        y: u8,
+        width: u16,
+        height: u16,
+        out: *mut u8,
+        capacity: usize,
+        written: *mut usize,
+    ) -> c_int;
     fn ghostty_tracked_grid_ref_free(origin: Handle);
     fn ghostty_tracked_grid_ref_has_value(origin: Handle) -> bool;
     fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
@@ -265,12 +292,22 @@ pub(super) enum Line {
     History(u32),
 }
 
+// Cache the effective mode until the next parser or geometry change. Input
+// can arrive much more frequently than application output during a drag.
+#[derive(Default)]
+struct MouseEncoder {
+    encoder: Handle,
+    event: Handle,
+    mode: Option<super::MouseMode>,
+}
+
 // NonNull keeps both native handles thread-local. Only Drop releases them.
 pub(super) struct Terminal {
     handle: NonNull<c_void>,
     origin: NonNull<c_void>,
     encoder: Handle,
     event: Handle,
+    mouse: RefCell<MouseEncoder>,
     replies: Replies,
     render: RefCell<Render>,
 }
@@ -287,6 +324,7 @@ impl Terminal {
             origin: NonNull::new(origin).ok_or(io::ErrorKind::InvalidData)?,
             encoder: ptr::null_mut(),
             event: ptr::null_mut(),
+            mouse: RefCell::default(),
             replies: Replies::default(),
             render: RefCell::default(),
         })
@@ -294,6 +332,7 @@ impl Terminal {
 
     pub(super) fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.render.get_mut().current = false;
+        self.mouse.get_mut().mode = None;
         // SAFETY: the byte slice and exclusive outbox borrow outlive this call.
         check(unsafe {
             gentrix_vt_feed(
@@ -313,6 +352,7 @@ impl Terminal {
         (width, height): (u16, u16),
     ) -> io::Result<()> {
         self.render.get_mut().current = false;
+        self.mouse.get_mut().mode = None;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
             gentrix_vt_resize(
@@ -356,6 +396,64 @@ impl Terminal {
             )
         })?;
         Ok((written, release))
+    }
+
+    pub(super) fn mouse_mode(&self) -> io::Result<super::MouseMode> {
+        let MouseEncoder {
+            encoder,
+            event,
+            mode,
+        } = &mut *self.mouse.borrow_mut();
+        if let Some(current) = *mode {
+            return Ok(current);
+        }
+        let mut current = super::MouseMode::default();
+        // SAFETY: the local probes exclusively borrow both reusable handles
+        // and write distinct output fields. They never feed the terminal.
+        check(unsafe {
+            gentrix_vt_mouse_mode(
+                self.handle.as_ptr(),
+                encoder,
+                event,
+                &mut current.tracking,
+                &mut current.format,
+                &mut current.alternate,
+            )
+        })?;
+        *mode = Some(current);
+        Ok(current)
+    }
+
+    pub(super) fn mouse(
+        &mut self,
+        event: super::Mouse,
+        (width, height): (u16, u16),
+        out: &mut [u8],
+    ) -> io::Result<usize> {
+        let mouse = self.mouse.get_mut();
+        let mut written = 0;
+        // SAFETY: both handles belong to this terminal. The bridge copies
+        // the event fields and writes only into the borrowed output slice.
+        check(unsafe {
+            gentrix_vt_mouse(
+                self.handle.as_ptr(),
+                &mut mouse.encoder,
+                &mut mouse.event,
+                event.action,
+                event.button,
+                event.mods,
+                event.col,
+                event.row,
+                event.x,
+                event.y,
+                width,
+                height,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+            )
+        })?;
+        Ok(written)
     }
 
     pub(super) fn take_replies(&mut self) -> Vec<u8> {
@@ -485,6 +583,9 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: sole owner, no outstanding references or callbacks.
         unsafe {
+            let mouse = self.mouse.get_mut();
+            ghostty_mouse_event_free(mouse.event);
+            ghostty_mouse_encoder_free(mouse.encoder);
             ghostty_key_event_free(self.event);
             ghostty_key_encoder_free(self.encoder);
             ghostty_tracked_grid_ref_free(self.origin.as_ptr());

@@ -73,6 +73,20 @@ fn key_records_are_bounded_and_distinct_from_raw_input() {
 }
 
 #[test]
+fn mouse_records_distinguish_motion_wheels_and_buttons() {
+    let mut packed = [0; MouseEvent::LEN];
+    packed[..8].copy_from_slice(&400_u64.to_be_bytes());
+    packed[8..].copy_from_slice(&[3, 0, 7, 1, 2, 0, 5, 255, 9]);
+    let m = MouseEvent::parse(&packed).unwrap();
+    assert_eq!((m.epoch.0, m.col, m.row, m.x, m.y), (400, 258, 5, 255, 9));
+    assert!(MouseEvent::parse(&packed[..MouseEvent::LEN - 1]).is_err());
+    for (action, button, mods) in [(1, 0, 0), (0, 1, 0), (2, 4, 0), (3, 7, 0), (1, 1, 8)] {
+        packed[8..11].copy_from_slice(&[action, button, mods]);
+        assert!(MouseEvent::parse(&packed).is_err());
+    }
+}
+
+#[test]
 fn viewport_limits_and_utf16_boundaries() {
     let size = Size { cols: 80, rows: 24 };
     let style = Paint {
@@ -155,6 +169,7 @@ fn viewport_limits_and_utf16_boundaries() {
             alternate: false,
             cursor_shape: 1,
         },
+        mouse: None,
         cursor: None,
         finished: false,
         mapped: false,

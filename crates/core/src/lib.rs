@@ -147,7 +147,11 @@ impl Control {
         self.paste = match (self.paste, input.kind) {
             (
                 false,
-                InputKind::Bytes | InputKind::Key | InputKind::Paste | InputKind::PlainPaste,
+                InputKind::Bytes
+                | InputKind::Key
+                | InputKind::Mouse
+                | InputKind::Paste
+                | InputKind::PlainPaste,
             )
             | (true, InputKind::PasteEnd) => false,
             (false, InputKind::PasteStart) | (true, InputKind::PasteMore) => true,

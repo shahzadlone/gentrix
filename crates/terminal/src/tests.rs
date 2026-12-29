@@ -48,6 +48,154 @@ fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
     Ok(())
 }
 
+const PRESS: Mouse = Mouse {
+    action: 1,
+    button: 1,
+    mods: 0,
+    col: 4,
+    row: 3,
+    x: 0,
+    y: 0,
+};
+
+fn assert_mouse(vt: &mut Terminal, event: Mouse, expected: &[u8]) -> io::Result<()> {
+    let mut out = [0; 32];
+    let written = vt.mouse(event, &mut out)?;
+    assert_eq!(&out[..written], expected, "{event:?}");
+    Ok(())
+}
+
+#[test]
+fn normal_mouse_reports_buttons_but_not_motion_or_off_grid_releases() -> io::Result<()> {
+    let mut vt = Terminal::new(5, 4)?;
+    assert_eq!(vt.mouse_mode()?, MouseMode::default());
+    assert_mouse(&mut vt, PRESS, b"")?;
+    vt.feed(b"\x1b[?1000h")?;
+    assert_eq!(vt.mouse_mode()?.tracking, 2);
+    assert_mouse(&mut vt, PRESS, b"\x1b[M %$")?;
+    let mut event = PRESS;
+    event.action = 3;
+    assert_mouse(&mut vt, event, b"")?;
+    event.action = 2;
+    assert_mouse(&mut vt, event, b"\x1b[M#%$")?;
+    vt.resize(4, 4)?;
+    assert_mouse(&mut vt, event, b"")?;
+    event.col = 3;
+    assert_mouse(&mut vt, event, b"\x1b[M#$$")?;
+    vt.feed(b"\x1b[?1000l")?;
+    assert_eq!(vt.mouse_mode()?.tracking, 0);
+    assert_mouse(&mut vt, event, b"")
+}
+
+#[test]
+fn sgr_mouse_distinguishes_drag_hover_releases_and_wheel_directions() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 4)?;
+    vt.feed(b"\x1b[?1002h\x1b[?1006h")?;
+    let mode = vt.mouse_mode()?;
+    assert_eq!((mode.tracking, mode.format), (3, 2));
+    let mut event = PRESS;
+    event.button = 2;
+    event.mods = 4;
+    assert_mouse(&mut vt, event, b"\x1b[<18;5;4M")?;
+    event.action = 3;
+    event.col += 1;
+    assert_mouse(&mut vt, event, b"\x1b[<50;6;4M")?;
+    event.mods = 2;
+    assert_mouse(&mut vt, event, b"\x1b[<42;6;4M")?;
+    event.action = 2;
+    assert_mouse(&mut vt, event, b"\x1b[<10;6;4m")?;
+    event.action = 3;
+    event.button = 0;
+    event.mods = 0;
+    assert_mouse(&mut vt, event, b"")?;
+    vt.feed(b"\x1b[?1003h")?;
+    assert_eq!(vt.mouse_mode()?.tracking, 4);
+    assert_mouse(&mut vt, event, b"\x1b[<35;6;4M")?;
+    event.action = 1;
+    event.mods = 1;
+    event.button = 3;
+    assert_mouse(&mut vt, event, b"\x1b[<5;6;4M")?;
+    event.mods = 0;
+    for (button, expected) in [
+        (4, b"\x1b[<64;6;4M"),
+        (5, b"\x1b[<65;6;4M"),
+        (6, b"\x1b[<66;6;4M"),
+        (7, b"\x1b[<67;6;4M"),
+    ] {
+        event.button = button;
+        assert_mouse(&mut vt, event, expected)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn x10_mouse_ignores_modifiers_releases_wheels_and_unencodable_cells() -> io::Result<()> {
+    let mut vt = Terminal::new(224, 4)?;
+    vt.feed(b"\x1b[?9h")?;
+    let mode = vt.mouse_mode()?;
+    assert_eq!((mode.tracking, mode.format), (1, 0));
+    let mut event = PRESS;
+    event.button = 3;
+    event.mods = 7;
+    event.col = 222;
+    assert_mouse(&mut vt, event, b"\x1b[M!\xff$")?;
+    event.action = 2;
+    assert_mouse(&mut vt, event, b"")?;
+    event.action = 1;
+    event.button = 4;
+    assert_mouse(&mut vt, event, b"")?;
+    event.button = 1;
+    event.col = 223;
+    assert_mouse(&mut vt, event, b"")
+}
+
+#[test]
+fn utf8_and_urxvt_mouse_extend_legacy_coordinates() -> io::Result<()> {
+    let mut vt = Terminal::new(224, 4)?;
+    let mut event = PRESS;
+    event.col = 223;
+    vt.feed(b"\x1b[?1000h\x1b[?1005h")?;
+    assert_eq!(vt.mouse_mode()?.format, 1);
+    assert_mouse(&mut vt, event, b"\x1b[M \xc4\x80$")?;
+    vt.feed(b"\x1b[?1015h")?;
+    assert_eq!(vt.mouse_mode()?.format, 3);
+    assert_mouse(&mut vt, event, b"\x1b[32;224;4M")?;
+    event.action = 2;
+    assert_mouse(&mut vt, event, b"\x1b[35;224;4M")
+}
+
+#[test]
+fn mouse_follows_effective_modes_and_pixel_positions_during_a_hold() -> io::Result<()> {
+    let mut vt = Terminal::with_cell_pixels(8, 4, Some((9, 17)))?;
+    vt.feed(b"\x1b[?1003h\x1b[?1016h")?;
+    let mode = vt.mouse_mode()?;
+    assert_eq!((mode.tracking, mode.format), (4, 4));
+    let mut event = PRESS;
+    event.x = 128;
+    event.y = 255;
+    assert_mouse(&mut vt, event, b"\x1b[<0;40;67M")?;
+    event.action = 2;
+    event.x = 255;
+    assert_mouse(&mut vt, event, b"\x1b[<0;44;67m")?;
+
+    // The old DEC bits stay set, but Ghostty uses the last set or reset
+    // in each family. Reading the independent bits would misroute input.
+    vt.feed(b"\x1b[?2026h\x1b[?47h\x1b[?1000h\x1b[?1006h")?;
+    assert!(vt.synchronized()?);
+    let mode = vt.mouse_mode()?;
+    assert_eq!((mode.tracking, mode.format, mode.alternate), (2, 2, true));
+    assert_mouse(&mut vt, event, b"\x1b[<0;5;4m")?;
+    vt.feed(b"\x1b[?1006l\x1b[?47l")?;
+    let mode = vt.mouse_mode()?;
+    assert_eq!((mode.tracking, mode.format, mode.alternate), (2, 0, false));
+    assert_mouse(&mut vt, event, b"\x1b[M#%$")?;
+    vt.feed(b"\x1b[?1000l\x1b[?2026l")?;
+    assert_eq!(vt.mouse_mode()?.tracking, 0);
+    assert_mouse(&mut vt, PRESS, b"")?;
+    assert!(vt.take_replies().is_empty());
+    Ok(())
+}
+
 #[test]
 fn resize_between_query_bytes_reports_committed_geometry() -> io::Result<()> {
     let mut vt = Terminal::new(12, 3)?;

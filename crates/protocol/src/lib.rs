@@ -185,6 +185,7 @@ pub enum StorageFault {
 pub enum InputKind {
     Bytes,
     Key,
+    Mouse,
     PlainPaste,
     Paste,
     PasteStart,
@@ -223,6 +224,67 @@ impl<'a> KeyEvent<'a> {
             mods,
             code,
             text,
+        })
+    }
+}
+
+/// `terminal.mouse`: a displayed routing epoch, not a frame number. Output
+/// may advance during a drag without changing the recipient or grid.
+#[derive(Debug, Clone, Copy)]
+pub struct MouseEvent {
+    pub epoch: Revision,
+    pub action: u8,
+    pub button: u8,
+    pub mods: u8,
+    pub col: u16,
+    pub row: u16,
+    pub x: u8,
+    pub y: u8,
+}
+
+impl MouseEvent {
+    pub const LEN: usize = 17;
+
+    pub fn parse(bytes: &[u8]) -> Result<Self, Refusal> {
+        let &[
+            a,
+            b,
+            c,
+            d,
+            e,
+            f,
+            g,
+            h,
+            action,
+            button,
+            mods,
+            c1,
+            c2,
+            r1,
+            r2,
+            x,
+            y,
+        ] = bytes
+        else {
+            return Err(Refusal::Invalid);
+        };
+        let epoch = Revision(u64::from_be_bytes([a, b, c, d, e, f, g, h]));
+        // Press includes four wheel directions. Only motion permits no button.
+        if epoch.0 == 0
+            || mods > 7
+            || !matches!((action, button), (1, 1..=7) | (2, 1..=3) | (3, 0..=3))
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(Self {
+            epoch,
+            action,
+            button,
+            mods,
+            col: u16::from_be_bytes([c1, c2]),
+            row: u16::from_be_bytes([r1, r2]),
+            x,
+            y,
         })
     }
 }
@@ -266,9 +328,8 @@ impl Resource {
     pub fn supports(self, method: &str) -> bool {
         match method {
             "view.focus" | "view.selection" | "view.location" | "view.read" => true,
-            "terminal.input" | "terminal.key" | "terminal.resize" | "run.signal" => {
-                self == Self::Terminal
-            }
+            "terminal.input" | "terminal.key" | "terminal.mouse" | "terminal.resize"
+            | "run.signal" => self == Self::Terminal,
             _ => false,
         }
     }

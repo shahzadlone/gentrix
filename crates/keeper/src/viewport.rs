@@ -31,6 +31,7 @@ impl Projection {
         vt: &Terminal,
         status: Status,
         after: Option<Revision>,
+        mouse: Option<MouseRoute>,
     ) -> Result<Outcome, Refusal> {
         if after.is_some_and(|base| base > status.frame) {
             return Err(Refusal::Gap);
@@ -119,6 +120,7 @@ impl Projection {
             geometry: cut.geometry,
             size: status.size,
             modes: cut.modes,
+            mouse,
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),
             mapped: true,

@@ -260,6 +260,8 @@ For a rectangle, Alt-drag or enter **Review**, position the cursor and press `Al
 
 The desktop displays live palette and RGB colors, text styles and cursor shapes. The keeper encodes keys using the program's current modes, including application arrows and Kitty keyboard disambiguation, repeats and releases. Ordinary shell shortcuts still send control bytes. AltGr and IME commits send text, not synthetic key sequences. When a native scan code is available, releasing Shift first still pairs a key release with its original press. Modifier-only events and physical layout variants are not reported. Hosts without `terminal.key` can still be viewed, but the desktop won't take input control there.
 
+When a program requests mouse reporting, the focused writer sends clicks, drags and wheel steps on its current grid. **Hold Shift before pressing** to select locally or open the pane menu. Shift+Alt-drag selects a rectangle. To keep the mouse local in this pane, Shift+right-click and clear **Send mouse to program when requested**. Review, read-only views and the scrollbar stay local. Releasing Shift mid-drag does not change the recipient. Pixel reporting requires explicit launch cell dimensions; older hosts without `terminal.mouse` keep local selection.
+
 Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics are not yet supported.
 
 ### Relocatable developer packages

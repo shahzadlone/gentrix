@@ -23,6 +23,7 @@ pub(super) struct Update {
 pub(super) enum Delivery {
     Bytes,
     Key,
+    Mouse,
     Paste(bool),
 }
 
@@ -185,11 +186,25 @@ impl Mailbox {
 
     pub fn enqueue(&self, bytes: &[u8], delivery: Delivery) -> bool {
         let mut s = self.state.lock().unwrap();
-        if !s.active()
-            || s.mode != GX_WRITER
-            || s.switching
-            || s.input.len() == QUEUE_LIMIT
-            || s.bytes + bytes.len() > PENDING_BYTES
+        if !s.active() || s.mode != GX_WRITER || s.switching {
+            return false;
+        }
+        // Supersede only consecutive motion on the same route with the
+        // same buttons and modifiers. Never coalesce across another gesture.
+        if delivery == Delivery::Mouse
+            && bytes[8] == 3
+            && let Some(last) = s.input.back_mut()
+            && last.delivery == Delivery::Mouse
+            && bytes[..11] == last.bytes[..11]
+        {
+            last.bytes.copy_from_slice(bytes);
+            return true;
+        }
+        // One extra bounded slot for closing a drag when the normal FIFO
+        // is full. Never reorder that release ahead of preceding input.
+        let release = delivery == Delivery::Mouse && bytes[8] == 2;
+        if s.input.len() >= QUEUE_LIMIT + usize::from(release)
+            || s.bytes + bytes.len() > PENDING_BYTES + if release { bytes.len() } else { 0 }
         {
             return false;
         }

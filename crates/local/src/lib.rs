@@ -397,6 +397,10 @@ fn method(action: &Action) -> &'static str {
             kind: InputKind::Key,
             ..
         }) => "terminal.key",
+        Action::Input(Input {
+            kind: InputKind::Mouse,
+            ..
+        }) => "terminal.mouse",
         Action::Input(input) if input.kind != InputKind::Bytes => "terminal.paste",
         Action::Input(_)
         | Action::Grant {
@@ -497,7 +501,7 @@ impl Channel {
         }
         match action {
             Action::Input(Input {
-                kind: InputKind::Key,
+                kind: InputKind::Key | InputKind::Mouse,
                 ..
             }) => self.methods.iter().any(|m| m == "terminal.input"),
             Action::Open(launch)
@@ -618,6 +622,11 @@ impl Channel {
             if incompatible {
                 outcome = Outcome::Refused(Refusal::Unsupported);
             }
+        }
+        if let Outcome::Viewport(cut) = &mut outcome
+            && !self.methods.iter().any(|m| m == "terminal.mouse")
+        {
+            cut.mouse = None;
         }
         if !self.methods.iter().any(|m| m == "viewport.cells") {
             match &mut outcome {

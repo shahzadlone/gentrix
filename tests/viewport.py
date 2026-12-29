@@ -8,8 +8,12 @@ import unittest
 from runtime import LocalDesk, until
 
 
+def mouse(epoch, action, button, col, row, mods=0, x=0, y=0):
+    return struct.pack('>QBBBHHBB', epoch, action, button, mods, col, row, x, y)
+
+
 class Viewport(LocalDesk):
-    def connect_view(self, target, mapped=False):
+    def _connect(self, target, methods):
         stream = socket.socket(socket.AF_UNIX)
         self.addCleanup(stream.close)
         stream.settimeout(5)
@@ -17,35 +21,44 @@ class Viewport(LocalDesk):
         reader = stream.makefile('rb')
         self.addCleanup(reader.close)
 
-        def send(record):
+        def send(record, payload=b''):
             data = json.dumps(record).encode()
-            stream.sendall(struct.pack('>I', len(data)) + data)
+            stream.sendall(struct.pack('>I', len(data)) + data + payload)
 
         def receive():
             length, = struct.unpack('>I', reader.read(4))
             return json.loads(reader.read(length))
 
-        methods = ['viewport.v1', 'pane.history']
-        if mapped:
-            methods.append('viewport.cells')
         send(dict(min=1, max=1, platform='linux', role='client', required=methods,
                   optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
         self.assertEqual(receive()['welcome']['instance'], target['instance'])
         seq = 0
 
-        def request(after=None, stall=False):
+        def rpc(payload=b'', **action):
             nonlocal seq
             seq += 1
-            if after == 'history':
-                history = dict(target=target, frame=None, start=0, count=1)
-                send(dict(callId=str(seq), action=dict(history=history)))
-                return receive()['outcome']['history']['rows'][0]
-            send(dict(callId=str(seq), action=dict(viewport=dict(target=target, after=after))))
+            send(dict(callId=str(seq), action=action), payload)
             reply = receive()
             self.assertEqual(reply['callId'], str(seq))
-            if 'refused' in reply['outcome']:
-                return reply['outcome']['refused']
-            cut = reply['outcome']['viewport']
+            return reply['outcome']
+        return rpc, reader
+
+    def connect_view(self, target, mapped=False, mouse=False):
+        methods = ['viewport.v1', 'pane.history']
+        if mapped:
+            methods.append('viewport.cells')
+        if mouse:
+            methods.extend(['terminal.input', 'terminal.mouse'])
+        rpc, reader = self._connect(target, methods)
+
+        def request(after=None, stall=False):
+            if after == 'history':
+                history = dict(target=target, frame=None, start=0, count=1)
+                return rpc(history=history)['history']['rows'][0]
+            outcome = rpc(viewport=dict(target=target, after=after))
+            if 'refused' in outcome:
+                return outcome['refused']
+            cut = outcome['viewport']
             self.assertEqual(cut['target'], target)
             self.assertEqual(cut.get('mapped', False), mapped)
             if stall:
@@ -67,6 +80,128 @@ class Viewport(LocalDesk):
                     self.assertEqual(end, n)
             return cut, rows
         return request
+
+    def _mouse_guest(self, *modes):
+        os.mkfifo(self.root / 'ready')
+        self.ready = os.open(self.root / 'ready', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, self.ready)
+        # A cursor reply gates each mode change. A literal ! fences all preceding
+        # slave input, including any bytes sent despite a zero or refused receipt.
+        self.pane = self.cli('open', '--cell-pixels', '9x17', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+out = os.open('ready', os.O_WRONLY)
+for mode in %r:
+    os.write(1, mode + b'\x1b[6n')
+    while os.read(0, 1) != b'R': pass
+    os.write(out, b'parsed')
+    data = bytearray()
+    while not data.endswith(b'!'):
+        data.extend(os.read(0, 4096))
+    os.write(out, data)
+''' % (modes,))
+        self.assertEqual(until(self.ready, b'parsed'), b'parsed')
+        self.target = self.status(self.pane)['target']
+        self.cut = self.connect_view(self.target, mouse=True)
+        self.rpc, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.mouse',
+                                                  'terminal.paste'])
+        self.view = self.rpc(attach=dict(target=self.target))['attached']['view']
+        grant = self.rpc(grant=dict(view=self.view, right='write', expected='0'))
+        self.generation = grant['granted']['generation']
+        self.expected = bytearray()
+
+    def _epoch(self, tracking, pixels=False):
+        route = self.cut()[0]['mouse']
+        epoch = int(route['epoch'])
+        self.assertEqual(route, dict(epoch=str(epoch), tracking=tracking, pixels=pixels))
+        return epoch
+
+    def _input(self, seq, data, kind='mouse', **overrides):
+        event = dict(target=self.target, view=self.view, generation=self.generation,
+                     sequence=str(seq), kind=kind, length=len(data))
+        event.update(overrides)
+        return self.rpc(data, input=event)
+
+    def _report(self, seq, packet, encoded=b''):
+        self.assertEqual(self._input(seq, packet), {'written': {'bytes': len(encoded)}})
+        self.expected.extend(encoded)
+
+    def _advance(self, seq):
+        self.assertEqual(self._input(seq, b'!', 'bytes'), {'written': {'bytes': 1}})
+        self.assertEqual(until(self.ready, b'parsed'), self.expected + b'!parsed')
+        self.expected.clear()
+
+    def _detach(self, release=b''):
+        self.assertEqual(self.rpc(detach=dict(view=self.view)), {'accepted': {}})
+        self.cli('send', self.pane, data=b'!')
+        self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
+        self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_mouse_sgr_writer_paste_and_drag_handoff(self):
+        self._mouse_guest(b'\x1b[?1002h\x1b[?1006h\x1b[?2004h')
+        self.assertNotIn('mouse', self.connect_view(self.target)()[0])
+        epoch = self._epoch(3)
+        press = mouse(epoch, 1, 1, 2, 4, mods=4)
+        other, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.mouse'])
+        observer = other(attach=dict(target=self.target))['attached']['view']
+        self.assertEqual(self._input(1, press, view=observer), {'refused': 'denied'})
+        for bad in (press[:-1], press + b'x', mouse(epoch, 2, 4, 1, 1), mouse(epoch, 1, 1, 1, 1, mods=8)):
+            self.assertEqual(self._input(1, bad), {'refused': 'invalid'})
+        self._report(1, press, b'\x1b[<16;3;5M')
+        self._report(2, mouse(epoch, 3, 1, 5, 6, mods=2), b'\x1b[<40;6;7M')
+        self._report(3, mouse(epoch, 2, 1, 5, 6), b'\x1b[<0;6;7m')
+        self._report(4, mouse(epoch, 2, 1, 5, 6))
+        self._report(5, mouse(epoch, 3, 0, 4, 1))
+        self._report(6, mouse(epoch, 1, 4, 0, 0), b'\x1b[<64;1;1M')
+        self._report(7, mouse(epoch, 1, 5, 79, 23, mods=1), b'\x1b[<69;80;24M')
+        self._report(8, mouse(epoch, 1, 4, 80, 0))
+        self.assertEqual(self._input(9, b'ab', 'paste_start'), {'staged': {'bytes': 2}})
+        self.assertEqual(self._input(10, press), {'refused': 'conflict'})
+        self.assertEqual(self._input(10, b'c', 'paste_end'), {'written': {'bytes': 3}})
+        self.expected.extend(b'\x1b[200~abc\x1b[201~')
+
+        self._report(11, press, b'\x1b[<16;3;5M')
+        old = self.generation
+        released = self.rpc(release=dict(view=self.view, right='write', expected=old))['granted']
+        self.expected.extend(b'\x1b[<0;3;5m')
+        self.rpc = other
+        grant = self.rpc(grant=dict(view=observer, right='write', expected=released['generation']))
+        self.view, self.generation = observer, grant['granted']['generation']
+        self.assertEqual(self._input(1, press, generation=old), {'refused': 'stale'})
+        self._report(1, mouse(epoch, 2, 1, 2, 4))
+        self._report(2, mouse(epoch, 1, 2, 3, 1), b'\x1b[<2;4;2M')
+        self._report(3, mouse(epoch, 3, 2, 6, 8, mods=4), b'\x1b[<50;7;9M')
+        self._detach(b'\x1b[<2;7;9m')
+
+    def test_mouse_epochs_follow_modes_and_resize_not_output(self):
+        self._mouse_guest(b'\x1b[?1000h\x1b[?1006h', b'ordinary output',
+                          b'\x1b[?1003h', b'\x1b[?1016h', b'\x1b[?1003l\x1b[?1000l')
+        normal = self._epoch(2)
+        self._advance(1)
+        self.assertEqual(self._epoch(2), normal)
+        self._advance(2)
+        motion = self._epoch(4)
+        self.assertNotEqual(motion, normal)
+        self._report(3, mouse(normal, 1, 1, 2, 3))
+        self._report(4, mouse(motion, 2, 1, 2, 3))
+        self._report(5, mouse(motion, 3, 0, 1, 2), b'\x1b[<35;2;3M')
+        self._report(6, mouse(motion, 1, 3, 4, 5), b'\x1b[<1;5;6M')
+        self._report(7, mouse(motion, 3, 3, 8, 9, mods=2), b'\x1b[<41;9;10M')
+        self.cli('resize', self.pane, '97', '31')
+        self.expected.extend(b'\x1b[<1;9;10m')
+        resized = self._epoch(4)
+        self.assertNotEqual(resized, motion)
+        self._report(8, mouse(motion, 1, 4, 2, 3))
+        self._report(9, mouse(resized, 2, 3, 8, 9))
+        self._advance(10)
+        pixels = self._epoch(4, pixels=True)
+        self.assertNotEqual(pixels, resized)
+        self._report(11, mouse(resized, 1, 4, 2, 3))
+        self._report(12, mouse(pixels, 1, 4, 2, 3, x=255, y=128), b'\x1b[<64;26;59M')
+        self._advance(13)
+        self.assertNotIn('mouse', self.cut()[0])
+        self._report(14, mouse(pixels, 1, 1, 2, 3))
+        self._detach()
 
     def test_cell_map_is_optional_and_shared_with_history(self):
         text = 'ab界e\u0301\U0001f600!'

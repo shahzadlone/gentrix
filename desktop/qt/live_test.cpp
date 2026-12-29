@@ -766,6 +766,111 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
+    void mouseReporting()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(900, 470);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(hint->text().contains("Program mouse"));
+        screen->setFocus();
+        auto *view = screen->viewport();
+        screen->verticalScrollBar()->setValue(0);
+        auto point = [screen](int row, int offset) {
+            QTextCursor cursor(screen->document()->findBlockByNumber(row));
+            cursor.setPosition(cursor.position() + offset);
+            return screen->cursorRect(cursor).center() + QPoint(1, 0);
+        };
+        const auto start = point(0, 0);
+        const auto end = point(1, 5); // after a wide glyph and a combining mark
+        auto mouse = [view](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons,
+                            Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QMouseEvent event(type, at, view->mapToGlobal(at), button, buttons, mods);
+            QApplication::sendEvent(view, &event);
+        };
+        auto wheel = [](QWidget *widget, QPoint at, int delta, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QWheelEvent event(at, widget->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton, mods,
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(widget, &event);
+        };
+        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+        mouse(QEvent::MouseMove, start + QPoint(1, 0), Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+        mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+        QVERIFY(!screen->textCursor().hasSelection());
+        wheel(view, start, 60);
+        wheel(view, start, 60);
+        wheel(view, end, -120);
+        auto *bar = screen->verticalScrollBar();
+        QVERIFY(bar->maximum() > 0);
+        wheel(bar, bar->rect().center(), -120);
+        QVERIFY(bar->value() > 0);
+        bar->setValue(0);
+        wheel(view, start, -120, Qt::ShiftModifier);
+        bar->setValue(0);
+
+        // Releasing Shift during the selection cannot turn it into a guest drag.
+        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
+        mouse(QEvent::MouseMove, point(0, 5), Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, point(0, 5), Qt::LeftButton, Qt::NoButton);
+        QTRY_COMPARE(screen->textCursor().selectedText(), QString("local"));
+        QTest::keyClick(screen, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "local");
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        mouse(QEvent::MouseButtonPress, start, Qt::MiddleButton, Qt::MiddleButton);
+        screen->clearFocus();
+        screen->setFocus();
+        mouse(QEvent::MouseButtonRelease, end, Qt::MiddleButton, Qt::NoButton);
+
+        mouse(QEvent::MouseButtonPress, start, Qt::RightButton, Qt::RightButton);
+        mouse(QEvent::MouseButtonRelease, start, Qt::RightButton, Qt::NoButton);
+        QContextMenuEvent context(QContextMenuEvent::Mouse, start, view->mapToGlobal(start));
+        QApplication::sendEvent(view, &context);
+        QVERIFY(!QApplication::activePopupWidget());
+        mouse(QEvent::MouseButtonPress, start, Qt::RightButton, Qt::RightButton, Qt::ShiftModifier);
+        mouse(QEvent::MouseButtonRelease, start, Qt::RightButton, Qt::NoButton, Qt::ShiftModifier);
+        QContextMenuEvent menuEvent(QContextMenuEvent::Mouse, start, view->mapToGlobal(start), Qt::ShiftModifier);
+        QApplication::sendEvent(view, &menuEvent);
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        auto *route = menu->findChild<QAction *>("followMouse");
+        QVERIFY(route && route->isChecked());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) {
+            QVERIFY(menu->grab().save(capture + ".routing.png", "PNG"));
+            QVERIFY(desk->grab().save(capture + ".mouse.png", "PNG"));
+        }
+        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(route).center());
+        QTRY_VERIFY(hint->text().contains("Local mouse"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, start);
+        wheel(view, start, -120);
+        bar->setValue(0);
+        {
+            auto other = makeDesk({panes.last()}, true);
+            other->show();
+            other->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(other.get()));
+            auto *observer = other->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(observer && observer->toPlainText().contains("local"));
+            QVERIFY(!observer->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::mouseClick(observer->viewport(), Qt::LeftButton, Qt::NoModifier, start);
+            wheel(observer->viewport(), start, 120);
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("done"));
+    }
+
     void negotiatedKeys()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -2860,6 +2965,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 2 && test.panes.first() == "--mouse")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "mouseReporting"});
     if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")

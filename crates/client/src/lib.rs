@@ -226,6 +226,13 @@ impl View {
         Ok(())
     }
 
+    /// Stale or unpaired pointer events consume sequence credit but write no
+    /// bytes. Never substitute raw input if tracking was disabled in flight.
+    pub fn mouse(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        MouseEvent::parse(bytes).map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.input(InputKind::Mouse, bytes)
+    }
+
     fn submit(&mut self, kind: InputKind, bytes: &[u8]) -> io::Result<Outcome> {
         if bytes.is_empty() || bytes.len() > INPUT_MAX {
             return Err(io::ErrorKind::InvalidInput.into());

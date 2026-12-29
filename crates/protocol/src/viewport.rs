@@ -57,6 +57,11 @@ record!(DisplayModes {
     alternate: bool,
     cursor_shape: u8,
 });
+record!(MouseRoute {
+    epoch: Revision,
+    tracking: u8,
+    pixels: bool,
+});
 record!(Caret {
     column: u16,
     row: u16,
@@ -74,6 +79,8 @@ pub struct Viewport {
     pub geometry: Revision,
     pub size: Size,
     pub modes: DisplayModes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<MouseRoute>,
     pub cursor: Option<Caret>,
     pub finished: bool,
     /// `viewport.cells` appends packed sparse spans after each row's paints.
@@ -106,6 +113,9 @@ impl Viewport {
             || (self.base.is_none() && self.lengths.len() != rows)
             || self.base.is_some_and(|b| b > self.frame)
             || self.modes.cursor_shape > 2
+            || self
+                .mouse
+                .is_some_and(|m| m.epoch.0 == 0 || !(1..=4).contains(&m.tracking))
             || self
                 .cursor
                 .is_some_and(|c| c.row >= self.size.rows || c.column >= self.size.cols)
