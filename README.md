@@ -529,11 +529,27 @@ When the adopted directory matches, **Check one file…** reads only the project
 
 For the CLI, insert `--file PROJECT_ID` before `--target` and send JSON such as `{"path":"src/main.rs"}` on stdin. Optional `sha256` is 64 hexadecimal digits. `file.matches` is `null` without a reference. The check accepts a regular file up to 16 MiB beneath the pinned root, without symlinks, additional hard links, mount crossings or dot components. It requires Linux `openat2` and permission to read without updating access time. A changed file, directory or checkpoint can invalidate the observation; this is not a filesystem snapshot.
 
-**Removed panes** shows the recorded leader exit, output drain, original placement and removal operation separately from the saved tree. The terminal text does not survive a keeper restart. **Retired tabs** identifies tabs emptied by moving their last pane. Neither retiring a tab nor requesting End proves a job exited.
+**Removed panes** shows the recorded leader exit, output drain, original placement and removal operation separately from the saved tree. The layout checkpoint does not contain terminal text. **Retired tabs** identifies tabs emptied by moving their last pane. Neither retiring a tab nor requesting End proves a job exited.
 
 **Review new shell…** is a separate choice on an interrupted pane while the live desk is still empty. Review the machine, shell, arguments, folder, environment and operation. A saved project must still match its original directory identity. For an unbound task, the old working directory is unknown: the proposal explicitly uses your current Home folder instead. Only a valid Host / Plain shell profile is eligible. The shell can run its own startup files. Cancel starts nothing. Confirming opens a new task in the live Home space, not the old program, conversation or command. It replaces the saved layout; this window keeps the old snapshot for inspection.
 
 For automation, run `gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER` with the **saved** task, generation and target, but the **live** instance. Inspect the proposal or `blocked` reason. To accept that exact proposal, run `gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER`. If the result is uncertain, inspect the operation; do not request another launch.
+
+### Save terminal text privately
+
+By default, terminal output stays in memory. To keep **one** text snapshot, run `gentrix archive review task:ID --target JSON` using the task and target from `gentrix address PANE`. Inspect `text` before saving. It can contain passwords, commands, drafts and other secrets. The preview itself is private: don't put it in logs or shell arguments. For that exact cut, pipe only the returned `review` string to `gentrix archive save task:ID --target JSON`. No automatic saving or input replay. A changed cut or changed collection needs a new review.
+
+The snapshot contains the ordinary screen and up to 256 preceding physical rows, not images, formatting, an alternate screen or program state. `wrapped` connects history rows; `omittedRows` counts older retained rows outside this snapshot and `historyGap` indicates earlier history loss. Limit: 128 KiB including JSON encoding. Oversized cuts are refused, not silently shortened. `savedUnixMs` dates the local observation, not later output or the time of exit.
+
+On Linux the first save creates a random device key using `/usr/bin/secret-tool` (libsecret), `/usr/bin/timeout` and your session's Secret Service. Use a trusted, protected login collection. Your keyring may prompt for access. Eight independent XChaCha20-Poly1305 encrypted slots live in `$XDG_STATE_HOME/gentrix-output` (default `~/.local/state/gentrix-output`). Keep both that folder and the keyring. A missing key, unavailable service or damaged record never causes a plaintext fallback. If access fails, unlock the original keyring and check the original files. Do not replace them. This is not protection against programs running as your user, rollback of local storage or loss of the device.
+
+- `gentrix archive list` shows dates, IDs, task identities and cut boundaries without printing terminal text. `gentrix archive read ID` returns the saved text as inert JSON. Both work without a keeper or node. Check the list after an uncertain save; do not automatically submit again.
+- No automatic eviction. At capacity, inspect `gentrix archive discard-review ID`, then pipe only its `review` string to `gentrix archive discard ID`. This permanently removes that snapshot from the collection, not live history, the keyring key, filesystem remnants or other copies.
+- A damaged or missing slot is counted under `unavailable`. Read intact snapshots separately. Changes are blocked until the original set is recovered. An incomplete first setup or unreadable header blocks the collection, not terminal use.
+
+To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
+
+### Choose a return point
 
 **Recovery focus** is optional and local to this device. Focus a pane, right-click its tab and choose **Recovery focus…**. Review the task and pane before saving. A normal desktop restart selects that exact occupant, even after a move, and opens the workspace without requesting input. Use **Request input** when ready. A parked tab stays parked. On a cold return, open **Interrupted layout** to inspect the matching saved row. A folder-specific start or read-only window ignores the choice. Review or forget it in **Settings → Data health**.
 

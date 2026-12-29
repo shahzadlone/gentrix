@@ -21,12 +21,21 @@ pub(super) struct Record {
 
 impl Record {
     pub fn open(name: &'static str, limit: u64) -> io::Result<Self> {
+        Self::in_area("gentrix-desktop", name, limit)
+    }
+
+    // Never hold the desktop metadata lock while waiting for Secret Service.
+    pub fn output() -> io::Result<Self> {
+        Self::in_area("gentrix-output", "vault", 384 << 10)
+    }
+
+    fn in_area(area: &str, name: &'static str, limit: u64) -> io::Result<Self> {
         let path = env::var_os("XDG_STATE_HOME")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
             .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
-            .join("gentrix-desktop");
+            .join(area);
         gentrix_local::private_dir(&path)?;
         let dir = OpenOptions::new()
             .read(true)
@@ -45,6 +54,14 @@ impl Record {
             name,
             limit,
         })
+    }
+
+    pub fn is_empty(&self) -> io::Result<bool> {
+        Ok(fs::read_dir(&self.root)?.next().transpose()?.is_none())
+    }
+
+    pub fn select(&mut self, name: &'static str) {
+        self.name = name;
     }
 
     pub fn identity(&self) -> io::Result<(u64, u64)> {
