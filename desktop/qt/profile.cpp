@@ -191,6 +191,21 @@ public:
         tabs->addTab(effective, "Current settings");
         tabs->addTab(changes, "Changes");
         tabs->setTabVisible(1, false);
+        auto *keyboard = new QWidget;
+        auto *keyBox = new QVBoxLayout(keyboard);
+        keyBox->setContentsMargins(0, 6, 0, 0);
+        shortcutSearch->setObjectName("shortcutSearch");
+        shortcutSearch->setAccessibleName("Search shortcuts, actions and conflicts");
+        shortcutSearch->setPlaceholderText(shortcutSearch->accessibleName());
+        shortcutSearch->setClearButtonEnabled(true);
+        keyBox->addWidget(shortcutSearch);
+        keyBox->addWidget(shortcuts, 1);
+        keyBox->addWidget(shortcutInfo);
+        tabs->addTab(keyboard, "Shortcuts");
+        connect(shortcutSearch, &QLineEdit::textChanged, this, &Profile::filterShortcuts);
+        connect(shortcuts, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+            shortcutInfo->setText(row ? row->data(0, Qt::UserRole).toString() : "No matching shortcuts");
+        });
         right->addWidget(tabs, 3);
         right->addWidget(new QLabel("Local readiness"));
         readiness->setReadOnly(true);
@@ -280,6 +295,65 @@ private:
         count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
     }
 
+    void filterShortcuts()
+    {
+        const auto text = shortcutSearch->text().trimmed();
+        QTreeWidgetItem *first = nullptr;
+        for (int i = 0; i < shortcuts->topLevelItemCount(); ++i) {
+            auto *row = shortcuts->topLevelItem(i);
+            const bool match = row->data(0, Qt::UserRole + 1).toString().contains(text, Qt::CaseInsensitive);
+            row->setHidden(!match);
+            if (!first && match)
+                first = row;
+        }
+        shortcuts->setCurrentItem(first);
+        if (!first)
+            shortcutInfo->setText("No matching shortcuts");
+    }
+
+    void presentShortcuts(const QJsonObject &keyboard, bool preview)
+    {
+        shortcuts->clear();
+        const auto leader = keyboard["leader"].toString();
+        const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
+        int issues = 0;
+        for (const auto &value : keyboard["rules"].toArray()) {
+            const auto rule = value.toObject();
+            const auto action = rule["action"].toString();
+            const auto origin = rule["origin"].toString();
+            const auto source = rule["source"].toString();
+            const auto chord = rule["chord"].toString();
+            const bool leaf = rule["afterLeader"].toBool();
+            const auto sequence = leaf ? leader + " → " + chord : chord;
+            const auto shadow = rule["shadows"].toString();
+            QStringList notes;
+            if (!rule["available"].toBool())
+                notes << "Unavailable in this desktop. Nothing will be sent.";
+            for (const auto &warning : rule["warnings"].toArray())
+                notes << warning.toString();
+            if (!shadow.isEmpty())
+                notes << "Overrides " + shadow + " in the focused terminal.";
+            const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
+                               origin == "window" ? "Window" : "Terminal";
+            issues += !notes.isEmpty();
+            const QStringList columns{sequence, action, state, origin};
+            auto *row = new QTreeWidgetItem(shortcuts, columns);
+            if (!notes.isEmpty())
+                row->setForeground(2, QColor("#ffd080"));
+            if (leaf || action == "leader")
+                notes << "Release " + leader + " first. " + timeout + " s · Esc cancels.";
+            if (action == "leader.send")
+                notes << "Sends the original leader once to the same writer only.";
+            const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :
+                "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
+            row->setData(0, Qt::UserRole, detail.trimmed());
+            row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+        }
+        tabs->setTabText(2, (preview ? QString("Proposed shortcuts") : QString("Shortcuts")) +
+                         (issues ? QString(" · %1 to check").arg(issues) : QString()));
+        filterShortcuts();
+    }
+
     void present(const QJsonObject &data)
     {
         const bool preview = !token.isEmpty();
@@ -292,6 +366,7 @@ private:
         for (const auto &item : data["readiness"].toArray())
             report.append(item.toString());
         readiness->setPlainText(report.join('\n'));
+        presentShortcuts(data["keyboard"].toObject(), preview);
         keys->clear();
         addKeys(keys, data["intent"].toObject(), data["origins"].toObject());
         filterKeys();
@@ -429,6 +504,7 @@ private:
             const auto bytes = text.toUtf8();
             if (!data["source"].isString() || bytes.size() > maxBytes || !data["intent"].isObject() ||
                 !data["origins"].isObject() || !data["readiness"].isArray() || data["path"].toString().isEmpty() ||
+                !data["keyboard"].toObject()["rules"].isArray() ||
                 data["fingerprint"].toString().isEmpty() || (planning && (data["plan"].toString().isEmpty() ||
                 !data["changes"].isArray() || (!restore && input != bytes)))) {
                 fail("Incomplete profile response. Reopen Settings to check the profile.");
@@ -452,7 +528,7 @@ private:
             } else {
                 status->setText(saving ? "Profile applied · Running terminals unchanged." : "Current profile · No changes staged.");
                 if (saving)
-                    applied(data["intent"].toObject());
+                    applied(data);
                 saving = false;
                 current = data;
                 token.clear();
@@ -479,6 +555,10 @@ private:
     QTabWidget *tabs = new QTabWidget;
     QLineEdit *search = new QLineEdit;
     QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
+    QLineEdit *shortcutSearch = new QLineEdit;
+    QLabel *shortcutInfo = label("shortcutInfo");
+    QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
+                                   {"Physical sequence", "Action", "Status", "Origin"});
     QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
     QJsonObject current;
     QByteArray original, reviewed;

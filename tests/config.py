@@ -67,6 +67,48 @@ class Config(unittest.TestCase):
         explanation = self.config('explain', 'navigation.park_seconds')
         self.assertEqual(explanation['origins'], {'navigation.park_seconds': 'profile'})
 
+    def test_terminal_winners_are_not_portable_defaults(self):
+        source = b'''schema=1
+[bindings]
+"ctrl+b"="leader"
+"leader z"="files.open"
+"leader %"="split.right"
+"primary+shift+p"="pane.left"
+"alt+shift+left"="pane.zoom"
+"ctrl+alt+e"="pane.next"
+"alt+tab"="tab.next"
+'''
+        plan = self.config('plan', '-', data=source)
+        self.assertFalse(self.path.exists())
+        self.assertNotIn('leader p', plan['intent']['bindings'])
+        saved = self.config('apply', '-', plan['plan'], data=source)
+        keyboard = self.config('explain', 'bindings')['keyboard']
+        self.assertEqual(keyboard, plan['keyboard'])
+        self.assertEqual(keyboard, saved['keyboard'])
+        self.assertEqual((keyboard['leader'], keyboard['timeoutMs']), ('ctrl+b', 2200))
+        winners = {(row['afterLeader'], row['chord']): row for row in keyboard['rules']}
+        self.assertEqual(len(winners), len(keyboard['rules']))
+        self.assertEqual(winners[True, 'ctrl+b']['action'], 'leader.send')
+        self.assertEqual(winners[True, 'shift+5']['action'], 'split.right')
+        self.assertEqual(winners[True, 'z']['shadows'], 'pane.zoom')
+        self.assertFalse(winners[True, 'z']['available'])
+        self.assertEqual(winners[False, 'ctrl+shift+p']['shadows'], 'palette')
+        self.assertEqual(winners[False, 'alt+shift+left']['shadows'], 'split.left')
+        self.assertEqual(winners[False, 'alt+shift+right']['origin'], 'desktop')
+        self.assertIn('nested', ' '.join(winners[False, 'ctrl+b']['warnings']))
+        self.assertIn('AltGr', ' '.join(winners[False, 'ctrl+alt+e']['warnings']))
+        self.assertIn('reserve', ' '.join(winners[False, 'alt+tab']['warnings']))
+        for leader in ['meta+x', 'f13']:
+            alternate = self.config('check', '-', data=source.replace(b'ctrl+b', leader.encode()))
+            row = next(r for r in alternate['keyboard']['rules'] if r['action'] == 'leader')
+            self.assertIn('no literal', ' '.join(row['warnings']))
+        undo = self.config('plan', '--previous')
+        reset = self.config('rollback', undo['plan'])['keyboard']
+        self.assertEqual(reset['leader'], 'ctrl+space')
+        restored = next(r for r in reset['rules'] if r['source'] == 'leader z')
+        self.assertEqual(restored['action'], 'pane.zoom')
+        self.assertTrue(restored['available'])
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')

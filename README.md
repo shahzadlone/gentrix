@@ -77,6 +77,7 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 gentrix config check --strict examples/gentrix.toml
 gentrix config show
 gentrix config explain navigation.park_seconds
+gentrix config explain bindings
 gentrix config plan examples/gentrix.toml
 gentrix config apply examples/gentrix.toml PLAN
 ```
@@ -102,6 +103,8 @@ In the desktop workspace, press and release `Ctrl+Space` for the leader. The key
 ```
 
 The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output. Use Refresh after an external edit.
+
+**Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key. If Refresh rejects an external edit, the window keeps its working shortcuts and shows a warning.
 
 ### Watch without attaching
 

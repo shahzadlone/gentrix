@@ -529,6 +529,12 @@ public:
         notice->setWordWrap(true);
         notice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         layout->insertWidget(1, notice);
+        profileWarning = new QLabel;
+        profileWarning->setObjectName("workspaceProfileWarning");
+        profileWarning->setWordWrap(true);
+        profileWarning->setStyleSheet("color: #ffd080");
+        profileWarning->hide();
+        layout->insertWidget(2, profileWarning);
         auto *rail = new QWidget;
         rail->setFixedWidth(188);
         auto *column = new QVBoxLayout(rail);
@@ -648,10 +654,11 @@ public:
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
-                openProfile(settings->window(), [this](const QJsonObject &intent) {
+                openProfile(settings->window(), [this](const QJsonObject &data) {
                     ++styleRevision;
-                    detailed = intent["navigation"].toObject()["tabs"].toString() == "detailed_maps";
-                    this->fence.keys->install(intent["bindings"].toObject());
+                    detailed = data["intent"].toObject()["navigation"].toObject()["tabs"].toString() == "detailed_maps";
+                    this->fence.keys->install(data["keyboard"].toObject());
+                    profileWarning->hide();
                     for (auto *page : std::as_const(byId))
                         page->setDetailed(detailed);
                     updateRail();
@@ -1039,9 +1046,17 @@ private:
             }
             keeper = peer;
             revision = next;
-            if (style == styleRevision && data["tabStyle"].isString()) {
-                detailed = data["tabStyle"].toString() == "detailed_maps";
-                fence.keys->install(data["bindings"].toObject());
+            if (style == styleRevision && data.contains("profileRejected")) {
+                const bool rejected = data["profileRejected"].toBool();
+                if (data["tabStyle"].isString() && (!rejected || !ready)) {
+                    detailed = data["tabStyle"].toString() == "detailed_maps";
+                    fence.keys->install(data["keyboard"].toObject());
+                }
+                if (rejected)
+                    profileWarning->setText(ready ? "Profile rejected · Kept this window's maps and shortcuts. Repair the file and Refresh."
+                        : data["tabStyle"].isString() ? "Profile rejected · Using the last approved maps and shortcuts."
+                        : "Profile unavailable · No profile shortcuts loaded. Repair the file and Refresh.");
+                profileWarning->setVisible(rejected);
             }
             if (releasing) {
                 releasing->setEnabled(true);
@@ -1180,7 +1195,7 @@ private:
     Strip strip;
     QHash<QString, Page *> byId, cached;
     Page *releasing = nullptr;
-    QLabel *notice;
+    QLabel *notice, *profileWarning;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;

@@ -1,4 +1,5 @@
 //! All profile operations run locally, before connecting to any service.
+mod keyboard;
 mod model;
 mod store;
 
@@ -73,14 +74,15 @@ pub(super) fn check_host(startup: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn presentation() -> (Value, Value) {
+pub(super) fn presentation() -> (Value, Value, bool) {
     let Ok(mut profile) = active() else {
-        return (Value::Null, Value::Null);
+        return (Value::Null, Value::Null, true);
     };
-    let intent = &mut profile.value.intent;
+    let style = profile.value.intent["navigation"]["tabs"].take();
     (
-        intent["navigation"]["tabs"].take(),
-        intent["bindings"].take(),
+        style,
+        serde_json::json!(keyboard::desktop(&profile.value)),
+        profile.warning.is_some(),
     )
 }
 
@@ -142,6 +144,7 @@ struct Report<'a> {
     source: &'a str,
     #[serde(flatten)]
     resolved: &'a Resolved,
+    keyboard: keyboard::Keyboard<'a>,
     fingerprint: String,
     warning: Option<&'a str>,
     can_rollback: bool,
@@ -172,6 +175,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         path: &file.path,
         source: &active.source,
         resolved: &active.value,
+        keyboard: keyboard::desktop(&active.value),
         fingerprint,
         warning: active.warning.as_deref(),
         can_rollback,
@@ -269,10 +273,11 @@ pub fn run(args: &[String]) -> io::Result<()> {
                 .iter()
                 .filter(|(name, _)| *name == key || name.starts_with(&prefix))
                 .collect();
-            println!(
-                "{}",
-                serde_json::json!({"key":key,"value":value,"origins":origins,"warning":active.warning})
-            );
+            let mut explanation = serde_json::json!({"key":key,"value":value,"origins":origins,"warning":active.warning});
+            if key == "bindings" {
+                explanation["keyboard"] = serde_json::json!(keyboard::desktop(&active.value));
+            }
+            println!("{explanation}");
             Ok(())
         }
         ("plan", [source]) => review(&path, &file, source, None),

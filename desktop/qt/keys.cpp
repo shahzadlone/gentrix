@@ -1,5 +1,6 @@
 #include "keys.h"
 
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -7,8 +8,6 @@
 #include <utility>
 
 namespace {
-constexpr int timeout = 2200;
-
 // Rust validates aliases and conflicts. Only canonical profile names cross
 // this boundary, with Primary expanded for a Linux terminal, not a text field.
 int physical(const QString &name)
@@ -18,8 +17,7 @@ int physical(const QString &name)
     int value = 0;
     for (auto i = 0; i + 1 < pieces.size(); ++i) {
         const auto &part = pieces[i];
-        if (part == "primary") value |= Qt::ControlModifier | Qt::ShiftModifier;
-        else if (part == "ctrl") value |= Qt::ControlModifier;
+        if (part == "ctrl") value |= Qt::ControlModifier;
         else if (part == "shift") value |= Qt::ShiftModifier;
         else if (part == "alt") value |= Qt::AltModifier;
         else if (part == "meta") value |= Qt::MetaModifier;
@@ -103,55 +101,40 @@ KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QStri
     connect(&timer, &QTimer::timeout, this, &KeyTable::reset);
 }
 
-void KeyTable::install(const QJsonObject &bindings)
+void KeyTable::install(const QJsonObject &keyboard)
 {
-    if (bindings.isEmpty() || bindings == installed)
+    if (keyboard.isEmpty() || keyboard == installed)
         return;
     reset();
-    installed = bindings;
+    installed = keyboard;
     direct.clear();
     leaves.clear();
     preferred.clear();
-    prefix = 0;
-    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
-        if (it.key().startsWith("leader "))
-            continue;
-        const auto key = physical(it.key());
-        const auto command = it.value().toString();
-        direct.insert(key, command);
-        preferred.insert(command, legend(key));
-        if (command == "leader")
-            prefix = key;
-    }
+    unavailable.clear();
     entries.clear();
-    const auto add = [this](int key, const QString &command) {
-        if (!key || leaves.contains(key))
-            return;
-        leaves.insert(key, command);
-        if (!preferred.contains(command))
-            preferred.insert(command, legend(prefix) + " → " + legend(key));
-        entries.append(legend(key) + '\t' + command);
-    };
-    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
-        if (it.key().startsWith("leader "))
-            add(it.key() == "leader leader" ? prefix : physical(it.key().mid(7)), it.value().toString());
+    timeout = keyboard["timeoutMs"].toInt();
+    const auto prefix = legend(physical(keyboard["leader"].toString()));
+    // Profile rules precede unclaimed defaults. Prefer a direct custom
+    // shortcut to a custom sequence, and either over a built-in shortcut.
+    for (const auto &value : keyboard["rules"].toArray()) {
+        const auto rule = value.toObject();
+        const auto origin = rule["origin"].toString();
+        if (origin == "window")
+            continue;
+        const auto key = physical(rule["chord"].toString());
+        const auto command = rule["action"].toString();
+        const bool leaf = rule["afterLeader"].toBool();
+        (leaf ? leaves : direct).insert(key, command);
+        const bool enabled = rule["available"].toBool();
+        if (!enabled)
+            unavailable.insert(command);
+        if (!preferred.contains(command) || (!leaf && origin == "profile"))
+            preferred.insert(command, leaf ? prefix + " → " + legend(key) : legend(key));
+        if (leaf)
+            entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
     }
-    for (const auto &direction : {QString("left"), QString("right"), QString("up"), QString("down")}) {
-        const auto command = "split." + direction;
-        const int key = physical("alt+shift+" + direction);
-        if (!direct.contains(key)) {
-            direct.insert(key, command);
-            if (!preferred.contains(command))
-                preferred.insert(command, legend(key));
-        }
-    }
-    add(Qt::Key_P, "palette");
-    add(Qt::Key_Z, "pane.zoom");
-    add(Qt::Key_Equal, "pane.equalize");
-    add(Qt::Key_B, "navigation.back");
-    add(Qt::Key_BracketLeft, "pane.previous");
-    add(Qt::Key_BracketRight, "pane.next");
-    guide = "Leader " + legend(prefix) + "   ·   Release, then choose within 2.2 s   ·   Esc cancels";
+    guide = "Leader " + prefix + "   ·   Release, then choose within "
+        + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
     hint->setToolTip(guide + '\n' + entries.join('\n'));
 }
 
@@ -274,7 +257,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
         return Literal;
     if (command.isEmpty())
         message("Unbound leader key · Nothing sent");
-    else if (!invoke(command))
+    else if (unavailable.contains(command) || !invoke(command))
         message("Unavailable here · " + command + " · Nothing sent");
     else if (command.startsWith("resize.")) {
         owner = widget;

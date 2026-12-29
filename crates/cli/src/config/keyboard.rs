@@ -1,0 +1,166 @@
+//! Linux terminal presentation, separate from portable intent and its digest.
+//! Settings and the focused terminal consume the same ordered winners.
+use super::Resolved;
+use serde::Serialize;
+use std::collections::btree_map::{BTreeMap, Entry};
+
+const DEFAULTS: &[(&str, &str)] = &[
+    ("alt+shift+left", "split.left"),
+    ("alt+shift+right", "split.right"),
+    ("alt+shift+up", "split.up"),
+    ("alt+shift+down", "split.down"),
+    ("leader p", "palette"),
+    ("leader z", "pane.zoom"),
+    ("leader =", "pane.equalize"),
+    ("leader b", "navigation.back"),
+    ("leader [", "pane.previous"),
+    ("leader ]", "pane.next"),
+];
+
+// Window shortcuts stay with Qt unless a focused terminal claims the chord.
+const WINDOW: &[(&str, &str)] = &[
+    ("f6", "tabs.focus"),
+    ("ctrl+shift+w", "window.close"),
+    ("ctrl+shift+p", "palette"),
+    ("alt+n", "space.new"),
+    ("ctrl+,", "settings.open"),
+];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Keyboard<'a> {
+    leader: String,
+    timeout_ms: u16,
+    rules: Vec<Rule<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Rule<'a> {
+    source: &'a str,
+    origin: &'a str,
+    chord: String,
+    after_leader: bool,
+    action: &'a str,
+    shadows: Option<&'static str>,
+    available: bool,
+    warnings: Vec<&'static str>,
+}
+
+fn physical(key: &str) -> String {
+    let Some(rest) = key.strip_prefix("primary+") else {
+        return key.to_owned();
+    };
+    let (alt, rest) = rest
+        .strip_prefix("alt+")
+        .map_or(("", rest), |s| ("alt+", s));
+    let base = rest.strip_prefix("shift+").unwrap_or(rest);
+    format!("ctrl+{alt}shift+{base}")
+}
+
+fn implemented(action: &str) -> bool {
+    matches!(
+        action,
+        "leader" | "leader.send" | "palette" | "settings.open" | "navigation.back"
+    ) || matches!(
+        action.split_once('.'),
+        Some((
+            "split" | "resize" | "pane",
+            "left" | "right" | "up" | "down"
+        )) | Some(("pane", "zoom" | "equalize"))
+            | Some(("pane" | "tab", "next" | "previous"))
+    ) || action
+        .strip_prefix("tab.")
+        .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
+}
+
+fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
+    let mut notes = Vec::new();
+    if chord == "ctrl+space" {
+        notes.push("An input method may claim Ctrl+Space first.");
+    }
+    if chord.contains("meta+")
+        || matches!(
+            chord,
+            "alt+tab" | "alt+shift+tab" | "alt+f4" | "ctrl+alt+delete"
+        )
+    {
+        notes.push("The desktop may reserve this shortcut before it reaches Gentrix.");
+    }
+    if chord.starts_with("ctrl+alt+") {
+        notes.push("Printable AltGr text takes priority over this shortcut.");
+    }
+    if matches!(chord, "ctrl+b" | "ctrl+a") {
+        notes.push("Common nested multiplexer prefix. Check the inner terminal's keymap.");
+    }
+    if action == "leader"
+        && (chord.contains("meta+")
+            || chord
+                .rsplit('+')
+                .next()
+                .unwrap()
+                .strip_prefix('f')
+                .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| n > 12)))
+    {
+        notes
+            .push("This leader has no literal terminal encoding. Choose another for pass-through.");
+    }
+    notes
+}
+
+pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
+    let bindings = profile.intent["bindings"].as_object().unwrap();
+    let leader = physical(bindings.iter().find(|(_, v)| *v == "leader").unwrap().0);
+    let mut rules: Vec<Rule<'_>> =
+        Vec::with_capacity(bindings.len() + DEFAULTS.len() + WINDOW.len());
+    let mut claimed = BTreeMap::<_, usize>::new();
+    let mut add = |source, action, origin, builtin| {
+        let (after_leader, key) = match str::strip_prefix(source, "leader ") {
+            Some(key) => (true, key),
+            None => (false, source),
+        };
+        let chord = if key == "leader" {
+            leader.clone()
+        } else {
+            physical(key)
+        };
+        match claimed.entry((after_leader, chord.clone())) {
+            Entry::Occupied(prior) => {
+                // Validated profile rules never collide. Only a lower layer can lose.
+                rules[*prior.get()].shadows = builtin;
+                return;
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(rules.len());
+            }
+        }
+        rules.push(Rule {
+            source,
+            origin,
+            after_leader,
+            action,
+            shadows: None,
+            available: origin == "window" || implemented(action),
+            warnings: warnings(&chord, action),
+            chord,
+        });
+    };
+    for (key, command) in bindings {
+        add(
+            key.as_str(),
+            command.as_str().unwrap(),
+            profile.origins[&format!("bindings.{key}")].as_str(),
+            None,
+        );
+    }
+    for (origin, layer) in [("desktop", DEFAULTS), ("window", WINDOW)] {
+        for &(key, action) in layer {
+            add(key, action, origin, Some(action));
+        }
+    }
+    Keyboard {
+        leader,
+        timeout_ms: 2200,
+        rules,
+    }
+}

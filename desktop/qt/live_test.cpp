@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QMenu>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTextBlock>
 #include <QToolButton>
 #include <QtTest>
@@ -443,7 +444,8 @@ private slots:
         auto *hint = desk->findChild<QLabel *>("keyboardHelp");
         QTRY_VERIFY(hint && hint->toolTip().contains("Ctrl+Space"));
         const QString text = "schema = 1\n[navigation]\ntabs = \"detailed_maps\"\npark_seconds = 173\n"
-                             "[bindings]\n\"ctrl+b\" = \"leader\"\n";
+                             "[bindings]\n\"ctrl+b\" = \"leader\"\n\"primary+k\" = \"palette\"\n"
+                             "\"leader z\" = \"files.open\"\n\"alt+f4\" = \"pane.zoom\"\n";
         source->setFocus();
         QApplication::clipboard()->setText(text);
         QTest::keyClick(source, Qt::Key_A, Qt::ControlModifier);
@@ -453,11 +455,31 @@ private slots:
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(changes->topLevelItemCount() > 0);
         QVERIFY(hint->toolTip().contains("Ctrl+Space"));
+        auto *shortcuts = dialog->findChild<QTreeWidget *>("profileShortcuts");
+        auto *filter = dialog->findChild<QLineEdit *>("shortcutSearch");
+        auto *info = dialog->findChild<QLabel *>("shortcutInfo");
+        auto *tabs = dialog->findChild<QTabWidget *>();
+        QVERIFY(shortcuts && filter && info && tabs);
+        tabs->setCurrentIndex(2);
+        QTest::keyClicks(filter, "files.open");
+        auto *item = shortcuts->currentItem();
+        QVERIFY(item && !item->isHidden());
+        QCOMPARE(item->text(0), QString("ctrl+b → z"));
+        QCOMPARE(item->text(2), QString("Unavailable"));
+        QVERIFY(info->text().contains("Overrides pane.zoom"));
+        filter->setText("primary+k");
+        QCOMPARE(shortcuts->currentItem()->text(0), QString("ctrl+shift+k"));
+        filter->setText("reserve");
+        QCOMPARE(shortcuts->currentItem()->text(0), QString("alt+f4"));
+        filter->clear();
         const auto file = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix/gentrix.toml";
         QVERIFY(!QFile::exists(file));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        if (!capture.isEmpty())
+        if (!capture.isEmpty()) {
+            QVERIFY(dialog->grab().save(capture + ".shortcuts.png", "PNG"));
+            tabs->setCurrentIndex(1);
             QVERIFY(dialog->grab().save(capture + ".profile.png", "PNG"));
+        }
         QTest::keyClicks(source, "# revised");
         QVERIFY(!apply->isEnabled());
         QTest::mouseClick(plan, Qt::LeftButton);
@@ -487,6 +509,8 @@ private slots:
         QTRY_COMPARE(contents(), original);
         QTRY_VERIFY(!source->isReadOnly() && source->toPlainText() == original);
         QVERIFY(hint->toolTip().contains("Ctrl+Space"));
+        filter->setText("files.open");
+        QVERIFY(!shortcuts->currentItem());
         QCOMPARE(tab->iconSize(), QSize(36, 24));
         QVERIFY(!apply->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -826,12 +850,23 @@ private slots:
 
         QFile profile(".config/gentrix/gentrix.toml");
         QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        profile.write("schema=1\n");
+        profile.write("schema=[");
         profile.close();
         auto *reload = desk->findChild<QPushButton *>("refreshDesk");
-        QVERIFY(reload && reload->isEnabled());
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QVERIFY(reload && reload->isEnabled() && warning);
+        QTest::mouseClick(reload, Qt::LeftButton);
+        QTRY_VERIFY(reload->isEnabled() && warning->isVisible());
+        a->setFocus();
+        leader(a);
+        QVERIFY(guide->isVisible() && hint->text().contains("Ctrl+B"));
+        QTest::keyClick(a, Qt::Key_Escape);
+        QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        profile.write("schema=1\n");
+        profile.close();
         QTest::mouseClick(reload, Qt::LeftButton);
         QTRY_VERIFY(reload->isEnabled() && hint->toolTip().contains("Ctrl+Space"));
+        QVERIFY(!warning->isVisible());
         a->setFocus();
         leader(a);
         QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
