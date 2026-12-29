@@ -41,7 +41,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config keys | config list-keys [KEY=VALUE ...]\n\
   gentrix config appearance [KEY=VALUE ...] | config tab-display [KEY=VALUE ...]\n\
   gentrix config recovery [park_seconds=N|unlimited] [bay_empty_seconds=N|unlimited]\n\
-      list-keys, appearance, tab-display and recovery read a profile draft on stdin without saving it\n\
+  gentrix config workspace [new_spaces=launcher|shell] [environment=Host]\n\
+      list-keys, appearance, tab-display, recovery and workspace read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\

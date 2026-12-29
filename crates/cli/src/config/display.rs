@@ -332,6 +332,67 @@ fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Dra
     Ok(Draft { source, settings })
 }
 
+// New spaces is one choice, not independent checkboxes. Disabling it
+// leaves even an unavailable preferred tool exactly as the user wrote it.
+pub(super) fn workspace(args: &[String]) -> io::Result<()> {
+    use super::NewSpace;
+    let source = store::proposal("-")?;
+    let (mut profile, root) = parse(&source)?;
+    let mut shell = None;
+    let mut host = false;
+    for arg in args {
+        match arg.as_str() {
+            "new_spaces=launcher" if shell.is_none() => shell = Some(false),
+            "new_spaces=shell" if shell.is_none() => shell = Some(true),
+            "environment=Host" if !host => host = true,
+            _ => {
+                return Err(error(
+                    "expected new_spaces=launcher|shell or environment=Host, each at most once",
+                ));
+            }
+        }
+    }
+    if shell == Some(true) && !host && profile.intent["workspace"]["environment"] != "Host" {
+        return Err(error("select Host explicitly to start a Plain shell"));
+    }
+    let mut fields = Vec::new();
+    if let Some(enabled) = shell {
+        fields.push(("auto_start", enabled.into()));
+        if enabled {
+            fields.push(("startup", "Plain shell".into()));
+        }
+    }
+    if host {
+        fields.push(("environment", "Host".into()));
+    }
+    let source = patch(
+        &source,
+        root.get_ref(),
+        &mut profile,
+        Updates::from([("workspace", fields)]),
+    )?;
+    #[derive(Serialize)]
+    struct WorkspaceDraft<'a> {
+        source: Cow<'a, str>,
+        workspace: &'a Value,
+        origins: std::collections::BTreeMap<&'a str, &'a str>,
+        mode: NewSpace,
+    }
+    let workspace = &profile.intent["workspace"];
+    let draft = WorkspaceDraft {
+        source,
+        workspace,
+        origins: profile
+            .origins
+            .iter()
+            .filter_map(|(key, value)| Some((key.strip_prefix("workspace.")?, value.as_str())))
+            .collect(),
+        mode: NewSpace::from_settings(workspace),
+    };
+    println!("{}", serde_json::to_string(&draft)?);
+    Ok(())
+}
+
 pub(super) fn run(editor: Editor, args: &[String]) -> io::Result<()> {
     let source = store::proposal("-")?;
     println!("{}", serde_json::to_string(&draft(editor, &source, args)?)?);

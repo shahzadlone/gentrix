@@ -1150,6 +1150,32 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.status(panes[0])['grants']['writer']['generation'], '1')
         self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], panes)
 
+    def test_workspace_settings_start_one_host_shell_only_in_the_new_space(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n')
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--workspace-settings', pane], env=env,
+               cwd=self.root, timeout=35, check=True)
+        workspace = json.loads(self.cli('config', 'show'))['intent']['workspace']
+        self.assertTrue(workspace['auto_start'])
+        self.assertEqual((workspace['startup'], workspace['environment']), ('Plain shell', 'Host'))
+        self.assertIn('# imported', profile.read_text())
+        current = self.status(pane)
+        self.assertEqual((current['target'], current['pid']), (original['target'], original['pid']))
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', pane), 'beforeafter')
+        home, build = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual(home['tabs'], [json.loads(self.cli('address', pane))['tab']])
+        self.assertEqual(build['name'], 'Build')
+        shell, = [s for s in json.loads(self.cli('list')) if s['target']['pane'] != pane]
+        self.assertEqual(build['tabs'], [json.loads(self.cli('address', shell['target']['pane']))['tab']])
+        self.assertEqual((self.root / 'workspace-shell').read_text().strip(), str(shell['pid']))
+
     def test_recovery_clocks_stage_without_touching_current_holds_or_writers(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
@@ -1939,6 +1965,39 @@ with open("release") as gate:
         self.assertEqual(self.cli('capture', chosen), '')
         self.assertEqual((folder / 'second').read_text().strip(), str(folder))
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
+    def run_launcher(self, *args):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--space-launcher', *args], cwd=self.root,
+               env=env, timeout=30, check=True)
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+
+    def test_launcher_repairs_cold_bay_without_implicit_retry(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nenvironment="Bay"\n')
+        self.run_launcher()
+        shell, = json.loads(self.cli('list'))
+        self.assertEqual(shell['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'here').read_text().strip(), str(self.root))
+
+    def test_launcher_opens_reviewed_folder_in_empty_space_not_home(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        original = self.status(pane)
+        space = self.cli('space-new', 'Fresh')
+        folder = self.root / 'another folder'
+        folder.mkdir()
+        self.run_launcher(space, folder)
+        home, fresh = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual(home['tabs'], [json.loads(self.cli('address', pane))['tab']])
+        shell, = [s for s in json.loads(self.cli('list')) if s['target']['pane'] != pane]
+        self.assertEqual(fresh['tabs'], [json.loads(self.cli('address', shell['target']['pane']))['tab']])
+        self.assertEqual((folder / 'here').read_text().strip(), str(folder))
+        self.assertFalse((self.root / 'here').exists())
+        self.assertEqual((self.root / 'kept').read_text(), f"{original['pid']} beforeafter\n")
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_new_space_starts_only_the_reviewed_host_shell(self):
         origin = self.cli('open', '--', '/bin/cat')

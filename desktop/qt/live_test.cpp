@@ -1885,6 +1885,122 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("abcxyz"));
     }
 
+    void workspaceSettings()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "before");
+        QTRY_VERIFY(terminal->toPlainText().contains("before"));
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *edit = settings->findChild<QPushButton *>("editWorkspace");
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(edit && edit->isEnabled());
+        const auto original = draft->toPlainText();
+        QWidget *dialog = nullptr;
+        QComboBox *spaces = nullptr, *environment = nullptr;
+        QPushButton *stage = nullptr;
+        const auto open = [&] {
+            edit->click();
+            QTRY_VERIFY((dialog = QApplication::activeModalWidget()) && dialog->objectName() == "workspaceSettings");
+            spaces = dialog->findChild<QComboBox *>("workspaceNewSpaces");
+            environment = dialog->findChild<QComboBox *>("workspaceEnvironment");
+            stage = dialog->findChild<QPushButton *>("stageWorkspace");
+            QTRY_VERIFY(spaces->isEnabled() && spaces->hasFocus());
+            QVERIFY(!stage->isEnabled());
+        };
+        open();
+        QCOMPARE(spaces->currentText(), "Show launcher");
+        QCOMPARE(environment->currentText(), "Host");
+        QVERIFY(dialog->findChild<QLabel *>("workspaceOrigins")->text().contains("daily-1"));
+        QTest::keyClick(spaces, Qt::Key_Down);
+        QVERIFY(stage->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QCOMPARE(draft->toPlainText(), original);
+        QVERIFY(!apply->isEnabled());
+
+        // A newer draft wins even if the editor is already waiting for the client.
+        open();
+        QTest::keyClick(spaces, Qt::Key_Down);
+        stage->click();
+        draft->appendPlainText("# newer draft");
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QVERIFY(draft->toPlainText().endsWith("# newer draft") && !apply->isEnabled());
+
+        draft->appendPlainText("[workspace]\nauto_start=true\nstartup='Browser' # imported\nenvironment='Bay'");
+        open();
+        QVERIFY(spaces->currentText().contains("Browser"));
+        QVERIFY(environment->currentText().contains("Bay"));
+        QVERIFY(dialog->findChild<QLabel *>("workspaceWarning")->text().contains("unavailable"));
+        QTest::keyClick(spaces, Qt::Key_Home);
+        QCOMPARE(spaces->currentText(), "Show launcher");
+        QVERIFY(stage->isEnabled());
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(draft->toPlainText().contains("startup='Browser' # imported\nenvironment='Bay'"));
+        open();
+        QCOMPARE(spaces->currentText(), "Show launcher");
+        QVERIFY(dialog->findChild<QLabel *>("workspaceOrigins")->text().contains("Browser"));
+        QTest::keyClick(spaces, Qt::Key_Down);
+        QCOMPARE(spaces->currentText(), "Plain shell");
+        QVERIFY(environment->currentText().contains("Bay") && !stage->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("workspaceWarning")->text().contains("Host"));
+        QTest::keyClick(spaces, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), environment);
+        QTest::keyClick(environment, Qt::Key_Home);
+        QCOMPARE(environment->currentText(), "Host");
+        QVERIFY(stage->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".workspace-settings.png", "PNG"));
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(draft->toPlainText().contains("Plain shell") && draft->toPlainText().contains("Host"));
+        QFile profile(".config/gentrix/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(profile.readAll()), original);
+        profile.close();
+        apply->click();
+        QTRY_VERIFY(settings->findChild<QLabel *>("profileStatus")->text().contains("Profile applied"));
+        QTest::keyClick(settings, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "after");
+        QTRY_VERIFY(terminal->toPlainText().contains("beforeafter"));
+
+        auto *create = desk->findChild<QPushButton *>("newSpace");
+        QTRY_VERIFY(create->isEnabled());
+        QTest::mouseClick(create, Qt::LeftButton);
+        QTRY_VERIFY((dialog = QApplication::activeModalWidget()) && dialog->findChild<QLineEdit *>("spaceName"));
+        QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), "Build");
+        auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
+        QTRY_VERIFY(confirm->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("Plain shell on Host"));
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QTRY_COMPARE(desk->findChild<QListWidget *>("spaceList")->currentRow(), 1);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QPlainTextEdit *started = nullptr;
+        QTRY_VERIFY((started = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget())) &&
+                    started != terminal && started->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(started->toPlainText().contains("gx-ready>"));
+        QTest::keyClicks(started, "echo $$ > workspace-shell");
+        QTest::keyClick(started, Qt::Key_Return);
+        QTRY_VERIFY(started->toPlainText().count("gx-ready>") >= 2);
+    }
+
     void recoveryEditor()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -6835,7 +6951,13 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
         QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
-        shelf->click();
+        auto *launcher = desk->findChild<QWidget *>("spaceLauncher");
+        QVERIFY(launcher && launcher->isVisible());
+        for (const auto *name : {"launcherShell", "launcherFolder", "launcherProjects"})
+            QCOMPARE(launcher->findChild<QPushButton *>(name)->isVisible(), panes[1] == "Recover");
+        auto *holds = launcher->findChild<QPushButton *>("launcherParked");
+        QVERIFY(holds && holds->isVisible() && holds->isEnabled());
+        QTest::keyClick(holds, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
         auto *scope = dialog->findChild<QComboBox *>("shelfScope");
@@ -8200,7 +8322,9 @@ private slots:
         QTRY_COMPARE(rail->currentRow(), 2);
         QVERIFY(!origin->isVisible() && last->isEnabled());
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
-        QVERIFY(notice->text().contains("Empty space"));
+        auto *name = desk->findChild<QLabel *>("launcherTitle");
+        QVERIFY(name && name->isVisible() && name->text().contains("Same bench"));
+        QVERIFY(!notice->isVisible());
         const auto space = rail->currentItem()->data(Qt::UserRole).toString();
         QTest::mouseClick(back, Qt::LeftButton);
         QTRY_VERIFY(origin->isVisible());
@@ -9004,6 +9128,121 @@ private slots:
         QTest::keyClicks(shell, "pwd -P > here");
         QTest::keyClick(shell, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("Tree A/work/here"));
+    }
+
+    void spaceLauncher()
+    {
+        const bool cold = panes.size() == 1;
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(cold ? 780 : 1160, 640);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *pages = desk->findChild<QStackedWidget *>();
+        if (!cold) {
+            QTRY_COMPARE(rail->count(), 2);
+            QTRY_VERIFY(pages->currentWidget());
+            auto *origin = pages->currentWidget()->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+            origin->setFocus();
+            QTest::keyClicks(origin, "echo $$ before");
+            QTRY_VERIFY(origin->toPlainText().contains("$$ before"));
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+        }
+        QTRY_VERIFY(desk->findChild<QWidget *>("spaceLauncher"));
+        auto *launcher = desk->findChild<QScrollArea *>("spaceLauncher");
+        QTRY_VERIFY(launcher->isVisible());
+        QTRY_VERIFY(!launcher->horizontalScrollBar()->isVisible() && !launcher->verticalScrollBar()->isVisible());
+        QCOMPARE(pages->count(), 0);
+        auto *shell = launcher->findChild<QPushButton *>("launcherShell");
+        auto *folder = launcher->findChild<QPushButton *>("launcherFolder");
+        auto *projects = launcher->findChild<QPushButton *>("launcherProjects");
+        auto *look = launcher->findChild<QPushButton *>("launcherSearch");
+        QVERIFY(shell && folder && projects && look && look->isVisible());
+        QVERIFY(!shell->hasFocus() && !launcher->findChild<QPushButton *>("launcherParked")->isVisible());
+        auto *title = launcher->findChild<QLabel *>("launcherTitle");
+        QVERIFY(title && title->text().contains(cold ? "Home" : "Fresh"));
+        if (cold) {
+            auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+            QVERIFY(notice->isVisible() && notice->text().contains("Nothing started"));
+            QVERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
+            auto *header = desk->findChild<QPushButton *>("newTab");
+            auto *repair = launcher->findChild<QPushButton *>("launcherSettings");
+            QVERIFY(!header->isEnabled() && repair->isVisible());
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".launcher-blocked.png", "PNG"));
+            QTest::keyClick(repair, Qt::Key_Space);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "profileDialog");
+            QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            auto publish = [](const QByteArray &text) {
+                QSaveFile profile(".config/gentrix/gentrix.toml");
+                QVERIFY(profile.open(QIODevice::WriteOnly));
+                QCOMPARE(profile.write(text), text.size());
+                QVERIFY(profile.commit());
+            };
+            publish("schema=1\n[workspace]\nauto_start=true\n");
+            QTRY_VERIFY(shell->isVisible() && shell->isEnabled() && header->isEnabled() && !repair->isVisible());
+            publish("schema=2\n");
+            QTRY_VERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
+            publish("schema=1\n[workspace]\nstartup='Browser'\n");
+            QTRY_VERIFY(shell->isVisible() && shell->isEnabled());
+            QCOMPARE(pages->count(), 0);
+            shell->setFocus();
+            QTest::keyClick(shell, Qt::Key_Space);
+        } else {
+            QVERIFY(shell->isVisible() && folder->isVisible() && projects->isVisible());
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".launcher.png", "PNG"));
+            for (auto *action : {look, projects, folder}) {
+                action->setFocus();
+                QTest::keyClick(action, Qt::Key_Space);
+                QTRY_VERIFY(QApplication::activeModalWidget());
+                auto *dialog = QApplication::activeModalWidget();
+                if (action == look) {
+                    QVERIFY(dialog->findChild<QLineEdit *>("searchQuery"));
+                } else if (action == projects) {
+                    QVERIFY(dialog->findChild<QLabel *>("projectsSpace")->text().contains(panes[1]));
+                } else {
+                    QVERIFY(!dialog->findChild<QRadioButton *>("folderCurrent")->isEnabled());
+                    auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
+                    QTRY_VERIFY(path->hasFocus());
+                    path->setText(panes[2]);
+                    QTest::keyClick(path, Qt::Key_Return);
+                    auto *create = dialog->findChild<QPushButton *>("newFolderCreate");
+                    QTRY_VERIFY(create->isEnabled());
+                    QTest::keyClick(create, Qt::Key_Space);
+                    break;
+                }
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                QTRY_VERIFY(!QApplication::activeModalWidget());
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                QCOMPARE(pages->count(), 0);
+            }
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(pages->count(), 1);
+        QVERIFY(!launcher->isVisible());
+        auto *terminal = pages->currentWidget()->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal && terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(terminal->toPlainText().contains("gx-ready>"));
+        QTest::keyClicks(terminal, "pwd -P > here");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
+        if (!cold) {
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(0)).center());
+            QTRY_COMPARE(rail->currentRow(), 0);
+            auto *origin = pages->currentWidget()->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(origin->hasFocus());
+            QTest::keyClicks(origin, "after > kept");
+            QTest::keyClick(origin, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("kept"));
+        }
     }
 
     void spaceStartup()
@@ -10531,6 +10770,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
     if (test.panes.size() == 2 && test.panes.first() == "--cursor-motion")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cursorMotion"});
+    if (test.panes.size() == 2 && test.panes.first() == "--workspace-settings")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "workspaceSettings"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")
@@ -10667,6 +10908,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
+    if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});
     if (test.panes.size() == 2 && test.panes.first() == "--startup")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceStartup"});
     if (test.panes.size() == 3 && test.panes.first() == "--transfer") {

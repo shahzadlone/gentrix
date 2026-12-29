@@ -8,6 +8,7 @@
 #include "list_editor.h"
 #include "shortcuts.h"
 #include "tab_display.h"
+#include "workspace_settings.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -241,6 +242,7 @@ public:
         heading->addWidget(importFile);
         left->addLayout(heading);
         auto *sections = new QHBoxLayout;
+        sections->addWidget(workspace);
         sections->addWidget(editTabs);
         sections->addWidget(editTimers);
         sections->addWidget(customize);
@@ -318,6 +320,7 @@ public:
         connect(importGroups, &QPushButton::clicked, this, [edit] { edit(importSettings); });
         connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
         connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
+        connect(workspace, &QPushButton::clicked, this, [edit] { edit(editWorkspace); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
         connect(customize, &QPushButton::clicked, this, [edit] { edit(editAppearance); });
@@ -395,6 +398,7 @@ private:
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
         editLists->setEnabled(ready && !isRollback());
+        workspace->setEnabled(ready && !isRollback());
         editTabs->setEnabled(ready && !isRollback());
         editTimers->setEnabled(ready && !isRollback());
         customize->setEnabled(ready && !isRollback());
@@ -752,6 +756,7 @@ private:
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *editLists = button("editListKeys", "List navigation…");
+    QPushButton *workspace = button("editWorkspace", "Workspace…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");
     QPushButton *editTimers = button("editRecovery", "Recovery…");
     QPushButton *customize = button("customizeAppearance", "Customize…");

@@ -124,7 +124,16 @@ fn initialize(
     directory: Option<&folder::Folder>,
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
-    config::check_host(true)?;
+    if let Err(reason) = config::check_host(true) {
+        if !matches!(presentation, config::Presentation::Workspace) {
+            return Err(reason);
+        }
+        // No request or reminder exists. Leave Settings and the local
+        // launcher reachable, but never auto-retry when the user repairs it.
+        let mut data = report(client, Listing::Existing(directory), presentation)?;
+        data["initialBlocked"] = true.into();
+        return Ok(data);
+    }
     let id = Client::operation_id()?;
     let mut launch = home_shell(client.instance(), id)?;
     if let Some(folder) = directory {

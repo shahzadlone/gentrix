@@ -46,6 +46,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScrollArea>
 #include <QSet>
 #include <QShortcut>
 #include <QSocketNotifier>
@@ -1421,6 +1422,118 @@ Ticket locate(const QJsonObject &layout, const QString &pane)
     return {};
 }
 
+// A child of the canvas, not a page: an empty stack must keep its null
+// currentWidget(), including while parked terminals remain cached.
+class SpaceLauncher final : public QScrollArea {
+public:
+    explicit SpaceLauncher(QStackedWidget *pages) : QScrollArea(pages)
+    {
+        setObjectName("spaceLauncher");
+        setAccessibleName("Empty space launcher");
+        setFocusPolicy(Qt::NoFocus);
+        setFrameShape(QFrame::NoFrame);
+        setWidgetResizable(true);
+        // The scroll content must be free to fill the viewport. A maximum
+        // on it instead of the panel makes Qt reserve both bars on wide desks.
+        auto *canvas = new QWidget;
+        auto *row = new QHBoxLayout(canvas);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto *panel = new QWidget;
+        panel->setMaximumWidth(panelWidth);
+        row->addWidget(panel);
+        auto *box = new QVBoxLayout(panel);
+        box->setContentsMargins(inset, inset, inset, inset);
+        box->setSpacing(8);
+        box->addStretch();
+        title->setObjectName("launcherTitle");
+        hint->setObjectName("launcherHint");
+        for (auto *label : {title, hint}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setAlignment(Qt::AlignCenter);
+            box->addWidget(label);
+        }
+        title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        hint->setWordWrap(true);
+        box->addSpacing(8);
+        box->addWidget(shell);
+        box->addWidget(repair);
+        box->addLayout(start);
+        start->addWidget(folder, 1);
+        start->addWidget(projects, 1);
+        box->addLayout(find);
+        find->addWidget(search, 1);
+        find->addWidget(parked, 1);
+        box->addStretch();
+        setWidget(canvas);
+        canvas->setAutoFillBackground(false);
+        viewport()->setAutoFillBackground(false);
+        deskStyle(this, R"(
+            QLabel#launcherTitle { font-size: 22px; font-weight: 600; }
+            QLabel#launcherHint { color: palette(light); }
+            QPushButton#launcherShell:enabled { background: palette(alternate-base); color: palette(link); font-weight: 600; }
+            QPushButton#launcherShell:hover { background: palette(midlight); }
+            QPushButton:focus { border: 2px solid palette(bright-text); }
+        )");
+    }
+
+    void display(const QString &space, const QString &message, bool writable, bool hostAllowed, bool hasHolds)
+    {
+        title->setAccessibleName(space);
+        title->setToolTip(space.toHtmlEscaped());
+        hint->setText(message);
+        const bool canStart = writable && hostAllowed;
+        repair->setVisible(writable && !hostAllowed);
+        for (auto *button : {shell, folder, projects}) {
+            button->setEnabled(canStart);
+            button->setVisible(canStart);
+        }
+        parked->setVisible(hasHolds);
+        setGeometry(parentWidget()->contentsRect());
+        show();
+        fit();
+    }
+
+    QPushButton *repair = action("launcherSettings", "Open Settings…", "Review the profile and workspace defaults");
+    QPushButton *shell = action("launcherShell", "Plain shell at Home", "Start a new Host shell in your home directory in this space");
+    QPushButton *folder = action("launcherFolder", "Choose folder…", "Review a directory for a new Host shell in this space");
+    QPushButton *projects = action("launcherProjects", "Projects…", "Review local projects and their roots");
+    QPushButton *search = action("launcherSearch", "Search", "Find tasks and spaces on this machine");
+    QPushButton *parked = action("launcherParked", "Parked", "Review parked tabs across local spaces");
+
+private:
+    static QPushButton *action(const QString &name, const QString &text, const QString &detail)
+    {
+        auto *button = new QPushButton(text);
+        button->setObjectName(name);
+        button->setAccessibleName(text);
+        button->setAccessibleDescription(detail);
+        button->setToolTip(detail);
+        button->setFocusPolicy(Qt::TabFocus);
+        return button;
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        fit();
+    }
+
+    void fit()
+    {
+        // The panel can still be as wide as the old two-column minimum.
+        const int width = qMin(viewport()->width(), panelWidth) - 2 * inset;
+        title->setText(title->fontMetrics().elidedText(title->accessibleName(), Qt::ElideRight, width));
+        const auto direction = width < folder->sizeHint().width() + projects->sizeHint().width() + start->spacing()
+            ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+        start->setDirection(direction);
+        find->setDirection(direction);
+    }
+
+    static constexpr int inset = 12, panelWidth = 408;
+    QLabel *title = new QLabel, *hint = new QLabel;
+    QHBoxLayout *start = new QHBoxLayout, *find = new QHBoxLayout;
+};
+
 class Workspace final : public QObject {
 public:
     Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
@@ -1619,11 +1732,17 @@ public:
                 travel({std::move(ticket), filter}, Direction::Jump);
             };
             openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
-                !this->readOnly && !storageBlocked, [this](const QString &project) {
-                    allocate({"--project", project});
+                !this->readOnly && !storageBlocked, [this, space = currentSpace, cut = revision](const QString &project) {
+                    if (create->isEnabled() && !this->fence.composing && space == currentSpace && cut == revision)
+                        allocate({"--project", project});
+                    else {
+                        notice->setText("The original desk changed. Review the project again. Nothing started.");
+                        notice->show();
+                    }
                 });
         });
         create = actions->add("New tab", !readOnly);
+        create->setObjectName("newTab");
         create->setToolTip("Open a plain shell at Home. Search → Actions → New tab in folder to choose a directory.");
         split = actions->add("Split", !readOnly);
         split->setObjectName("splitPane");
@@ -1725,7 +1844,9 @@ public:
             return busy || interacting() || this->fence.keys->pending();
         }, [this](const QJsonObject &data, const QString &error) {
             if (!data.isEmpty())
-                applyDesktop(data);
+                applyDesktop(data, error.isEmpty());
+            else
+                allowHost(false);
             if (!error.isEmpty()) {
                 profileWarning->setText(error);
                 profileWarning->show();
@@ -1773,6 +1894,7 @@ private:
             keys.change = [this](bool enabled) { useBuiltins(enabled); };
         openProfile(parent, snapshot["layout"].toObject()["instance"].toObject(), [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
+            allowHost(data["warning"].toString().isEmpty() && data["intent"].toObject()["workspace"].toObject()["environment"] == "Host");
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
@@ -1795,17 +1917,34 @@ private:
         };
     }
 
+    bool currentTarget(const QString &space, const Ticket &ticket) const
+    {
+        if (busy || fence.composing || currentSpace != space)
+            return false;
+        return active() ? locate(snapshot["layout"].toObject(), active()->current) == ticket : ticket.tab.isEmpty();
+    }
+
+    void chooseFolder(const QJsonObject &layout, const QString &space, const Ticket &ticket)
+    {
+        if (readOnly || !create->isEnabled() || !currentTarget(space, ticket))
+            return;
+        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, cut = layout["revision"]](QStringList proposal) {
+            if (create->isEnabled() && currentTarget(space, ticket) && snapshot["layout"].toObject()["revision"] == cut)
+                allocate(proposal);
+            else {
+                notice->setText("The original desk changed. Review the folder again. Nothing started.");
+                notice->show();
+            }
+        });
+    }
+
     void commands(QDialog *dialog)
     {
         QList<DeskCommand> items;
         const auto space = currentSpace;
         const auto layout = snapshot["layout"].toObject();
         const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
-        const auto current = [this, ticket, space] {
-            if (busy || fence.composing || currentSpace != space)
-                return false;
-            return active() ? locate(snapshot["layout"].toObject(), active()->current) == ticket : ticket.tab.isEmpty();
-        };
+        const auto current = [this, ticket, space] { return currentTarget(space, ticket); };
         const auto add = [&](QPushButton *button, const QString &id, const QString &detail,
                              bool bindable = false) {
             if (!button)
@@ -1823,17 +1962,8 @@ private:
                 showOperation(pages->window(), owner, ticket);
         }});
         items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder for a host shell.",
-                      {}, create->isEnabled() && !readOnly, false, [this, current, layout, ticket, space] {
-            if (!current() || !create->isEnabled())
-                return;
-            newTabInFolder(pages->window(), layout, space, ticket, [this, current, layout](QStringList proposal) {
-                if (current() && create->isEnabled() && snapshot["layout"].toObject()["revision"] == layout["revision"])
-                    allocate(proposal);
-                else {
-                    notice->setText("The original desk changed. Review the folder again. Nothing started.");
-                    notice->show();
-                }
-            });
+                      {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
+            chooseFolder(layout, space, ticket);
         }});
         items.append({"map", "Import map", "Preview a Session Map or focus a saved local bookmark without starting a program.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, space, owner = layout["instance"].toObject()] {
@@ -1916,8 +2046,19 @@ private:
         openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands, std::move(route));
     }
 
-    void applyDesktop(const QJsonObject &data)
+    void allowHost(bool allowed)
     {
+        if (hostAllowed != allowed) {
+            hostAllowed = allowed;
+            updateLauncher();
+            if (ready)
+                controls();
+        }
+    }
+
+    void applyDesktop(const QJsonObject &data, bool verified = true)
+    {
+        allowHost(verified && !data["profileRejected"].toBool() && data["hostAllowed"].toBool());
         applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(),
                           data["appearance"].toObject(), data["tabDisplay"].toObject());
     }
@@ -2184,6 +2325,8 @@ private:
     }
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::Resize && object == pages && launcher && !launcher->isHidden())
+            launcher->setGeometry(pages->contentsRect());
         if (event->type() == QEvent::Resize && object == pages->window()) {
             const int minimum = pages->minimumSizeHint().width() + rail->maximumWidth() + 60;
             const bool next = pages->window()->width() < qMax(740, minimum);
@@ -2236,15 +2379,59 @@ private:
         last->setEnabled(!busy && previousTask());
     }
 
+    void updateLauncher()
+    {
+        if (!ready || !byId.isEmpty()) {
+            if (launcher)
+                launcher->hide();
+            return;
+        }
+        if (!launcher) {
+            launcher = new SpaceLauncher(pages);
+            const auto bind = [this](QPushButton *button, auto invoke) {
+                connect(button, &QPushButton::pressed, this, [this] {
+                    launchSpace = currentSpace;
+                    launchRevision = revision;
+                });
+                connect(button, &QPushButton::clicked, this, [this, button, invoke] {
+                    if (!button->isVisible() || !button->isEnabled() || busy || fence.composing ||
+                        QApplication::activeModalWidget() || !byId.isEmpty() ||
+                        currentSpace != launchSpace || revision != launchRevision)
+                        return;
+                    invoke();
+                });
+            };
+            if (settings)
+                bind(launcher->repair, [this] { settings->click(); });
+            bind(launcher->shell, [this] { create->click(); });
+            bind(launcher->folder, [this] { chooseFolder(snapshot["layout"].toObject(), currentSpace, {}); });
+            bind(launcher->projects, [this] { projects->click(); });
+            bind(launcher->search, [this] { search->click(); });
+            bind(launcher->parked, [this] { parked->click(); });
+        }
+        QString hint = "No open tabs";
+        if (readOnly)
+            hint += " · Read-only window";
+        else if (!storageBlocked)
+            hint += hostAllowed ? " · New shells run on Host" :
+                "\nHost launches unavailable. Check the profile and the terminal default in Workspace.";
+        if (snapshot["temporaryCount"].toInt() > 0)
+            hint += "\nReview unsaved work in Temporary shells.";
+        launcher->display(rows.value(currentSpace)->data(Qt::UserRole + 1).toString(), hint,
+                          !readOnly && !storageBlocked, hostAllowed, hasHolds);
+    }
+
     void controls()
     {
+        if (launcher)
+            launcher->setEnabled(!busy);
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
         operations->setEnabled(ready && !busy);
         activity->setEnabled(ready && !busy);
         temporary->setEnabled(ready && !busy);
-        create->setEnabled(canEdit);
+        create->setEnabled(canEdit && hostAllowed);
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
         back->setEnabled(ready && !busy && !past.isEmpty());
@@ -2254,7 +2441,7 @@ private:
         move->setEnabled(canEdit && active() && list->count() > 1);
         if (spaceDrop)
             spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
-        split->setEnabled(canEdit && active() && !active()->collapsed());
+        split->setEnabled(canEdit && hostAllowed && active() && !active()->collapsed());
         const bool pinned = active() && active()->button && active()->button->pinned;
         park->setEnabled(canEdit && active() && !pinned);
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
@@ -2964,11 +3151,14 @@ private:
         storageBlocked = !fault.isEmpty();
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
-        notice->setVisible(storageBlocked || byId.isEmpty());
+        updateLauncher();
+        notice->setVisible(storageBlocked || data.contains("interrupted") || (first && data["initialBlocked"].toBool()));
         if (storageBlocked) {
             notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
             notice->setText(savedThrough(prior) + " · Inspect Interrupted layout. No jobs restarted.");
+        } else if (first && data["initialBlocked"].toBool()) {
+            notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
         } else if (!focus.isEmpty()) {
             const auto state = focus["state"].toString();
             notice->setText(!restored.task.isEmpty() ? "Saved focus · Viewing only. Request input to type." :
@@ -2976,11 +3166,7 @@ private:
                 state == "removed" || state == "ended" ? "Saved focus was removed or ended. Check Activity for retained output." :
                 "Saved focus unavailable. No input requested. Review it in Settings → Data health.");
             notice->show();
-        } else if (byId.isEmpty()) {
-            notice->setText(readOnly ? "No visible terminals" : !localHolds
-                ? "Empty space · Choose New tab to open a host shell."
-                : "No open tabs. Open a new host shell or recover a parked tab.");
-        } else if (interrupted && select.isEmpty() && !entering) {
+        } else if (!byId.isEmpty() && interrupted && select.isEmpty() && !entering) {
             notice->setText("The focused pane left this tab. Input paused here. Select a pane or press F6 to choose a tab.");
             notice->show();
         }
@@ -3022,6 +3208,10 @@ private:
     qsizetype draining = 0;
     bool releaseFailed = false;
     QLabel *notice, *profileWarning;
+    SpaceLauncher *launcher = nullptr;
+    bool hostAllowed = false;
+    QString launchSpace;
+    quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;

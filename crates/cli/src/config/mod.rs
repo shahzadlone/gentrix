@@ -76,9 +76,34 @@ pub(super) fn workspace() -> io::Result<Value> {
     Ok(active.value.intent["workspace"].take())
 }
 
+fn host_allowed(workspace: &Value, startup: bool) -> bool {
+    workspace["environment"] == "Host" && (!startup || workspace["startup"] == "Plain shell")
+}
+
+// Only creating a new named space consults auto_start. This is not a
+// request to initialize a fresh desk, resume an old task, or open a tab.
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum NewSpace {
+    Empty,
+    Shell,
+    Unavailable,
+}
+
+impl NewSpace {
+    pub(super) fn from_settings(workspace: &Value) -> Self {
+        if workspace["auto_start"] != true {
+            Self::Empty
+        } else if host_allowed(workspace, true) {
+            Self::Shell
+        } else {
+            Self::Unavailable
+        }
+    }
+}
+
 pub(super) fn check_host(startup: bool) -> io::Result<()> {
-    let workspace = workspace()?;
-    if workspace["environment"] != "Host" || (startup && workspace["startup"] != "Plain shell") {
+    if !host_allowed(&workspace()?, startup) {
         return Err(error(
             "configured startup tool or environment not supported; nothing started",
         ));
@@ -126,7 +151,8 @@ pub(super) enum Presentation {
 }
 
 pub(super) fn presentation(view: Presentation) -> io::Result<Value> {
-    let mut data = if let Ok(profile) = active() {
+    let active = active().ok();
+    let mut data = if let Some(profile) = &active {
         let mut data = desktop(&profile.value, !matches!(view, Presentation::Public));
         data["profileRejected"] = profile.warning.is_some().into();
         data
@@ -137,6 +163,12 @@ pub(super) fn presentation(view: Presentation) -> io::Result<Value> {
     // Only workspace bootstrap needs the independent recovery table. A bad
     // file, even without a last approved revision, must not disable it.
     if matches!(view, Presentation::Workspace) {
+        // A fallback may supply the look, not authority for another shell.
+        data["hostAllowed"] = active
+            .is_some_and(|profile| {
+                profile.warning.is_none() && host_allowed(&profile.value.intent["workspace"], false)
+            })
+            .into();
         data["builtinKeyboard"] = serde_json::to_value(keyboard::desktop(&resolve(MINIMAL)?))?;
     }
     Ok(data)
@@ -346,6 +378,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
         "appearance" => return display::run(display::Editor::Appearance, args),
         "tab-display" => return display::run(display::Editor::Tabs, args),
         "recovery" => return display::run(display::Editor::Recovery, args),
+        "workspace" => return display::workspace(args),
         _ => {}
     }
     let path = match path {
@@ -389,6 +422,9 @@ pub fn run(args: &[String]) -> io::Result<()> {
             // edit. Each open window keeps its own last working presentation.
             let resolved = resolve(file.current.as_deref().unwrap_or(MINIMAL))?;
             let mut data = desktop(&resolved, !args.is_empty());
+            if !args.is_empty() {
+                data["hostAllowed"] = host_allowed(&resolved.intent["workspace"], false).into();
+            }
             data["present"] = file.current.is_some().into();
             println!("{data}");
             Ok(())

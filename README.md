@@ -448,7 +448,12 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
 
-New spaces start empty by default. To open one shell at creation, set `auto_start = true`, `startup = "Plain shell"` and `environment = "Host"` under `[workspace]` in Settings. Check the program and home directory in **New space** before creating it. Unavailable tools, Bay and rejected profiles show an empty-space warning instead of starting a substitute. Revisiting a space, parking its last tab or opening another window never triggers this preference.
+New spaces start empty by default. Inside the space, open a plain shell at Home, review a folder or choose a project. **Search** finds existing work; **Parked** appears when there are held tabs. The launcher is not a tab. Returning to an empty space or parking its last tab never starts a program.
+
+In **Settings → Workspace**, choose **Show launcher** to turn off automatic startup without losing the preferred tool. Choose **Plain shell** to request one shell when you create a space. Review the program and directory in **New space**. Changing the setting does not start anything or replace an existing tab.
+
+- **Terminal default** is separate. If the profile specifies a Bay, you must explicitly choose Host to use a local shell. Unavailable tools and rejected profiles never authorize a substitute. On a blocked first start, repair Settings and choose a launch action yourself.
+- To stage the same change without saving, run `gentrix config workspace new_spaces=shell < draft.toml`. Use `new_spaces=launcher` to disable it. Add `environment=Host` only to change the terminal default. Omit both choices to inspect the current draft. Review the returned `source` with `config plan -` before applying.
 
 For the same review in a script, run `gentrix space-plan` on the running desk, then `gentrix space-new --review TOKEN NAME` with its `review` value. The JSON receipt identifies the space and, when launched, the pane and separate startup operation. Use `--remember` before `NAME` to retain a private shell reminder until dismissed. Creation and launch are separate effects: if saving the reminder fails, the space remains and the shell isn’t requested. If a shell was requested but not confirmed, inspect that operation instead of retrying. A reviewed request never starts a missing service.
 

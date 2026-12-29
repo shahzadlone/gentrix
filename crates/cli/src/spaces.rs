@@ -33,24 +33,25 @@ fn create_empty(
 // Bind the displayed startup policy to the executing keeper and the actual
 // launch inputs. The operation ID is deliberately not part of the preview.
 fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
-    let mut plan = json!({"instance":instance, "mode":"empty"});
+    use config::NewSpace;
+    let mut plan = json!({"instance":instance});
     let mut launch = None;
     match config::workspace() {
         Err(_) => plan["mode"] = json!("rejected"),
-        Ok(settings) if settings["auto_start"] == true => {
-            plan["tool"] = settings["startup"].clone();
-            plan["environment"] = settings["environment"].clone();
-            if settings["startup"] == "Plain shell" && settings["environment"] == "Host" {
+        Ok(settings) => {
+            let mode = NewSpace::from_settings(&settings);
+            plan["mode"] = json!(mode);
+            if mode != NewSpace::Empty {
+                plan["tool"] = settings["startup"].clone();
+                plan["environment"] = settings["environment"].clone();
+            }
+            if mode == NewSpace::Shell {
                 let shell = tabs::home_shell(instance, Client::operation_id()?)?;
-                plan["mode"] = json!("shell");
                 plan["program"] = json!(shell.program);
                 plan["cwd"] = json!(shell.cwd);
                 launch = Some(shell);
-            } else {
-                plan["mode"] = json!("unavailable");
             }
         }
-        Ok(_) => {}
     }
     plan["review"] = json!(format!("{:x}", Sha256::digest(serde_json::to_vec(&plan)?)));
     Ok((plan, launch))

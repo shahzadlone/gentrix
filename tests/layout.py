@@ -373,6 +373,16 @@ class Layout(LocalDesk):
         path.parent.mkdir(parents=True)
         path.write_text('schema=1\n[workspace]\nenvironment="Bay"\n')
         self.cli('desk', failure='not supported')
+        for source, manual in [('schema=1\n[workspace]\nenvironment="Bay"', False),
+                               ('schema=1\n[workspace]\nstartup="Browser"\nauto_start=true', True),
+                               ('schema=2', False)]:
+            path.write_text(source)
+            blocked = json.loads(self.cli('desk', '--workspace-ui', '--remember'))
+            self.assertTrue(blocked['initialBlocked'])
+            self.assertIs(blocked['hostAllowed'], manual)
+            self.assertNotIn('allocation', blocked)
+            self.assertEqual(blocked['layout']['tabs'], [])
+            self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
         self.assertEqual(json.loads(self.cli('list')), [])
         path.write_text('schema=1\n[workspace]\nstartup="Plain shell"\nenvironment="Host"\n')
         self.cli('desk')

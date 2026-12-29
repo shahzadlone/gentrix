@@ -796,6 +796,61 @@ layout="PrivateLayout"
         self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], saved['intent'])
         self.assertEqual(self.config('explain', 'navigation.tab_text')['origins'], {'navigation.tab_text': 'profile'})
 
+    def test_workspace_launcher_retains_preferred_tool_and_environment(self):
+        raw = (b'schema=1\r\nworkspace = { startup=\'Preview\', auto_start=true, environment="Bay" } # private\r\n'
+               b'[bay]\r\nmode="copy" # retained')
+        inspect = self.config('workspace', data=raw)
+        self.assertEqual(inspect['mode'], 'unavailable')
+        self.assertEqual(inspect['source'].encode(), raw)
+        self.assertEqual(inspect['workspace'], dict(startup='Browser', auto_start=True, environment='Bay'))
+        self.assertEqual(inspect['origins'], dict(startup='profile', auto_start='profile', environment='profile'))
+        off = self.config('workspace', 'new_spaces=launcher', data=raw)
+        self.assertEqual(off['mode'], 'empty')
+        self.assertEqual(off['source'].encode(), raw.replace(b'=true', b'=false'))
+        only_host = self.config('workspace', 'environment=Host', data=raw)
+        self.assertEqual(only_host['mode'], 'unavailable')
+        self.assertEqual(only_host['source'].encode(), raw.replace(b'"Bay"', b'"Host"'))
+        self.config('workspace', 'new_spaces=shell', data=raw, failure='select Host explicitly')
+        for args in [('new_spaces=shell', 'environment=Host'), ('environment=Host', 'new_spaces=shell')]:
+            staged = self.config('workspace', *args, data=off['source'].encode())
+            self.assertEqual(staged['mode'], 'shell')
+            self.assertEqual(staged['source'], only_host['source'].replace("'Preview'", "'Plain shell'"))
+        self.assertFalse(self.path.parent.exists())
+
+    def test_workspace_shell_requires_opt_in_and_whole_profile_review(self):
+        raw = b'schema=1\r\nworkspace.startup="Terminal" # keep alias\r\n[appearance]\r\ntheme="Source"'
+        self.apply(raw)
+        idle = self.config('workspace', data=raw)
+        self.assertEqual(idle['mode'], 'empty')
+        self.assertEqual(idle['origins'], dict(startup='profile', auto_start='daily-1', environment='daily-1'))
+        draft = raw.replace(b'Source', b'Tide')
+        staged = self.config('workspace', 'new_spaces=shell', data=draft)
+        self.assertEqual(staged['mode'], 'shell')
+        self.assertEqual(staged['source'].encode(), draft.replace(b'workspace.', b'workspace.auto_start = true\r\nworkspace.'))
+        self.assertEqual(staged['origins']['auto_start'], 'profile')
+        self.assertEqual(self.path.read_bytes(), raw)
+        plan = self.config('plan', '-', data=staged['source'].encode())
+        self.assertEqual({c['key'] for c in plan['changes']}, {'workspace.auto_start', 'appearance.theme'})
+        self.path.write_bytes(raw + b'\r\n# concurrent edit')
+        self.config('apply', '-', plan['plan'], data=staged['source'].encode(), failure='review again')
+        self.assertTrue(self.path.read_bytes().endswith(b'# concurrent edit'))
+        fresh = self.config('workspace', 'new_spaces=shell', data=b'schema=1')
+        self.assertEqual(fresh['origins'], dict(startup='profile', auto_start='profile', environment='daily-1'))
+        self.assertEqual(self.config('workspace', data=fresh['source'].encode()), fresh)
+
+    def test_workspace_draft_rejects_ambiguous_assignments_before_saving(self):
+        for args in [('new_spaces=shell', 'new_spaces=launcher'), ('environment=Host',) * 2,
+                     ('startup=Browser',), ('auto_start=true',), ('new_spaces=agent:OMP',),
+                     ('environment=Bay',), ('workspace.auto_start=false',), ('new_spaces=shell\n[private]',)]:
+            reason = self.config('workspace', *args, data=FIRST, failure='expected new_spaces')
+            self.assertNotIn('private', reason)
+        self.config('workspace', 'new_spaces=shell', data=b'schema=1\n[workspace]\nauto_start=1', failure='boolean')
+        self.config('workspace', data=b'schema=1\n[appearance]\ntheme="Alien"', failure='appearance.theme')
+        raw = b'schema=1\n#'.ljust(256 * 1024, b'x')
+        self.config('workspace', 'new_spaces=shell', data=raw, failure='256 KiB')
+        self.config('workspace', data=raw + b'x', failure='256 KiB')
+        self.assertFalse(self.path.exists())
+
     def test_recovery_draft_preserves_current_source_across_timer_type_changes(self):
         self.assertEqual(self.config('recovery', data=b'schema=1'),
                          dict(source='schema=1', navigation=dict(park_seconds=600, bay_empty_seconds=600)))
@@ -1081,6 +1136,27 @@ class RuntimeConfig(LocalDesk):
         self.assertTrue(data['profileRejected'])
         self.assertIsNone(data['keyboard'])
         self.assertEqual(data['builtinKeyboard'], defaults)
+
+    def test_host_gate_is_live_and_never_taken_from_approved_backup(self):
+        raw = b'schema=1\n[workspace]\nstartup="Browser"\nauto_start=true\n'
+        plan = json.loads(self.cli('config', 'plan', '-', data=raw))['plan']
+        self.cli('config', 'apply', '-', plan, data=raw)
+        self.assertNotIn('hostAllowed', json.loads(self.cli('tabs')))
+        self.assertNotIn('hostAllowed', json.loads(self.cli('config', 'desktop')))
+        path = self.root / '.config/gentrix/gentrix.toml'
+        for extra, allowed in [(b'', True), (b'environment="Bay"', False)]:
+            path.write_bytes(raw + extra)
+            view = json.loads(self.cli('tabs', '--workspace-ui'))
+            self.assertIs(view['hostAllowed'], allowed)
+            self.assertNotIn('Browser', str(view))
+            self.assertIs(json.loads(self.cli('config', 'desktop', '--local-font'))['hostAllowed'], allowed)
+        path.write_bytes(b'schema=2\n')
+        view = json.loads(self.cli('tabs', '--workspace-ui'))
+        self.assertTrue(view['profileRejected'])
+        self.assertIsNotNone(view['appearance'])
+        self.assertFalse(view['hostAllowed'])
+        self.cli('open', failure='Profile rejected')
+        self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_tabs_bootstrap_only_exposes_configured_display_choices(self):
         source = EXAMPLE.read_bytes().replace(b'[navigation]', b'[navigation]\ntab_edge="right"\ntab_width=240')
