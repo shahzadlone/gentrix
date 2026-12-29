@@ -99,6 +99,9 @@ class Package(unittest.TestCase):
                 row, = rows
                 self.assertTrue(Path(f"/proc/{row['pid']}/exe").samefile('/bin/sh'))
                 self.assertTrue(Path(f"/proc/{row['pid']}/cwd").samefile(self.home))
+                while json.loads(self.gx('reminders'))['reminders']:
+                    self.assertIsNone(app.poll())
+                    self.assertLess(time.monotonic(), end)
             finally:
                 app.terminate()
                 app.wait(timeout=3)

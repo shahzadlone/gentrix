@@ -4130,6 +4130,14 @@ private slots:
         auto desk = makeDesk({}, review);
         desk->resize(1560, 790);
         desk->show();
+        if (panes[0] == "initial") {
+            // The real desktop startup client is running. Do not service its
+            // completion signal before the harness terminates this window.
+            puts("awaiting-reply");
+            fflush(stdout);
+            getchar();
+            QFAIL("Expected client termination during first launch");
+        }
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *show = desk->findChild<QPushButton *>("operations");
         QTRY_VERIFY(show && show->isVisible() && show->isEnabled());

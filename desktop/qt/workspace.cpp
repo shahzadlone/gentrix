@@ -1096,7 +1096,7 @@ public:
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
-        run({readOnly ? "tabs" : "desk"});
+        run(readOnly ? QStringList{"tabs"} : QStringList{"desk", "--remember"});
     }
 
     ~Workspace() override
@@ -1643,20 +1643,23 @@ private:
                 watch();
                 return;
             }
-            const auto placement = allocation.isEmpty() ? Ticket{} : locate(layout, select);
-            const bool reflect = !allocation.isEmpty() && intent == visit && !interacting() &&
-                placement.target == allocation["target"] &&
-                placement.space == (destination.isEmpty() ? currentSpace : destination);
-            const bool entering = !destination.isEmpty() && intent == visit && (allocation.isEmpty() || reflect);
+            const bool startup = args[0] == "desk" && data.contains("allocation");
+            const auto request = startup ? data["allocation"].toObject() : allocation;
+            const auto pane = startup ? paneId(request["target"]) : select;
+            const auto placement = request.isEmpty() ? Ticket{} : locate(layout, pane);
+            const auto space = startup ? layout["space"].toString() : destination.isEmpty() ? currentSpace : destination;
+            const bool reflect = !request.isEmpty() && intent == visit && !interacting() &&
+                placement.target == request["target"] && placement.space == space;
+            const bool entering = !destination.isEmpty() && intent == visit && (request.isEmpty() || reflect);
             if (entering)
                 currentSpace = destination;
-            const auto chosen = (allocation.isEmpty() ? intent == visit : reflect) ? select : QString();
+            const auto chosen = (request.isEmpty() ? intent == visit : reflect) ? pane : QString();
             present(snapshot, chosen, intent == visit ? recovered : QString(), entering);
             // A reply alone is not delivery. A newer gesture, another space
             // or a different occupant must leave the original reminder intact.
-            if (reflect && active() && active()->current == select && active()->isVisible()) {
+            if (reflect && active() && active()->current == pane && active()->isVisible()) {
                 const auto owner = layout["instance"].toObject();
-                const auto operation = allocation["operation"].toString();
+                const auto operation = request["operation"].toString();
                 fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
                       [this, operation](const QJsonObject &answer) {
                     if (answer["dismissed"].toString() != operation)

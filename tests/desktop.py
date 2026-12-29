@@ -12,6 +12,39 @@ from storage import ReceiptDesk
 
 
 class OperationDesk(ReceiptDesk):
+    def test_first_shell_outlives_its_unacknowledged_window(self):
+        shell = self.root / 'initial-shell'
+        shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')
+        shell.chmod(0o700)
+        os.mkfifo(self.root / 'started')
+        fd = os.open(self.root / 'started', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', SHELL=str(shell))
+        cmd = [self.bin / 'gentrix-qt-test', '--reminder']
+        ui = sp.Popen([*cmd, 'initial', '', '', '', ''], env=env, cwd=self.root,
+                      stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(ui.stdin.close)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'awaiting-reply')
+        runtime.until(fd, b'started')
+        runtime.stop(ui)
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        child, = json.loads(self.cli('list'))
+        target = child['target']
+        self.assertEqual(ticket['instance'], target['instance'])
+        self.assertEqual(child['grants']['writer']['generation'], '0')
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        report = json.loads(self.cli('desk', '--remember'))
+        self.assertNotIn('allocation', report)
+        self.assertEqual(ticket['space'], report['layout']['space'])
+        sp.run([*cmd, 'review-startup', target['pane'], ticket['space'], target['pane'], target['attempt']],
+               env=env, cwd=self.root, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), {'opened': target})
+        self.assertEqual((self.root / 'launches').read_text(), f"{child['pid']}\n")
+        self.assertEqual(self.status(target['pane'])['grants'], child['grants'])
+
     def test_desktop_split_lost_reply_reminder_outlives_window(self):
         self.lose_reply('interrupt')
 

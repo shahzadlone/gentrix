@@ -36,6 +36,49 @@ class Layout(LocalDesk):
         self.assertNotIn('interrupted', json.loads(self.cli('parked')))
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_remember_only_the_first_shell_not_racing_windows(self):
+        with ThreadPoolExecutor(4) as workers:
+            reports = list(workers.map(lambda _: json.loads(self.cli('desk', '--remember')), range(4)))
+        winner, = [r['allocation'] for r in reports if 'allocation' in r]
+        tab, = self.tabs()
+        self.assertEqual(winner['target'], tab['root'])
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(ticket['operation'], winner['operation'])
+        self.assertEqual(ticket['instance'], tab['root']['instance'])
+        self.assertEqual(ticket['space'], reports[0]['layout']['space'])
+        self.assertEqual(json.loads(self.cli('inspect', ticket['operation']))['opened'], tab['root'])
+        self.assertNotIn('allocation', json.loads(self.cli('desk', '--remember')))
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        cold = json.loads(self.cli('desk', '--remember'))
+        self.assertNotIn('allocation', cold)
+        self.assertEqual(cold['interrupted']['layout']['tabs'], [tab])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_initial_reminder_failure_and_definitive_noop(self):
+        root = self.root / 'state/gentrix-desktop'
+        root.mkdir(mode=0o700)
+        file = root / 'reminders'
+        file.write_bytes(b'torn')
+        file.chmod(0o600)
+        self.cli('desk', '--remember', failure='No shell requested')
+        self.assertEqual(file.read_bytes(), b'torn')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        file.unlink()
+        self.env['SHELL'] = '/missing-shell'
+        self.cli('desk', '--remember', failure='LaunchFailed')
+        failed, = json.loads(self.cli('reminders'))['reminders']
+        self.env['SHELL'] = '/bin/sh'
+        report = json.loads(self.cli('desk', '--remember'))
+        self.assertNotIn('allocation', report)
+        self.assertEqual(report['layout']['tabs'], [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [failed])
+        self.cli('inspect', failed['operation'], failure='LaunchFailed')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_no_host_substitution_on_unavailable_startup(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)

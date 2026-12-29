@@ -80,7 +80,7 @@ pub(super) fn reviewed_create(
     if let Some(launch) = launch {
         let id = launch.operation;
         if remember {
-            reminders::save_startup(id, created).map_err(|reason| io::Error::other(format!(
+            reminders::save_startup(id, created.instance, space, created.revision).map_err(|reason| io::Error::other(format!(
                 "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
             )))?;
         }

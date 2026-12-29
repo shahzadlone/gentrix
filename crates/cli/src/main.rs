@@ -25,7 +25,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config shortcuts stage merge|replace|reset -\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
-  gentrix desk                     (initialize a clean local desk and show tabs)\n\
+  gentrix desk [--remember]        (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
@@ -245,7 +245,8 @@ fn run() -> io::Result<()> {
         "open" | "project-review" | "project-add" | "project-open"
     ) || (command == "space-new"
         && !matches!(rest, [flag, _, ..] if flag == "--review"))
-        || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty());
+        || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty())
+        || (command == "desk" && matches!(rest, [flag] if flag == "--remember"));
     let mut client = if start && expected.is_none() {
         Client::start()
     } else {
@@ -261,7 +262,10 @@ fn run() -> io::Result<()> {
     }
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
-        ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk)?,
+        ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk { remember: false })?,
+        ("desk", [flag]) if flag == "--remember" => {
+            tabs::list(&mut client, tabs::Listing::Desk { remember: true })?
+        }
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("describe", []) => {
             let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?

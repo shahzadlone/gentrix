@@ -51,12 +51,50 @@ pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
 }
 
 pub enum Listing {
-    Desk,
+    Desk { remember: bool },
     Tabs,
     Parked,
 }
 
 pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
+    println!("{}", report(client, mode)?);
+    Ok(())
+}
+
+fn initialize(
+    client: &mut Client,
+    layout: &Layout,
+    remember: bool,
+) -> io::Result<serde_json::Value> {
+    config::check_host(true)?;
+    let launch = home_shell(client.instance())?;
+    let id = launch.operation;
+    if remember {
+        reminders::save_startup(id, layout.instance, layout.space, layout.revision)
+            .map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?;
+    }
+    eprintln!("startup operation {id}");
+    match checked(client, Action::Initialize(launch))? {
+        Outcome::Opened(target) if target.instance == layout.instance => {
+            let mut data = report(client, Listing::Tabs)?;
+            if remember {
+                data["allocation"] = serde_json::json!({"operation":id,"target":target});
+            }
+            Ok(data)
+        }
+        Outcome::Unchanged {} => {
+            // The node confirmed this contender never reserved a launch.
+            // A failed read, timeout or missing receipt is not equivalent.
+            if remember {
+                reminders::dismiss(id, layout.instance)?;
+            }
+            report(client, Listing::Tabs)
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
     let (mut layout, mut now) = tabs(client)?;
     let mut fault = storage(client)?;
     let mut interrupted = None;
@@ -70,18 +108,11 @@ pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
             // Another client may have created the first space or job between
             // observations. Its checkpoint is not an interrupted predecessor.
             Outcome::Saved(Some(_)) => (layout, now) = tabs(client)?,
-            Outcome::Saved(None) if matches!(mode, Listing::Desk) => {
-                config::check_host(true)?;
-                let launch = home_shell(client.instance())?;
-                eprintln!("startup operation {}", launch.operation);
-                match checked(client, Action::Initialize(launch))? {
-                    Outcome::Opened(_) | Outcome::Unchanged {} => {
-                        return list(client, Listing::Tabs);
-                    }
-                    _ => return Err(invalid()),
+            Outcome::Saved(None) => {
+                if let Listing::Desk { remember } = mode {
+                    return initialize(client, &layout, remember);
                 }
             }
-            Outcome::Saved(None) => {}
             Outcome::Refused(Refusal::StorageBlocked) => {
                 fault = Some(storage(client)?.unwrap_or(StorageFault::Unavailable));
             }
@@ -102,8 +133,7 @@ pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
     if let Some(prior) = interrupted {
         report["interrupted"] = serde_json::to_value(prior)?;
     }
-    println!("{report}");
-    Ok(())
+    Ok(report)
 }
 pub fn saved(client: &mut Client) -> io::Result<()> {
     let Outcome::Saved(record) = checked(client, Action::Saved {})? else {

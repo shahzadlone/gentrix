@@ -161,18 +161,7 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                 boot: boot.parse().map_err(io::Error::other)?,
                 keeper: keeper.parse().map_err(io::Error::other)?,
             };
-            let mut store = Store::open()?;
-            let Some(index) = store
-                .book
-                .v1
-                .iter()
-                .position(|r| r.operation == operation && r.instance == instance)
-            else {
-                return Err(io::Error::other("No matching reminder"));
-            };
-            store.book.v1.remove(index);
-            store.publish()?;
-            drop(store);
+            dismiss(operation, instance)?;
             println!("{}", serde_json::json!({"dismissed":operation}));
         }
         _ => return Err(invalid()),
@@ -180,14 +169,31 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
-// The startup shell is a new tab in the just-created space. Pin the
-// creation receipt, not a later layout fetch or the mutable space name.
-pub(super) fn save_startup(operation: OperationId, created: CreatedSpace) -> io::Result<()> {
+pub(super) fn dismiss(operation: OperationId, instance: Instance) -> io::Result<()> {
+    let mut store = Store::open()?;
+    let Some(index) = store
+        .book
+        .v1
+        .iter()
+        .position(|r| r.operation == operation && r.instance == instance)
+    else {
+        return Err(io::Error::other("No matching reminder"));
+    };
+    store.book.v1.remove(index);
+    store.publish()
+}
+
+pub(super) fn save_startup(
+    operation: OperationId,
+    instance: Instance,
+    space: SpaceId,
+    layout: Revision,
+) -> io::Result<()> {
     Store::save(Reminder {
         operation,
-        instance: created.instance,
-        space: created.space,
-        layout: created.revision,
+        instance,
+        space,
+        layout,
         placement: None,
         project: None,
     })
