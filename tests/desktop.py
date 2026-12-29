@@ -196,6 +196,41 @@ os.write(1, b'completed')
         self.assertEqual((self.root / 'typed').read_bytes(), b'\x06!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_keyboard_protocol_is_owned_by_the_live_guest(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+def read_to(marker):
+    data = bytearray()
+    while not data.endswith(marker):
+        data.extend(os.read(0, 1))
+    return data
+os.write(1, b'\x1b[>3u\x1b[?u')
+with open('typed', 'wb', buffering=0) as log:
+    log.write(read_to(b'u'))
+    os.write(1, b'protocol-ready')
+    log.write(read_to('日'.encode()))
+    os.write(1, b'\x1b[>11u\x1b[?u')
+    log.write(read_to(b'u'))
+    os.write(1, b'\r\nall-keys')
+    log.write(read_to('語'.encode()))
+    os.write(1, b'\x1b[<2u\x1b[?u')
+    log.write(read_to(b'u'))
+    os.write(1, b'\r\nlegacy-ready')
+    log.write(read_to(b'!'))
+os.write(1, b'\r\nkeys-received')
+''')
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--protocol-keys', pane],
+               cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+        # Kitty flags 3 exclude releases for Enter/Tab/Backspace. Adding
+        # report-all (8) enables them and turns printable keys into CSI u.
+        self.assertEqual((self.root / 'typed').read_bytes(),
+                         b'\x1b[?3u\x1b[107;5u\x1b[107;5:2u\x1b[107;5:3u'
+                         b'\x1b[13;2u\x1b[27u\x1b[27;1:3u' + '€日'.encode() +
+                         b'\x1b[?11u\x1b[13;2u\x1b[13;2:3u\x1b[120u\x1b[120;1:3u'
+                         b'\x1b[98u' + '語'.encode() + b'\x1b[?0u\x01\x03\x04\x7f\t\x1b[1;5A!')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

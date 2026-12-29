@@ -8,10 +8,10 @@ mod sizing;
 
 use gentrix_client::Grid;
 use gentrix_protocol::{CellSpan, INPUT_MAX, Paint, PaneId};
-use mailbox::Mailbox;
+use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 5;
+const GX_ABI: u32 = 6;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -43,7 +43,6 @@ pub struct GxFrame {
     cursor_y: i32,
     cols: u16,
     cursor_shape: u8,
-    application_cursor: bool,
     bracketed_paste: bool,
     alternate: bool,
 }
@@ -106,7 +105,6 @@ impl GxView {
             cursor_y,
             cols: screen.map_or(0, |s| s.size.cols),
             cursor_shape: screen.map_or(0, |s| s.modes.cursor_shape),
-            application_cursor: screen.is_some_and(|s| s.modes.application_cursor),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
             alternate: screen.is_some_and(|s| s.modes.alternate),
         })
@@ -245,7 +243,27 @@ pub unsafe extern "C" fn gx_send(view: *mut GxView, data: *const u8, len: usize)
         }
         // SAFETY: non-null caller-owned data, bounded before making the slice.
         view.mailbox
-            .enqueue(unsafe { slice::from_raw_parts(data, len) }, None)
+            .enqueue(unsafe { slice::from_raw_parts(data, len) }, Delivery::Bytes)
+    })
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// Same borrowing rules as `gx_send`. The bytes describe a single keyboard gesture.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_key(view: *mut GxView, data: *const u8, len: usize) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: caller retains the live handle for this synchronous call.
+        let Some(view) = (unsafe { view.as_ref() }) else {
+            return false;
+        };
+        if view.mode != GX_WRITER || data.is_null() || !(4..=68).contains(&len) {
+            return false;
+        }
+        // SAFETY: bounded caller-owned key slice, copied before returning.
+        let bytes = unsafe { slice::from_raw_parts(data, len) };
+        gentrix_protocol::KeyEvent::parse(bytes).is_ok()
+            && view.mailbox.enqueue(bytes, Delivery::Key)
     })
     .unwrap_or(false)
 }
@@ -277,7 +295,7 @@ pub unsafe extern "C" fn gx_paste(
         // SAFETY: bounded caller-owned clipboard slice, copied before returning.
         let bytes = unsafe { slice::from_raw_parts(data, len) };
         gentrix_protocol::validate_paste(bytes, bracketed).is_ok()
-            && view.mailbox.enqueue(bytes, Some(bracketed))
+            && view.mailbox.enqueue(bytes, Delivery::Paste(bracketed))
     })
     .unwrap_or(false)
 }

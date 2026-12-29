@@ -48,6 +48,31 @@ fn framing_is_bounded_before_allocation() {
     }
 }
 #[test]
+fn key_records_are_bounded_and_distinct_from_raw_input() {
+    for bad in [
+        b"\x01\0\0".as_slice(),
+        b"\x01\0\0\0",
+        b"\x04\0\0a",
+        b"\x01\x08\0a",
+        b"\x01\0\0a\x1b",
+        b"\x01\0\0a\xff",
+        b"\x03\0\0aa",
+        b"\x01\0\xff\xff",
+    ] {
+        assert!(KeyEvent::parse(bad).is_err());
+    }
+    let mut packed = b"\x01\x03\0a".to_vec();
+    packed.extend_from_slice("é".repeat(32).as_bytes());
+    let key = KeyEvent::parse(&packed).unwrap();
+    assert_eq!(
+        (key.action, key.mods, key.code, key.text.len()),
+        (1, 3, 97, 64)
+    );
+    packed.push(b'a');
+    assert!(KeyEvent::parse(&packed).is_err());
+}
+
+#[test]
 fn viewport_limits_and_utf16_boundaries() {
     let size = Size { cols: 80, rows: 24 };
     let style = Paint {

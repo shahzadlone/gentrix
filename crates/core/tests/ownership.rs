@@ -67,6 +67,10 @@ fn only_one_racer_gets_input_and_the_reader_owns_size() {
             c.begin(&input(a, 2, InputKind::Bytes)),
             Err(Refusal::Conflict)
         );
+        assert_eq!(
+            c.begin(&input(a, 2, InputKind::Key)),
+            Err(Refusal::Conflict)
+        );
         c.begin(&input(a, 2, InputKind::PasteEnd)).unwrap();
         c.written();
         c.change(view(a), Right::Write, Revision(1), false).unwrap();
@@ -124,7 +128,12 @@ fn document_is_a_view_without_terminal_authority() {
     for name in ["view.selection", "view.focus", "view.read", "view.location"] {
         assert!(Resource::Document.supports(name));
     }
-    for name in ["terminal.resize", "terminal.input", "run.signal"] {
+    for name in [
+        "terminal.resize",
+        "terminal.input",
+        "terminal.key",
+        "run.signal",
+    ] {
         assert!(!Resource::Document.supports(name));
     }
     for right in [Right::Write, Right::Size] {

@@ -378,7 +378,7 @@ impl Owner {
     }
     fn respond(&mut self, cmd: Command) {
         if let Order::Client(Action::Input(input)) = &cmd.order
-            && input.kind != InputKind::Bytes
+            && !matches!(input.kind, InputKind::Bytes | InputKind::Key)
         {
             if self.eof || self.paste.blocked() || !self.replies.is_empty() {
                 let _ = cmd.reply.send(Outcome::Refused(if self.eof {
@@ -501,6 +501,27 @@ impl Owner {
         }
         Ok(())
     }
+    fn write_key(&mut self, key: KeyEvent<'_>) -> Result<Outcome, Refusal> {
+        let mut out = [0; 512];
+        let (encoded, release) = self
+            .terminal
+            .key(key.code, key.action, key.mods, key.text, &mut out)
+            .map_err(|_| Refusal::Exhausted)?;
+        // A short escape sequence is not a completed key. No suffix or
+        // replacement gesture may be submitted on an ambiguous receipt.
+        if !encoded.is_empty() {
+            match self.pty.write(encoded) {
+                Ok(n) if n == encoded.len() => (),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Err(Refusal::Busy),
+                _ => return Err(Refusal::Unknown),
+            }
+        }
+        Ok(Outcome::Keyed {
+            bytes: encoded.len() as u32,
+            release,
+        })
+    }
+
     fn apply(&mut self, action: Action, bytes: &[u8]) -> Result<Outcome, Refusal> {
         match action {
             Action::Attach { target } => {
@@ -664,6 +685,13 @@ impl Owner {
             Action::Input(input) => {
                 if !self.replies.is_empty() {
                     return Err(Refusal::Busy);
+                }
+                if input.kind == InputKind::Key {
+                    let key = KeyEvent::parse(bytes)?;
+                    self.control.begin(&input)?;
+                    let result = self.write_key(key);
+                    self.control.written();
+                    return result;
                 }
                 self.control.begin(&input)?;
                 // A short write is a receipt, not permission to resend the whole gesture.

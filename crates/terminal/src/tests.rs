@@ -25,6 +25,30 @@ fn split_utf8_and_queries_stay_with_their_owner() -> io::Result<()> {
 }
 
 #[test]
+fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
+    let mut vt = Terminal::new(40, 3)?;
+    let mut out = [0; 512];
+    let up = 57352;
+    assert_eq!(vt.key(up, 1, 0, "", &mut out)?.0, b"\x1b[A");
+    vt.feed(b"\x1b[?2026h\x1b[?1h")?;
+    assert!(vt.synchronized()?);
+    assert_eq!(vt.key(up, 1, 0, "", &mut out)?.0, b"\x1bOA");
+    vt.feed(b"\x1b[>3u\x1b[?u")?;
+    assert_eq!(vt.take_replies(), b"\x1b[?3u");
+    let (bytes, release) = vt.key(97, 1, 4, "a", &mut out)?;
+    assert_eq!(bytes, b"\x1b[97;5u");
+    assert!(release);
+    assert_eq!(vt.key(97, 2, 4, "a", &mut out)?.0, b"\x1b[97;5:2u");
+    assert_eq!(vt.key(97, 3, 4, "", &mut out)?.0, b"\x1b[97;5:3u");
+    vt.feed(b"\x1b[<u\x1b[?2026l")?;
+    let (bytes, release) = vt.key(97, 1, 4, "", &mut out)?;
+    assert_eq!(bytes, b"\x01");
+    assert!(!release);
+    assert!(vt.take_replies().is_empty());
+    Ok(())
+}
+
+#[test]
 fn resize_between_query_bytes_reports_committed_geometry() -> io::Result<()> {
     let mut vt = Terminal::new(12, 3)?;
     vt.feed(b"abcdef\x1b[18")?;

@@ -184,11 +184,47 @@ pub enum StorageFault {
 #[serde(rename_all = "snake_case")]
 pub enum InputKind {
     Bytes,
+    Key,
     PlainPaste,
     Paste,
     PasteStart,
     PasteMore,
     PasteEnd,
+}
+
+/// `terminal.key`: action (press, repeat, release), Shift/Alt/Ctrl mask,
+/// big-endian unshifted ASCII or Kitty functional number, then layout text.
+/// IME commits and composed text use the original byte path, not this record.
+pub struct KeyEvent<'a> {
+    pub action: u8,
+    pub mods: u8,
+    pub code: u16,
+    pub text: &'a str,
+}
+impl<'a> KeyEvent<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, Refusal> {
+        let &[action @ 1..=3, mods @ 0..=7, hi, lo, ref utf8 @ ..] = bytes else {
+            return Err(Refusal::Invalid);
+        };
+        let code = u16::from_be_bytes([hi, lo]);
+        if !matches!(code, 9 | 13 | 27 | 127 | 32 | 39 | 44..=57 | 59 | 61 | 91..=93 | 96..=122 |
+                     57348..=57357 | 57364..=57388 | 57399..=57416)
+            || utf8.len() > 64
+            || (action == 3 && !utf8.is_empty())
+        {
+            return Err(Refusal::Invalid);
+        }
+        let text = str::from_utf8(utf8).map_err(|_| Refusal::Invalid)?;
+        if text.chars().any(char::is_control) {
+            return Err(Refusal::Invalid);
+        }
+        Ok(Self {
+            action,
+            mods,
+            code,
+            text,
+        })
+    }
 }
 
 pub const PASTE_MAX: usize = 64 << 10;
@@ -230,7 +266,9 @@ impl Resource {
     pub fn supports(self, method: &str) -> bool {
         match method {
             "view.focus" | "view.selection" | "view.location" | "view.read" => true,
-            "terminal.input" | "terminal.resize" | "run.signal" => self == Self::Terminal,
+            "terminal.input" | "terminal.key" | "terminal.resize" | "run.signal" => {
+                self == Self::Terminal
+            }
             _ => false,
         }
     }
@@ -450,6 +488,10 @@ pub enum Outcome {
     Accepted {},
     Written {
         bytes: u32,
+    },
+    Keyed {
+        bytes: u32,
+        release: bool,
     },
     Staged {
         bytes: u32,

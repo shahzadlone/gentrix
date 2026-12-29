@@ -1,4 +1,5 @@
 //! Each worker owns its connection. The target is resolved once, never on a retry.
+use super::mailbox::Delivery;
 use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
 use gentrix_protocol::{PaneId, Revision, Right, Selector, Target};
@@ -122,7 +123,13 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
 }
 
 fn acquire(mailbox: &Mailbox, target: Target) -> io::Result<View> {
-    let mut view = Client::connect()?.attach(target)?;
+    let client = Client::connect()?;
+    if !client.supports_keys() {
+        return Err(io::Error::other(
+            "This host does not support native key delivery",
+        ));
+    }
+    let mut view = client.attach(target)?;
     if !mailbox.active() {
         return Err(io::ErrorKind::Interrupted.into());
     }
@@ -203,9 +210,10 @@ fn write_loop(mailbox: &Mailbox, target: Target, mut view: View) {
 fn deliver(mailbox: &Mailbox, mut view: View) -> io::Result<()> {
     while let Some(gesture) = mailbox.next_input() {
         let bytes = gesture.bytes;
-        let receipt = match gesture.paste {
-            Some(bracketed) => view.paste(&bytes, bracketed),
-            None => view.send(&bytes),
+        let receipt = match gesture.delivery {
+            Delivery::Key => view.key(&bytes).map(|()| bytes.len()),
+            Delivery::Paste(bracketed) => view.paste(&bytes, bracketed),
+            Delivery::Bytes => view.send(&bytes),
         };
         mailbox.written(bytes.len(), receipt)?;
     }

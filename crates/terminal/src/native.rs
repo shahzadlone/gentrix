@@ -19,6 +19,22 @@ unsafe extern "C" {
         origin: *mut Handle,
     ) -> c_int;
     fn ghostty_terminal_free(vt: Handle);
+    fn ghostty_key_encoder_free(encoder: Handle);
+    fn ghostty_key_event_free(event: Handle);
+    fn gentrix_vt_key(
+        vt: Handle,
+        encoder: *mut Handle,
+        event: *mut Handle,
+        code: u16,
+        action: u8,
+        mods: u8,
+        text: *const u8,
+        len: usize,
+        out: *mut u8,
+        capacity: usize,
+        written: *mut usize,
+        release: *mut bool,
+    ) -> c_int;
     fn ghostty_tracked_grid_ref_free(origin: Handle);
     fn ghostty_tracked_grid_ref_has_value(origin: Handle) -> bool;
     fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
@@ -253,6 +269,8 @@ pub(super) enum Line {
 pub(super) struct Terminal {
     handle: NonNull<c_void>,
     origin: NonNull<c_void>,
+    encoder: Handle,
+    event: Handle,
     replies: Replies,
     render: RefCell<Render>,
 }
@@ -267,6 +285,8 @@ impl Terminal {
         Ok(Self {
             handle: NonNull::new(handle).ok_or(io::ErrorKind::InvalidData)?,
             origin: NonNull::new(origin).ok_or(io::ErrorKind::InvalidData)?,
+            encoder: ptr::null_mut(),
+            event: ptr::null_mut(),
             replies: Replies::default(),
             render: RefCell::default(),
         })
@@ -305,6 +325,37 @@ impl Terminal {
             )
         })?;
         self.replies.status()
+    }
+
+    pub(super) fn key(
+        &mut self,
+        code: u16,
+        action: u8,
+        mods: u8,
+        text: &str,
+        out: &mut [u8],
+    ) -> io::Result<(usize, bool)> {
+        let mut written = 0;
+        let mut release = false;
+        // SAFETY: the encoder and event belong to this terminal. The bridge
+        // clears its borrowed text before returning; out is exclusively held.
+        check(unsafe {
+            gentrix_vt_key(
+                self.handle.as_ptr(),
+                &mut self.encoder,
+                &mut self.event,
+                code,
+                action,
+                mods,
+                text.as_ptr(),
+                text.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut release,
+            )
+        })?;
+        Ok((written, release))
     }
 
     pub(super) fn take_replies(&mut self) -> Vec<u8> {
@@ -434,6 +485,8 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: sole owner, no outstanding references or callbacks.
         unsafe {
+            ghostty_key_event_free(self.event);
+            ghostty_key_encoder_free(self.encoder);
             ghostty_tracked_grid_ref_free(self.origin.as_ptr());
             ghostty_terminal_free(self.handle.as_ptr());
         }

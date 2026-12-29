@@ -232,12 +232,15 @@ fn drain_fences_input_but_finishes_in_flight_and_queued_gestures_in_order() {
     m.written(5, Ok(5)).unwrap();
     let second = m.next_input().unwrap();
     assert_eq!(
-        (&*second.bytes, second.paste),
-        (&b"second"[..], Some(false))
+        (&*second.bytes, second.delivery),
+        (&b"second"[..], Delivery::Paste(false))
     );
     m.written(6, Ok(6)).unwrap();
     let third = m.next_input().unwrap();
-    assert_eq!((&*third.bytes, third.paste), (&b"third"[..], None));
+    assert_eq!(
+        (&*third.bytes, third.delivery),
+        (&b"third"[..], Delivery::Bytes)
+    );
     m.written(5, Ok(5)).unwrap();
     assert!(m.next_input().is_none());
     assert!(!readable(&view));

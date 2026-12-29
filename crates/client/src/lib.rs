@@ -30,6 +30,9 @@ impl Client {
             peer: Peer::connect(Service::Node)?,
         })
     }
+    pub fn supports_keys(&self) -> bool {
+        self.peer.supports_keys()
+    }
     pub fn instance(&self) -> Instance {
         self.peer.instance
     }
@@ -112,6 +115,7 @@ impl Client {
             id: view,
             grants,
             sequence: Revision(0),
+            releases: Vec::new(),
         })
     }
 }
@@ -134,6 +138,7 @@ pub struct View {
     id: ViewId,
     grants: Grants,
     sequence: Revision,
+    releases: Vec<u16>,
 }
 impl View {
     pub fn id(&self) -> ViewId {
@@ -153,6 +158,10 @@ impl View {
             return Err(unexpected());
         };
         *current = grant;
+        if right == Right::Write {
+            self.sequence = Revision(0);
+            self.releases.clear();
+        }
         Ok(())
     }
     pub fn resize(&mut self, size: Size) -> io::Result<Status> {
@@ -197,7 +206,27 @@ impl View {
         }
         unreachable!()
     }
-    fn input(&mut self, kind: InputKind, bytes: &[u8]) -> io::Result<usize> {
+    /// A release belongs only to a press encoded for this generation.
+    /// Ordinary shells do not need a second round trip for every key.
+    pub fn key(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let event = KeyEvent::parse(bytes).map_err(|_| io::ErrorKind::InvalidInput)?;
+        if event.action != 2 {
+            if let Some(index) = self.releases.iter().position(|&code| code == event.code) {
+                self.releases.swap_remove(index);
+            } else if event.action == 3 {
+                return Ok(());
+            }
+        }
+        let Outcome::Keyed { release, .. } = self.submit(InputKind::Key, bytes)? else {
+            return Err(unexpected());
+        };
+        if release && event.action == 1 {
+            self.releases.push(event.code);
+        }
+        Ok(())
+    }
+
+    fn submit(&mut self, kind: InputKind, bytes: &[u8]) -> io::Result<Outcome> {
         if bytes.is_empty() || bytes.len() > INPUT_MAX {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -215,7 +244,11 @@ impl View {
         };
         let response = check(self.client.peer.call(Action::Input(input), bytes)?)?;
         self.sequence = sequence;
-        match (kind, response) {
+        Ok(response)
+    }
+
+    fn input(&mut self, kind: InputKind, bytes: &[u8]) -> io::Result<usize> {
+        match (kind, self.submit(kind, bytes)?) {
             (InputKind::PasteStart | InputKind::PasteMore, Outcome::Staged { bytes: n })
                 if n as usize == bytes.len() =>
             {

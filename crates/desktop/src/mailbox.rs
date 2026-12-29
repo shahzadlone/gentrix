@@ -19,9 +19,16 @@ pub(super) struct Update {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Delivery {
+    Bytes,
+    Key,
+    Paste(bool),
+}
+
 pub(super) struct Gesture {
     pub bytes: Box<[u8]>,
-    pub paste: Option<bool>,
+    pub delivery: Delivery,
 }
 
 struct State {
@@ -176,7 +183,7 @@ impl Mailbox {
         s.active() && s.mode == GX_RELEASED
     }
 
-    pub fn enqueue(&self, bytes: &[u8], paste: Option<bool>) -> bool {
+    pub fn enqueue(&self, bytes: &[u8], delivery: Delivery) -> bool {
         let mut s = self.state.lock().unwrap();
         if !s.active()
             || s.mode != GX_WRITER
@@ -189,7 +196,7 @@ impl Mailbox {
         s.bytes += bytes.len();
         s.input.push_back(Gesture {
             bytes: bytes.into(),
-            paste,
+            delivery,
         });
         self.ready.notify_one();
         true

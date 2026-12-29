@@ -42,6 +42,7 @@ methods! {
     "run.processes" => ("jobs PANE", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
     "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),
     "terminal.input" => ("send PANE", "Acquire a writer and send exact stdin once; no undo", "Written prefix in bytes", false),
+    "terminal.key" => ("input kind=key: action:u8 modifiers:u8 code:u16be text:utf8", "Encode one writer gesture in the program's current mode; requires terminal.input", "Keyed: bytes written and whether to send release", false),
     "terminal.paste" => ("paste PANE [--bracketed] | paste-status PANE | ack-paste PANE GENERATION", "Insert validated text or acknowledge an interruption; never replays", "Staged, Written, PasteStopped, PasteState or Accepted", false),
     "terminal.resize" => ("resize PANE COLS ROWS", "Acquire size independently of input; change PTY geometry", "Status; program event on change", false),
     "pane.capture" => ("capture PANE | evidence task:ID", "Read a visible text cut without taking control", "Snapshot", false),

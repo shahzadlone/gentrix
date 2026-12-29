@@ -713,6 +713,56 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
+    void negotiatedKeys()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("protocol-ready"));
+        screen->setFocus();
+        QTest::keyPress(screen, Qt::Key_K, Qt::ControlModifier);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_K, Qt::ControlModifier, {}, true);
+        QApplication::sendEvent(screen, &repeat);
+        QTest::keyRelease(screen, Qt::Key_K, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        // Shortcut and selection releases must not become guest events.
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QKeyEvent altGr(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier, "€");
+        QApplication::sendEvent(screen, &altGr);
+        QTest::keyRelease(screen, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier);
+        QInputMethodEvent preedit("に", {});
+        QApplication::sendEvent(screen, &preedit);
+        QTest::keyClick(screen, Qt::Key_Space);
+        QInputMethodEvent commit;
+        commit.setCommitString("日");
+        QApplication::sendEvent(screen, &commit);
+        QTRY_VERIFY(screen->toPlainText().contains("all-keys"));
+        QTest::keyClick(screen, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_X);
+        QTest::keyPress(screen, Qt::Key_B);
+        // A stale release after crossing the Review fence cannot affect the guest.
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyRelease(screen, Qt::Key_B);
+        QInputMethodEvent finalCommit;
+        finalCommit.setCommitString("語");
+        QApplication::sendEvent(screen, &finalCommit);
+        QTRY_VERIFY(screen->toPlainText().contains("legacy-ready"));
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_D, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_Backspace);
+        QTest::keyClick(screen, Qt::Key_Tab);
+        QTest::keyClick(screen, Qt::Key_Up, Qt::ControlModifier);
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("keys-received"));
+    }
+
     void styleAndModePath()
     {
         auto desk = makeDesk({probe}, false);
@@ -2399,6 +2449,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
     if (test.panes.size() == 2 && test.panes.first() == "--selection")

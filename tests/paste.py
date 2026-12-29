@@ -104,7 +104,7 @@ with open('received', 'wb') as f: f.write(os.read(0, 4096))
                     stream.sendall(len(body).to_bytes(4, 'big') + body + data)
                     return json.loads(reader.read(int.from_bytes(reader.read(4), 'big')))
                 hello = rpc(dict(min=1, max=1, platform='linux', role='client',
-                                 required=['terminal.paste', 'terminal.input', 'view.attach'],
+                                 required=['terminal.paste', 'terminal.input', 'terminal.key', 'view.attach'],
                                  optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
                 self.assertIn('welcome', hello)
                 view = rpc(dict(callId='1', action=dict(attach=dict(target=target))))['outcome']['attached']['view']
@@ -112,10 +112,13 @@ with open('received', 'wb') as f: f.write(os.read(0, 4096))
                 generation = grant['outcome']['granted']['generation']
                 event = dict(view=view, target=target, kind='paste_start', generation=generation, sequence='1', length=4)
                 self.assertEqual(rpc(dict(callId='3', action=dict(input=event)), b'held')['outcome'], {'staged': {'bytes': 4}})
+                key = dict(event, kind='key', sequence='2')
+                self.assertEqual(rpc(dict(callId='4', action=dict(input=key)), b'\x01\x04\0c')['outcome'],
+                                 {'refused': 'conflict'})
                 self.cli('send', pane, data=b'wrong', failure='Busy')
                 release = dict(view=view, right='write', expected=generation)
-                self.assertEqual(rpc(dict(callId='4', action=dict(release=release)))['outcome'], {'refused': 'busy'})
-                self.assertEqual(rpc(dict(callId='5', action=dict(detach=dict(view=view))))['outcome'], {'accepted': {}})
+                self.assertEqual(rpc(dict(callId='5', action=dict(release=release)))['outcome'], {'refused': 'busy'})
+                self.assertEqual(rpc(dict(callId='6', action=dict(detach=dict(view=view))))['outcome'], {'accepted': {}})
         self.cli('send', pane, data=b'fresh')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
         self.assertEqual((self.root / 'received').read_bytes(), b'fresh')

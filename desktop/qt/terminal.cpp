@@ -21,75 +21,101 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
-#include <QSet>
+#include <QHash>
+#include <QtEndian>
 #include <QSocketNotifier>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
+#include <cstring>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 namespace {
 
-QByteArray terminalKey(const QKeyEvent &event, bool applicationCursor)
+// Keep toolkit codes out of the protocol. Named keys use Kitty functional
+// numbers; the keeper chooses the actual encoding when it processes the key.
+quint16 symbol(const QKeyEvent &event)
+{
+    const int key = event.key();
+    if (event.modifiers() & Qt::KeypadModifier) {
+        if (key >= Qt::Key_0 && key <= Qt::Key_9)
+            return 57399 + key - Qt::Key_0;
+        switch (key) {
+        case Qt::Key_Period: return 57409;
+        case Qt::Key_Slash: return 57410;
+        case Qt::Key_Asterisk: return 57411;
+        case Qt::Key_Minus: return 57412;
+        case Qt::Key_Plus: return 57413;
+        case Qt::Key_Enter: case Qt::Key_Return: return 57414;
+        case Qt::Key_Equal: return 57415;
+        case Qt::Key_Comma: return 57416;
+        }
+    }
+    switch (key) {
+    case Qt::Key_Escape: return 27;
+    case Qt::Key_Backspace: return 127;
+    case Qt::Key_Enter: case Qt::Key_Return: return 13;
+    case Qt::Key_Tab: case Qt::Key_Backtab: return 9;
+    case Qt::Key_Insert: return 57348;
+    case Qt::Key_Delete: return 57349;
+    case Qt::Key_Left: return 57350;
+    case Qt::Key_Right: return 57351;
+    case Qt::Key_Up: return 57352;
+    case Qt::Key_Down: return 57353;
+    case Qt::Key_PageUp: return 57354;
+    case Qt::Key_PageDown: return 57355;
+    case Qt::Key_Home: return 57356;
+    case Qt::Key_End: return 57357;
+    }
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F25)
+        return 57364 + key - Qt::Key_F1;
+    if (key >= Qt::Key_A && key <= Qt::Key_Z)
+        return 'a' + key - Qt::Key_A;
+    if (key < 32 || key > 126)
+        return 0;
+    constexpr std::string_view shifted = "~!@#$%^&*()_+{}|:\"<>?";
+    constexpr std::string_view base = "`1234567890-=[]\\;',./";
+    const auto i = shifted.find(char(key));
+    return i == shifted.npos ? key : base[i];
+}
+
+quint8 modifiers(const QKeyEvent &event)
 {
     const auto mods = event.modifiers();
-    if (mods & Qt::MetaModifier)
+    return ((mods & Qt::ShiftModifier) || event.key() == Qt::Key_Backtab ? 1 : 0)
+         | (mods & Qt::AltModifier ? 2 : 0) | (mods & Qt::ControlModifier ? 4 : 0);
+}
+
+QByteArray keyRecord(quint16 code, quint8 action, quint8 mods, const QByteArray &text = {})
+{
+    QByteArray data(4 + text.size(), Qt::Uninitialized);
+    data[0] = char(action);
+    data[1] = char(mods);
+    qToBigEndian(code, data.data() + 2);
+    if (!text.isEmpty())
+        std::memcpy(data.data() + 4, text.constData(), text.size());
+    return data;
+}
+
+QByteArray terminalKey(const QKeyEvent &event)
+{
+    const auto mods = event.modifiers();
+    if (mods & (Qt::MetaModifier | Qt::GroupSwitchModifier))
         return {};
-    const int key = event.key();
-    const bool shift = mods & Qt::ShiftModifier;
-    const bool alt = mods & Qt::AltModifier;
-    const bool ctrl = mods & Qt::ControlModifier;
-    // Preserve the platform's text for composed characters and AltGr layouts.
-    if ((mods & Qt::GroupSwitchModifier) || (ctrl && alt && !event.text().isEmpty()
-                                            && event.text().front().isPrint()))
-        return event.text().toUtf8();
-    const int modifier = 1 + shift + 2 * alt + 4 * ctrl;
-    auto sequence = [modifier](int n, char suffix, bool ss3 = false) {
-        if (modifier == 1 && suffix != '~')
-            return QByteArray(ss3 ? "\033O" : "\033[") + suffix;
-        QByteArray bytes = "\033[" + QByteArray::number(n);
-        if (modifier != 1)
-            bytes += ';' + QByteArray::number(modifier);
-        return bytes + suffix;
-    };
-    QByteArray bytes;
-    switch (key) {
-    case Qt::Key_Up: return sequence(1, 'A', applicationCursor);
-    case Qt::Key_Down: return sequence(1, 'B', applicationCursor);
-    case Qt::Key_Right: return sequence(1, 'C', applicationCursor);
-    case Qt::Key_Left: return sequence(1, 'D', applicationCursor);
-    case Qt::Key_Home: return sequence(1, 'H', applicationCursor);
-    case Qt::Key_End: return sequence(1, 'F', applicationCursor);
-    case Qt::Key_Insert: return sequence(2, '~');
-    case Qt::Key_Delete: return sequence(3, '~');
-    case Qt::Key_PageUp: return sequence(5, '~');
-    case Qt::Key_PageDown: return sequence(6, '~');
-    case Qt::Key_Escape: bytes = "\033"; break;
-    case Qt::Key_Backspace: bytes = ctrl ? "\b" : "\177"; break;
-    case Qt::Key_Enter: case Qt::Key_Return: bytes = "\r"; break;
-    case Qt::Key_Backtab: return "\033[Z";
-    case Qt::Key_Tab: bytes = shift ? "\033[Z" : "\t"; break;
-    default:
-        if (key >= Qt::Key_F1 && key <= Qt::Key_F4)
-            return sequence(1, char('P' + key - Qt::Key_F1), true);
-        if (key >= Qt::Key_F5 && key <= Qt::Key_F12) {
-            constexpr int codes[] = {15, 17, 18, 19, 20, 21, 23, 24};
-            return sequence(codes[key - Qt::Key_F5], '~');
-        }
-        if (ctrl && key >= Qt::Key_At && key <= Qt::Key_Underscore)
-            bytes.append(char(key & 31));
-        else if (ctrl && (key == Qt::Key_Space || key == Qt::Key_2))
-            bytes.append('\0');
-        else if (ctrl && key == Qt::Key_Question)
-            bytes = "\177";
-        else
-            bytes = event.text().toUtf8();
-    }
-    if (alt && !bytes.isEmpty())
-        bytes.prepend('\033');
-    return bytes;
+    const auto text = event.text();
+    const bool printable = !text.isEmpty() && text.front().isPrint();
+    // AltGr and composed layout text are commits, not Ctrl+Alt shortcuts.
+    if (printable && ((mods & Qt::ControlModifier && mods & Qt::AltModifier)
+                      || text.size() != 1 || text.front().unicode() > 126))
+        return {};
+    const quint16 code = symbol(event);
+    if (!code)
+        return {};
+    return keyRecord(code, event.isAutoRepeat() ? 2 : 1, modifiers(event),
+                     printable ? text.toUtf8() : QByteArray());
 }
 
 class Terminal final : public QPlainTextEdit {
@@ -583,13 +609,22 @@ private:
         QPlainTextEdit::focusOutEvent(event);
     }
 
-    void send(const QByteArray &bytes)
+    void send(const QByteArray &bytes, bool gesture = false)
     {
+        const auto submit = gesture ? gx_key : gx_send;
         if (!bytes.isEmpty() && acceptsInput() &&
-            !gx_send(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size())) {
+            !submit(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size())) {
             // Don't submit the remainder of a line after dropping a key.
             review->setChecked(true);
             reason->setText("Input not accepted · Check the line before resuming with Esc");
+        }
+    }
+
+    void sendPress(int key, const QByteArray &record)
+    {
+        if (!record.isEmpty() && acceptsInput()) {
+            down.insert(key, qFromBigEndian<quint16>(record.constData() + 2));
+            send(record, true);
         }
     }
 
@@ -684,8 +719,11 @@ private:
     {
         if (fence.keys)
             fence.keys->release(this, *event);
-        if (!event->isAutoRepeat())
-            down.remove(event->key());
+        if (!event->isAutoRepeat()) {
+            const auto code = down.take(event->key());
+            if (code && acceptsInput() && preedit.isEmpty())
+                send(keyRecord(code, 3, modifiers(*event)), true);
+        }
     }
 
     void keyPressEvent(QKeyEvent *event) override
@@ -700,7 +738,8 @@ private:
                 fence.keys->repeatPress(this, *event);
             return;
         }
-        down.insert(key);
+        if (!event->isAutoRepeat())
+            down.insert(key, 0);
         if (fence.keys && !review->isChecked() && preedit.isEmpty() && isVisible() && !resetting) {
             if (event->isAutoRepeat() && fence.keys->claims(*event))
                 return;
@@ -710,12 +749,12 @@ private:
                 if (result == KeyTable::Find)
                     findOutput();
                 else if (result == KeyTable::Leader)
-                    literal = terminalKey(*event, frame.application_cursor);
+                    literal = terminalKey(*event);
                 else if (result == KeyTable::Literal) {
                     if (literal.isEmpty() || !acceptsInput())
                         reason->setText("Literal leader unavailable · Nothing sent");
                     else
-                        send(literal);
+                        sendPress(key, literal);
                     literal.clear();
                 }
                 return;
@@ -791,7 +830,12 @@ private:
             if (!event->isAutoRepeat())
                 pasteText();
         } else {
-            send(terminalKey(*event, frame.application_cursor));
+            const auto record = terminalKey(*event);
+            if (!record.isEmpty())
+                sendPress(key, record);
+            else if (!(mods & Qt::MetaModifier) && !event->text().isEmpty() &&
+                     event->text().front().category() != QChar::Other_Control)
+                send(event->text().toUtf8());
         }
     }
 
@@ -896,7 +940,7 @@ private:
     FindBar *finder = nullptr;
     bool alternate = false;
     QString explanation, preedit;
-    QSet<int> down;
+    QHash<int, quint16> down; // zero for local gestures with no guest release
     int preeditCursor = 0;
     uint64_t epoch = 0;
     bool resetting = false;

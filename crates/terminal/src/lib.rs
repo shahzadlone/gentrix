@@ -113,6 +113,20 @@ impl Terminal {
         self.vt.feed(bytes)
     }
 
+    /// Encode against the live parser, including during synchronized output.
+    /// Returns a complete prefix and whether the application wants releases.
+    pub fn key<'a>(
+        &mut self,
+        code: u16,
+        action: u8,
+        mods: u8,
+        text: &str,
+        out: &'a mut [u8],
+    ) -> io::Result<(&'a [u8], bool)> {
+        let (written, release) = self.vt.key(code, action, mods, text, out)?;
+        Ok((&out[..written], release))
+    }
+
     /// Drain the ordered answer bytes from both writes and resizes.
     pub fn take_replies(&mut self) -> Vec<u8> {
         self.vt.take_replies()

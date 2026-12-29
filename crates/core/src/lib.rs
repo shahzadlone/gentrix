@@ -145,7 +145,10 @@ impl Control {
             return Err(Refusal::Invalid);
         }
         self.paste = match (self.paste, input.kind) {
-            (false, InputKind::Bytes | InputKind::Paste | InputKind::PlainPaste)
+            (
+                false,
+                InputKind::Bytes | InputKind::Key | InputKind::Paste | InputKind::PlainPaste,
+            )
             | (true, InputKind::PasteEnd) => false,
             (false, InputKind::PasteStart) | (true, InputKind::PasteMore) => true,
             _ => return Err(Refusal::Conflict),

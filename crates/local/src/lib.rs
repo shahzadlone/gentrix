@@ -392,6 +392,10 @@ fn method(action: &Action) -> &'static str {
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
+        Action::Input(Input {
+            kind: InputKind::Key,
+            ..
+        }) => "terminal.key",
         Action::Input(input) if input.kind != InputKind::Bytes => "terminal.paste",
         Action::Input(_)
         | Action::Grant {
@@ -491,6 +495,10 @@ impl Channel {
             return false;
         }
         match action {
+            Action::Input(Input {
+                kind: InputKind::Key,
+                ..
+            }) => self.methods.iter().any(|m| m == "terminal.input"),
             Action::Open(launch)
             | Action::Initialize(launch)
             | Action::OpenIn { launch, .. }
@@ -696,6 +704,9 @@ impl Peer {
             instance: w.instance,
             call: Revision(0),
         })
+    }
+    pub fn supports_keys(&self) -> bool {
+        self.channel.methods.iter().any(|m| m == "terminal.key")
     }
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
         if !self.channel.supports(&action) {

@@ -3,6 +3,7 @@ use std::{env, path::PathBuf};
 fn main() {
     println!("cargo::rerun-if-env-changed=GHOSTTY_PREFIX");
     println!("cargo::rerun-if-changed=src/bridge.c");
+    println!("cargo::rerun-if-changed=src/keyboard.c");
     let prefix = env::var_os("GHOSTTY_PREFIX")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -23,6 +24,7 @@ fn main() {
     println!("cargo::rerun-if-changed={}", library.display());
     cc::Build::new()
         .file("src/bridge.c")
+        .file("src/keyboard.c")
         .include(include)
         .std("c11")
         .compile("gentrix_vt_bridge");
