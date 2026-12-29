@@ -111,6 +111,7 @@ public:
         });
         relayout.setSingleShot(true);
         connect(&relayout, &QTimer::timeout, this, &Tabs::layoutEdges);
+        hide(); // The first actual tab decides visibility and placement.
     }
 
     void setDisplay(const QString &setting, const QJsonObject &display)
@@ -121,14 +122,16 @@ public:
                               "Tab wheel off · F6 to explore");
         const auto side = display["tab_edge"].toString("top");
         const auto mode = display["tab_visibility"].toString("always");
+        const auto labels = display["tab_labels"].toString("full");
         const bool fill = display["tab_fill"] == "even";
         const int width = display["tab_width"].toInt(210);
         const int scale = display["tab_text"].toInt(100);
-        if (side == placement && mode == visibility && fill == even && width == railWidth && scale == textScale)
+        if (side == placement && mode == visibility && labels == labelMode && fill == even && width == railWidth && scale == textScale)
             return;
         cancelDrag();
         priorClick.clear();
         visibility = mode;
+        labelMode = labels;
         even = fill;
         railWidth = width;
         textScale = scale;
@@ -327,7 +330,7 @@ private:
 
     void expose()
     {
-        if (!isHidden())
+        if (!isHidden() || !row->count())
             return;
         show();
         revealFocus = true;
@@ -336,8 +339,13 @@ private:
 
     void updateVisibility()
     {
+        if (!row->count()) {
+            handle->hide();
+            hide();
+            return;
+        }
         const bool keep = persistent();
-        handle->setVisible(!keep && row->count());
+        handle->setVisible(!keep);
         if (keep || hasFocus() || isAncestorOf(QApplication::focusWidget()) || pressed ||
             (choices && choices->isVisible()) || (visibility == "hover" && (handle->underMouse() || underMouse())))
             expose();
@@ -366,7 +374,7 @@ private:
             label.setPointSizeF(label.pointSizeF() * textScale / 100);
         else
             label.setPixelSize(qMax(1, label.pixelSize() * textScale / 100));
-        tab->fit(vertical, even && !vertical, label);
+        tab->fit(vertical, even && !vertical, label, labelMode);
         row->setStretch(index, even && !vertical ? 1 : 0);
     }
 
@@ -783,7 +791,7 @@ private:
     QBoxLayout *row;
     QHBoxLayout *top, *body, *bottom, *dock;
     QToolButton *handle;
-    QString placement = "top", visibility = "always";
+    QString placement = "top", visibility = "always", labelMode = "full";
     int railWidth = 210, textScale = 100;
     bool even = false, vertical = false, revealFocus = false;
     QTimer conceal;

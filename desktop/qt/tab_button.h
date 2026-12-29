@@ -39,8 +39,29 @@ public:
         updateDescription();
     }
 
+    // The strip can contract to a name or number. Choosers and operation
+    // reviews must always use the original title and short stable ID.
+    QString fullTitle() const
+    {
+        return name.isEmpty() ? text().replace("&&", "&") : name + " · " + accessibleName().left(6) + suffix;
+    }
+
+    void setTitle(const QString &title, const QString &state)
+    {
+        if (name == title && suffix == state)
+            return;
+        name = title;
+        suffix = state;
+        updateLabel();
+    }
+
     void setPosition(int number, bool last, const TabBindings &labels)
     {
+        if (position != number) {
+            position = number;
+            if (mode == "position")
+                updateLabel();
+        }
         auto text = QString(pinned ? "Pinned · Tab %1" : "Tab %1").arg(number);
         const auto position = labels.value(number);
         if (!position.isEmpty())
@@ -67,8 +88,12 @@ public:
 
     const QString &positionLabel() const { return location; }
 
-    void fit(bool vertical, bool stretch, const QFont &font)
+    void fit(bool vertical, bool stretch, const QFont &font, const QString &labels)
     {
+        if (mode != labels) {
+            mode = labels;
+            updateLabel();
+        }
         rail = vertical;
         even = stretch;
         setFont(font);
@@ -119,6 +144,14 @@ protected:
     }
 
 private:
+    void updateLabel()
+    {
+        if (name.isEmpty())
+            return;
+        auto label = mode == "position" ? QString::number(position) + suffix : mode == "name" ? name + suffix : fullTitle();
+        setText(label.replace('&', "&&")); // Program titles must not install mnemonics.
+    }
+
     void updateDescription()
     {
         setToolTip(location + '\n' + details);
@@ -126,5 +159,7 @@ private:
     }
 
     QString location, details, summary, overlay;
+    QString name, suffix, mode;
+    int position = 0;
     bool rail = false, even = false;
 };

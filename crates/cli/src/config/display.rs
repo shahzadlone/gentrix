@@ -15,7 +15,9 @@ use toml::{
 type Node<'a> = Spanned<DeValue<'a>>;
 type Change = (Range<usize>, String);
 
-pub(super) const TAB_DISPLAY: [&str; 5] = [
+pub(super) const TAB_DISPLAY: [&str; 7] = [
+    "tab_labels",
+    "status_order",
     "tab_edge",
     "tab_visibility",
     "tab_fill",
@@ -96,6 +98,18 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
             .parse::<bool>()
             .map(Value::from)
             .map_err(|_| invalid("true or false")),
+        (Editor::Tabs, "status_order") => {
+            let mut order = Vec::new();
+            if !raw.is_empty() {
+                for item in raw.split(',') {
+                    if order.len() == 4 {
+                        return Err(invalid("at most four indicators"));
+                    }
+                    order.push(choice(item)?);
+                }
+            }
+            Ok(Value::Array(order))
+        }
         (Editor::Tabs, _) if tab_key(key) => choice(raw),
         _ => Err(error(format!("assignment {index}: unknown {section} key"))),
     }

@@ -22,6 +22,7 @@
 #include "session_map.h"
 #include "shelf.h"
 #include "spaces.h"
+#include "space_status.h"
 #include "start_folder.h"
 #include "tab_button.h"
 #include "tab_selection.h"
@@ -1290,20 +1291,19 @@ private:
     void updateTitle()
     {
         const auto name = fixedName.isEmpty() ? reportedName() : fixedName;
-        auto title = name.isEmpty() ? QString("Terminal") :
+        const auto title = name.isEmpty() ? QString("Terminal") :
             (fixedName.isEmpty() ? "App · " : "") +
             button->fontMetrics().elidedText(name, Qt::ElideRight, 176);
-        title += " · " + id.left(6);
+        QString state;
         if (detailed)
-            title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
+            state += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
         if (floats.contains(leaves.value(current)))
-            title += " · Floating";
+            state += " · Floating";
         if (zoomed())
-            title += " · Zoomed";
+            state += " · Zoomed";
         if (tray && tray->count())
-            title += QString(" · %1 minimized").arg(tray->count());
-        // QPushButton interprets ampersands as mnemonic declarations.
-        button->setText(title.replace('&', "&&"));
+            state += QString(" · %1 minimized").arg(tray->count());
+        button->setTitle(title, state);
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
@@ -1607,7 +1607,10 @@ public:
         compactPlace->setObjectName("compactPlace");
         compactPlace->setTextFormat(Qt::PlainText);
         compactPlace->setWordWrap(true);
-        place->addWidget(compactPlace, 1);
+        place->addWidget(compactPlace, 2);
+        spaceStatus = new SpaceStatus;
+        spaceStatus->hide();
+        place->addWidget(spaceStatus, 1);
         layout->insertLayout(3, place);
         connect(toggle, &QToolButton::clicked, this, [this] {
             if (this->fence.composing)
@@ -1820,16 +1823,27 @@ public:
         deskStyle(reminders, "color: palette(link-visited)");
         reminders->hide();
         place->addWidget(reminders);
-        auto refreshReminders = watchReminders(this, [reminders](int count, bool watched) {
+        reviewReminders = new QToolButton;
+        reviewReminders->setObjectName("reviewReminders");
+        reviewReminders->setText("Review…");
+        reviewReminders->setAccessibleName("Review saved launch reminders in Operations");
+        reviewReminders->setFocusPolicy(Qt::TabFocus);
+        reviewReminders->hide();
+        deskStyle(reviewReminders, "QToolButton { padding: 4px; border: 1px solid palette(mid); border-radius: 5px; }"
+                                  "QToolButton:hover, QToolButton:focus { border-color: palette(link); }");
+        place->addWidget(reviewReminders);
+        connect(reviewReminders, &QToolButton::clicked, operations, &QPushButton::click);
+        auto refreshReminders = watchReminders(this, [this, reminders](int count, bool watched) {
             QString text;
             if (count < 0)
                 text = "Private reminders unavailable";
             else if (count > 0)
-                text = QString("%1 saved launch reminder%2 · Check Operations").arg(count).arg(count == 1 ? "" : "s");
+                text = QString("%1 saved launch reminder%2").arg(count).arg(count == 1 ? "" : "s");
             if (!watched)
                 text += (text.isEmpty() ? QString() : " · ") + "Reminder watch unavailable · Use Refresh";
             reminders->setText(text);
             reminders->setVisible(!text.isEmpty());
+            reviewReminders->setVisible(count > 0);
         });
         connect(reload, &QPushButton::clicked, this, std::move(refreshReminders));
         connect(operations, &QPushButton::clicked, this, [this] {
@@ -2068,6 +2082,7 @@ private:
     {
         ++styleRevision;
         strip.setDisplay(wheel, display);
+        spaceStatus->setOrder(display["status_order"].toArray());
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
@@ -2157,7 +2172,7 @@ private:
     {
         QHash<QString, QString> names;
         for (auto *tab : strip.ordered())
-            names.insert(tab->accessibleName(), tab->text().replace("&&", "&"));
+            names.insert(tab->accessibleName(), tab->fullTitle());
         return names;
     }
 
@@ -2429,6 +2444,7 @@ private:
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
         operations->setEnabled(ready && !busy);
+        reviewReminders->setEnabled(operations->isEnabled());
         activity->setEnabled(ready && !busy);
         temporary->setEnabled(ready && !busy);
         create->setEnabled(canEdit && hostAllowed);
@@ -2997,7 +3013,7 @@ private:
             currentSpace = restored.space.isEmpty() ? layout["space"].toString() : restored.space;
         const bool interrupted = reconcileMembership(layout);
         const auto preferred = lastTab.value(currentSpace);
-        int held = 0, localHolds = 0;
+        int held = 0, localHolds = 0, localPanes = 0;
         QList<quint64> deadlines;
         QSet<QString> activeIds, retainedIds;
         QHash<QString, QString> bindings;
@@ -3026,6 +3042,7 @@ private:
                 continue;
             }
             activeIds.insert(id);
+            localPanes += 1 + tab["splits"].toArray().size();
             // Matching a supplied folder is a preview, not a writer request.
             const bool claimAll = (first && !data.contains("directory") && focus.isEmpty()) || id == recovered;
             auto *page = byId.value(id);
@@ -3149,6 +3166,8 @@ private:
         });
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
+        spaceStatus->setCounts(byId.size(), localPanes, localHolds);
+        fence.keys->setLauncher(byId.isEmpty(), !readOnly && !storageBlocked);
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
         updateLauncher();
@@ -3174,6 +3193,8 @@ private:
     QWidget *rail;
     QToolButton *toggle;
     QLabel *compactPlace;
+    SpaceStatus *spaceStatus;
+    QToolButton *reviewReminders;
     WorkspaceActions *actions;
     ShelfMotion *motion;
     ShelfClock shelfClock;

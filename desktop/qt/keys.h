@@ -37,6 +37,7 @@ public:
     enum Result { Pass, Handled, Leader, Literal, Find };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
+    void setLauncher(bool empty, bool canCreate);
     bool claims(const QKeyEvent &event) const;
     Result press(QWidget *widget, const QKeyEvent &event);
     void repeatPress(QWidget *widget, const QKeyEvent &event);
@@ -64,7 +65,8 @@ private:
     QTimer timer;
     QDeadlineTimer deadline;
     QLabel *hint, *panel;
-    QString normal, guide, repeat;
+    const QString normal;
+    QString launcher, guide, repeat;
     QStringList entries;
     quint64 heldKey = 0;
     int timeout = 0, repeatCode = 0;

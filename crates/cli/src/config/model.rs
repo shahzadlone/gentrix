@@ -41,6 +41,7 @@ enum Rule {
     Color(&'static str),
     Font,
     Ordered(&'static [&'static str]),
+    OptionalOrder(&'static [&'static str]),
     Pins,
     QuietHours,
     Bindings,
@@ -175,6 +176,11 @@ const NAVIGATION: Fields = &[
         OptionalChoice(&["always", "multiple", "hover", "hidden"]),
     ),
     ("tab_fill", OptionalChoice(&["natural", "even"])),
+    ("tab_labels", OptionalChoice(&["full", "name", "position"])),
+    (
+        "status_order",
+        OptionalOrder(&["tabs", "panes", "parked", "clock"]),
+    ),
     (
         "tab_width",
         Integer {
@@ -391,7 +397,10 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
                 };
                 routes
             }
-            (Pins | QuietHours | Layouts | ListKeys | OptionalChoice(_), None) => continue,
+            (
+                Pins | QuietHours | Layouts | ListKeys | OptionalChoice(_) | OptionalOrder(_),
+                None,
+            ) => continue,
             (Schema, None) => {
                 return Err(Problem {
                     offset: 0,
@@ -476,7 +485,9 @@ fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
             .filter(|s| quiet_hours(s))
             .map(Value::from)
             .ok_or_else(|| expected("a time range HH:MM-HH:MM")),
-        Ordered(items) => list(node, path, items.len(), |s| items.contains(&s)),
+        Ordered(items) | OptionalOrder(items) => {
+            list(node, path, items.len(), |s| items.contains(&s))
+        }
         Pins => list(node, path, routes::MAX_ROUTES, routes::id),
         Group(_) | Bindings | ListKeys | Layouts | Routes => unreachable!(),
     }

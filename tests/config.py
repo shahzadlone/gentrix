@@ -769,7 +769,8 @@ layout="PrivateLayout"
         original = self.apply(source)
         self.assertEqual(self.config('tab-display', data=source),
                          dict(source=source.decode(), navigation=dict(tabs='mini_maps')))
-        optional = ['tab_wheel', 'tab_edge', 'tab_visibility', 'tab_fill', 'tab_width', 'tab_text']
+        optional = ['tab_wheel', 'tab_edge', 'tab_visibility', 'tab_fill', 'tab_width', 'tab_text',
+                    'tab_labels', 'status_order']
         for key in optional:
             self.assertNotIn(key, original['intent']['navigation'])
             self.assertNotIn(f'navigation.{key}', original['origins'])
@@ -922,11 +923,36 @@ layout="PrivateLayout"
         self.config('apply', '-', review['plan'], data=draft, failure='review again')
         self.assertEqual(self.path.read_bytes(), FIRST)
 
+    def test_ordered_status_draft_preserves_scope_and_can_hide_optional_fields(self):
+        raw = (b'schema=1\r\n[navigation]\r\ntab_labels=\'name\' # narrow\r\n'
+               b'status_order = ["tabs", "clock"] # private layout\r\npark_seconds=0x40')
+        original = self.apply(raw)
+        draft = self.config('tab-display', 'status_order=clock,tabs', 'tab_labels=position', data=raw)
+        self.assertEqual(draft['source'].encode(), raw.replace(b'"tabs", "clock"', b'"clock","tabs"')
+                         .replace(b"'name'", b"'position'"))
+        self.assertEqual(self.path.read_bytes(), raw)
+        self.assertEqual(self.config('tab-display', 'status_order=tabs,clock', data=raw)['source'].encode(), raw)
+        saved = self.apply(draft['source'].encode())
+        self.assertNotEqual(saved['fingerprint'], original['fingerprint'])
+        self.assertEqual(self.config('desktop')['tabDisplay'], dict(tab_labels='position', status_order=['clock', 'tabs']))
+        self.assertEqual(self.config('explain', 'navigation.status_order')['value'], ['clock', 'tabs'])
+        cleared = self.config('tab-display', 'status_order=', data=raw)
+        self.assertEqual(cleared['navigation']['status_order'], [])
+        self.assertIn('status_order = [] # private layout', cleared['source'])
+        formerly = self.stage_import(raw.decode(), 'schema=1\nnavigation.tab_labels="full"', 'navigation')
+        self.assertEqual(formerly['source'], raw.decode().replace("'name'", "'full'"))
+        self.assertEqual(self.stage_import(raw.decode(), cleared['source'], 'navigation')['source'], cleared['source'])
+        via_inline = self.config('tab-display', 'status_order=parked,panes,clock,tabs', data=b'schema=1\nnavigation={}')
+        self.assertEqual(self.config('check', '--strict', '-', data=via_inline['source'].encode())
+                         ['intent']['navigation']['status_order'], ['parked', 'panes', 'clock', 'tabs'])
+
     def test_tab_display_rejects_malformed_profiles_and_assignments(self):
         head = b'schema=1\n[navigation]\n'
         for field in ('tab_edge="Left"', 'tab_visibility="auto"', 'tab_fill="wide"', 'tab_fill=true',
                       'tab_width="210"', 'tab_width=139', 'tab_width=401', 'tab_text=74', 'tab_text=151',
-                      'tab_text=100.0', 'tab_text=100\ntab_text=110'):
+                      'tab_text=100.0', 'tab_text=100\ntab_text=110', 'tab_labels="quiet"', 'tab_labels=false',
+                      'status_order="tabs"', 'status_order=[0]', 'status_order=["clock","clock"]',
+                      'status_order=["machine"]', 'status_order=["requests"]'):
             with self.subTest(field=field):
                 source = head + field.encode()
                 self.config('check', '--strict', '-', data=source, failure='line')
@@ -939,6 +965,14 @@ layout="PrivateLayout"
             (['tabs=Detailed_maps'], 'one of'),
             (['tab_wheel=slow'], 'one of'),
             (['tab_edge=side'], 'one of'),
+            (['tab_labels=hidden'], 'one of'),
+            (['status_order=clock,tabs,clock'], 'duplicate'),
+            (['status_order=clock,'], 'choice'),
+            (['status_order=clock,,tabs'], 'choice'),
+            (['status_order=clock', 'status_order='], 'duplicate'),
+            (['status_order=tabs,panes,clock,parked,tabs'], 'at most'),
+            (['status_order=approval'], 'invalid entry'),
+            (['status_order=tabs,"sensitive-token"'], 'choice'),
             (['tab_edge=left"\npinned=["sensitive-token"]'], 'choice'),
             (['tab_width=+200'], 'decimal'),
             (['tab_width=0xc8'], 'decimal'),

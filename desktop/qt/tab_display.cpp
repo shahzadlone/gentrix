@@ -2,13 +2,17 @@
 #include "colors.h"
 #include "draft_request.h"
 #include "profile.h"
+#include "space_status.h"
 
 #include <QComboBox>
 #include <QDialog>
 #include <QFormLayout>
+#include <QJsonArray>
 #include <QLabel>
+#include <QListWidget>
 #include <QPainter>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -36,8 +40,18 @@ public:
     void display(const QJsonObject &settings)
     {
         shown = settings;
+        const auto mode = shown["tab_labels"].toString();
+        const bool detailed = shown["tabs"] == "detailed_maps";
+        for (int i = 0; i < 2; ++i) {
+            labels[i] = mode == "position" ? QString::number(i + 1) : QString(i ? "Log" : "Build");
+            if (mode == "full")
+                labels[i] += i ? " · 91eab5" : " · a123bc";
+            if (detailed)
+                labels[i] += i ? " · 1 pane" : " · 2 panes";
+        }
         const auto edge = shown["tab_edge"].toString();
-        setAccessibleDescription("Tabs shown at the " + edge + " of the example workspace.");
+        setAccessibleDescription("Tabs at the " + edge + ": " + labels[0] + ", " + labels[1]);
+        setToolTip(accessibleDescription());
         update();
     }
 
@@ -82,7 +96,7 @@ private:
         int x = edge == "right" ? area.right() - side + 1 : area.left();
         int y = edge == "bottom" ? area.bottom() - row + 1 : area.top();
         for (int i = 0; i < 2; ++i) {
-            const QString text = i ? (detailed ? "Log · 1" : "Log") : (detailed ? "Build · 2" : "Build");
+            const auto &text = labels[i];
             const int half = (area.width() - 4) / 2;
             const int natural = metrics.horizontalAdvance(text) + map + 24;
             const int span = vertical ? side : shown["tab_fill"] == "even" ? half : qMin(half, natural);
@@ -105,6 +119,7 @@ private:
     }
 
     QJsonObject shown;
+    QString labels[2];
 };
 
 QComboBox *choice(const QString &name, std::initializer_list<std::pair<QString, QString>> choices)
@@ -136,7 +151,7 @@ public:
         setObjectName("tabDisplayEditor");
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
-        resize(460, 610);
+        resize(490, qMin(760, screen()->availableGeometry().height() - 80));
         deskStyle(this, R"(
             QSpinBox, QComboBox { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
             QSpinBox:focus, QComboBox:focus { border-color: palette(bright-text); }
@@ -151,7 +166,8 @@ public:
         layout->addWidget(scroll, 1);
         auto *content = new QVBoxLayout(body);
         content->addWidget(sample);
-        auto *help = new QLabel("F6 reveals and focuses the tabs. Hiding the strip keeps the machine, warnings and actions visible.");
+        auto *help = new QLabel("F6 reveals and focuses the tabs. Labels change only the strip, "
+                                "not tab names, pane maps or live state.");
         help->setWordWrap(true);
         content->addWidget(help);
         auto *form = new QFormLayout;
@@ -159,12 +175,44 @@ public:
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         form->addRow("&Position", edge);
         form->addRow("&Visibility", visibility);
+        form->addRow("Tab &labels", labels);
         form->addRow("Horizontal &fill", fill);
         form->addRow("&Side strip width", width);
         form->addRow("Tab &text size", text);
         form->addRow("Pane &maps", maps);
         form->addRow("Tab strip &wheel", wheel);
         content->addLayout(form);
+
+        auto *priority = new QLabel("&Optional status · Counts reflect the current space. Press Space to toggle. "
+                                    "Lower items move to overflow first. The machine, warnings and pending "
+                                    "actions stay visible even when tabs are hidden.");
+        priority->setWordWrap(true);
+        priority->setBuddy(order);
+        content->addWidget(priority);
+        auto *indicators = new QHBoxLayout;
+        order->setObjectName("statusOrder");
+        order->setAccessibleName("Optional status, highest priority first");
+        indicators->addWidget(order, 1);
+        auto *controls = new QVBoxLayout;
+        auto *moves = new QHBoxLayout;
+        up->setObjectName("statusUp");
+        down->setObjectName("statusDown");
+        for (auto *button : {up, down}) {
+            button->setAutoDefault(false);
+            moves->addWidget(button);
+        }
+        controls->addLayout(moves);
+        controls->addWidget(new QLabel("Narrow preview"));
+        preview->setObjectName("tabStatusPreview");
+        preview->setFixedWidth(160);
+        preview->setCounts(2, 3, 1);
+        controls->addWidget(preview);
+        off->setObjectName("tabStatusOff");
+        controls->addWidget(off);
+        controls->addStretch();
+        indicators->addLayout(controls);
+        content->addLayout(indicators);
+
         auto *restore = new QPushButton("Restore defaults");
         restore->setObjectName("restoreTabDisplay");
         restore->setAutoDefault(false);
@@ -184,10 +232,17 @@ public:
         stage->setAutoDefault(false);
         footer->addWidget(stage);
         layout->addLayout(footer);
-        for (auto *box : {edge, visibility, fill, maps, wheel})
+        for (auto *box : {edge, visibility, labels, fill, maps, wheel})
             connect(box, &QComboBox::currentIndexChanged, this, &TabDisplay::changed);
         for (auto *box : {width, text})
             connect(box, &QSpinBox::valueChanged, this, &TabDisplay::changed);
+        connect(order, &QListWidget::itemChanged, this, &TabDisplay::changed);
+        connect(order, &QListWidget::currentRowChanged, this, [this](int row) {
+            up->setEnabled(row > 0);
+            down->setEnabled(row >= 0 && row + 1 < order->count());
+        });
+        connect(up, &QPushButton::clicked, this, [this] { moveIndicator(-1); });
+        connect(down, &QPushButton::clicked, this, [this] { moveIndicator(1); });
         connect(restore, &QPushButton::clicked, this, [this] { load(defaults); });
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(stage, &QPushButton::clicked, this, [this] { request(true); });
@@ -195,9 +250,51 @@ public:
     }
 
 private:
+    void moveIndicator(int step)
+    {
+        const int row = order->currentRow();
+        order->insertItem(row + step, order->takeItem(row));
+        order->setCurrentRow(row + step);
+        changed();
+    }
+
+    void loadOrder(const QJsonArray &selected)
+    {
+        order->clear();
+        auto add = [this](const QString &key, const QString &label) {
+            auto *item = new QListWidgetItem(label, order);
+            item->setData(Qt::UserRole, key);
+            item->setCheckState(Qt::Unchecked);
+        };
+        add("tabs", "Open tabs");
+        add("panes", "Open panes");
+        add("parked", "Parked tabs");
+        add("clock", "Local clock");
+        int next = 0;
+        for (const auto &key : selected) {
+            for (int row = next; row < order->count(); ++row) {
+                if (order->item(row)->data(Qt::UserRole).toString() != key.toString())
+                    continue;
+                auto *item = order->takeItem(row);
+                item->setCheckState(Qt::Checked);
+                order->insertItem(next++, item);
+                break;
+            }
+        }
+        order->setFixedHeight(order->sizeHintForRow(0) * order->count() + 2 * order->frameWidth());
+        order->setCurrentRow(0);
+    }
+
     QJsonObject settings() const
     {
+        QJsonArray selected;
+        for (int row = 0; row < order->count(); ++row) {
+            const auto *item = order->item(row);
+            if (item->checkState() == Qt::Checked)
+                selected.append(item->data(Qt::UserRole).toString());
+        }
         return {{"tab_edge", edge->currentData().toString()}, {"tab_visibility", visibility->currentData().toString()},
+                {"tab_labels", labels->currentData().toString()}, {"status_order", selected},
                 {"tab_fill", fill->currentData().toString()}, {"tab_width", width->value()}, {"tab_text", text->value()},
                 {"tabs", maps->currentData().toString()}, {"tab_wheel", wheel->currentData().toString()}};
     }
@@ -207,6 +304,8 @@ private:
         loading = true;
         edge->setCurrentIndex(edge->findData(value["tab_edge"].toString()));
         visibility->setCurrentIndex(visibility->findData(value["tab_visibility"].toString()));
+        labels->setCurrentIndex(labels->findData(value["tab_labels"].toString()));
+        loadOrder(value["status_order"].toArray());
         fill->setCurrentIndex(fill->findData(value["tab_fill"].toString()));
         width->setValue(value["tab_width"].toInt());
         text->setValue(value["tab_text"].toInt());
@@ -222,6 +321,9 @@ private:
             return;
         const auto value = settings();
         sample->display(value);
+        const auto selected = value["status_order"].toArray();
+        preview->setOrder(selected);
+        off->setVisible(selected.isEmpty());
         const bool vertical = verticalEdge(value["tab_edge"].toString());
         width->setEnabled(vertical);
         fill->setEnabled(!vertical);
@@ -237,14 +339,18 @@ private:
         QStringList args{"tab-display"};
         if (review) {
             const auto value = settings();
-            for (auto it = value.begin(); it != value.end(); ++it)
-                if (it.value() != original.value(it.key()))
-                    args << it.key() + '=' + it.value().toVariant().toString();
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                if (it.value() == original.value(it.key()))
+                    continue;
+                const auto field = it.value().toVariant();
+                args << it.key() + '=' + (it.key() == "status_order" ? field.toStringList().join(',') : field.toString());
+            }
         }
         requestDraft(this, args, draft, [this, review](const QJsonObject &data, const QString &error) {
             auto value = data["navigation"].toObject();
             // Compare effective choices, but never write an absent default just because it was displayed.
-            for (auto key : {"tab_edge", "tab_visibility", "tab_fill", "tab_width", "tab_text", "tab_wheel"})
+            for (auto key : {"tab_edge", "tab_visibility", "tab_labels", "tab_fill", "tab_width", "tab_text",
+                             "tab_wheel", "status_order"})
                 if (!value.contains(key) || value.value(key).isNull())
                     value.insert(key, defaults.value(key));
             const auto source = data["source"].toString().toUtf8();
@@ -276,12 +382,19 @@ private:
     QComboBox *edge = choice("tabEdge", {{"Top", "top"}, {"Bottom", "bottom"}, {"Left", "left"}, {"Right", "right"}});
     QComboBox *visibility = choice("tabVisibility", {{"Always", "always"}, {"Two or more tabs", "multiple"},
                                                     {"On hover", "hover"}, {"Hidden until F6", "hidden"}});
+    QComboBox *labels = choice("tabLabels", {{"Name and ID", "full"}, {"Name without ID", "name"},
+                                             {"Position only", "position"}});
     QComboBox *fill = choice("tabFill", {{"Fit to labels", "natural"}, {"Fill evenly", "even"}});
     QSpinBox *width = number("tabWidth", 140, 400, 210, " px");
     QSpinBox *text = number("tabText", 75, 150, 100, "%");
     QComboBox *maps = choice("tabMaps", {{"Mini maps", "mini_maps"}, {"Detailed maps", "detailed_maps"}});
     QComboBox *wheel = choice("tabWheel", {{"Standard", "standard"}, {"Deliberate", "deliberate"},
                                           {"Fast", "fast"}, {"Off", "off"}});
+    QListWidget *order = new QListWidget;
+    QPushButton *up = new QPushButton("Move &up");
+    QPushButton *down = new QPushButton("Move &down");
+    SpaceStatus *preview = new SpaceStatus;
+    QLabel *off = new QLabel("Optional status off");
     const QJsonObject defaults = settings();
     QJsonObject original;
     bool loading = false;

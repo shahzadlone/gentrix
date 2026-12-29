@@ -2099,6 +2099,103 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void quietChrome()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1350, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 2);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *indicators = desk->findChild<QWidget *>("spaceStatus");
+        auto *summary = indicators->findChild<QLabel *>("spaceStatusText");
+        auto *more = indicators->findChild<QToolButton *>("spaceStatusMore");
+        auto *machine = desk->findChild<QLabel *>("compactPlace");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        const auto id = first->accessibleName();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(first->text(), QString("App · Build && Test"));
+        QVERIFY(first->shortcut().isEmpty() && first->toolTip().contains(id));
+        QVERIFY(first->accessibleDescription().contains("Build & Test"));
+        QTRY_VERIFY(summary->isVisible() && summary->text().contains("2 tabs") && summary->text().contains("3 panes"));
+        QVERIFY(summary->text().startsWith("1 parked") && !more->isVisible());
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "abc");
+        const auto write = [](const QByteArray &settings) {
+            QSaveFile file(".config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("schema=1\n[navigation]\n" + settings) > 0);
+            QVERIFY(file.commit());
+        };
+        write("tab_labels='position'\nstatus_order=['tabs','panes','parked','clock']\n");
+        QTRY_COMPARE(first->text(), QString("1"));
+        QCOMPARE(second->text(), QString("2"));
+        QVERIFY(terminal->hasFocus() && summary->text().startsWith("2 tabs"));
+        QTest::keyClick(terminal, Qt::Key_F6);
+        QTRY_VERIFY(first->hasFocus());
+        QTest::keyClick(first, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(first->text(), QString("2"));
+        QCOMPARE(second->text(), QString("1"));
+        QVERIFY(first->isChecked() && first->accessibleName() == id);
+        QTest::keyClick(first, Qt::Key_M);
+        auto *chooser = desk->findChild<QListWidget *>("moreTabsList");
+        QTRY_VERIFY(chooser && chooser->isVisible());
+        QVERIFY(chooser->item(1)->text().contains("Build & Test · " + id.left(6)));
+        QTest::keyClick(chooser, Qt::Key_Escape);
+        if (first->hasFocus())
+            QTest::keyClick(first, Qt::Key_Escape);
+        QTRY_VERIFY(terminal->hasFocus());
+        desk->resize(580, 710);
+        QTRY_VERIFY(machine->isVisible() && more->isVisible());
+        QCOMPARE(desk->width(), 580);
+        QVERIFY(machine->text().startsWith("Local · ") && machine->text().endsWith("Home"));
+        QVERIFY(summary->text().startsWith("2 tabs") && !summary->text().contains(':'));
+        QTest::mouseClick(more, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(popup && !popup->actions().isEmpty());
+        QCOMPARE(popup->actions().last()->data().toString(), QString("clock"));
+        for (auto *item : popup->actions()) {
+            if (item->data().toString() == "parked")
+                QCOMPARE(item->text(), QString("Parked tabs: 1"));
+            QVERIFY(item->data().toString() != "tabs");
+        }
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activePopupWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        write("tab_labels='full'\nstatus_order=['clock','clock']\n");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QTRY_VERIFY(warning->isVisible());
+        QVERIFY(summary->text().startsWith("2 tabs") && first->text() == "2");
+        write("tab_labels='position'\nstatus_order=['clock','panes','parked','tabs']\n");
+        QTRY_VERIFY(!warning->isVisible() && summary->text().contains(':') && !summary->text().contains("tabs"));
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".status-priority.png", "PNG"));
+        desk->resize(1350, 790);
+        QTRY_VERIFY(!more->isVisible() && rail->isVisible());
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+        QTRY_VERIFY(summary->text().contains("0 panes") && summary->text().endsWith("0 tabs"));
+        QVERIFY(summary->text().contains("1 parked"));
+        auto *keys = desk->findChild<QLabel *>("keyboardHelp");
+        QVERIFY(!keys->text().contains("F6") && keys->text().contains("Search"));
+        QVERIFY(!desk->findChild<QScrollArea *>("tabStrip")->isVisible());
+        QVERIFY(!desk->findChild<QToolButton *>("showTabs")->isVisible());
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(0)).center());
+        QTRY_VERIFY(terminal->hasFocus() && keys->text().contains("F6"));
+        auto *restored = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        QVERIFY(restored->text() == "2" && restored->accessibleName() == id);
+        write("tab_labels='full'\nstatus_order=[]\n");
+        QTRY_VERIFY(!indicators->isVisible() && restored->text().contains(id.left(6)));
+        QTest::keyClicks(terminal, "def");
+        QTRY_VERIFY(terminal->toPlainText().contains("abcdef"));
+    }
+
     void tabEditor()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -2152,6 +2249,23 @@ private slots:
         mode->setCurrentIndex(mode->findData("always"));
         width->setValue(224);
         dialog->findChild<QSpinBox *>("tabText")->setValue(120);
+        auto *labels = dialog->findChild<QComboBox *>("tabLabels");
+        auto *order = dialog->findChild<QListWidget *>("statusOrder");
+        labels->setCurrentIndex(labels->findData("position"));
+        QVERIFY(dialog->findChild<QLabel *>("tabStatusOff")->isVisible());
+        for (int i = 0; i < order->count(); ++i) {
+            order->setCurrentRow(i);
+            QTest::keyClick(order, Qt::Key_Space);
+        }
+        auto *up = dialog->findChild<QPushButton *>("statusUp");
+        auto *down = dialog->findChild<QPushButton *>("statusDown");
+        QTest::keyClick(up, Qt::Key_Space);
+        QTest::keyClick(down, Qt::Key_Space);
+        for (int i = 1; i < order->count(); ++i)
+            QTest::keyClick(up, Qt::Key_Space);
+        QCOMPARE(order->item(0)->data(Qt::UserRole).toString(), QString("clock"));
+        auto *preview = dialog->findChild<QWidget *>("tabStatusPreview");
+        QTRY_VERIFY(preview->isVisible() && preview->findChild<QToolButton *>("spaceStatusMore")->isVisible());
         QTRY_VERIFY(stage->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".tab-editor.png", "PNG"));
@@ -2162,7 +2276,21 @@ private slots:
         QVERIFY(strip->isHidden());
         apply->click();
         QTRY_VERIFY(strip->isVisible() && strip->width() == 224);
+        QCOMPARE(tab->text(), QString("1"));
+        QVERIFY(desk->findChild<QWidget *>("spaceStatus")->isVisible());
         QVERIFY(strip->x() < terminal->mapTo(desk.get(), QPoint()).x());
+        open();
+        order = dialog->findChild<QListWidget *>("statusOrder");
+        QCOMPARE(order->item(0)->data(Qt::UserRole).toString(), QString("clock"));
+        for (int i = 0; i < order->count(); ++i) {
+            order->setCurrentRow(i);
+            QTest::keyClick(order, Qt::Key_Space);
+        }
+        QVERIFY(dialog->findChild<QLabel *>("tabStatusOff")->isVisible());
+        dialog->findChild<QPushButton *>("stageTabDisplay")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled() && draft->toPlainText().contains("status_order = []"));
+        QVERIFY(desk->findChild<QWidget *>("spaceStatus")->isVisible());
         QTest::keyClick(settings, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -9754,7 +9882,20 @@ private slots:
             QTRY_VERIFY(peerNotice->isVisible() && peerNotice->text() == notice->text());
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-            QTest::mouseClick(show, Qt::LeftButton);
+            auto *reviewButton = desk->findChild<QToolButton *>("reviewReminders");
+            if (startup) {
+                desk->resize(610, 640);
+                auto *machine = desk->findChild<QLabel *>("compactPlace");
+                QTRY_VERIFY(machine->isVisible() && machine->text().startsWith("Local · "));
+                QVERIFY(notice->isVisible() && reviewButton->isVisible() && reviewButton->isEnabled());
+                QCOMPARE(desk->width(), 610);
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty())
+                    QVERIFY(desk->grab().save(capture + ".narrow-reminder.png", "PNG"));
+                QTest::mouseClick(reviewButton, Qt::LeftButton);
+            } else {
+                QTest::mouseClick(show, Qt::LeftButton);
+            }
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *dialog = QApplication::activeModalWidget();
             auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
@@ -9788,6 +9929,7 @@ private slots:
             QTRY_COMPARE(rows->count(), 0);
             QVERIFY(!dismiss->isEnabled());
             QTRY_VERIFY(!notice->isVisible() && !peerNotice->isVisible());
+            QVERIFY(!reviewButton->isVisible());
             QTest::keyClick(dialog, Qt::Key_Escape);
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -10774,6 +10916,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "workspaceSettings"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
+    if (test.panes.size() == 2 && test.panes.first() == "--quiet-chrome")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "quietChrome"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-pins")

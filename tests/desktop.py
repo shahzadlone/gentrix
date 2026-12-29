@@ -98,7 +98,8 @@ class OperationDesk(ReceiptDesk):
         if startup:
             profile = self.root / '.config/gentrix/gentrix.toml'
             profile.parent.mkdir(parents=True)
-            profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+            profile.write_text('schema=1\n[workspace]\nauto_start=true\n[navigation]\n'
+                               'status_order=["clock","tabs","parked","panes"]\n')
         anchor = self.cli('open', '--purpose', 'private purpose', '--', '/bin/sh', '-i')
         project_id = None
         if project:
@@ -1195,6 +1196,30 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', pane), 'draftmore')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_quiet_chrome_preserves_tab_identity_and_prioritizes_local_counts(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\ntab_labels="name"\nstatus_order=["parked","tabs","panes","clock"]\n')
+        first = self.cli('open', '--', '/bin/sh', '-c', r"printf '\033]2;Build & Test\007'; exec /bin/cat")
+        self.cli('split', first, 'below', '1', '--', '/bin/cat')
+        self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Later')
+        held = []
+        for args in [(), ('--space', space)]:
+            target = self.cli('open', *args, '--', '/bin/cat')
+            self.cli('park', json.loads(self.cli('address', target))['tab'], '1', 'unlimited')
+            held.append(self.status(target))
+        original = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--quiet-chrome', first], cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], original)
+        self.assertEqual(self.cli('capture', first), 'abcdef')
+        self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
+        for pane in held:
+            self.assertEqual(self.status(pane['target']['pane'])['grants'], pane['grants'])
+
     def test_tab_settings_preserve_draft_and_reveal_a_single_tab(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
@@ -1206,6 +1231,9 @@ os.write(1, b'\x1b]2;done\x07complete')
         sp.run([runtime.BIN / 'gentrix-qt-test', '--tab-editor', pane], env=env,
                cwd=self.root, timeout=35, check=True)
         self.assertIn('633 # unsaved', profile.read_text())
+        navigation = json.loads(self.cli('config', 'show'))['intent']['navigation']
+        self.assertEqual(navigation['tab_labels'], 'position')
+        self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked'])
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 

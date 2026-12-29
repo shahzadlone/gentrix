@@ -39,7 +39,7 @@ public:
         box->addWidget(list, 1);
         for (auto *tab : tabs) {
             const auto text = (tab->isChecked() ? QString("Current · ") : QString()) +
-                tab->text().replace("&&", "&") + " · " + tab->positionLabel();
+                tab->fullTitle() + " · " + tab->positionLabel();
             auto *item = new QListWidgetItem(tab->icon(), text, list);
             item->setData(Qt::UserRole, tab->accessibleName());
             item->setData(Qt::UserRole + 1, tab->pinned);

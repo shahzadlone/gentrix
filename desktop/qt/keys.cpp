@@ -292,13 +292,25 @@ void KeyTable::message(const QString &text)
     timer.start(timeout);
 }
 
+void KeyTable::setLauncher(bool empty, bool canCreate)
+{
+    const QString next = !empty ? QString() : canCreate ?
+        "Ctrl+Shift+P  Search    ·    Alt+N  New space    ·    Tab  Explore actions    ·    Ctrl+Shift+W  Close window" :
+        "Ctrl+Shift+P  Search    ·    Tab  Explore actions    ·    Ctrl+Shift+W  Close window";
+    if (launcher == next)
+        return;
+    launcher = next;
+    if (!timer.isActive())
+        hint->setText(launcher.isEmpty() ? normal : launcher);
+}
+
 void KeyTable::reset()
 {
     timer.stop();
     panel->hide();
     owner.clear();
     repeat.clear();
-    hint->setText(normal);
+    hint->setText(launcher.isEmpty() ? normal : launcher);
     hint->setAccessibleDescription({});
 }
 

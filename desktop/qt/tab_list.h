@@ -28,7 +28,7 @@ public:
         setSelectionMode(SingleSelection);
         for (int i = 0; i < tabs->count(); ++i) {
             auto *button = static_cast<TabButton *>(tabs->itemAt(i)->widget());
-            auto *item = new QListWidgetItem(button->icon(), button->text().replace("&&", "&"), this);
+            auto *item = new QListWidgetItem(button->icon(), button->fullTitle(), this);
             const auto id = button->accessibleName();
             item->setData(Qt::UserRole, id);
             if (button->isChecked())
