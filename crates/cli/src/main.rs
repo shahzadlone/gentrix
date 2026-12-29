@@ -47,7 +47,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
-  gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
+  gentrix events [--tab TAB] | events --after CURSOR [--wait MS] [--explain] [--instance BOOT KEEPER]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix wait-close --pane PANE SECONDS\n\
   gentrix output-cursor PANE | wait-output PANE SECONDS --after CURSOR\n\
@@ -290,7 +290,7 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish" | "health",
+            | "temporary" | "finish-review" | "finish" | "health" | "events",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,

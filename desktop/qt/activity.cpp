@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "activity.h"
 #include "park.h"
+#include "watch.h"
 
 #include "desk.h"
 #include "fetch.h"
@@ -98,7 +99,18 @@ public:
         box->addWidget(query);
         counts->setObjectName("activityCounts");
         counts->setWordWrap(true);
-        box->addWidget(counts);
+        auto *heading = new QHBoxLayout;
+        heading->addWidget(counts, 1);
+        watch->setObjectName("activityWatchOpen");
+        watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
+        watch->setAutoDefault(false);
+        heading->addWidget(watch);
+        box->addLayout(heading);
+        connect(watch, &QPushButton::clicked, this, [this] {
+            auto *desk = parentWidget();
+            accept();
+            watchActivity(desk, this->instance, resume);
+        });
         rows->setObjectName("activityRows");
         rows->setAccessibleName("Local programs grouped by leader exit and output");
         rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab"});
@@ -209,6 +221,7 @@ private:
             selected = item->ticket;
         loaded = false;
         refresh->setEnabled(false);
+        watch->setEnabled(false);
         rows->clear();
         describe();
         counts->setText("Reading local program activity…");
@@ -220,6 +233,8 @@ private:
                 preview->setPlainText("Could not verify a snapshot of this local desk. It may be offline or replaced.");
                 return;
             }
+            resume = data["resume"].toString();
+            watch->setEnabled(!resume.isEmpty());
             filter(selected.task.isEmpty() ? nullptr : &selected);
         });
     }
@@ -341,6 +356,8 @@ private:
     QLabel *counts = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
+    QString resume;
+    QPushButton *watch = new QPushButton("Watch…");
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");
     QPushButton *observer = new QPushButton("View in new window");

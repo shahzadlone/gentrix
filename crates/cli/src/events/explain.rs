@@ -1,0 +1,208 @@
+use super::*;
+
+#[derive(serde::Serialize)]
+pub(super) struct Explanation {
+    sequence: Revision,
+    title: &'static str,
+    scope: String,
+    limit: &'static str,
+    undo: &'static str,
+    inspect: Option<String>,
+}
+
+fn process(program: Program) -> String {
+    let t = program.target;
+    let exit = match program.exit {
+        Some(n) if n < 0 => format!("Signal {}", n.unsigned_abs()),
+        Some(n) => format!("Exited ({n})"),
+        None => "No exit observed".into(),
+    };
+    let output = if program.eof { "drained" } else { "open" };
+    format!(
+        "Pane {} · Occupant {}\nRun {} · Attempt {}\n{} × {} · {exit} · Output {output}",
+        t.pane, t.occupant.0, t.run, t.attempt, program.size.cols, program.size.rows
+    )
+}
+
+fn signal(stop: Stop) -> String {
+    let result = match stop.state {
+        StopState::Requested => "SIGTERM requested",
+        StopState::Blocked => "Blocked",
+        StopState::Unknown => "Result unknown",
+        StopState::Exited => "Already exited",
+    };
+    format!("Pane {} · {result}", stop.pane)
+}
+
+pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
+    let receipt = |op: OperationId| {
+        Some(format!(
+            "gentrix inspect {op} --instance {} {}",
+            instance.boot, instance.keeper
+        ))
+    };
+    const SIGNAL: &str =
+        "A signal request does not prove exit or output drain. Check the original job separately.";
+    const NO_RETRY: &str =
+        "A delivered signal cannot be recalled. Do not repeat an uncertain request.";
+    let (title, scope, limit, undo, inspect) = match event.activity {
+        Activity::SpaceCreated { operation, space } => (
+            "Space created",
+            format!("Space {space}"),
+            "Creating a space does not prove a shell was launched.",
+            "No automatic undo. A shell launch has its own operation.",
+            receipt(operation),
+        ),
+        Activity::Opened {
+            operation,
+            task,
+            revision,
+            space,
+            split,
+            program,
+        } => {
+            let placement = match split {
+                Some((anchor, side)) => format!("{side:?} of {anchor}"),
+                None => "New tab".to_owned(),
+            };
+            let space = space.map_or_else(|| "Home".to_owned(), |id| id.to_string());
+            (
+                "Program opened",
+                format!(
+                    "Space {space} · Revision {} · {placement}\ntask:{task}\n{}",
+                    revision.0,
+                    process(program)
+                ),
+                "Launch is not evidence of successful completion or a current writer.",
+                "Closing a window only detaches. Stopping the job requires a separate review.",
+                receipt(operation),
+            )
+        }
+        Activity::Program(program) => (
+            "Program observation",
+            process(program),
+            "Size, leader exit and output drain are observations, not a layout change or proof that a pane closed.",
+            "No action to undo. Exit cannot be reversed.",
+            None,
+        ),
+        Activity::Rearranged {
+            operation,
+            revision,
+        } => (
+            "Layout rearranged",
+            format!("Tab revision {}", revision.0),
+            "Placement changed; no job or grant was transferred. This event does not contain the previous tree.",
+            "Review the current layout before making another arrangement.",
+            receipt(operation),
+        ),
+        Activity::Moved {
+            operation,
+            revision,
+            source,
+            destination,
+        } => (
+            "Tab moved",
+            format!(
+                "Tab revision {}\nFrom space {source}\nTo space {destination}",
+                revision.0
+            ),
+            "One tab of a possibly grouped move. Its programs did not move to another machine.",
+            "Moving back requires a new review against current revisions.",
+            receipt(operation),
+        ),
+        Activity::Transferred {
+            operation,
+            pane,
+            source,
+            destination,
+            retired,
+        } => (
+            "Pane transferred",
+            format!(
+                "Pane {pane}\nFrom tab {} · Revision {}{}\nTo tab {} · Revision {}",
+                source.tab,
+                source.revision.0,
+                if retired { " · Retired" } else { "" },
+                destination.tab,
+                destination.revision.0
+            ),
+            "Source and destination each report the same operation. The original job continues under the same identity.",
+            "Reposition with a new review. A retired tab ID cannot be reused.",
+            receipt(operation),
+        ),
+        Activity::Changed {
+            operation,
+            revision,
+            hold,
+            ended,
+        } => {
+            let (title, limit, undo) = if ended {
+                (
+                    "Tab ended",
+                    "End is not proof that every leader exited. Inspect the individual results.",
+                    "End is irreversible. No automatic restart or recovery.",
+                )
+            } else if hold.is_some() {
+                (
+                    "Tab parked",
+                    "The tab is held, not stopped. A timer is a review threshold, not a signal.",
+                    "Recover this exact tab using its current revision and original hold.",
+                )
+            } else {
+                (
+                    "Tab recovered",
+                    "Recovery releases a hold. It does not restart a stopped program or grant input.",
+                    "Parking again requires a new review and creates a new hold.",
+                )
+            };
+            let mut scope = format!("Tab revision {}", revision.0);
+            if let Some(hold) = hold {
+                let duration = hold
+                    .seconds
+                    .map_or_else(|| "Unlimited".to_owned(), |s| format!("Review after {s} s"));
+                scope.push_str(&format!("\nHold {} · {duration}", hold.operation));
+            }
+            (title, scope, limit, undo, receipt(operation))
+        }
+        Activity::Closed {
+            operation,
+            revision,
+            pane,
+        } => (
+            "Pane removed",
+            format!("Pane {pane} · Tab revision {}", revision.0),
+            "Removed a finished split after both exit and output drain. No signal was sent.",
+            "No undo. Retained output is read-only for the life of this keeper.",
+            receipt(operation),
+        ),
+        Activity::Signal {
+            operation,
+            revision,
+            stop,
+        } => (
+            "Stop job",
+            format!("{} · Tab revision {}", signal(stop), revision.0),
+            SIGNAL,
+            NO_RETRY,
+            receipt(operation),
+        ),
+        Activity::Emergency { review, stop } => (
+            "Emergency stop",
+            signal(stop),
+            "No durable record. Only the latest emergency result for this job is retained. A signal request is not proof of exit.",
+            NO_RETRY,
+            Some(format!(
+                "gentrix emergency-inspect {} {} {review}",
+                instance.keeper, stop.pane
+            )),
+        ),
+    };
+    Explanation {
+        sequence: event.sequence,
+        title,
+        scope,
+        limit,
+        undo,
+        inspect,
+    }
+}

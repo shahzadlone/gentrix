@@ -6972,6 +6972,101 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("keys-returned"));
     }
 
+    void watchActivityEvents()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        desk->findChild<QPushButton *>("openActivity")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *open = QApplication::activeModalWidget()->findChild<QPushButton *>("activityWatchOpen");
+        QTRY_VERIFY(open && open->isEnabled());
+        auto stage = [](const char *name) { puts(name); fflush(stdout); };
+        stage("activity-ready");
+        QTRY_VERIFY(QFile::exists("before-watch"));
+        open->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        auto *watch = desk->findChild<QDialog *>("activityWatch");
+        QVERIFY(watch && watch->isVisible() && !watch->isModal());
+        auto *events = watch->findChild<QTreeWidget *>("watchRows");
+        auto *detail = watch->findChild<QPlainTextEdit *>("watchDetails");
+        auto *pause = watch->findChild<QPushButton *>("watchPause");
+        auto *reset = watch->findChild<QPushButton *>("watchReset");
+        auto *status = watch->findChild<QLabel *>("watchStatus");
+        auto *copy = watch->findChild<QPushButton *>("watchCopy");
+        auto *lookup = watch->findChild<QPushButton *>("watchLookup");
+        QVERIFY(events && detail && pause && reset && status && copy && lookup);
+        QTRY_COMPARE(events->topLevelItemCount(), 1);
+        events->setCurrentItem(events->topLevelItem(0));
+        QCOMPARE(events->currentItem()->text(1), "Program opened");
+        QVERIFY(lookup->isEnabled() && detail->isReadOnly() && detail->toPlainText().contains("Undo:"));
+        lookup->click();
+        QVERIFY(QApplication::clipboard()->text().startsWith("gentrix inspect " + QString(32, '1') + " --instance "));
+        copy->click();
+        const auto cursor = QApplication::clipboard()->text();
+        pause->click();
+        stage("watch-paused");
+        QTRY_VERIFY(QFile::exists("after-recovery"));
+        QCOMPARE(events->topLevelItemCount(), 1);
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), cursor);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        origin->setFocus();
+        pause->click();
+        QTRY_COMPARE(events->topLevelItemCount(), 3);
+        QVERIFY(origin->hasFocus());
+        QCOMPARE(events->currentItem(), events->topLevelItem(0));
+        events->setCurrentItem(events->topLevelItem(1));
+        events->findChild<QAction *>("explainEvent")->trigger();
+        QVERIFY(detail->toPlainText().contains("Event record") && detail->toPlainText().contains("Recover this exact tab"));
+        QVERIFY(!detail->toPlainText().contains("private-name"));
+        if (!capture.isEmpty())
+            QVERIFY(watch->grab().save(capture + ".watch.png", "PNG"));
+        pause->click();
+        stage("watch-burst");
+        QTRY_VERIFY(QFile::exists("catch-up"));
+        const auto previous = events->topLevelItem(2)->text(0).toULongLong();
+        pause->click();
+        QTRY_COMPARE(events->topLevelItemCount(), 256);
+        for (int i = 0; i < 256; ++i)
+            QCOMPARE(events->topLevelItem(i)->text(0).toULongLong(), previous + i + 1);
+        QVERIFY(!events->currentItem() && !lookup->isEnabled() && detail->toPlainText().isEmpty());
+        QVERIFY(status->text().contains("Latest 256"));
+        pause->click();
+        stage("watch-compact");
+        QTRY_VERIFY(QFile::exists("compacted"));
+        pause->click();
+        QTRY_VERIFY(reset->isVisible() && status->text().contains("Gap"));
+        QVERIFY(!pause->isEnabled());
+        QCOMPARE(events->topLevelItemCount(), 256);
+        if (!capture.isEmpty())
+            QVERIFY(watch->grab().save(capture + ".watch-gap.png", "PNG"));
+        reset->click();
+        QTRY_VERIFY(pause->isEnabled() && status->text().startsWith("New snapshot"));
+        QCOMPARE(events->topLevelItemCount(), 0);
+        pause->click();
+        origin->setFocus();
+        QTest::keyClicks(origin, "-draft > watch-proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("watch-proof"));
+        stage("watch-restart");
+        QTRY_VERIFY(QFile::exists("replacement"));
+        pause->click();
+        QTRY_VERIFY(status->text().contains("Keeper changed"));
+        QVERIFY(!pause->isEnabled() && !reset->isVisible());
+        QCOMPARE(events->topLevelItemCount(), 0);
+        watch->close();
+    }
+
     void programActivity()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -8580,6 +8675,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
+    if (test.panes.size() == 2 && test.panes.first() == "--watch")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")

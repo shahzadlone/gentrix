@@ -209,6 +209,10 @@ Both tabs change together or neither does. The same task, terminal, working dire
 
 ### Watch without attaching
 
+**Activity → Watch** follows all tabs from the Activity snapshot in a separate read-only window. Events arriving while you reviewed that snapshot are included. Pause keeps the last cursor. Resume checks that same keeper and interval. The window holds the latest 256 events; losing older displayed rows is different from a missing interval. **Gap** stops the watch until you explicitly take a **New snapshot**. A replacement keeper needs a new Activity view.
+
+Select a row for its target, limits and undo boundary. Right-click → **Explain** for the exact record. **Copy inspect command** copies a separate receipt lookup, never runs it. For scripts append `--explain` to `gentrix events --after CURSOR [--wait MS]` to receive the same explanations keyed by sequence. Add `--instance BOOT KEEPER` to pin the original desk. Neither observations nor copied commands carry input grants.
+
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.
 
 - Each page carries up to 64 opens, tab changes, resizes, leader exits or PTY drains. These are keeper observations, not durable receipts. Use `inspect OPERATION` for a receipt.

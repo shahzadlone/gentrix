@@ -1326,6 +1326,54 @@ with open('typed', 'wb', buffering=0) as record:
                               palette_next='alt+down', palette_previous='alt+up', activity_next='ctrl+k'))
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_activity_watch_explains_without_control_and_stops_on_a_lost_interval(self):
+        from events import Events
+        shell = self.cli('open', '--', '/bin/sh', '-i')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--watch', shell], cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        def phase(message):
+            runtime.until(ui.stdout.fileno(), message.encode())
+        def release(file):
+            (self.root / file).touch()
+        phase('activity-ready')
+        other = self.cli('open', '--operation', runtime.OP, '--purpose', 'private-name', '--', '/bin/cat')
+        job = self.status(other)
+        release('before-watch')
+        phase('watch-paused')
+        tab = json.loads(self.cli('address', other))['tab']
+        hold = json.loads(self.cli('park', tab, '1', 'unlimited'))['changed']['hold']
+        self.cli('recover', tab, '2', hold['operation'])
+        release('after-recovery')
+        phase('watch-burst')
+        self.assertEqual(self.status(other)['grants'], job['grants'])
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=job['target']))['attached']['view']
+        generation = rpc(grant=dict(view=view, right='size', expected='0'))['granted']['generation']
+        def burst(count):
+            for n in range(count):
+                size = dict(cols=120 + n % 2, rows=27)
+                self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        burst(256)
+        release('catch-up')
+        phase('watch-compact')
+        burst(257)
+        release('compacted')
+        phase('watch-restart')
+        self.assertEqual((self.root / 'watch-proof').read_text(), 'kept-draft\n')
+        self.assertEqual(self.status(shell)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(other)['grants']['writer'], job['grants']['writer'])
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        release('replacement')
+        tail, _ = ui.communicate(timeout=12)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_activity_uses_program_evidence_and_refresh_fences_the_selection(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

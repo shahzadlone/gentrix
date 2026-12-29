@@ -1,3 +1,4 @@
+mod explain;
 use super::*;
 use tabs::checked;
 
@@ -38,33 +39,66 @@ pub(super) fn observe(client: &mut Client, tab: Option<TabId>) -> io::Result<Box
     Ok(snapshot)
 }
 
+// Tab-filtered cursors can advance over unrelated events. A global page
+// must account for every sequence through its resume point, even if empty.
+fn validate(after: EventCursor, cursor: EventCursor, events: &[Event]) -> Result<(), Refusal> {
+    if cursor.keeper != after.keeper || cursor.tab != after.tab {
+        return Err(Refusal::Stale);
+    }
+    if cursor.sequence < after.sequence || events.len() > 64 {
+        return Err(Refusal::Gap);
+    }
+    let mut previous = after.sequence;
+    for event in events {
+        if event.sequence <= previous
+            || event.sequence > cursor.sequence
+            || (after.tab.is_some() && after.tab != event.tab)
+            || (after.tab.is_none() && previous.next()? != event.sequence)
+        {
+            return Err(Refusal::Gap);
+        }
+        if let Activity::Opened { program, .. } | Activity::Program(program) = event.activity
+            && program.target.instance.keeper != cursor.keeper
+        {
+            return Err(Refusal::Stale);
+        }
+        previous = event.sequence;
+    }
+    if after.tab.is_none() && previous != cursor.sequence {
+        return Err(Refusal::Gap);
+    }
+    Ok(())
+}
+
 fn next(
     client: &mut Client,
     after: EventCursor,
     millis: u32,
+    explain: bool,
 ) -> io::Result<(EventCursor, Vec<Event>)> {
-    let Outcome::Events { cursor, events } = checked(client, Action::Events { after, millis })?
-    else {
-        return Err(invalid());
+    let refusal = match client.request(Action::Events { after, millis })? {
+        Outcome::Events { cursor, events } => match validate(after, cursor, &events) {
+            Ok(()) => return Ok((cursor, events)),
+            Err(reason) => reason,
+        },
+        Outcome::Refused(reason) => reason,
+        _ => return Err(invalid()),
     };
-    if cursor.keeper != after.keeper || cursor.tab != after.tab || cursor.sequence < after.sequence
-    {
-        return Err(invalid());
+    if explain {
+        println!("{}", serde_json::to_string(&Outcome::Refused(refusal))?);
     }
-    let mut previous = after.sequence;
-    for event in &events {
-        if event.sequence <= previous
-            || event.sequence > cursor.sequence
-            || (after.tab.is_some() && after.tab != event.tab)
-        {
-            return Err(invalid());
-        }
-        previous = event.sequence;
-    }
-    Ok((cursor, events))
+    Err(io::Error::other(format!("{refusal:?}")))
 }
 
 pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let (args, explain) = match args {
+        [args @ .., flag]
+            if flag == "--explain" && args.first().is_some_and(|a| a == "--after") =>
+        {
+            (args, true)
+        }
+        _ => (args, false),
+    };
     let (cursor, snapshot, events) = match args {
         [] => {
             let cut = observe(client, None)?;
@@ -80,7 +114,7 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
                 [option, value] if option == "--wait" => value.parse().map_err(|_| invalid())?,
                 _ => return Err(invalid()),
             };
-            let (cursor, events) = next(client, cursor(key)?, millis)?;
+            let (cursor, events) = next(client, cursor(key)?, millis, explain)?;
             (cursor, None, events)
         }
         _ => return Err(invalid()),
@@ -95,16 +129,26 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
         resume: String,
         snapshot: Option<Box<Observation>>,
         events: Vec<Event>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        explanations: Option<Vec<explain::Explanation>>,
     }
-    println!(
-        "{}",
-        serde_json::to_string(&Page {
+    let explanations = explain.then(|| {
+        events
+            .iter()
+            .map(|e| explain::describe(client.instance(), e))
+            .collect()
+    });
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(
+        &mut out,
+        &Page {
             resume,
             snapshot,
-            events
-        })?
-    );
-    Ok(())
+            events,
+            explanations,
+        },
+    )?;
+    writeln!(out)
 }
 
 pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
@@ -157,7 +201,12 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
         if remaining.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let (cursor, events) = next(client, after, remaining.as_millis().clamp(1, 5000) as u32)?;
+        let (cursor, events) = next(
+            client,
+            after,
+            remaining.as_millis().clamp(1, 5000) as u32,
+            false,
+        )?;
         after = cursor;
         end = events.iter().find_map(|event| match event.activity {
             Activity::Transferred {
@@ -190,4 +239,49 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
         println!("{}", serde_json::json!({"tab":tab,"end":end}));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn global_watch_cannot_consume_a_hole_duplicate_or_reordered_event() {
+        let cursor = |n| EventCursor {
+            keeper: KeeperId::new(1).unwrap(),
+            sequence: Revision(n),
+            tab: None,
+        };
+        let event = |n| Event {
+            sequence: Revision(n),
+            tab: None,
+            activity: Activity::SpaceCreated {
+                operation: OperationId::new(n as u128).unwrap(),
+                space: SpaceId::new(1).unwrap(),
+            },
+        };
+        for page in [
+            &[][..],
+            &[event(3)],
+            &[event(2)],
+            &[event(3), event(2)],
+            &[event(2), event(2), event(3)],
+        ] {
+            assert_eq!(validate(cursor(1), cursor(3), page), Err(Refusal::Gap));
+        }
+        assert_eq!(
+            validate(cursor(1), cursor(3), &[event(2), event(3)]),
+            Ok(())
+        );
+        let scoped = |n| EventCursor {
+            tab: TabId::new(2),
+            ..cursor(n)
+        };
+        assert_eq!(validate(scoped(1), scoped(3), &[]), Ok(()));
+        assert_eq!(
+            validate(scoped(1), scoped(3), &[event(2)]),
+            Err(Refusal::Gap)
+        );
+        assert_eq!(validate(cursor(1), scoped(3), &[]), Err(Refusal::Stale));
+    }
 }

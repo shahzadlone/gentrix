@@ -269,6 +269,18 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(events[-1]['activity']['program'],
                          {name: final[name] for name in ('target', 'exit', 'eof', 'size')})
         self.assertEqual(self.events('--after', changes['resume'], '--wait', '1')['events'], [])
+        explained = self.events('--after', snap['resume'], '--explain')
+        self.assertEqual(explained['events'], events)
+        self.assertEqual(explained['resume'], changes['resume'])
+        descriptions = explained['explanations']
+        self.assertEqual([row['sequence'] for row in descriptions], ['1', '2', '3'])
+        self.assertIn(pane, descriptions[0]['scope'])
+        self.assertIn('Exited (23)', descriptions[-1]['scope'])
+        self.assertIn('Output drained', descriptions[-1]['scope'])
+        self.assertIsNone(descriptions[-1]['inspect'])
+        self.assertEqual(json.loads(self.cli(*descriptions[0]['inspect'].split()[1:])), {'opened': final['target']})
+        for private in ('hidden-line', 'private', 'grants', 'owner', '/bin/sh', str(self.root)):
+            self.assertNotIn(private, str(explained))
         tab = events[0]['tab']
         self.cli('wait-close', tab, '0', failure='timed out')
         self.cli('events', '--after', changes['resume'], '--wait', '5001', failure='Invalid')
@@ -280,6 +292,8 @@ assert os.read(0, 1) == b'q'
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
         self.cli('events', '--after', changes['resume'], failure='Stale')
+        lost = self.cli('events', '--after', changes['resume'], '--explain', failure='Stale')
+        self.assertEqual(json.loads(lost), {'refused': 'stale'})
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
     def test_filter_reconnect_and_operation_idempotence(self):
@@ -306,6 +320,14 @@ assert os.read(0, 1) == b'q'
         self.assertFalse(recovered['changed']['ended'])
         self.assertEqual(self.status(left)['grants'], before)
         self.assertEqual(self.events('--after', cut['resume']), batch)
+        explained = self.events('--after', cut['resume'], '--explain')
+        opened, parked, recovered = explained['explanations']
+        self.assertIn(left, opened['scope'])
+        self.assertIn(sibling, opened['scope'])
+        self.assertIn(hold['operation'], parked['scope'])
+        self.assertIn('Recover', parked['undo'])
+        self.assertIn('new hold', recovered['undo'])
+        self.assertNotIn(other, str(explained))
 
     def test_rewritten_layout_never_looks_append_only(self):
         left = self.cli('open', '--', '/bin/cat')
@@ -602,6 +624,8 @@ assert os.read(0, 1) == b'q'
                 self.assertEqual(first['events'][0]['sequence'], '3')
                 self.assertEqual(first['events'][-1]['sequence'], '66')
         self.cli('events', '--after', initial, failure='Gap')
+        missing = self.cli('events', '--after', initial, '--explain', failure='Gap')
+        self.assertEqual(json.loads(missing), {'refused': 'gap'})
         second = self.events('--after', first['resume'])
         self.assertEqual(second['events'][0]['sequence'], '67')
         self.assertEqual(self.events('--after', unrelated)['events'], [])

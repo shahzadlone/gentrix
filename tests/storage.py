@@ -469,6 +469,10 @@ class Storage(ReceiptDesk):
         batch = json.loads(self.cli('events', '--after', snap['resume']))['events']
         actions = [e['activity']['emergency'] for e in batch if 'emergency' in e['activity']]
         self.assertEqual(actions, [dict(review=receipt['review'], stop=dict(pane=root, state='requested'))])
+        details = json.loads(self.cli('events', '--after', snap['resume'], '--explain'))['explanations']
+        emergency, = (row for row in details if row['inspect'])
+        self.assertIn('No durable record', emergency['limit'])
+        self.assertEqual(json.loads(self.cli(*emergency['inspect'].split()[1:]))['emergency'], receipt)
         self.layouts.chmod(0o700)
         self.restart()
         self.assertEqual(self.cli('saved'), saved)
