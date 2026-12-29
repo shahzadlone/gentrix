@@ -320,6 +320,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
         "list-keys" => return list_keys::run(args),
         "appearance" => return display::run(display::Editor::Appearance, args),
         "tab-display" => return display::run(display::Editor::Tabs, args),
+        "recovery" => return display::run(display::Editor::Recovery, args),
         _ => {}
     }
     let path = match path {

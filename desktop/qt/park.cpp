@@ -1,7 +1,7 @@
 #include "colors.h"
 #include "park.h"
+#include "duration.h"
 
-#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
@@ -13,7 +13,6 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSet>
-#include <QSpinBox>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -49,9 +48,9 @@ public:
         setWindowTitle(park->text());
         resize(780, group ? 540 : 440);
         deskStyle(this, R"(
-            QTreeWidget, QSpinBox, QComboBox { background: palette(base); border: 1px solid palette(mid);
+            QTreeWidget { background: palette(base); border: 1px solid palette(mid);
                 padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
-            QTreeWidget:focus, QSpinBox:focus, QComboBox:focus { border-color: palette(bright-text); }
+            QTreeWidget:focus { border-color: palette(bright-text); }
             QHeaderView::section { background: palette(button); padding: 6px; border: none; }
             QPushButton#parkConfirm:enabled { background: palette(alternate-base); color: palette(link); }
             QLabel#parkWarning { color: palette(link-visited); }
@@ -82,20 +81,13 @@ public:
         warning->setObjectName("parkWarning");
         warning->hide();
         box->addWidget(warning);
+        status->setObjectName("parkStatus");
         box->addWidget(status);
 
         auto *row = new QHBoxLayout;
         row->addWidget(new QLabel("Park for"));
-        duration->setObjectName("parkDuration");
-        duration->setAccessibleName("Parking duration");
-        duration->setRange(1, INT_MAX);
         duration->setEnabled(false);
         row->addWidget(duration);
-        unit->setObjectName("parkUnit");
-        unit->setAccessibleName("Parking duration unit");
-        unit->addItems({"Seconds", "Minutes", "Hours", "Unlimited"});
-        unit->setEnabled(false);
-        row->addWidget(unit);
         row->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("parkCancel");
@@ -108,9 +100,7 @@ public:
         box->addLayout(row);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(park, &QPushButton::clicked, this, [this, confirm = std::move(confirm)] {
-            const auto index = unit->currentIndex();
-            const auto value = index == 3 ? QStringLiteral("unlimited") : QString::number(duration->value())
-                + (index == 1 ? "m" : index == 2 ? "h" : "");
+            const auto value = duration->seconds().toVariant().toString();
             accept();
             confirm(scope, value);
         });
@@ -168,13 +158,9 @@ private:
                 warning->setText("Profile rejected. The starting duration is from the last approved profile.");
                 warning->show();
             }
-            if (seconds.isNull())
-                unit->setCurrentIndex(3);
-            else
-                duration->setValue(seconds.toInt());
-            unit->setEnabled(true);
-            connect(unit, &QComboBox::currentIndexChanged, this, &ParkDialog::updateDuration);
-            connect(duration, &QSpinBox::valueChanged, this, &ParkDialog::updateDuration);
+            duration->load(seconds.isNull() ? QJsonValue("unlimited") : seconds);
+            duration->setEnabled(true);
+            connect(duration, &RecoveryDuration::changed, this, &ParkDialog::updateDuration);
             updateDuration();
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
@@ -252,22 +238,15 @@ private:
 
     void updateDuration()
     {
-        const auto index = unit->currentIndex();
-        duration->setEnabled(index != 3);
-        const int maximum = INT_MAX / (index == 2 ? 3600 : index == 1 ? 60 : 1);
-        park->setEnabled(duration->value() <= maximum);
-        if (!park->isEnabled())
-            status->setText(QString("Enter a whole number from 1 to %1 for this unit.").arg(maximum));
-        else
-            status->setText(QString(index == 3 ? "No review deadline. " : "Review deadline · ") +
-                            (scope.tabs.size() == 1 ? "This tab only." : "Selected tabs only."));
+        park->setEnabled(!duration->seconds().isUndefined());
+        const auto preview = duration->preview("Review %1 after acceptance.", "No review deadline.");
+        status->setText(preview + (scope.tabs.size() == 1 ? " This tab only." : " Selected tabs only."));
     }
 
     const ParkScope scope;
     QTreeWidget *members = new QTreeWidget;
     QLabel *warning = note({}), *status = note("Checking terminals and parking duration…");
-    QSpinBox *duration = new QSpinBox;
-    QComboBox *unit = new QComboBox;
+    RecoveryDuration *duration = new RecoveryDuration("park", "Parking");
     QPushButton *park = new QPushButton("Park whole tab");
     QByteArray output, errors;
     bool oversized = false;

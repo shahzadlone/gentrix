@@ -1063,6 +1063,104 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("abcxyz"));
     }
 
+    void recoveryEditor()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "draft");
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *edit = settings->findChild<QPushButton *>("editRecovery");
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(edit && edit->isEnabled());
+        draft->appendPlainText("bay_empty_seconds = 633 # unsaved");
+        const auto original = draft->toPlainText();
+        QWidget *dialog = nullptr;
+        QComboBox *parkUnit = nullptr;
+        QLineEdit *bay = nullptr;
+        const auto open = [&] {
+            edit->click();
+            QTRY_VERIFY((dialog = QApplication::activeModalWidget()) && dialog->objectName() == "recoverySettings");
+            parkUnit = dialog->findChild<QComboBox *>("parkUnit");
+            bay = dialog->findChild<QLineEdit *>("bayEmptyDuration");
+            QTRY_VERIFY(parkUnit->isEnabled());
+        };
+        open();
+        QCOMPARE(bay->text(), "633");
+        QCOMPARE(parkUnit->currentText(), "Unlimited");
+        QCOMPARE(parkUnit->count(), 4);
+        QVERIFY(!dialog->findChild<QLineEdit *>("parkDuration")->isEnabled());
+        dialog->findChild<QPushButton *>("restoreRecovery")->click();
+        QCOMPARE(bay->text(), "600");
+        QCOMPARE(dialog->findChild<QLineEdit *>("parkDuration")->text(), "600");
+        QCOMPARE(parkUnit->currentText(), "Seconds");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QCOMPARE(draft->toPlainText(), original);
+        open();
+        auto *park = dialog->findChild<QLineEdit *>("parkDuration");
+        auto *bayUnit = dialog->findChild<QComboBox *>("bayEmptyUnit");
+        auto *stage = dialog->findChild<QPushButton *>("stageRecovery");
+        QVERIFY(!stage->isEnabled());
+        parkUnit->setCurrentIndex(2);
+        park->setFocus();
+        park->selectAll();
+        QTest::keyClicks(park, "596524");
+        QVERIFY(!stage->isEnabled());
+        QTest::keyClick(park, Qt::Key_Down);
+        QCOMPARE(park->text(), "596523");
+        QVERIFY(stage->isEnabled());
+        QTest::keyClick(park, Qt::Key_Up);
+        QCOMPARE(park->text(), "596523");
+        park->setText("2");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("parkMinus"), Qt::LeftButton);
+        QCOMPARE(park->text(), "1");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("parkPlus"), Qt::LeftButton);
+        QCOMPARE(park->text(), "2");
+        bayUnit->setCurrentIndex(1);
+        bay->setText("35791395");
+        QVERIFY(!stage->isEnabled());
+        bay->setText("35791394");
+        QVERIFY(stage->isEnabled());
+        bayUnit->setCurrentIndex(3);
+        QVERIFY(!bay->isEnabled() && stage->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".timers.png", "PNG"));
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(draft->toPlainText().contains("park_seconds = 7200 # saved"));
+        QVERIFY(draft->toPlainText().contains("bay_empty_seconds = \"unlimited\" # unsaved"));
+        QFile profile(".config/gentrix/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::ReadOnly));
+        QVERIFY(profile.readAll().contains("park_seconds = 'unlimited' # saved"));
+        profile.close();
+        apply->click();
+        QTRY_VERIFY(edit->isEnabled() && !apply->isEnabled());
+        QTest::keyClick(settings, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "more");
+        QTRY_VERIFY(terminal->toPlainText().contains("draftmore"));
+        auto *button = desk->findChild<QPushButton *>("parkTab");
+        QTRY_VERIFY(button->isEnabled());
+        button->click();
+        QTRY_VERIFY((dialog = QApplication::activeModalWidget()) && dialog->objectName() == "parkDialog");
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("parkConfirm")->isEnabled());
+        QCOMPARE(dialog->findChild<QLineEdit *>("parkDuration")->text(), "7200");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void tabEditor()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -3693,9 +3791,9 @@ private slots:
             QCOMPARE(b->child(0)->text(3), panes[4]);
             QVERIFY(a->child(1)->text(2).contains("active writer"));
             QVERIFY(dialog->findChild<QPushButton *>("parkCancel")->hasFocus());
-            auto *duration = dialog->findChild<QSpinBox *>("parkDuration");
-            QCOMPARE(duration->value(), 600);
-            duration->setValue(7);
+            auto *duration = dialog->findChild<QLineEdit *>("parkDuration");
+            QCOMPARE(duration->text(), "600");
+            duration->setText("7");
             dialog->findChild<QComboBox *>("parkUnit")->setCurrentIndex(1);
             if (!submit) {
                 QTest::keyClick(dialog, Qt::Key_Escape);
@@ -4070,16 +4168,41 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
         auto *confirm = dialog->findChild<QPushButton *>("parkConfirm");
-        auto *duration = dialog->findChild<QSpinBox *>("parkDuration");
+        auto *duration = dialog->findChild<QLineEdit *>("parkDuration");
         auto *unit = dialog->findChild<QComboBox *>("parkUnit");
         auto *members = dialog->findChild<QTreeWidget *>("parkMembers");
         QVERIFY(confirm && duration && unit && members);
         QTRY_VERIFY(confirm->isEnabled());
         QCOMPARE(members->topLevelItemCount(), 2);
         QCOMPARE(unit->currentIndex(), 0);
-        QCOMPARE(duration->value(), 173);
+        QCOMPARE(duration->text(), "173");
+        auto *message = dialog->findChild<QLabel *>("parkStatus");
+        auto *plus = dialog->findChild<QPushButton *>("parkPlus");
+        auto *minus = dialog->findChild<QPushButton *>("parkMinus");
+        for (const auto invalid : {"", "0", "1.2", "-1", "2147483648", "2h", " 3", "10000000000000000000"}) {
+            duration->setFocus();
+            duration->selectAll();
+            QTest::keyClick(duration, Qt::Key_Backspace);
+            QTest::keyClicks(duration, invalid);
+            unit->setFocus();
+            QVERIFY(!confirm->isEnabled());
+            QCOMPARE(duration->text(), invalid);
+        }
+        duration->setText("2147483647");
+        QVERIFY(confirm->isEnabled() && !plus->isEnabled());
+        unit->setCurrentIndex(2);
+        QVERIFY(!confirm->isEnabled() && message->text().contains("596523"));
+        unit->setCurrentIndex(3);
+        QVERIFY(confirm->isEnabled() && !duration->isEnabled() && !plus->isEnabled() && !minus->isEnabled());
+        QVERIFY(message->text().contains("No review deadline"));
         unit->setCurrentIndex(1);
-        duration->setValue(3);
+        QVERIFY(!confirm->isEnabled());
+        duration->setText("1");
+        QVERIFY(!minus->isEnabled() && plus->isEnabled());
+        QTest::keyClick(duration, Qt::Key_Up);
+        QTest::mouseClick(plus, Qt::LeftButton);
+        QCOMPARE(duration->text(), "3");
+        QVERIFY(confirm->isEnabled() && message->text().contains("180 seconds after acceptance"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".park.png", "PNG"));
@@ -4136,6 +4259,8 @@ private slots:
         QVERIFY(confirm);
         QTRY_VERIFY(confirm->isEnabled());
         unit = dialog->findChild<QComboBox *>("parkUnit");
+        QCOMPARE(unit->currentIndex(), 0);
+        QCOMPARE(dialog->findChild<QLineEdit *>("parkDuration")->text(), "173");
         unit->setCurrentIndex(3);
         client.setArguments({"split", panes.first(), "below", "4", "--", "/bin/cat"});
         client.start();
@@ -6711,6 +6836,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundPark"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-edges")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
+    if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-pins")

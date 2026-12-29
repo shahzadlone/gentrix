@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "profile.h"
 #include "customize.h"
+#include "duration.h"
 #include "profile_conflict.h"
 #include "list_editor.h"
 #include "shortcuts.h"
@@ -218,10 +219,14 @@ public:
         auto *heading = new QHBoxLayout;
         sourceTitle->setWordWrap(true);
         heading->addWidget(sourceTitle, 1);
-        heading->addWidget(editTabs);
-        heading->addWidget(customize);
         heading->addWidget(importFile);
         left->addLayout(heading);
+        auto *sections = new QHBoxLayout;
+        sections->addWidget(editTabs);
+        sections->addWidget(editTimers);
+        sections->addWidget(customize);
+        sections->addStretch();
+        left->addLayout(sections);
         source->setObjectName("profileSource");
         source->setAccessibleName("Profile TOML draft");
         source->setPlaceholderText("Paste or edit the full TOML profile here");
@@ -284,6 +289,7 @@ public:
         connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
         connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
+        connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
         connect(customize, &QPushButton::clicked, this, [edit] { edit(editAppearance); });
         keyBox->addWidget(shortcuts, 1);
         keyBox->addWidget(shortcutInfo);
@@ -359,6 +365,7 @@ private:
         editKeys->setEnabled(ready && !isRollback());
         editLists->setEnabled(ready && !isRollback());
         editTabs->setEnabled(ready && !isRollback());
+        editTimers->setEnabled(ready && !isRollback());
         customize->setEnabled(ready && !isRollback());
         plan->setEnabled(ready && !isRollback());
         rollback->setEnabled(ready && current["canRollback"].toBool());
@@ -714,6 +721,7 @@ private:
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *editLists = button("editListKeys", "List navigation…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");
+    QPushButton *editTimers = button("editRecovery", "Recovery…");
     QPushButton *customize = button("customizeAppearance", "Customize…");
     QLabel *shortcutInfo = label("shortcutInfo");
     QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",

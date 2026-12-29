@@ -779,6 +779,25 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(self.status(panes[0])['grants']['writer']['generation'], '1')
         self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], panes)
 
+    def test_recovery_clocks_stage_without_touching_current_holds_or_writers(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text("schema=1\n[navigation]\npark_seconds = 'unlimited' # saved")
+        other = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', other))['tab']
+        hold = json.loads(self.cli('park', tab, '1', '15m'))['changed']['hold']
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--recovery-editor', pane], env=env,
+               cwd=self.root, timeout=35, check=True)
+        self.assertEqual(profile.read_text(), 'schema=1\n[navigation]\npark_seconds = 7200 # saved\n'
+                                            'bay_empty_seconds = "unlimited" # unsaved')
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['hold'], hold)
+        self.assertEqual(self.cli('capture', pane), 'draftmore')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_tab_settings_preserve_draft_and_reveal_a_single_tab(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

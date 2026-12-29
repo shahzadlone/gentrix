@@ -612,6 +612,40 @@ layout="PrivateLayout"
         self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], saved['intent'])
         self.assertEqual(self.config('explain', 'navigation.tab_text')['origins'], {'navigation.tab_text': 'profile'})
 
+    def test_recovery_draft_preserves_current_source_across_timer_type_changes(self):
+        self.assertEqual(self.config('recovery', data=b'schema=1'),
+                         dict(source='schema=1', navigation=dict(park_seconds=600, bay_empty_seconds=600)))
+        self.apply(FIRST)
+        for old, new in [
+            ("[navigation]\r\npark_seconds=1 # hold\r\nbay_empty_seconds='''unlimited'''",
+             '[navigation]\r\npark_seconds="unlimited" # hold\r\nbay_empty_seconds=2147483647'),
+            ('navigation = { park_seconds=0x10, sort="name" }',
+             'navigation = {bay_empty_seconds = 2147483647, park_seconds="unlimited", sort="name" }'),
+            ('navigation.bay_empty_seconds=1_000',
+             'navigation.park_seconds = "unlimited"\r\nnavigation.bay_empty_seconds=2147483647'),
+        ]:
+            head = 'schema=1\r\n# pending\r\n'
+            tail = '\r\n[appearance]\r\ntheme="Tide" # unsaved'
+            args = ('recovery', 'park_seconds=unlimited', 'bay_empty_seconds=2147483647')
+            draft = self.config(*args, data=(head + old + tail).encode())
+            self.assertEqual(draft, dict(source=head + new + tail,
+                                         navigation=dict(park_seconds='unlimited', bay_empty_seconds=2147483647)))
+            self.assertEqual(self.config(*args, data=draft['source'].encode()), draft)
+            self.assertEqual(self.config('recovery', 'park_seconds=1', data=draft['source'].encode())
+                             ['navigation'], dict(park_seconds=1, bay_empty_seconds=2147483647))
+        self.assertEqual(self.path.read_bytes(), FIRST)
+
+    def test_recovery_draft_rejects_invalid_durations_and_non_policy_keys(self):
+        for key in ('park_seconds', 'bay_empty_seconds'):
+            for raw in ('0', '2147483648', '+10', '-1', '', '1.2', '0x40', '5m', 'Unlimited', 'unlimited\\n'):
+                result = self.invoke('recovery', f'{key}={raw}', data=FIRST)
+                self.assertNotEqual(result.returncode, 0, (key, raw))
+                self.assertFalse(result.stdout)
+            self.config('recovery', f'{key}=1', f'{key}=2', data=FIRST, failure='duplicate')
+        self.config('recovery', 'tab_edge=left', data=FIRST, failure='unknown')
+        self.config('recovery', 'park_seconds=65', data=FIRST + b'bay_empty_seconds=0', failure='line')
+        self.assertFalse(self.path.exists())
+
     def test_tab_display_splices_only_requested_draft_fields(self):
         self.path.parent.mkdir(parents=True)
         self.path.symlink_to(self.home / 'absent')

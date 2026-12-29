@@ -1,4 +1,4 @@
-//! Edit only the requested display settings in a validated in-memory draft.
+//! Edit only the requested settings in a validated in-memory draft.
 use super::model::{parse, resolve};
 use super::{edit::splice, error, store};
 use serde::Serialize;
@@ -28,13 +28,14 @@ fn tab_key(key: &str) -> bool {
 pub(super) enum Editor {
     Appearance,
     Tabs,
+    Recovery,
 }
 
 impl Editor {
     fn section(self) -> &'static str {
         match self {
             Self::Appearance => "appearance",
-            Self::Tabs => "navigation",
+            Self::Tabs | Self::Recovery => "navigation",
         }
     }
 }
@@ -62,13 +63,17 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
         Ok(Value::from(raw))
     };
     match (editor, key) {
-        (Editor::Appearance, "speed" | "intensity") | (Editor::Tabs, "tab_width" | "tab_text") => {
-            raw.parse::<u32>()
-                .ok()
-                .filter(|_| raw.bytes().all(|b| b.is_ascii_digit()))
-                .map(Value::from)
-                .ok_or_else(|| invalid("a decimal integer"))
+        (Editor::Recovery, "park_seconds" | "bay_empty_seconds") if raw == "unlimited" => {
+            Ok(raw.into())
         }
+        (Editor::Recovery, "park_seconds" | "bay_empty_seconds")
+        | (Editor::Appearance, "speed" | "intensity")
+        | (Editor::Tabs, "tab_width" | "tab_text") => raw
+            .parse::<u32>()
+            .ok()
+            .filter(|_| raw.bytes().all(|b| b.is_ascii_digit()))
+            .map(Value::from)
+            .ok_or_else(|| invalid("a decimal integer")),
         (
             Editor::Appearance,
             "custom.base" | "custom.panel" | "custom.accent" | "custom.secondary",
@@ -209,7 +214,9 @@ fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Dra
                 continue;
             }
             let mut span = node.span();
-            let replacement = if let Some(text) = value.as_str() {
+            let replacement = if let Some(text) = value.as_str()
+                && target.is_string()
+            {
                 let token = &source[span.clone()];
                 let quotes = if token.starts_with("'''") || token.starts_with("\"\"\"") {
                     3
@@ -252,12 +259,14 @@ fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Dra
         .as_object_mut()
         .unwrap()
         .retain(|key, _| key == section);
-    if matches!(editor, Editor::Tabs) {
-        settings[section]
-            .as_object_mut()
-            .unwrap()
-            .retain(|key, _| tab_key(key));
-    }
+    settings[section]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| match editor {
+            Editor::Appearance => true,
+            Editor::Tabs => tab_key(key),
+            Editor::Recovery => matches!(key.as_str(), "park_seconds" | "bay_empty_seconds"),
+        });
     Ok(Draft { source, settings })
 }
 

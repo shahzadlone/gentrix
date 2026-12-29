@@ -26,7 +26,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config shortcuts stage merge|replace|reset -\n\
   gentrix config keys | config list-keys [KEY=VALUE ...]\n\
   gentrix config appearance [KEY=VALUE ...] | config tab-display [KEY=VALUE ...]\n\
-      list-keys, appearance and tab-display read a profile draft on stdin without saving it\n\
+  gentrix config recovery [park_seconds=N|unlimited] [bay_empty_seconds=N|unlimited]\n\
+      list-keys, appearance, tab-display and recovery read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--remember]        (initialize a clean local desk and show tabs)\n\
