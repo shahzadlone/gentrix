@@ -382,6 +382,7 @@ with open('typed', 'wb', buffering=0) as record:
         space = self.cli('space-new', 'Other')
         left = self.cli('open', '--space', space, '--purpose', 'Same', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--purpose', 'Same', '--', '/bin/cat')
+        empty = self.cli('space-new', 'Same bench')
         task = json.loads(self.cli('address', right))['task']
         self.cli('send', right, data=b'retained-on-right\n')
         before = [self.status(p) for p in (origin, left, right)]
@@ -391,7 +392,10 @@ with open('typed', 'wb', buffering=0) as record:
         sp.run([runtime.BIN / 'gentrix-qt-test', '--search', origin, left, right, task],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'ticket').read_text(), f"{before[0]['pid']} original-draft\n")
-        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        self.assertEqual(len(json.loads(self.cli('list'))), 4)
+        new = json.loads(self.cli('address', 'label:Incoming'))
+        self.assertEqual(new['space'], empty)
+        self.assertEqual(self.status(new['target']['pane'])['grants']['writer']['generation'], '0')
         for pane, original in zip((left, right), before[1:]):
             self.assertEqual(self.status(pane)['grants'], original['grants'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')

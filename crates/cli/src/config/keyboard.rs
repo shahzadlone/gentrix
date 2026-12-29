@@ -14,6 +14,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("leader z", "pane.zoom"),
     ("leader =", "pane.equalize"),
     ("leader b", "navigation.back"),
+    ("leader t", "task.last"),
     ("leader [", "pane.previous"),
     ("leader ]", "pane.next"),
 ];
@@ -67,6 +68,7 @@ fn implemented(action: &str) -> bool {
             | "palette"
             | "settings.open"
             | "navigation.back"
+            | "task.last"
             | "terminal.find"
     ) || matches!(
         action.split_once('.'),

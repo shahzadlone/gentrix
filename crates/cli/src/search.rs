@@ -1,11 +1,13 @@
 use super::*;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Destination<'a> {
+    #[serde(skip)]
+    score: u8,
     task: TaskId,
     purpose: Option<&'a str>,
     space: SpaceId,
@@ -18,30 +20,44 @@ struct Destination<'a> {
     ended: bool,
 }
 
-impl Destination<'_> {
-    fn matches(&self, query: &str) -> bool {
-        query.is_empty()
-            || "local".contains(query)
-            || self
-                .purpose
-                .is_some_and(|s| s.to_lowercase().contains(query))
-            || self.space_name.to_lowercase().contains(query)
-            || self.root.is_some_and(|s| s.to_lowercase().contains(query))
-            || format!("task:{}", self.task).contains(query)
-            || self.target.pane.to_string().contains(query)
-            || self.target.run.to_string().contains(query)
-            || self.tab.to_string().contains(query)
-            || self.space.to_string().contains(query)
-            || self
-                .project
-                .is_some_and(|id| id.to_string().contains(query))
+// Never rank a user-supplied title above the identity it resembles. Equal
+// scores retain layout order; the CLI has no window's private focus history.
+fn rank(query: &str, ids: &[String], purpose: &str, space: &str, root: &str) -> Option<u8> {
+    if query.is_empty() || ids.iter().any(|id| id == query) {
+        return Some(0);
     }
+    let purpose = purpose.to_lowercase();
+    if purpose == query {
+        return Some(1);
+    }
+    let space = space.to_lowercase();
+    let root = root.to_lowercase();
+    if space == query || root == query {
+        return Some(2);
+    }
+    let fields = [purpose.as_str(), space.as_str(), root.as_str(), "local"];
+    if fields.iter().any(|s| s.starts_with(query)) || ids.iter().any(|id| id.starts_with(query)) {
+        return Some(3);
+    }
+    (fields.iter().any(|s| s.contains(query)) || ids.iter().any(|id| id.contains(query)))
+        .then_some(4)
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EmptySpace<'a> {
+    #[serde(skip)]
+    score: u8,
+    space: SpaceId,
+    space_name: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Search<'a> {
     layout: &'a Layout,
     results: Vec<Destination<'a>>,
+    empty_spaces: Vec<EmptySpace<'a>>,
 }
 
 fn print(data: &impl Serialize) -> io::Result<()> {
@@ -70,7 +86,12 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         vec![]
     };
     let mut results = Vec::new();
+    let mut occupied = HashSet::new();
     for tab in &layout.tabs {
+        let space = tab.space.unwrap_or(layout.space);
+        if tab.end.is_none() {
+            occupied.insert(space);
+        }
         let space_name = match tab.space {
             None => "Home",
             Some(id) => {
@@ -84,10 +105,11 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         };
         for target in tab.targets() {
             let binding = bindings.get(&target.run).ok_or_else(invalid)?;
-            let candidate = Destination {
+            let mut candidate = Destination {
+                score: 0,
                 task: binding.task,
                 purpose: purposes.get(&binding.task).map(String::as_str),
-                space: tab.space.unwrap_or(layout.space),
+                space,
                 space_name,
                 tab: tab.id,
                 target,
@@ -99,14 +121,53 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
                 parked: tab.hold.is_some(),
                 ended: tab.end.is_some(),
             };
-            if candidate.matches(&query) {
+            if query.is_empty() {
+                results.push(candidate);
+                continue;
+            }
+            let ids = [
+                candidate.task.to_string(),
+                format!("task:{}", candidate.task),
+                target.pane.to_string(),
+                target.run.to_string(),
+                tab.id.to_string(),
+                space.to_string(),
+                binding.project.map(|p| p.to_string()).unwrap_or_default(),
+            ];
+            if let Some(score) = rank(
+                &query,
+                &ids,
+                candidate.purpose.unwrap_or("Terminal"),
+                space_name,
+                candidate.root.unwrap_or_default(),
+            ) {
+                candidate.score = score;
                 results.push(candidate);
             }
         }
     }
+    let spaces = std::iter::once((layout.space, "Home"))
+        .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())));
+    let mut empty_spaces = Vec::new();
+    for (space, space_name) in spaces {
+        if !occupied.contains(&space)
+            && let Some(score) = rank(&query, &[space.to_string()], "", space_name, "")
+        {
+            empty_spaces.push(EmptySpace {
+                score,
+                space,
+                space_name,
+            });
+        }
+    }
+    if !query.is_empty() {
+        results.sort_by_key(|r| r.score);
+        empty_spaces.sort_by_key(|r| r.score);
+    }
     print(&Search {
         layout: &layout,
         results,
+        empty_spaces,
     })
 }
 

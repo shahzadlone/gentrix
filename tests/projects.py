@@ -208,6 +208,36 @@ class Projects(LocalDesk):
         self.assertEqual(self.projects()[0]['state'], 'available')
         self.assertNotEqual(self.cli(*launch), pane)
 
+    def test_search_ranks_identity_before_labels_and_distinguishes_empty_spaces(self):
+        spare = self.cli('space-new', 'Build cache')
+        vacant = self.cli('space-new', 'Build')
+        group = self.cli('space-new', 'Build tools')
+        def launch(label, *opts):
+            return self.cli('open', *opts, '--purpose', label, '--', '/bin/cat')
+        inside = launch('Rebuild')
+        prefix = launch('Building')
+        exact = launch('Build')
+        tied = launch('BUILD')
+        member = launch('Monitor', '--space', group)
+        ref = 'task:' + json.loads(self.cli('address', exact))['task']
+        disguised = launch(ref)
+        def search(text):
+            return json.loads(self.cli('search', text))
+        def ordered(text):
+            return [r['target']['pane'] for r in search(text)['results']]
+        self.assertEqual(ordered(' build '), [exact, tied, prefix, member, inside])
+        self.assertEqual(ordered(ref), [exact, disguised])
+        self.assertEqual(search('build')['emptySpaces'], [
+            dict(space=vacant, spaceName='Build'), dict(space=spare, spaceName='Build cache')])
+        self.assertEqual(search(vacant)['emptySpaces'], [dict(space=vacant, spaceName='Build')])
+        self.assertFalse(search(vacant)['results'])
+        tab = json.loads(self.cli('address', member))['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        held = search(group)
+        self.assertFalse(held['emptySpaces'])
+        self.assertTrue(held['results'][0]['parked'])
+        self.assertFalse(search('absent')['emptySpaces'])
+
     def test_search_is_passive_and_evidence_is_bound_to_the_original_task(self):
         root = self.root / 'Project folder'
         root.mkdir()

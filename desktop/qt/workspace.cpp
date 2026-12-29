@@ -25,6 +25,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QShortcut>
 #include <QSocketNotifier>
@@ -78,6 +79,8 @@ public:
                     current = it.key();
                     setFocusProxy(it.value());
                     updateMap();
+                    if (focused)
+                        focused();
                     return;
                 }
             }
@@ -492,6 +495,7 @@ public:
 
     QString id, revision, current;
     std::function<void(const QIcon &)> mapChanged;
+    std::function<void()> focused;
     QPushButton *button = nullptr;
     QPointer<QAction> rearrange;
 
@@ -579,7 +583,7 @@ struct Visit {
     bool zoomed = false;
 };
 
-enum class Direction { Jump, Back, Forward };
+enum class Direction { Jump, Back, Forward, Recent };
 struct Travel {
     Visit from, to;
     Direction direction;
@@ -618,6 +622,7 @@ public:
         fence.keys = new KeyTable(this, pages->window()->findChild<QLabel *>("keyboardHelp"),
                                   [this](const QString &command) { return dispatch(command); });
         notice = new QLabel;
+        notice->setObjectName("workspaceNotice");
         notice->setTextFormat(Qt::PlainText);
         notice->setWordWrap(true);
         notice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -651,6 +656,14 @@ public:
         history->addWidget(back);
         history->addWidget(forward);
         column->addLayout(history);
+        last = new QPushButton("Last task");
+        last->setObjectName("lastTask");
+        last->setToolTip("Return to the previous task in this window");
+        column->addWidget(last);
+        connect(last, &QPushButton::clicked, this, [this] {
+            if (const auto *previous = previousTask())
+                travel({*previous, filter}, Direction::Recent);
+        });
         recovery = new QPushButton("Interrupted layout");
         recovery->setObjectName("interruptedLayout");
         recovery->setStyleSheet("color: #ffd080");
@@ -664,7 +677,10 @@ public:
         connect(search, &QPushButton::clicked, this, [this] {
             if (this->fence.composing)
                 return;
-            searchTasks(search->window(), keeper, filter, [this](const QJsonObject &tab, const QString &pane) {
+            QStringList order;
+            for (const auto &ticket : std::as_const(recent))
+                order.append(ticket.task);
+            searchTasks(search->window(), keeper, filter, order, [this](const QJsonObject &tab, const QString &pane) {
                 const auto id = tab["id"].toString();
                 return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
             }, [this](Ticket ticket, QString query) {
@@ -892,7 +908,7 @@ private:
         if (command.startsWith("tab."))
             return strip.navigate(command.mid(4));
         auto *button = command == "palette" ? search : command == "settings.open" ? settings :
-                       command == "navigation.back" ? back : nullptr;
+                       command == "navigation.back" ? back : command == "task.last" ? last : nullptr;
         if (!button)
             return active()->arrange(command);
         if (!button->isEnabled())
@@ -975,6 +991,28 @@ private:
         return false;
     }
     Page *active() const { return static_cast<Page *>(pages->currentWidget()); }
+    const Ticket *previousTask() const
+    {
+        for (const auto &ticket : recent)
+            if (!active() || ticket.pane() != active()->current)
+                return &ticket;
+        return nullptr;
+    }
+
+    void remember()
+    {
+        if (presenting || !active() || (!recent.isEmpty() && recent.first().pane() == active()->current))
+            return;
+        const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
+        if (ticket.task.isEmpty())
+            return;
+        recent.removeIf([&](const Ticket &other) { return other.task == ticket.task; });
+        recent.prepend(ticket);
+        if (recent.size() > 64)
+            recent.removeLast();
+        last->setEnabled(!busy && previousTask());
+    }
+
     void controls()
     {
         reload->setEnabled(!busy);
@@ -984,6 +1022,7 @@ private:
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
         back->setEnabled(ready && !busy && !past.isEmpty());
+        last->setEnabled(ready && !busy && previousTask());
         forward->setEnabled(ready && !busy && !future.isEmpty());
         addSpace->setEnabled(canEdit);
         move->setEnabled(canEdit && active() && list->count() > 1);
@@ -1099,16 +1138,39 @@ private:
                 }
             }
         }
+        if (ticket.tab.isEmpty()) {
+            // Never redirect an empty-space preview or return point into a
+            // task created while the chooser was open.
+            bool exists = layout["space"].toString() == ticket.space;
+            for (const auto &v : layout["spaces"].toArray())
+                exists |= v.toObject()["id"].toString() == ticket.space;
+            for (const auto &v : layout["tabs"].toArray()) {
+                const auto tab = v.toObject();
+                if (!tab.contains("end") && tab["space"].toString(layout["space"].toString()) == ticket.space &&
+                    (!tab["hold"].isObject() || route.direction == Direction::Jump))
+                    unavailable = "The space is no longer empty. Search again to preview its tasks.";
+            }
+            if (!exists)
+                unavailable = "The original space is no longer available.";
+        }
         if (route.direction == Direction::Back)
             past.removeLast();
         if (route.direction == Direction::Forward)
             future.removeLast();
         if (!unavailable.isEmpty()) {
             present(snapshot, {}, {}, false);
-            showEvidence(search->window(), ticket, unavailable);
+            if (ticket.tab.isEmpty()) {
+                notice->setText(unavailable);
+                notice->show();
+            } else {
+                showEvidence(search->window(), ticket, unavailable);
+                if (route.direction == Direction::Recent)
+                    recent.removeAll(ticket);
+                last->setEnabled(previousTask());
+            }
             return;
         }
-        if (route.direction == Direction::Jump)
+        if (route.direction == Direction::Jump || route.direction == Direction::Recent)
             future.clear();
         if (found != route.from.ticket) {
             auto &stack = route.direction == Direction::Back ? future : past;
@@ -1120,12 +1182,19 @@ private:
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
-        present(snapshot, {}, {}, true);
-        if (auto *page = byId.value(found.tab)) {
-            page->select(found.pane());
-            if (route.direction != Direction::Jump)
-                page->setZoom(route.to.zoomed);
+        {
+            // QStackedWidget can focus a root on the way to the selected
+            // split. Record only the destination, not those intermediate hops.
+            QScopedValueRollback guard(presenting, true);
+            present(snapshot, {}, {}, true);
+            if (auto *page = byId.value(found.tab)) {
+                page->select(found.pane());
+                if (route.direction == Direction::Back || route.direction == Direction::Forward)
+                    page->setZoom(route.to.zoomed);
+            }
         }
+        remember();
+        last->setEnabled(previousTask());
     }
 
     void parkTab(const QString &id, const QString &rev, const QString &duration)
@@ -1274,6 +1343,16 @@ private:
     void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
     {
         const bool first = !ready;
+        render(data, select, recovered, entering);
+        if (first || entering || !select.isEmpty())
+            remember();
+        controls();
+    }
+
+    void render(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
+    {
+        QScopedValueRollback guard(presenting, true);
+        const bool first = !ready;
         ready = true;
         const auto layout = data["layout"].toObject();
         if (first)
@@ -1312,6 +1391,7 @@ private:
                     page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select,
                                     [this](const QStringList &args) { commitArrangement(args); });
                 byId.insert(id, page);
+                page->focused = [this] { remember(); };
                 page->bindButton(strip.add(id, page));
                 connect(page->rearrange, &QAction::triggered, this, [this, page] { reviewLayout(page); });
                 page->mapChanged = [this, id](const QIcon &icon) {
@@ -1365,9 +1445,10 @@ private:
                 ? "Empty space · Choose New tab to open a host shell."
                 : "No open tabs. Open a new host shell or recover a parked tab.");
         }
-        controls();
     }
-    QPushButton *search, *back, *forward, *recovery;
+    QPushButton *search, *back, *forward, *last, *recovery;
+    QList<Ticket> recent;
+    bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
     QString filter;
