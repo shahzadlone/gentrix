@@ -248,6 +248,13 @@ public:
     }
 
     SizeControl *sizing;
+    QAction *minimize = nullptr;
+
+    void watchMinimized(QAction *action)
+    {
+        indicator = action;
+        notifyIndicator();
+    }
 
     bool canDrain() const
     {
@@ -421,6 +428,8 @@ private:
         menu->addAction("Capture output…", this, &Terminal::previewCopy)
             ->setEnabled(!allPending && (!motions || motions->ready()));
         menu->addAction("Find in output…", this, &Terminal::findOutput);
+        if (minimize)
+            menu->addAction(minimize);
         menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)
             ->setEnabled(!rectangle.active() && !motions && !allPending);
         if (!observer) {
@@ -543,6 +552,26 @@ private:
         return writable() && !resetting && !review->isChecked() && hasFocus() && isVisible();
     }
 
+    void notifyIndicator()
+    {
+        if (!indicator)
+            return;
+        const bool updated = shown && *shown != frame.frame;
+        QString state;
+        if (frame.state == GX_ERROR)
+            state = "Offline";
+        else if (frame.state == GX_FINISHED)
+            state = "Finished";
+        else if (!frame.state)
+            state = "Connecting";
+        else if (review->isChecked())
+            state = updated ? "Review · Updated" : "Review";
+        else
+            state = updated ? "Updated" : writable() ? "Live · Writer" : "Live · Read-only";
+        indicator->setText(parentWidget()->objectName().left(6) + " · " + state);
+        indicator->setData(updated || frame.state == GX_ERROR || frame.state == GX_FINISHED || !explanation.isEmpty());
+    }
+
     void updateMode()
     {
         if (!traceAllowed())
@@ -606,6 +635,7 @@ private:
             detail = copyNotice + " · " + detail;
         reason->setText(detail);
         setAccessibleDescription(status->text() + ". " + reason->text());
+        notifyIndicator();
     }
 
     void take()
@@ -664,6 +694,8 @@ private:
             updateMode();
         } else {
             sizing->project(view, frame, review->isChecked() || bool(draining) || requesting);
+            if (indicator && atHead && shown != frame.frame)
+                notifyIndicator();
         }
         present();
         if (!result.isEmpty()) {
@@ -1467,6 +1499,7 @@ private:
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
     QPointer<DeskScene> scene;
+    QPointer<QAction> indicator;
     CursorTrace shadow{viewport(), CursorTrace::Pointer}, echo{viewport(), CursorTrace::Caret};
     std::optional<QPoint> lastPointer;
     QElapsedTimer pendingEcho;
@@ -1502,7 +1535,7 @@ private:
 } // namespace
 
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
-                  std::function<bool()> dismiss, QWidget *grip, const QByteArray &selection)
+                  std::function<bool()> dismiss, QWidget *grip, const QByteArray &selection, QAction *minimize)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -1523,6 +1556,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");
     auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss), selection);
+    terminal->minimize = minimize;
     layout->addWidget(terminal, 1);
     auto *find = new QToolButton;
     find->setObjectName("findOutput");
@@ -1550,6 +1584,11 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     layout->addWidget(resume);
     page->setFocusProxy(terminal);
     return page;
+}
+
+void watchMinimizedPane(QWidget *pane, QAction *restore)
+{
+    static_cast<Terminal *>(pane->focusProxy())->watchMinimized(restore);
 }
 
 bool canDrainPane(QWidget *pane)

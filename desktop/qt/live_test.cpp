@@ -201,6 +201,163 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void minimizedPanes()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1420, 800);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        const auto screen = [&](int i) { return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>(); };
+        auto *first = screen(0);
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *split = desk->findChild<QPushButton *>("splitPane");
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        QTRY_VERIFY(first->testAttribute(Qt::WA_InputMethodEnabled));
+        first->setFocus();
+        QTest::keyClicks(first, "draft");
+        QTRY_COMPARE(first->document()->firstBlock().text(), "draft");
+        const auto key = [&desk](Qt::Key which, Qt::KeyboardModifiers mods = {}) {
+            auto *current = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_F6);
+            QTRY_VERIFY(current->hasFocus());
+            QTest::keyClick(current, which, mods);
+        };
+        if (panes.size() == 1) {
+            key(Qt::Key_N);
+            auto *list = desk->findChild<QToolButton *>("minimizedList");
+            QTRY_VERIFY(list && list->hasFocus() && !first->isVisible());
+            QVERIFY(!split->isEnabled() && park->isEnabled());
+            QTest::keyClicks(list, "ignored");
+            park->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *approve = QApplication::activeModalWidget()->findChild<QPushButton *>("parkConfirm");
+            QTRY_VERIFY(approve->isEnabled());
+            approve->click();
+            auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+            QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && !list->isVisible());
+            shelf->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *recover = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfRecover");
+            QTRY_VERIFY(recover->isEnabled());
+            recover->click();
+            QTRY_VERIFY(list->isVisible() && !first->isVisible() && !split->isEnabled());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            key(Qt::Key_U);
+            QTRY_VERIFY(first->hasFocus() && first->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(split->isEnabled());
+            QTest::keyClicks(first, "restored");
+            QTRY_COMPARE(first->document()->firstBlock().text(), "draftrestored");
+            return;
+        }
+        auto *top = screen(1), *bottom = screen(2);
+        auto *root = qobject_cast<QSplitter *>(first->parentWidget()->parentWidget());
+        auto *branch = qobject_cast<QSplitter *>(top->parentWidget()->parentWidget());
+        root->setSizes({520, 480});
+        branch->setSizes({410, 590});
+        const auto columns = root->sizes(), rows = branch->sizes();
+        QTRY_VERIFY(top->toPlainText().contains("ready"));
+        QTest::keyClick(first, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(first, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(first->textCursor().selectedText(), "t");
+        bottom->setFocus();
+        QTest::keyClicks(bottom, "low");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "low");
+        key(Qt::Key_Z);
+        QVERIFY(tab->text().contains("Zoomed"));
+        key(Qt::Key_N);
+        auto *tray = desk->findChild<QWidget *>("minimizedPanes");
+        auto *list = tray->findChild<QToolButton *>("minimizedList");
+        auto *move = tray->findChild<QToolButton *>("movePaneTray");
+        auto *all = tray->findChild<QToolButton *>("restorePanes");
+        QVERIFY(tray && list && move && all);
+        QTRY_VERIFY(first->hasFocus() && top->isVisible() && !bottom->isVisible());
+        QVERIFY(!tab->text().contains("Zoomed") && !branch->handle(1)->isVisible());
+        QCOMPARE(first->textCursor().selectedText(), "t");
+        QCOMPARE(list->menu()->actions().size(), 1);
+        QVERIFY(list->menu()->actions().first()->text().startsWith(panes[2].left(6)));
+        move->setFocus();
+        QTest::keyClick(move, Qt::Key_Left);
+        QTest::keyClick(move, Qt::Key_Up);
+        QCOMPARE(tray->pos(), QPoint(0, 0));
+        QVERIFY(root->mapTo(tray->parentWidget(), QPoint()).y() >= tray->height());
+        const auto drop = move->mapFrom(tray->parentWidget(), tray->parentWidget()->rect().bottomRight() - QPoint(30, 30));
+        QTest::mousePress(move, Qt::LeftButton);
+        QTest::mouseMove(move, drop);
+        QTest::mouseRelease(move, Qt::LeftButton, {}, drop);
+        QCOMPARE(tray->geometry().bottomRight(), tray->parentWidget()->rect().bottomRight());
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".minimize.png", "PNG"));
+        auto other = makeDesk({}, true);
+        other->resize(1420, 800);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        QTRY_VERIFY(other->findChild<QWidget *>(panes[2]));
+        for (const auto &pane : panes)
+            QVERIFY(other->findChild<QWidget *>(pane)->isVisible());
+        other->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        top->setFocus();
+        key(Qt::Key_N, Qt::ShiftModifier);
+        QTRY_VERIFY(list->hasFocus() && !first->isVisible() && !top->isVisible() && !bottom->isVisible());
+        QCOMPARE(list->menu()->actions().size(), 3);
+        QVERIFY(!split->isEnabled() && park->isEnabled());
+        QFile signal("finish");
+        QVERIFY(signal.open(QIODevice::WriteOnly));
+        QCOMPARE(signal.write("x"), 1);
+        signal.close();
+        QTRY_VERIFY(list->text().contains("to check"));
+        const auto finished = [&] {
+            for (auto *action : list->menu()->actions())
+                if (action->text().startsWith(panes[1].left(6)))
+                    return action->text().contains("Finished");
+            return false;
+        };
+        QTRY_VERIFY(finished());
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".minimize-all.png", "PNG"));
+        desk->resize(590, 620);
+        QTRY_VERIFY(tray->width() <= tray->parentWidget()->width());
+        QCOMPARE(list->menu()->actions().size(), 3);
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        dialog->findChild<QLineEdit *>("searchQuery")->setText(panes[2]);
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(jump->isEnabled() && dialog->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[2]));
+        jump->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(bottom->hasFocus() && !first->isVisible() && !top->isVisible());
+        QCOMPARE(list->menu()->actions().size(), 2);
+        QTest::keyClicks(bottom, "back");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "lowback");
+        QTest::mouseClick(all, Qt::LeftButton);
+        QTRY_VERIFY(!tray->isVisible() && bottom->hasFocus());
+        desk->resize(1420, 800);
+        QTRY_VERIFY(first->isVisible() && top->isVisible() && bottom->isVisible());
+        QCOMPARE(root->sizes(), columns);
+        QCOMPARE(branch->sizes(), rows);
+        QCOMPARE(first->textCursor().selectedText(), "t");
+        QTRY_VERIFY(top->toPlainText().contains("complete"));
+        key(Qt::Key_N);
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[2], "below", "3", "--", "/bin/cat"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        const auto added = QString::fromUtf8(cli.readAllStandardOutput().trimmed());
+        QTRY_VERIFY(desk->findChild<QWidget *>(added));
+        QVERIFY(!bottom->isVisible());
+        QCOMPARE(list->menu()->actions().size(), 1);
+        list->menu()->actions().first()->trigger();
+        QTRY_VERIFY(bottom->isVisible() && bottom->hasFocus());
+        QTest::keyClicks(bottom, "again");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "lowbackagain");
+        QCOMPARE(first->textCursor().selectedText(), "t");
+    }
+
     void stackedPanes()
     {
         auto desk = makeDesk({}, false);
@@ -6950,6 +7107,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if ((test.panes.size() == 2 || test.panes.size() == 4) && test.panes.first() == "--minimize") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "minimizedPanes"});
     }
     if (test.panes.size() == 4 && test.panes.first() == "--stacked") {
         test.panes.removeFirst();

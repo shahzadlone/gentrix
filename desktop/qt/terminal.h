@@ -5,6 +5,7 @@
 #include <functional>
 
 class KeyTable;
+class QAction;
 
 // A platform commit can arrive at the new focus object after reset. Once an
 // unfinished composition is cancelled, require a fresh start in this window.
@@ -16,7 +17,9 @@ struct InputFence {
 
 enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite };
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
-                  std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {});
+                  std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
+                  QAction *minimize = nullptr);
+void watchMinimizedPane(QWidget *pane, QAction *restore);
 
 // Only for widgets returned by makePane. Completion means the keeper
 // acknowledged every queued gesture and the writer's detach, not guest exit.

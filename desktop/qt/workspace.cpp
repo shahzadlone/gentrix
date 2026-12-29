@@ -5,6 +5,7 @@
 #include "gentrix.h"
 #include "keys.h"
 #include "palette.h"
+#include "pane_tray.h"
 #include "lifecycle.h"
 #include "park.h"
 #include "profile.h"
@@ -116,6 +117,22 @@ public:
         name->setAutoRepeat(false);
         button->addAction(name);
         connect(name, &QAction::triggered, this, &Page::renameTab);
+        const auto visibility = [this](const QString &name, const QString &text, QKeySequence key, auto run) {
+            auto *action = new QAction(text, button);
+            action->setObjectName(name);
+            action->setShortcut(key);
+            action->setShortcutContext(Qt::WidgetShortcut);
+            action->setAutoRepeat(false);
+            button->addAction(action);
+            connect(action, &QAction::triggered, this, run);
+            return action;
+        };
+        minimizeOne = visibility("minimizeActive", "Minimize active pane", Qt::Key_N,
+                                 [this] { changeVisibility(leaves.value(current), true); });
+        minimizeAll = visibility("minimizeAll", "Minimize all panes", Qt::SHIFT | Qt::Key_N,
+                                 [this] { changeVisibility(nullptr, true); });
+        restoreAll = visibility("restoreAll", "Restore minimized panes", Qt::Key_U,
+                                [this] { changeVisibility(nullptr, false); });
         copy = new QAction("Copy task reference", button);
         copy->setShortcut(QKeySequence::Copy);
         copy->setShortcutContext(Qt::WidgetShortcut);
@@ -135,8 +152,11 @@ public:
         button->addAction(resizePair);
         connect(resizePair, &QAction::triggered, this, [this] {
             button->click();
-            if (auto *parent = qobject_cast<QSplitter *>(leaves.value(current)->parentWidget()))
-                parent->handle(1)->setFocus();
+            for (auto *node = leaves.value(current)->parentWidget(); node != this; node = node->parentWidget())
+                if (auto *parent = qobject_cast<QSplitter *>(node); parent && parent->handle(1)->isVisible()) {
+                    parent->handle(1)->setFocus();
+                    break;
+                }
         });
         balance = new QAction("Balance all splits", button);
         balance->setObjectName("balanceSplits");
@@ -154,13 +174,17 @@ public:
             for (auto *pane : std::as_const(leaves))
                 before.insert(pane, pane->size());
             for (auto *split : findChildren<QSplitter *>()) {
+                if (!split->handle(1)->isVisibleTo(this))
+                    continue;
                 const int span = split->orientation() == Qt::Horizontal ? split->width() : split->height();
                 split->setSizes({span, span});
+                if (!savedSizes.isEmpty())
+                    savedSizes[split] = split->sizes();
             }
             updateMap();
             // A leaf can change at every level; submit only its final geometry.
             for (auto it = before.cbegin(); it != before.cend(); ++it)
-                if (it.key()->size() != it.value())
+                if (it.key()->isVisibleTo(this) && it.key()->size() != it.value())
                     commitPaneDivider(it.key());
         });
         connect(copy, &QAction::triggered, this, [this] {
@@ -237,7 +261,7 @@ public:
     QStringList members() const { return leaves.keys(); }
     void enableArrangement(bool enabled)
     {
-        const bool allowed = enabled && !dividers.isEmpty();
+        const bool allowed = enabled && !dividers.isEmpty() && !collapsed();
         rearrange->setEnabled(allowed);
         for (auto *grip : std::as_const(grips))
             grip->setEnabled(allowed);
@@ -251,48 +275,68 @@ public:
     }
 
     bool zoomed() const { return explicitZoom; }
-    bool single() const { return !savedSizes.isEmpty(); }
+    bool single() const { return isolated; }
+    bool collapsed() const { return tray && tray->count() == leaves.size(); }
 
     void setZoom(bool enabled)
     {
-        if (enabled == explicitZoom || dividers.isEmpty())
+        if (enabled == explicitZoom || ordered.size() < 2)
             return;
         explicitZoom = enabled;
         project(compact || explicitZoom);
         updateMap();
     }
 
-    void project(bool enabled)
+    void rememberSizes()
     {
-        if (enabled == single() || dividers.isEmpty())
+        if (!savedSizes.isEmpty())
             return;
-        if (enabled) {
-            // Capture first: hiding a subtree can change its neighbors' sizes.
-            fullSize = canvas->size();
-            for (auto *split : std::as_const(dividers))
-                savedSizes.insert(split, split->sizes());
-            isolate(leaves.value(current));
+        fullSize = canvas->size();
+        for (auto *split : std::as_const(dividers))
+            savedSizes.insert(split, split->sizes());
+    }
+
+    bool showBranch(QWidget *node, bool editing)
+    {
+        bool show;
+        if (auto *split = qobject_cast<QSplitter *>(node)) {
+            const bool first = showBranch(split->widget(0), editing);
+            const bool second = showBranch(split->widget(1), editing);
+            show = first || second;
         } else {
-            for (auto *split : std::as_const(dividers)) {
-                split->widget(0)->show();
-                split->widget(1)->show();
-            }
-            // Restore parents before nested dividers, using the saved sizes
-            // as weights if the window has changed dimensions while zoomed.
-            for (auto *split : findChildren<QSplitter *>()) {
-                // show() queues a layout request. Reclaim the handle's width
-                // before distributing the saved weights, not one frame later.
-                split->refresh();
-                split->setSizes(savedSizes.value(split));
-            }
-            savedSizes.clear();
+            show = editing || !tray || !tray->contains(node);
         }
+        node->setVisible(show);
+        return show;
+    }
+
+    void project(bool enabled, bool rebuild = false, bool editing = false)
+    {
+        if (enabled == isolated && !rebuild)
+            return;
+        isolated = enabled;
+        if (enabled) {
+            rememberSizes();
+            isolate(leaves.value(current));
+            return;
+        }
+        showBranch(box->itemAt(0)->widget(), editing);
+        box->activate();
+        // Restore parents before descendants. Hidden siblings must not get
+        // zero shares written back to the full tree, even across a resize.
+        for (auto *split : findChildren<QSplitter *>()) {
+            split->refresh();
+            if (!split->widget(0)->isHidden() && !split->widget(1)->isHidden() && savedSizes.contains(split))
+                split->setSizes(savedSizes.value(split));
+        }
+        if (editing || ((!tray || !tray->count()) && !compact))
+            savedSizes.clear();
     }
 
     bool arrange(const QString &command)
     {
         const auto prior = std::exchange(previousEdge, std::nullopt);
-        if (dividers.isEmpty())
+        if (ordered.size() < 2)
             return false;
         if (command == "pane.zoom") {
             setZoom(!zoomed());
@@ -311,7 +355,8 @@ public:
                 return false;
             for (auto *node = origin->parentWidget(); node != this; node = node->parentWidget()) {
                 auto *branch = qobject_cast<QSplitter *>(node);
-                if (branch && branch->orientation() == (horizontal ? Qt::Horizontal : Qt::Vertical)) {
+                if (branch && branch->handle(1)->isVisible() &&
+                    branch->orientation() == (horizontal ? Qt::Horizontal : Qt::Vertical)) {
                     moveDivider(branch, reverse ? -5 : 5);
                     return true;
                 }
@@ -422,10 +467,11 @@ public:
         for (int i = 0; !rewrite && i < old.size(); ++i)
             rewrite = old.at(i) != branches.at(i);
         const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
-        if (changed && single()) {
+        if (changed && (single() || (tray && tray->count()))) {
             // Expand offscreen at the last full size before editing branches.
+            rebuilding = true;
             canvas->resize(canvas->size().expandedTo(fullSize));
-            project(false);
+            project(false, true, true);
             if (leaves.contains(claimPane))
                 explicitZoom = false;
         }
@@ -453,7 +499,7 @@ public:
             if (!dividers.isEmpty())
                 delete previous;
             dividers.clear();
-            box->addWidget(first);
+            box->insertWidget(0, first);
             first->show();
         }
         tree = tab;
@@ -468,8 +514,10 @@ public:
                 [this](QSplitter *changed) {
                     if (rebuilding || single() || fence.composing)
                         return;
+                    if (!savedSizes.isEmpty())
+                        savedSizes[changed] = changed->sizes();
                     for (auto *pane : std::as_const(leaves))
-                        if (changed->isAncestorOf(pane))
+                        if (changed->isAncestorOf(pane) && pane->isVisibleTo(this))
                             commitPaneDivider(pane);
                 });
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
@@ -505,11 +553,13 @@ public:
             (prior ? prior.data() : leaves.value(current))->setFocus();
         rebuilding = false;
         if (changed) {
-            ordered.clear();
-            required = measure(box->itemAt(0)->widget());
+            measureVisible();
             canvas->resize(size().expandedTo(required).expandedTo(compact ? fullSize : QSize()));
             box->activate();
-            fit();
+            const bool partial = tray && tray->count();
+            if (partial)
+                rememberSizes();
+            fit(partial);
         }
         updateMap();
     }
@@ -520,7 +570,10 @@ public:
             if (pane != current)
                 setZoom(false);
             button->click();
-            focusLeaf(leaf);
+            if (tray && tray->contains(leaf))
+                changeVisibility(leaf, false);
+            else
+                focusLeaf(leaf);
         }
     }
 
@@ -587,6 +640,14 @@ public:
             if (rect.width() <= 2 || rect.height() <= 2)
                 continue;
             const bool fresh = it.key().isEmpty();
+            if (page && page->tray && highlight.isEmpty() && !fresh && page->tray->contains(page->leaves.value(it.key()))) {
+                painter.save();
+                painter.setPen(QPen(colors.light().color(), 1));
+                painter.drawRect(rect.adjusted(1, 1, -1, -1));
+                painter.drawLine(rect.bottomLeft() + QPointF(2, -3), rect.bottomRight() + QPointF(-2, -3));
+                painter.restore();
+                continue;
+            }
             const bool selected = proposed.isEmpty() ? it.key() == active : fresh;
             painter.fillRect(rect.adjusted(1, 1, -1, -1), selected ? colors.link() : colors.shadow());
             if (fresh) {
@@ -608,6 +669,7 @@ public:
     QString id, revision, current;
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
+    std::function<void()> visibilityChanged;
     TabButton *button = nullptr;
     QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers;
     QPointer<QDialog> placement;
@@ -622,14 +684,84 @@ protected:
     }
 
 private:
+    void changeVisibility(QWidget *leaf, bool minimize)
+    {
+        if (!button || rebuilding || fence.composing || !isEnabled())
+            return;
+        if (!tray) {
+            tray = new PaneTray(this, [this](QWidget *pane) { changeVisibility(pane, false); });
+            tray->moved = [this] { fit(); };
+        }
+        if (leaf && tray->contains(leaf) == minimize)
+            return;
+        if (!isVisible())
+            button->click();
+        if (placement)
+            placement->reject();
+        previousEdge.reset();
+        rebuilding = true;
+        rememberSizes();
+        if (minimize) {
+            if (leaf == leaves.value(current) && ordered.size() > 1)
+                current = ordered[(ordered.indexOf(leaf) + 1) % ordered.size()]->objectName();
+            if (leaf)
+                tray->add(leaf);
+            else
+                for (auto *pane : std::as_const(ordered))
+                    tray->add(pane);
+        } else if (leaf) {
+            tray->remove(leaf);
+            current = leaf->objectName();
+        } else {
+            for (auto *pane : std::as_const(leaves))
+                tray->remove(pane);
+        }
+        measureVisible();
+        explicitZoom = false;
+        fit(true);
+        rebuilding = false;
+        setFocus();
+        updateMap();
+        visibilityChanged();
+    }
+
+    void measureVisible()
+    {
+        ordered.clear();
+        required = measure(box->itemAt(0)->widget());
+        if (ordered.isEmpty()) {
+            if (!empty) {
+                empty = new QLabel("All panes minimized in this window. Minimizing doesn’t stop jobs.\nChoose a pane or press F6 then U to restore all.", canvas);
+                empty->setWordWrap(true);
+                empty->setAlignment(Qt::AlignCenter);
+                empty->setObjectName("allMinimized");
+                box->addWidget(empty);
+            }
+            empty->show();
+            setFocusProxy(tray);
+        } else {
+            if (empty)
+                empty->hide();
+            if (!ordered.contains(leaves.value(current)))
+                current = ordered.first()->objectName();
+            setFocusProxy(leaves.value(current));
+        }
+    }
+
     QSize measure(QWidget *node)
     {
         auto *split = qobject_cast<QSplitter *>(node);
         if (!split) {
+            if (tray && tray->contains(node))
+                return {};
             ordered.append(node);
             return node->minimumSizeHint().expandedTo(QSize(340, 156));
         }
         const auto a = measure(split->widget(0)), b = measure(split->widget(1));
+        if (a.isEmpty())
+            return b;
+        if (b.isEmpty())
+            return a;
         if (split->orientation() == Qt::Horizontal)
             return {a.width() + b.width() + split->handleWidth(), qMax(a.height(), b.height())};
         return {qMax(a.width(), b.width()), a.height() + b.height() + split->handleWidth()};
@@ -657,14 +789,15 @@ private:
             isolate(leaf);
     }
 
-    void fit()
+    void fit(bool reflow = false)
     {
-        const bool next = !dividers.isEmpty() && (width() < required.width() || height() < required.height());
+        const int reserved = tray ? tray->stripHeight() : 0;
+        const bool next = ordered.size() > 1 && (width() < required.width() || height() - reserved < required.height());
         const bool transition = next != compact;
         compact = next;
         if (transition && placement)
             placement->reject();
-        if (compact && !single())
+        if (compact && !single() && !reflow)
             project(true);
         if (compact && !pager) {
             pager = new QWidget(this);
@@ -695,16 +828,19 @@ private:
                 pager->setGeometry(0, 0, width(), top);
             }
         }
-        canvas->setGeometry(0, top, width(), qMax(1, height() - top));
-        if (!compact)
-            project(explicitZoom);
+        if (tray)
+            tray->position(top);
+        canvas->setGeometry(0, top + (tray && tray->above() ? reserved : 0), width(), qMax(1, height() - top - reserved));
+        if (reflow)
+            project(false, true);
+        project(compact || explicitZoom);
         if (transition)
             updateMap();
     }
 
     QList<int> logicalSizes(QSplitter *split) const
     {
-        auto sizes = single() ? savedSizes.value(split) : split->sizes();
+        auto sizes = savedSizes.contains(split) ? savedSizes.value(split) : split->sizes();
         if (sizes.size() == 2 && split->property("targetFirst").toBool())
             sizes.swapItemsAt(0, 1);
         return sizes;
@@ -723,12 +859,15 @@ private:
                 }
             });
         }
+        auto *hide = new QAction("Minimize pane in this window", this);
+        hide->setObjectName("minimizePane");
+        connect(hide, &QAction::triggered, this, [this, pane] { changeVisibility(leaves.value(pane), true); });
         auto *leaf = makePane(this, pane, access, fence, [this] {
             if (!zoomed())
                 return false;
             setZoom(false);
             return true;
-        }, grip);
+        }, grip, {}, hide);
         leaf->setObjectName(pane);
         leaves.insert(pane, leaf);
         connect(leaf->focusProxy(), &QWidget::windowTitleChanged, this, [this, pane] {
@@ -772,21 +911,29 @@ private:
             title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
         if (zoomed())
             title += " · Zoomed";
+        if (tray && tray->count())
+            title += QString(" · %1 minimized").arg(tray->count());
         // QPushButton interprets ampersands as mnemonic declarations.
         button->setText(title.replace('&', "&&"));
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
-        zoom->setEnabled(!dividers.isEmpty());
+        minimizeOne->setEnabled(!collapsed());
+        minimizeAll->setEnabled(!collapsed());
+        restoreAll->setEnabled(tray && tray->count());
+        zoom->setEnabled(ordered.size() > 1);
         zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
-        resizePair->setEnabled(!dividers.isEmpty() && !single());
-        balance->setEnabled(!dividers.isEmpty() && !single());
+        resizePair->setEnabled(ordered.size() > 1 && !single());
+        balance->setEnabled(ordered.size() > 1 && !single());
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
+                         "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                          (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
                           "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance");
-        auto description = QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current);
+        auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
+        if (!collapsed())
+            description += " · active pane " + current;
         if (!name.isEmpty())
             description += (fixedName.isEmpty() ? " · Reported title: " : " · Fixed name: ") + name;
         button->describe(tip, description);
@@ -810,7 +957,10 @@ private:
     QLabel *position = nullptr;
     QList<QWidget *> ordered;
     QSize required, fullSize;
-    bool compact = false, explicitZoom = false;
+    bool compact = false, explicitZoom = false, isolated = false;
+    PaneTray *tray = nullptr;
+    QLabel *empty = nullptr;
+    QAction *minimizeOne = nullptr, *minimizeAll = nullptr, *restoreAll = nullptr;
     QString fixedName;
     bool titlePending = false;
     QJsonObject tree;
@@ -1252,7 +1402,7 @@ private:
     void placement(const QString &selected)
     {
         auto *page = active();
-        if (!page || fence.composing)
+        if (!page || page->collapsed() || fence.composing)
             return;
         const auto layout = snapshot["layout"].toObject();
         const auto target = locate(layout, page->current);
@@ -1466,7 +1616,7 @@ private:
         move->setEnabled(canEdit && active() && list->count() > 1);
         if (spaceDrop)
             spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
-        split->setEnabled(canEdit && active());
+        split->setEnabled(canEdit && active() && !active()->collapsed());
         const bool pinned = active() && active()->button && active()->button->pinned;
         park->setEnabled(canEdit && active() && !pinned);
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
@@ -1952,6 +2102,7 @@ private:
                                     [this](const QStringList &args) { commitArrangement(args); });
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
+                page->visibilityChanged = [this] { controls(); };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
@@ -1998,10 +2149,14 @@ private:
                 });
             }
             page->updateTree(tab, bindings, detailed, claimAll, select);
-            if (id == recovered)
+            if (id == recovered) {
                 page->requestWriters();
-            if (!select.isEmpty())
+                // Recovery selects the tab, not a Search result. Keep its
+                // current focus proxy, including an all-minimized tray.
+                page->button->click();
+            } else if (!select.isEmpty()) {
                 page->select(select);
+            }
         }
         for (const auto &id : byId.keys()) {
             if (!activeIds.contains(id)) {

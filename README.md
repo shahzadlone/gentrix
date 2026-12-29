@@ -329,6 +329,10 @@ Click a terminal’s **columns × rows** to inspect its actual grid. Request siz
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
+Right-click a terminal and choose **Minimize pane in this window**, or press `F6` then `N` for the active pane. `Shift+N` on the tab minimizes all panes, including the last one. The remaining splits expand. This keeps jobs, selections and input grants in place; it does not Park the tab or change other windows.
+
+Choose a pane on the minimized strip or open its count menu to see all of them. **Updated** means the view changed while hidden. **Finished** and **Offline** are separate states. Drag **Move** to a corner, click it to cycle, or focus it and use arrow keys. **Restore all** or `F6` then `U` restores the split layout. Jumping to an exact pane from Search restores just that pane.
+
 `gentrix reconnect BOOT KEEPER` uses the two IDs from `layout.instance` in a prior `gentrix tabs` result. It can restart a missing node and read the current layout, but never starts a keeper, launches a shell or requests a writer. A different boot or keeper is not a continuation.
 
 Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If the node stops, **Refresh** reconnects the layout and disconnected terminals; **Reconnect view** checks a single terminal. Both can start a missing node, never a keeper or a job. Held output stays held. Leave Review before requesting input again. A read-only window or a view with unconfirmed input stays read-only; nothing is resent. A replacement keeper needs a new window.
