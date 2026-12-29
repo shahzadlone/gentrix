@@ -185,7 +185,7 @@ pub enum Commit {
     Latest,
 }
 // Set only by the isolated crash runner. No socket can choose the failpoint.
-fn cut(place: &str) {
+pub(crate) fn cut(place: &str) {
     if std::env::var("GENTRIX_LAB_CUT").as_deref() == Ok(place) {
         unsafe {
             libc::kill(libc::getpid(), libc::SIGKILL);

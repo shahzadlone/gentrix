@@ -20,8 +20,17 @@ pub struct Tab {
     pub panes: Vec<usize>,
     pub parked: bool,
 }
+// One durable ticket per appended PTY. Zero means create a tab; a positive
+// target is the original tab to split. Slots are never reused in this lab.
+#[derive(Serialize, Deserialize)]
+pub struct Allocation {
+    pub ticket: String,
+    pub target: usize,
+}
 #[derive(Serialize, Deserialize)]
 pub struct Head {
+    pub allocations: Vec<Allocation>,
+    pub allocating: bool,
     pub epoch: String,
     // A cold shell restart must not rebind a historical grant to that shell.
     pub decision_epoch: String,
@@ -41,6 +50,8 @@ impl Head {
         .into();
         Self {
             decision_epoch: epoch.clone(),
+            allocations: Vec::new(),
+            allocating: false,
             epoch,
             session,
             reviewing: false,
@@ -105,11 +116,19 @@ impl Store {
         let head = match db.node.load()? {
             None if init => None,
             Some((revision, payload)) if !init => {
-                let signature = fs::read(root.join("witness"))?;
-                if !Verifier::new_without_digest(&db.key)?
-                    .verify_oneshot(&signature, &db.message(revision, &payload))?
-                {
-                    return Err("checkpoint mismatch; inspect before reopening".into());
+                let message = db.message(revision, &payload);
+                let valid = |file| -> Result<bool> {
+                    let sig = fs::read(root.join(file))?;
+                    Ok(Verifier::new_without_digest(&db.key)?.verify_oneshot(&sig, &message)?)
+                };
+                if !valid("witness")? {
+                    // A committed CAS can outlive the publisher. Never accept
+                    // the staged witness unless it covers exactly the readback.
+                    if !valid("witness.next")? {
+                        return Err("checkpoint mismatch; inspect before reopening".into());
+                    }
+                    sync_tree(&path)?;
+                    db.publish()?;
                 }
                 db.revision = revision;
                 Some(serde_json::from_str(&payload)?)
@@ -125,10 +144,30 @@ impl Store {
         )
         .into_bytes()
     }
+    fn publish(&self) -> Result<()> {
+        fs::rename(self.root.join("witness.next"), self.root.join("witness"))?;
+        File::open(&self.root)?.sync_all()?;
+        Ok(())
+    }
     pub fn save(&mut self, head: &Head) -> Result<()> {
         let payload = serde_json::to_string(head)?;
-        let revision = self.node.save(self.revision, &payload)?;
+        let revision = self.revision + 1;
+        let sig = Signer::new_without_digest(&self.key)?
+            .sign_oneshot_to_vec(&self.message(revision, &payload))?;
+        let mut f = File::create(self.root.join("witness.next"))?;
+        f.write_all(&sig)?;
+        f.sync_all()?;
+        File::open(&self.root)?.sync_all()?;
+        if head.allocating {
+            crate::decisions::cut("staged");
+        }
+        if self.node.save(self.revision, &payload)? != revision {
+            return Err("unexpected catalog revision".into());
+        }
         sync_tree(&self.root.join("catalog"))?;
+        if head.allocating {
+            crate::decisions::cut("catalog");
+        }
         if !self
             .node
             .load()?
@@ -136,14 +175,7 @@ impl Store {
         {
             return Err("catalog readback mismatch".into());
         }
-        let sig = Signer::new_without_digest(&self.key)?
-            .sign_oneshot_to_vec(&self.message(revision, &payload))?;
-        let temp = self.root.join("witness.next");
-        let mut f = File::create(&temp)?;
-        f.write_all(&sig)?;
-        f.sync_all()?;
-        fs::rename(temp, self.root.join("witness"))?;
-        File::open(&self.root)?.sync_all()?;
+        self.publish()?;
         self.revision = revision;
         Ok(())
     }

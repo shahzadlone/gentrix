@@ -577,6 +577,7 @@ NOTES_REPORTS = {
     "desktop-surface": ("evaluation", "native-terminal-surface", "One terminal, three windows"),
     "desktop-frontier": ("evaluation", "workspace-limits", "Workspace limits"),
     "desktop-session": ("evaluation", "session-continuity", "Session continuity"),
+    "desktop-interruptions": ("recovery", "interrupted-work", "Did it happen twice?"),
     "desktop-live": ("recovery", "live-workspace", "Keep working during a review"),
     "desktop-runtime": ("recovery", "native-runtime", "Three spaces, one runtime"),
     "desktop-slice": ("recovery", "one-workspace", "One workspace"),
@@ -626,6 +627,7 @@ if __name__ == "__main__":
     from engineering.joined.report import joined
     from engineering.frontier.report import frontier
     from engineering.continuity.report import session
+    from engineering.runtime.interruptions import interrupted_work
     from engineering.runtime.live import live_workspace
     from engineering.runtime.service import native_runtime
     from engineering.slice.report import slice_report
@@ -693,6 +695,7 @@ if __name__ == "__main__":
         ("desktop-joined", joined(document, table, figure, bullets)),
         ("desktop-frontier", frontier(document, table, figure, bullets)),
         ("desktop-session", session(document, table, figure, bullets)),
+        ("desktop-interruptions", interrupted_work(document, table, figure, bullets)),
         ("desktop-live", live_workspace(document, table, figure, bullets)),
         ("desktop-handset", (HERE / "engineering/runtime/field/handset.html").read_text()),
         ("desktop-runtime", native_runtime(document, table, figure, bullets)),

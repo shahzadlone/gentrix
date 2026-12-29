@@ -9,7 +9,7 @@ import signal
 import subprocess as sp
 import sys
 from time import monotonic, sleep
-from uuid import UUID
+from uuid import UUID, uuid4
 
 Q = Path(os.environ["Q"])
 QEMU = Q / "bin/qemu-system-x86_64"
@@ -175,8 +175,8 @@ def exercise():
         markers = []
         for tab in (1, 2):
             if tab == 2:
-                live.ask("new", old)
-            live.ask("split", old, tab=tab)
+                live.ask("new", old, allocation=uuid4().hex)
+            live.ask("split", old, tab=tab, allocation=uuid4().hex)
             for i in (tab * 2 - 2, tab * 2 - 1):
                 line = f'cold={notes[i]}; echo "$cold" >> /state/beta/notes.txt; echo OLD-$$-$cold'
                 markers.append(live.line(old, tab, i, line, "OLD-{pid}-" + notes[i]))

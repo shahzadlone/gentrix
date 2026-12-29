@@ -15,6 +15,12 @@
 | Platform fit | Share desktop interaction logic. Use native adapters for windowing, input, accessibility and system conventions. | Split out an OS-specific client only for a demonstrated platform limitation. Consider a web-first workbench if browser and editor integration dominate startup and memory. |
 | Session and data | Rust keeper, libghostty-vt trial, private DefraDB.rs in the integrated build. SQLite WAL is the local comparison. | Check independent restart, coexistence with older clients, durable acknowledgements, native history and permissions. Neither a screenshot nor a replicated record is a live job. |
 
+### Did it happen twice?
+
+[Cooperative pane](desktop-interruptions.html#workspace) · [Recover a split](desktop-interruptions.html#allocation) · [Two model servers](desktop-interruptions.html#pressure) · [Network interruption](desktop-interruptions.html#roaming) · [Android VM](desktop-interruptions.html#android) · [Replay](desktop-trial.md#did-it-happen-twice)
+
+A matching pane count is not enough. The coordinator records intent before launching a shell and the keeper remembers which ticket got the slot. The two-agent experiment overlaps independent stacks, not a shared scheduler. The graphical reader and the mobile note service are separate experiments: the desktop owns the unsent edit; a mobile timeout requires a lookup, not another write. No physical phone was available.
+
 ### Keep working during a review
 
 [Native tour](desktop-live.html#workspace) · [Latency](desktop-live.html#latency) · [Dynamic terminals](desktop-live.html#demand) · [Browser and Gents Desktop](desktop-live.html#guests) · [Agent reboot](desktop-live.html#power) · [Handset exercise](desktop-handset.html) · [Replay](desktop-trial.md#keep-working-during-a-review)

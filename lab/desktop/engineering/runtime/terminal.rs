@@ -410,23 +410,22 @@ impl Terminal {
         self.count
     }
 
-    pub fn grow(&mut self) -> Result<usize, String> {
+    pub fn grow(&mut self, id: usize, ticket: &str) -> Result<(), String> {
         request(|| {
-            let id = self.count;
-            if id == MAX_PANES {
-                return Err("pane limit reached".into());
+            if id >= MAX_PANES || !(id..=id + 1).contains(&self.count) {
+                return Err("unexpected allocation slot".into());
             }
-            // Compare and append exactly once at the keeper. If the reply or
-            // initialization is lost, the old count fails the next inventory
-            // check; never replay this request or adopt an unassigned shell.
+            // The keeper checks epoch, prior length and immutable ticket
+            // together. A replay never sends shell input.
             let mut c = self.control()?;
             c.expect(
-                &format!("grow-v1 {} {id}", self.epoch),
+                &format!("grow-v2 {} {id} {ticket}", self.epoch),
                 &format!("grown {} {id}", self.epoch),
             )?;
+            crate::decisions::cut("grown");
             self.initialize_pane(c, id, false)?;
-            self.count += 1;
-            Ok(id)
+            self.count = id + 1;
+            Ok(())
         })
     }
 

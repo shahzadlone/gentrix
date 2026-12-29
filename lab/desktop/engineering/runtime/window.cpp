@@ -574,6 +574,8 @@ struct Space : QWidget {
         request["epoch"] = state["epoch"];
         notice->clear();
         const auto op = request.value("op").toString();
+        if (op == "new" || op == "split")
+            request["allocation"] = QUuid::createUuid().toString(QUuid::Id128);
         if (op == "review" || op == "decide") {
             if (!operation().isEmpty()) return;
             modelOp = op;

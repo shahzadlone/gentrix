@@ -13,6 +13,7 @@ import socket
 import subprocess as sp
 import sys
 from threading import Event
+from uuid import uuid4
 from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -40,6 +41,8 @@ def call(space, op="state", *, client="desktop", **fields):
 
 
 def do(s, op, expected="ok", **args):
+    if op in ("new", "split") and "allocation" not in args:
+        args["allocation"] = uuid4().hex
     v = call(s["space"], op, epoch=s["epoch"], **args)
     assert v["result"] == expected, (op, expected, v)
     return v
@@ -452,11 +455,12 @@ if __name__ == "__main__":
     if not __debug__ or os.getuid() == 0 or os.getpid() != 1:
         raise RuntimeError("use the isolated runner")
     with ExitStack() as stack:
-        if CASE in ("demand", "guests"):
+        if CASE in ("demand", "guests", "allocation"):
 
-            def start(mode):
+            def start(mode, cut=""):
                 proc = sp.Popen(
                     [STAGE / "runtime", mode],
+                    env=dict(os.environ, GENTRIX_LAB_CUT=cut),
                     stdout=sp.PIPE,
                     stderr=stack.enter_context(open("runtime.log", "ab")),
                 )
@@ -469,7 +473,11 @@ if __name__ == "__main__":
                 return proc
 
             proc = start("init")
-            if CASE == "guests":
+            if CASE == "allocation":
+                from allocation import measure
+
+                evidence = measure(proc, start, call, do, output, cut_process)
+            elif CASE == "guests":
                 from guests.trial import exercise
 
                 evidence = exercise(STAGE, ROOT, OUT)
@@ -477,6 +485,12 @@ if __name__ == "__main__":
                 from demand import measure
 
                 evidence = measure(proc, start, call, do, output, cut_process)
+        elif CASE == "pressure":
+            from pressure.pressure import exercise
+
+            evidence = exercise(
+                Lab, stack, STAGE, MODEL, ROOT, OUT, call, do, pane, output
+            )
         else:
             lab = Lab(stack)
             evidence = lab.journey() if CASE == "journey" else lab.isolated_failure()

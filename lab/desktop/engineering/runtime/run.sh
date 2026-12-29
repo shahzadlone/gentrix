@@ -19,13 +19,13 @@ edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72  $gents
 SUM
 lane() (
     if [[ $1 == cold ]]; then exec bash "$here/cold/run.sh" "$stage" "$out/cold"; fi
-    case $1 in journey|before|after|pending|both|demand|guests) ;; *) exit 2;; esac
+    case $1 in journey|before|after|pending|both|demand|guests|allocation|pressure) ;; *) exit 2;; esac
     mkdir "$out/$1" "$out/$1/images"
     work=$(mktemp -d "$stage/r.XXXX")
     trap 'rm -rf -- "$work"' EXIT
     cd "$work"
     mkdir ll node work
-    if [[ $1 != demand && $1 != guests ]]; then tar xzf "$archive" --strip-components=1 -C ll; fi
+    if [[ $1 != demand && $1 != guests && $1 != allocation ]]; then tar xzf "$archive" --strip-components=1 -C ll; fi
     if [[ $1 == journey ]]; then bash "$here/../frontier/phone/certs.sh" 127.0.0.1 phone tablet; fi
     env -i HOME="$work" XDG_RUNTIME_DIR="$work" TMPDIR="$work" LANG=C.UTF-8 PATH="$vt/bin:$PATH" \
         GENTS="$gents" GENTS_GUI="${GENTS_GUI:-}" PYTHONPATH="$vt/lib/python3.14/site-packages" PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-}" \

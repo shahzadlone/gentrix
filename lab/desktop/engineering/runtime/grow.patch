@@ -17,7 +17,7 @@
              .is_none_or(|count| fields.len() != 3 + count * 7)
      {
          return Err(io::Error::other("wrong owner or inventory"));
-@@ -147,12 +148,44 @@
+@@ -147,12 +148,54 @@
      fn answer(
          &mut self,
          line: &str,
@@ -29,7 +29,7 @@
 +        open: &impl Fn(usize) -> io::Result<Pane>,
      ) -> String {
          let parts: Vec<_> = line.split_whitespace().collect();
-+        if let ["grow-v1", target, prior] = parts.as_slice() {
++        if let ["grow-v2", target, prior, ticket] = parts.as_slice() {
 +            if self.role != 1 {
 +                return "observer\n".into();
 +            }
@@ -42,6 +42,15 @@
 +            // One owner thread serializes this check with the append. Closed
 +            // panes retain their ID, final screen and copy slot indefinitely.
 +            let id = panes.len();
++            if ticket.len() != 32 || !ticket.bytes().all(|c| c.is_ascii_hexdigit()) {
++                return "invalid\n".into();
++            }
++            if let Some(slot) = panes.iter().position(|p| p.allocation.as_deref() == Some(*ticket)) {
++                if prior.parse::<usize>() == Ok(slot) && slot + 1 == id {
++                    return format!("grown {epoch} {slot}\n");
++                }
++                return "conflict\n".into();
++            }
 +            if prior.parse::<usize>() != Ok(id) {
 +                return "stale\n".into();
 +            }
@@ -53,7 +62,8 @@
 +                return "invalid-or-duplicate-name\n".into();
 +            }
 +            match open(id) {
-+                Ok(pane) => {
++                Ok(mut pane) => {
++                    pane.allocation = Some((*ticket).to_owned());
 +                    panes.push(pane);
 +                    return format!("grown {epoch} {id}\n");
 +                }
@@ -139,6 +149,14 @@
                      Some(Some(dir)) => lifecycle::start(&["keeper", count, dir]),
 --- a/src/pane.rs
 +++ b/src/pane.rs
+@@ -149,6 +149,7 @@
+     offset: u64,
+     pub revision: u64,
+     pub name: String,
++    pub allocation: Option<String>,
+     parked: bool,
+ }
+ 
 @@ -194,7 +194,14 @@
              .stderr(tty);
          unsafe {
@@ -155,6 +173,14 @@
                      return Err(io::Error::last_os_error());
                  }
                  Ok(())
+@@ -230,6 +238,7 @@
+             offset: 0,
+             revision: 1,
+             name: format!("pane-{index}"),
++            allocation: None,
+             parked: false,
+         })
+     }
 --- a/src/lifecycle.rs
 +++ b/src/lifecycle.rs
 @@ -6,8 +6,7 @@

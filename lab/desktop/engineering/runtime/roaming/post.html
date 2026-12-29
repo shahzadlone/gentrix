@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; worker-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Harbour log · Gentrix</title>
+<style>
+:root { color-scheme: light; --ink:#123d41; --sea:#00685f; --sub:#456265; --line:#c4d4cd; --paper:#f6f4ec }
+* { box-sizing:border-box; min-width:0 }
+[hidden] { display:none !important }
+body { margin:0; color:var(--ink); background:var(--paper); font:1rem/1.4 system-ui,sans-serif; overflow-wrap:anywhere }
+main { max-width:46rem; margin:auto; padding:.85rem 1rem 1rem }
+@supports (padding:max(1rem,2rem)) {
+  main { padding:max(.85rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left)) }
+}
+header,.row,footer { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap }
+header,footer,.eyebrow,#reference { font:700 .73rem/1.45 ui-monospace,monospace; letter-spacing:.07em; text-transform:uppercase }
+#signal { padding:.28rem .6rem; border-radius:2rem; color:#05584f; background:#d4eadf }
+#signal::before { content:''; display:inline-block; width:.5rem; height:.5rem; margin-right:.4rem; background:currentColor; border-radius:50% }
+[data-tone=warm] #signal { background:#ffdfbc; color:#863a08 }
+[data-tone=stop] #signal { background:#f8d9ce; color:#922c14 }
+.banner { position:relative; margin:.9rem 0; overflow:hidden; border-radius:1.1rem; background:#103d43; color:white; padding:.95rem 1.1rem 5rem }
+.banner svg { position:absolute; left:0; bottom:0; width:100%; height:auto; max-height:100% }
+.banner div { position:relative; width:70% }
+.eyebrow { color:#a2e2cc }
+h1,h2,p { margin:0 }
+h1 { font:500 2rem/1.18 Georgia,'Liberation Serif',serif; font-size:clamp(1.8rem,8.5vw,2.4rem); letter-spacing:-.035em; margin-top:.1rem }
+h2 { font-size:1.32rem; line-height:1.25; letter-spacing:-.025em }
+section { background:#fffefa; border:1px solid var(--line); border-radius:1.15rem; padding:1rem; box-shadow:0 5px 12px #17343708 }
+label { font-weight:700 }
+button,textarea { font:inherit; color:inherit; border:1px solid #91afa9; background:transparent; border-radius:.72rem; min-height:46px; padding:.62rem .85rem }
+button { font-weight:700; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent }
+button:active { background:#d8eee3 }
+:focus-visible { outline:3px solid #b44d16; outline-offset:3px }
+textarea { display:block; margin:.65rem 0; resize:vertical; width:100%; background:white; line-height:1.5 }
+textarea:read-only { background:#f0f4ef; border-color:var(--line) }
+#storage,#count,#detail { color:var(--sub); font-size:.88rem }
+#storage { font-weight:600 }
+#reference { color:var(--sea); margin-bottom:.38rem }
+#panel { margin-top:.95rem; border-radius:1rem; background:#dfeee7; padding:1rem }
+[data-tone=warm] #panel { background:#ffe8cd }
+[data-tone=stop] #panel { background:#f8d9ce }
+#detail { margin:.35rem 0 0; color:#27474b; font-size:.94rem }
+#action { display:block; background:var(--ink); color:white; width:100%; margin-top:.95rem; border-color:transparent; min-height:50px }
+#action:active { background:var(--sea) }
+#action:disabled { opacity:.64; cursor:default }
+footer { margin-top:1rem; font-size:.66rem; color:var(--sub) }
+@media (min-width:40rem) { .columns { display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:1rem } #panel { margin:0 } .banner { padding-bottom:2rem } .banner svg { width:52%; left:auto; right:0; mask-image:linear-gradient(to right,transparent,black 15%) } }
+@media (max-height:30rem) {
+  .banner { padding:.6rem 1rem; margin:.5rem 0 }
+  .banner svg { left:auto; right:0; width:41%; -webkit-mask-image:linear-gradient(to right,transparent,black 18%); mask-image:linear-gradient(to right,transparent,black 18%) }
+  .eyebrow { display:none }
+  h1 { font-size:1.45rem }
+  textarea { height:5rem }
+  section,#panel { padding:.75rem }
+}
+</style>
+</head>
+<body>
+<main>
+<header>Gentrix / Field post<span id="signal">Checking</span></header>
+<div class="banner">
+<svg viewBox="0 0 360 145" preserveAspectRatio="none" aria-hidden="true">
+<defs><linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#ffda97"/><stop offset="1" stop-color="#fa8661"/></linearGradient></defs>
+<circle cx="291" cy="71" r="39" fill="url(#dusk)"/>
+<path d="M0 85 52 70 99 89 155 77 203 93 260 78 291 90 331 70 360 79V145H0" fill="#357776"/>
+<path d="M0 73 64 91 100 84 166 100H227L300 89 330 77 360 78V145H0" fill="#1d595d"/>
+<path d="M0 100H360V145H0z" fill="#09817d"/>
+<path d="M257 102h65m-59 4h52m-60 6h41m-25 5h41m-50 5h22m11 5h17m-42 6h14" stroke="#ffc387" stroke-width="2"/>
+<path d="M0 109h72m10 4h28m-75 7h29m106-14h62m-33 12h42m-110 9h56m-88 9h70m55 1h12m77-22h47m-37 20h27" stroke="#8dddd0" stroke-width="1.5"/>
+<path d="M55 99h121l-12 13H71z" fill="#092f36"/><path d="M74 99v-9h75l10 9zM93 90V79h31l12 11z" fill="#fff1c9"/><path d="M79 95h43m-24-11h12m5 0h6" stroke="#155055" stroke-width="4" stroke-dasharray="7 3"/>
+<path d="M102 79v-9h15" stroke="#fff1c9" fill="none"/><path d="M103 69h14l-4 3 4 3h-14z" fill="#ff9765"/>
+<path d="M205 57q7-2 11 4 0-7 7-10m14-26q6 0 9 5 1-6 8-8" stroke="#c3ebd9" fill="none" stroke-width="1.6"/>
+</svg>
+<div><span class="eyebrow">North pier · 06</span><h1>Harbour log</h1></div>
+</div>
+<div class="columns">
+<section>
+<div class="row"><label for="note">Field note</label><button id="cover">Cover</button></div>
+<textarea id="note" aria-label="Field note" rows="3" maxlength="240" placeholder="Add a made-up observation…" autocomplete="off" spellcheck="false" aria-describedby="storage"></textarea>
+<div class="row"><span id="storage"></span><span id="count"></span></div>
+</section>
+<div id="panel">
+<div role="status" aria-atomic="true">
+<p id="reference"></p>
+<h2 id="title"></h2>
+<p id="detail"></p>
+</div>
+<button id="action" disabled>Check connection</button>
+</div>
+</div>
+<footer><span id="shell">Preparing offline copy</span><span>Local test only</span></footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const note = $('note'), action = $('action'), key = 'gentrix.harbour.1';
+const empty = () => ({note:'', id:null, serial:null});
+let entry = empty(), snapshot = null, state = 'checking', covered = false, unsafe = false;
+function current() {
+  if (!unsafe) {
+    try { unsafe = localStorage.getItem(key) !== snapshot; }
+    catch { unsafe = true; }
+  }
+  return !unsafe;
+}
+function keep(next) {
+  if (!current()) return false;
+  const bytes = JSON.stringify(next);
+  try { localStorage.setItem(key, bytes); }
+  catch { unsafe = true; return false; }
+  snapshot = bytes;
+  entry = next;
+  return true;
+}
+function draw() {
+  const pending = !!entry.id && !entry.serial;
+  const views = {
+    checking: ['Checking','Contacting the desk','No notes are sent by this check.',null],
+    ready: ['Connected','Ready to send','One tap sends this sample to the local desk. Your browser keeps a plain-text copy.','Send note'],
+    offline: ['Offline','Keep writing','The desk is unreachable. Changes stay in this browser. Nothing sends on reconnect.','Check connection','warm'],
+    sending: ['Sending','Waiting for a receipt','Your note and request number are saved together. Do not resend.',null],
+    pending: ['Unverified','Check before sending','This request might have arrived. Look up its receipt without sending the note again.','Check receipt','warm'],
+    lost: ['Offline','Delivery unknown','Your note is safe here. The desk may have saved it. Reconnect and check before retrying.','Check receipt','warm'],
+    absent: ['Connected','No receipt found','The desk has no record of this request. Retry with the same number and note.','Retry same request','warm'],
+    saved: ['Confirmed','Entry recorded','The desk returned a matching receipt. A new note replaces this browser copy.','New note'],
+    revoked: ['Revoked','Access removed','The desk refused this client. Your local copy remains. Nothing retries on its own.',pending ? 'Check receipt' : 'Check connection','stop'],
+    conflict: ['Stopped','Receipt mismatch','The desk did not confirm this exact note. Keep the local copy for review.','Check receipt','stop'],
+    unsafe: ['Stopped','Local copy unavailable','Storage failed or changed in another tab. Sending is locked. Keep this page open to copy your work.',null,'stop']
+  };
+  const [signal,title,detail,label,tone] = views[unsafe ? 'unsafe' : state];
+  document.body.dataset.tone = tone || 'normal';
+  $('signal').textContent = signal;
+  $('title').textContent = title;
+  $('detail').textContent = detail;
+  $('reference').textContent = entry.serial ? `Receipt / ${String(entry.serial).padStart(4,'0')}` : entry.id ? `Request / ${entry.id.slice(0,8)}` : 'Delivery / draft';
+  note.readOnly = !!entry.id || unsafe;
+  note.hidden = covered;
+  $('cover').textContent = covered ? 'Show note' : 'Cover';
+  $('storage').textContent = unsafe ? 'Local copy uncertain' : covered ? 'Note covered' : snapshot ? 'Saved in this browser' : 'Use invented text only';
+  $('count').textContent = covered ? '' : `${note.value.length} / 240`;
+  action.textContent = label || 'Please wait';
+  action.disabled = !label || (state === 'ready' && !entry.note.trim()) || (covered && ['ready','absent','saved'].includes(state));
+}
+function cover(hide) {
+  if (hide === covered) return;
+  covered = hide;
+  note.value = hide ? '' : entry.note;
+  draw();
+}
+async function contact(send) {
+  if (!current()) return draw();
+  if (send && !entry.id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const id = Array.from(bytes, n => n.toString(16).padStart(2,'0')).join('');
+    if (!keep({...entry, id})) return draw();
+  }
+  state = send ? 'sending' : 'checking';
+  draw();
+  const path = send ? '/log' : entry.id ? '/receipt/' + entry.id : '/access';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const options = {cache:'no-store', signal:controller.signal};
+    if (send) Object.assign(options, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:entry.id,note:entry.note})});
+    const response = await fetch(path, options);
+    const data = await response.json();
+    if (response.status === 403) state = 'revoked';
+    else if (!entry.id) state = response.ok && data.enabled === true ? 'ready' : 'offline';
+    else if (!send && response.status === 404 && data.error === 'absent' && data.id === entry.id) state = 'absent';
+    else if (response.ok && data.id === entry.id && data.note === entry.note && Number.isSafeInteger(data.serial) && data.serial > 0) {
+      if (keep({...entry, serial:data.serial})) state = 'saved';
+    } else state = 'conflict';
+  } catch { state = entry.id ? 'lost' : 'offline'; }
+  finally { clearTimeout(timeout); }
+  draw();
+}
+action.onclick = () => {
+  if (state === 'saved') {
+    if (!keep(empty())) return draw();
+    note.value = '';
+  }
+  contact(state === 'ready' || state === 'absent');
+};
+note.oninput = () => {
+  const next = {...entry, note:note.value};
+  if (!keep(next)) entry = next;
+  draw();
+};
+$('cover').onclick = () => cover(!covered);
+document.onvisibilitychange = () => { if (document.hidden) cover(true); };
+window.onpagehide = () => cover(true);
+window.onstorage = () => { current(); draw(); };
+try {
+  snapshot = localStorage.getItem(key);
+  if (snapshot) {
+    const saved = JSON.parse(snapshot);
+    if (typeof saved.note !== 'string' || saved.note.length > note.maxLength ||
+        !(saved.id === null || typeof saved.id === 'string' && /^[0-9a-f]{32}$/.test(saved.id)) ||
+        !(saved.serial === null || saved.id && Number.isSafeInteger(saved.serial) && saved.serial > 0)) throw Error();
+    entry = saved;
+  }
+} catch { unsafe = true; }
+covered = !!entry.note;
+note.value = '';
+if (entry.id) { state = entry.serial ? 'saved' : 'pending'; draw(); }
+else contact(false);
+if (!navigator.serviceWorker) $('shell').textContent = 'Keep this page open';
+else navigator.serviceWorker.register('/shell.js').then(() => navigator.serviceWorker.ready).then(() => {
+  $('shell').textContent = 'Offline page ready';
+}).catch(() => { $('shell').textContent = 'Keep this page open'; });
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ def grow(port, epoch, count):
     with socket.socket(socket.AF_UNIX) as link:
         link.settimeout(3)
         link.connect("gamma/" + port)
-        link.sendall(f"grow-v1 {epoch} {count}\n".encode())
+        link.sendall(f"grow-v2 {epoch} {count} {'a' * 32}\n".encode())
         return link.recv(128).decode().strip()
 
 
@@ -87,7 +87,7 @@ def measure(proc, start, call, do, output, cut_process):
     with socket.socket(socket.AF_UNIX) as link:
         link.settimeout(3)
         link.connect("beta/control")
-        link.sendall(f"grow-v1 {beta['epoch']} 1\n".encode())
+        link.sendall(f"grow-v2 {beta['epoch']} 1 {'b' * 32}\n".encode())
         assert link.recv(128).decode().strip() == f"grown {beta['epoch']} 1"
     start("serve")
     assert call("beta")["result"] == "offline"

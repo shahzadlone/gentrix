@@ -8,6 +8,7 @@ from .report import ARMS, cards, p95, page, panels, read
 
 # Point to the published edition so links work from a downloaded copy, too.
 QUESTIONS = {
+    "interruptions": "After a lost reply, did I create two shells or send the note twice? Compare simultaneous model turns, a disconnected pane and an Android browser restart.",
     "live": "Can I type and split beside a running model? Watch browser and Gents panes fail separately, then recover an agent receipt after a cold boot.",
     "runtime": "Can I keep typing in another space during inference and recovery? What returns after actual machine loss?",
     "slice": "One workspace: can a phone approve a real Gents file creation and recover its receipt after the desktop disappears and both Rust owners stop?",
@@ -213,6 +214,8 @@ def guide(document, table, figure, bullets, reports):
     )
     first += (
         "<h3>What changed after the initial comparison</h3><p>"
+        + report("interruptions", "Did it happen twice?")
+        + " follows a new tab across coordinator loss, measures two live model servers under output pressure, and tests which edits survive replacing a graphical provider or an Android browser.</p><p>"
         + report("live", "Keep working during a review")
         + " tests the same tab during inference, grows terminals on demand and checks an actual agent receipt across two Linux boots. The guest tour and phone exercise show which state belongs to each view.</p><p>"
         + report("runtime", "Three spaces, one runtime")

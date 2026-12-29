@@ -23,7 +23,7 @@ use std::{
     thread,
     time::Duration,
 };
-use store::{Head, Store, Tab};
+use store::{Allocation, Head, Store, Tab};
 use terminal::Terminal;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const SPACES: [(&str, &str); 3] = [
@@ -62,7 +62,14 @@ impl Space {
             None
         };
         let (head, term) = if let Some(head) = prior {
-            let t = Terminal::attach(&root, &head.epoch, head.pane_count()).ok();
+            let count = head.pane_count();
+            let t = if head.allocating {
+                Terminal::attach(&root, &head.epoch, count + 1)
+                    .or_else(|_| Terminal::attach(&root, &head.epoch, count))
+            } else {
+                Terminal::attach(&root, &head.epoch, count)
+            }
+            .ok();
             (head, t)
         } else {
             let t = Terminal::create(&root, &stage, 1)?;
@@ -92,6 +99,14 @@ impl Space {
             agent: agent.map(|a| a.serve(queue)),
             operation: String::new(),
         };
+        if space.term.is_some() && space.head.allocating {
+            if let Err(e) = space.allocate() {
+                eprintln!("{key}: allocation left offline: {e}");
+                space.term = None;
+            } else {
+                space.commit_layout()?;
+            }
+        }
         if space.term.is_some() {
             space.apply_layout()?;
         }
@@ -160,32 +175,83 @@ impl Space {
         state["result"] = json!(result);
         state
     }
+    fn allocate(&mut self) -> Result<()> {
+        let h = &self.head;
+        let request = h.allocations.last().ok_or("missing allocation")?;
+        self.term
+            .as_mut()
+            .ok_or("offline")?
+            .grow(h.pane_count(), &request.ticket)?;
+        Ok(())
+    }
+    fn commit_layout(&mut self) -> Result<()> {
+        let h = &mut self.head;
+        let target = h.allocations.last().unwrap().target;
+        let slot = h.pane_count();
+        if target == 0 {
+            h.active = h.tabs.len() + 1;
+            h.tabs.push(Tab {
+                id: h.active,
+                title: format!("Terminal {}", h.active),
+                panes: vec![slot],
+                parked: false,
+            });
+        } else {
+            h.tabs
+                .iter_mut()
+                .find(|t| t.id == target)
+                .ok_or("split target lost")?
+                .panes
+                .push(slot);
+        }
+        h.allocating = false;
+        self.db.save(h)?;
+        decisions::cut("committed");
+        Ok(())
+    }
+    fn add(&mut self, target: usize, ticket: &str) -> Result<&'static str> {
+        if ticket.len() != 32
+            || !ticket
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Ok("blocked");
+        }
+        let h = &mut self.head;
+        if let Some(prior) = h.allocations.iter().find(|a| a.ticket == ticket) {
+            return Ok(if prior.target == target {
+                "ok"
+            } else {
+                "conflict"
+            });
+        }
+        let count = h.pane_count();
+        if count >= 16
+            || (target != 0
+                && !h
+                    .active()
+                    .is_some_and(|t| t.id == target && t.panes.len() < 4))
+        {
+            return Ok("blocked");
+        }
+        if self.term.as_ref().ok_or("offline")?.count() != count {
+            return Err("keeper inventory mismatch".into());
+        }
+        h.allocations.push(Allocation {
+            ticket: ticket.into(),
+            target,
+        });
+        h.allocating = true;
+        self.db.save(h)?;
+        decisions::cut("intent");
+        self.allocate()?;
+        self.commit_layout()?;
+        Ok("ok")
+    }
     fn layout(&mut self, op: &str, id: usize) -> Result<&'static str> {
         let h = &mut self.head;
         let index = h.tabs.iter().position(|tab| tab.id == id);
-        let count = h.pane_count();
-        if matches!(op, "split" | "new") {
-            if count >= 16
-                || (op == "split" && !h.active().is_some_and(|t| t.id == id && t.panes.len() < 4))
-            {
-                return Ok("blocked");
-            }
-            let t = self.term.as_mut().ok_or("offline")?;
-            if t.count() != count || t.grow()? != count {
-                return Err("keeper inventory mismatch".into());
-            }
-        }
         match op {
-            "new" => {
-                h.active = h.tabs.len() + 1;
-                h.tabs.push(Tab {
-                    id: h.active,
-                    title: format!("Terminal {}", h.active),
-                    panes: vec![count],
-                    parked: false,
-                });
-            }
-            "split" => h.tabs[index.unwrap()].panes.push(count),
             "park" | "recover" | "select" => {
                 let Some(index) = index else {
                     return Ok("blocked");
@@ -330,13 +396,21 @@ impl Space {
             "restart" if self.term.is_none() && self.operation.is_empty() => {
                 let t = Terminal::create(&self.root, &self.stage, self.head.pane_count())?;
                 self.head.epoch = t.epoch().into();
+                if self.head.allocating {
+                    self.head.allocations.pop();
+                    self.head.allocating = false;
+                }
                 self.db.save(&self.head)?;
                 self.term = Some(t);
                 self.apply_layout()?;
                 "ok"
             }
             _ if self.term.is_none() => "offline",
-            "new" | "split" | "park" | "select" | "recover" => self.layout(op, id)?,
+            "new" | "split" if op == "new" || id != 0 => self.add(
+                if op == "new" { 0 } else { id },
+                req["allocation"].as_str().unwrap_or_default(),
+            )?,
+            "park" | "select" | "recover" => self.layout(op, id)?,
             "run" | "resize" | "freeze" => {
                 let Some(pane) = req["pane"].as_u64().map(|n| n as usize) else {
                     return Ok(self.frame(phone, "blocked", extra));

@@ -1032,9 +1032,41 @@ Enter `2` at the host. On the device, Refresh, then Read row. Expect Maple Pass.
 | [Mobile](desktop-resumption.html#phone) | Keep `IMAGE` and `Q` from the receipt build. Use [the prior VM kit](#session-continuity) and a new `V`. The Android runner clears **only the disposable test browser**. The isolated Chromium control uses the [joined reader](#joined-workspace) Playwright environment and no ADB. Inspect both event sequences and the independently audited counts. No physical handset was available. |
 | [Terminal](desktop-resumption.html#terminal) | `bash "$P/terminal/run.sh" "$W/history"` compares stock, cursor-only and both patches. Read `matrix` for exact UTF-8, destination and widening checks. Inspect `edges` separately for truncation, off-screen restore and disabled wrap. This run tests library output, not screen-reader or clipboard integration. |
 
+## Did it happen twice?
+
+[Illustrated study](desktop-interruptions.html) · [Measurements](../lab/desktop/engineering/runtime/interruptions.json) · [Source](../lab/desktop/engineering/runtime/). Use a new private, short, executable scratch directory `W` **outside** the checkout. Use the [runtime inputs below](#keep-working-during-a-review): pinned Gents rc8, llama.cpp, Qwen, DefraDB.rs and VT kits, Linux user/PID/network namespaces, Qt Widgets/Network, Xvfb, XTest, Python Xlib, Pillow and the Playwright environment with Chromium and Firefox. Do not use personal projects, browser profiles or credentials. SQLite belongs to the mobile experiment only. The catalog format changed; do not open an older experiment's disk in this build.
+
+```bash
+P=lab/desktop/engineering/runtime
+bash "$P/build.sh" "$W/native"
+bash "$P/run.sh" "$W/native" "$GENTS" "$LLAMA_ARCHIVE" "$GGUF" "$W/probes" allocation pressure demand & runtime=$!
+TMPDIR="$W" bash "$P/coop/run.sh" "$W/coop" & gui=$!
+bash "$P/roaming/run.sh" "$W/roaming" & link=$!
+wait "$runtime" && wait "$gui" && wait "$link"
+```
+
+- **Allocation.** `allocation` kills Rust after staging the next witness, after the intent CAS but before publishing the witness, after publishing intent, after the PTY append and after publishing the final layout. Each runs for both a new tab and a split. The grow cut also kills the admission node. Compare `/proc` inventories, shell PID output, retained variables, old-tab selection and same-ticket replays. Repeat a request six ways concurrently. A matching count with an unrelated ticket stays offline; a missing keeper needs explicit restart. `demand` independently checks refusal at capacity and unassigned growth. Scope: one coordinator lock, append-only slots, local crash recovery, no OS reboot in the ten cuts.
+- **Pressure.** `pressure` needs nested user namespaces and room for two independent models. It shares the model files, not a model server, Gents session or PID/network namespace. Each agent has its own noisy split and computed shell replies. Both model servers must report active processing of one advancing task. Intersect their inner intervals on the shared monotonic clock. Separate baseline, whole-review and simultaneous samples. Require crossed decisions to fail, one witnessed write and one denial. This is not a same-queue fairness or GPU benchmark.
+- **Cooperation.** `coop` uses a local display-free route calculator and Qt host. Inspect the images and accessible editor, change pace and size, kill the calculator, edit, undo and reconnect. Reject stale replies and a proposed edit. No Gents account, window reparenting or API for launching processes. The trial's observable window title contains invented text; do not enable instrumentation on private data.
+- **Connection.** `roaming` drops the only link inside a disposable namespace and kills the HTTP recipient on both sides of its SQLite commit. It uses persistent test profiles and a service worker for the page, not the API. Verify the note, reference, process-visible row and POST counts independently. No authentication, transport security, real WAN or device claim.
+
+### Android VM replay
+
+Use a dedicated throwaway kit from [session continuity](#session-continuity). Never point the driver at a physical device: it **clears the disposable Lightning profile**, changes virtual display settings and force-stops the app. Keep this old image isolated. In terminal one, export the staged `Q` prefix, set `V` to a new short directory and run `bash lab/desktop/engineering/continuity/phone/stage.sh "$V" && bash lab/desktop/engineering/continuity/phone/android.sh`. After “Android seat ready”, use the same `V`, `W`, `P`, `GHOSTTY_PREFIX` and `PHONE_PYTHON` in terminal two:
+
+```bash
+export V
+PYTHONPATH="$GHOSTTY_PREFIX/lib/python3.14/site-packages" "$PHONE_PYTHON" -B "$P/roaming/android.py" "$W/android"
+printf 'quit\n' | socat - UNIX-CONNECT:"$V/monitor"
+```
+
+Only this virtual guest's ADB socket forwards port 18282 to a private Unix socket. The on-screen keyboard, activity transition, process IDs, visible reference and final row must agree. A real Android or iOS run still needs the [separate authorized procedure](#physical-handset-procedure); do not install this VM kit on a phone. Each run produces `results.json` and, for GUI lanes, `images/`. Keep databases, test identity files and profiles private.
+
 ## Keep working during a review
 
 [Illustrated study](desktop-live.html) · [Raw observations](../lab/desktop/engineering/runtime/live.json) · [Images](../lab/desktop/engineering/runtime/captures/) · [Local handset exercise](desktop-handset.html)
+
+For the original single-save timings and failure boundary use [revision `a3845c8`](https://github.com/shahzadlone/gentrix/tree/a3845c8/lab/desktop/engineering/runtime). The current runtime adds a durable allocation intent and measures both saves.
 
 Use the [native runtime setup below](#three-spaces-one-runtime), including its pinned inputs, in a **new** short private directory. The catalog now separates shell and decision generations; this is not an upgrade tool. Use the same `GHOSTTY_PREFIX`, `DEFRA_KIT`, `PHONE_PYTHON`, `PLAYWRIGHT_BROWSERS_PATH`, `Q` and guest kernel as before. Include Playwright Firefox and sandboxed Chromium, Qt 6 WebEngine Widgets and XCB development files, Tesseract English, Python Xlib, Pillow and the [vendor GUI runtime dependencies](desktop-frontier.html#gents). The agent appliance additionally needs `/usr/bin/python3`, `bwrap`, GNU `timeout`, a kernel with user namespaces, and e2fsprogs with tar import. The test guest has no NIC, host directory or model. Use a disposable profile and test credentials only.
 
