@@ -1534,6 +1534,14 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '7')
 
+    def test_gents_unconfigured_leaves_terminal_alone(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        self.assertEqual(json.loads(self.cli('gents', 'list', failure='NotConfigured')), {'refused': 'not_configured'})
+        sp.run([self.bin / 'gentrix-qt-test', '--gents', pane], cwd=self.root,
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'unsubmitted-intact\n')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_show_operation_copies_only_scoped_observations_and_fences_changed_tab(self):
         pane = self.cli('open', '--purpose', 'my-private-purpose', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))

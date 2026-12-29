@@ -3172,6 +3172,76 @@ private slots:
         plainRetained(screen, true);
     }
 
+    void gentsSessions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1180, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo unsubmitted");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo unsubmitted"));
+        QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        auto *field = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+        field->setText("gents sessions");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsWork");
+        auto *work = QApplication::activeModalWidget();
+        auto *list = work->findChild<QPushButton *>("gentsList");
+        auto *inspect = work->findChild<QPushButton *>("gentsInspect");
+        auto *copy = work->findChild<QPushButton *>("gentsCopy");
+        auto *rows = work->findChild<QTreeWidget *>("gentsRows");
+        auto *status = work->findChild<QLabel *>("gentsStatus");
+        auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
+        QVERIFY(rows->topLevelItemCount() == 0 && !inspect->isEnabled() && !copy->isEnabled());
+        list->click();
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        if (panes.size() == 2) {
+            QVERIFY2(status->text().contains("Not configured"), qPrintable(status->text()));
+            QVERIFY(!inspect->isEnabled() && !copy->isEnabled() && details->toPlainText().isEmpty());
+        } else {
+            const auto scope = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+            QVERIFY2(rows->topLevelItemCount() == 2, qPrintable(status->text()));
+            const auto matches = rows->findItems(scope["sessionId"].toString(), Qt::MatchExactly);
+            QCOMPARE(matches.size(), 1);
+            rows->setCurrentItem(matches.first());
+            QVERIFY(!copy->isEnabled());
+            QTest::keyClick(rows, Qt::Key_Return);
+            QTRY_VERIFY(list->isEnabled());
+            QVERIFY2(copy->isEnabled(), qPrintable(status->text()));
+            QCOMPARE(rows->topLevelItemCount(), 1);
+            QVERIFY(details->isReadOnly() && details->toPlainText().contains(scope["requesterDid"].toString()));
+            QCOMPARE(rows->currentItem()->text(2), "unavailable");
+            copy->click();
+            QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object(), scope);
+            inspect->click();
+            QVERIFY(!copy->isEnabled() && details->toPlainText().isEmpty());
+            QTRY_VERIFY(copy->isEnabled());
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(work->grab().save(capture + ".gents.png", "PNG"));
+            list->click();
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            QVERIFY(rows->currentItem() && !copy->isEnabled());
+            QCOMPARE(rows->currentItem()->text(0), scope["sessionId"].toString());
+        }
+        QTest::keyClick(work, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        // The offscreen plugin has no window manager to reactivate the
+        // parent. Do not set focus: the desk must retain the right editor.
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "-intact > proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
+
     void showMethods()
     {
         auto desk = makeDesk({}, false);
@@ -9582,6 +9652,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
+    if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")

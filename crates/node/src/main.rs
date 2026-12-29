@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod admission;
+mod gents;
 mod journal;
 mod projects;
 
@@ -733,6 +734,19 @@ fn main() -> io::Result<()> {
                 // This read does not touch the catalog. If the viewer goes
                 // away, drop the upstream stream rather than leave it asleep.
                 let outcome = peer.forward_subscription(request.action, &client)?;
+                client.respond(request.call_id, outcome)?;
+                continue;
+            }
+            if matches!(request.action, Action::GentsList {} | Action::GentsShow(_)) {
+                let outcome = if !client.review_client()? {
+                    Outcome::Refused(Refusal::Denied)
+                } else {
+                    let scope = match &request.action {
+                        Action::GentsShow(scope) => Some(scope.as_ref()),
+                        _ => None,
+                    };
+                    gents::inspect(scope)
+                };
                 client.respond(request.call_id, outcome)?;
                 continue;
             }

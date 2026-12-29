@@ -1,0 +1,169 @@
+"""Opt-in test of the real published CLI, on private loopback without inference."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import signal
+import socket
+import subprocess as sp
+import time
+import unittest
+
+import runtime
+
+CLI = os.environ.get('GENTRIX_TEST_GENTS_RC8')
+ENDPOINT = 'http://127.0.0.1:9191/api/v0/graphql'
+
+
+@unittest.skipUnless(CLI, 'requires the published Linux rc8 CLI and isolated loopback')
+class Gents(runtime.LocalDesk):
+    def setUp(self):
+        self.assertEqual([name for _, name in socket.if_nameindex()], ['lo'])
+        self.assertTrue(Path(CLI).is_absolute())
+        with open(CLI, 'rb') as f:
+            self.assertEqual(hashlib.file_digest(f, 'sha256').hexdigest(),
+                             'edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72')
+        super().setUp()
+        self.runtime = self.root / '.gents'
+        self.install = self.root / 'gents'
+        self.install.symlink_to(CLI)
+        init = self.query('init', '--node-name', 'desk', '--tool-package', 'minimal', '--backend-preset',
+                          'llama-cpp', '--inference-url', 'http://127.0.0.1:8080/v1', '--model-name', 'local',
+                          '--openai-wire-api', 'chat-completions', live=False)
+        self.assertEqual(init['tool_ceiling'], 'meta-only')
+        self.server = sp.Popen([CLI, 'runtime', 'server', '--p2p-transport', 'none', '--tool-ceiling', 'meta-only',
+                                '--bash-mode', 'off', '--store-memory', 'desktop'], env=self.env, cwd=self.root,
+                               stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        self.addCleanup(runtime.stop, self.server)
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            self.assertIsNone(self.server.poll())
+            try:
+                status = self.query('status', '--output', 'json')
+            except sp.CalledProcessError:
+                pass
+            else:
+                if status['node_readiness'].get('process_state') == 'ready':
+                    self.assertEqual(status['runnable_agent_count'], 0)
+                    break
+            time.sleep(.1)
+        else:
+            self.fail('Gents server not ready')
+
+    def query(self, *args, live=True):
+        return json.loads(sp.check_output([CLI, *args, *(['--graphql', ENDPOINT] if live else [])],
+                                          stdin=sp.DEVNULL, stderr=sp.DEVNULL, env=self.env, cwd=self.root,
+                                          umask=0o077, timeout=12))
+
+    def configure(self, executable):
+        runtime.stop(self.node)
+        self.env.update(GENTRIX_GENTS_RC8=str(executable), GENTRIX_GENTS_HOME=str(self.runtime))
+        self.node = self.service('gentrix-node')
+
+    def test_verified_scope_and_offline_recovery(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        owner = self.status(pane)['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.configure(self.install)
+        self.cli('gents', 'list', failure='UnsupportedBuild')
+        self.configure(CLI)
+        self.runtime.chmod(0o755)
+        self.cli('gents', 'list', failure='HomeUnavailable')
+        self.runtime.chmod(0o700)
+        self.assertEqual(json.loads(self.cli('gents', 'list', *guard))['sessions'], [])
+        for name in ['original', 'newer']:
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'private-message-' + name,
+                       '--no-wait', '--session-id', name)
+        original = self.query('sessions', 'show', 'original')
+        listing = json.loads(self.cli('gents', 'list', *guard))
+        self.assertFalse(listing['exact'])
+        self.assertNotIn('private-message', str(listing))
+        self.assertNotIn(str(self.root), str(listing))
+        self.assertEqual({s['scope']['sessionId'] for s in listing['sessions']}, {'original', 'newer'})
+        pin = next(s['scope'] for s in listing['sessions'] if s['scope']['sessionId'] == 'original')
+        self.assertEqual(pin['nodeDid'], original['node_did'])
+        self.assertEqual(pin['agentDid'], original['agent_did'])
+        self.assertEqual(pin['requesterDid'], original['requester_did'])
+        self.assertEqual(pin['createdAt'], original['created_at'])
+        self.assertEqual(pin['installation'], listing['installation'])
+        show = ['gents', 'show', json.dumps(pin), *guard]
+        sample = json.loads(self.cli(*show))
+        self.assertTrue(sample['exact'])
+        session, = sample['sessions']
+        self.assertEqual(session['scope'], pin)
+        self.assertEqual((session['agent'], session['requestCount']), ('unavailable', '1'))
+        for key in ['agentDid', 'requesterDid', 'nodeDid', 'installation', 'createdAt']:
+            wrong = dict(pin, **{key: pin[key] + 'x'})
+            self.assertEqual(json.loads(self.cli('gents', 'show', json.dumps(wrong), failure='IdentityChanged')),
+                             {'refused': 'identity_changed'})
+        self.cli('gents', 'show', json.dumps(dict(pin, sessionId='missing')), failure='SessionUnavailable')
+        self.cli('gents', 'show', json.dumps(dict(pin, sessionId='--help')), failure='IdentityChanged')
+        self.cli(*show[:-1], '7' * 32, failure='Stale')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents', pane, json.dumps(pin)], cwd=self.root,
+               env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'unsubmitted-intact\n')
+        self.assertEqual(self.query('sessions', 'show', 'original')['request_count'], 1)
+        self.assertEqual(self.query('sessions', 'list', '--output', 'json')['count'], 2)
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        runtime.stop(self.server)
+        self.cli(*show, failure='RuntimeUnavailable')
+        self.runtime.rename(self.root / 'disconnected')
+        self.cli(*show, failure='HomeUnavailable')
+        self.assertFalse(self.runtime.exists())
+        self.runtime.mkdir(mode=0o700)
+        self.cli(*show, failure='IdentityChanged')
+        self.assertEqual(list(self.runtime.iterdir()), [])
+        self.assertEqual(self.status(pane)['target']['instance'], owner)
+
+    def test_stall_does_not_block_terminal_or_start_more_readers(self):
+        self.configure(CLI)
+        pane = self.cli('open', '--', '/bin/cat')
+        self.cli('gents', 'list')
+        self.server.send_signal(signal.SIGSTOP)
+        _, status = os.waitpid(self.server.pid, os.WUNTRACED)
+        self.assertTrue(os.WIFSTOPPED(status))
+        try:
+            reads = [sp.Popen([self.bin / 'gentrix', 'gents', 'list'], cwd=self.root, env=self.env,
+                              stdout=sp.PIPE, stderr=sp.DEVNULL) for _ in range(2)]
+            for child in reads:
+                self.addCleanup(runtime.stop, child)
+            ready, _, _ = select.select([child.stdout for child in reads], [], [], 2)
+            self.assertEqual(len(ready), 1)
+            self.assertEqual(json.load(ready[0]), {'refused': 'busy'})
+            # rc8 can time out a suspended server itself. Suspend the exact
+            # reader as well to exercise Gentrix's own deadline and reaping.
+            threads = Path(f'/proc/{self.node.pid}/task')
+            deadline = time.monotonic() + 2
+            while True:
+                children = []
+                for path in threads.glob('*/children'):
+                    try:
+                        children.extend(path.read_text().split())
+                    except (FileNotFoundError, ProcessLookupError):
+                        continue
+                if children and Path(f'/proc/{children[0]}/exe').samefile(CLI):
+                    break
+                self.assertLess(time.monotonic(), deadline, 'Gents reader not started')
+                time.sleep(.01)
+            reader, = children
+            fd = os.pidfd_open(int(reader))
+            self.addCleanup(os.close, fd)
+            self.assertTrue(Path(f'/proc/{reader}/exe').samefile(CLI))
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            self.cli('send', pane, data=b'still-responsive\n')
+            self.cli('wait-output', pane, '2', '--screen', 'still-responsive')
+            waiting = next(c for c in reads if c.stdout != ready[0])
+            self.assertIsNone(waiting.poll())
+            self.assertEqual(json.loads(waiting.communicate(timeout=8)[0]), {'refused': 'timed_out'})
+            self.assertEqual(select.select([fd], [], [], 0)[0], [fd])
+        finally:
+            self.server.send_signal(signal.SIGCONT)
+        self.assertEqual(json.loads(self.cli('gents', 'list'))['sessions'], [])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

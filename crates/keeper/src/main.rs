@@ -250,6 +250,8 @@ impl Keeper {
     ) -> Result<Outcome, Refusal> {
         let view = match action {
             Action::Describe {}
+            | Action::GentsList {}
+            | Action::GentsShow(_)
             | Action::Projects {}
             | Action::ReviewProject { .. }
             | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),

@@ -1,0 +1,168 @@
+//! Explicit read-only adapter for the published Gents Linux rc8 CLI. One
+//! reader per node, outside both the catalog writer and terminal owner.
+mod reader;
+
+use gentrix_protocol::{GentsIssue::*, *};
+use reader::{Build, Reader};
+use serde::Deserialize;
+use std::{collections::HashSet, sync::Mutex};
+
+static READER: Mutex<Option<Build>> = Mutex::new(None);
+
+// Deserialize only supported observations. In particular, don't return
+// native previews, prompts, command lines, addresses or provider errors.
+#[derive(Deserialize)]
+struct Status {
+    node_did: String,
+    readiness_status: String,
+    node_readiness: Readiness,
+}
+#[derive(Deserialize)]
+struct Readiness {
+    process_state: Option<String>,
+    #[serde(default)]
+    agents: Vec<Agent>,
+}
+#[derive(Deserialize)]
+struct Agent {
+    agent_did: String,
+    state: String,
+}
+#[derive(Deserialize)]
+struct Listing {
+    collection: String,
+    count: usize,
+    items: Vec<Session>,
+}
+#[derive(Deserialize)]
+struct Session {
+    node_did: String,
+    agent_did: String,
+    requester_did: String,
+    session_id: String,
+    created_at: String,
+    state: String,
+    request_count: u64,
+    observation: Option<Observation>,
+}
+#[derive(Deserialize)]
+struct Observation {
+    latest_request: Option<Latest>,
+}
+#[derive(Deserialize)]
+struct Latest {
+    request_id: String,
+}
+
+fn identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && !s.starts_with('-')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:+-".contains(&b))
+}
+fn did(s: &str) -> bool {
+    s.starts_with("did:key:z") && s.len() > 9 && identifier(s)
+}
+fn valid(scope: &GentsScope) -> bool {
+    did(&scope.node_did)
+        && did(&scope.agent_did)
+        && did(&scope.requester_did)
+        && identifier(&scope.session_id)
+        && identifier(&scope.created_at)
+}
+
+pub(super) fn inspect(scope: Option<&GentsScope>) -> Outcome {
+    match read(scope) {
+        Ok(view) => Outcome::Gents(Box::new(view)),
+        Err(issue) => Outcome::GentsUnavailable(issue),
+    }
+}
+
+fn read(pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
+    let mut cache = READER.try_lock().map_err(|_| Busy)?;
+    let reader = Reader::open(&mut cache)?;
+    if pin.is_some_and(|p| !valid(p) || p.installation != reader.installation) {
+        return Err(IdentityChanged);
+    }
+    let status: Status = reader.query(&["status"], RuntimeUnavailable)?;
+    if status.node_readiness.process_state.as_deref() != Some("ready") {
+        return Err(RuntimeUnavailable);
+    }
+    if !did(&status.node_did) || !identifier(&status.readiness_status) {
+        return Err(InvalidResponse);
+    }
+    let docs = if let Some(p) = pin {
+        if p.node_did != status.node_did {
+            return Err(IdentityChanged);
+        }
+        vec![reader.query(
+            &["sessions", "show", "--id", &p.session_id],
+            SessionUnavailable,
+        )?]
+    } else {
+        let list: Listing = reader.query(&["sessions", "list"], RuntimeUnavailable)?;
+        if list.collection != "AgentSession" || list.count != list.items.len() {
+            return Err(InvalidResponse);
+        }
+        if list.items.len() > 256 {
+            return Err(Limit);
+        }
+        list.items
+    };
+    reader.recheck()?;
+    let mut sessions = Vec::with_capacity(docs.len());
+    let mut seen = HashSet::with_capacity(docs.len());
+    for doc in docs {
+        let scope = GentsScope {
+            installation: reader.installation.clone(),
+            node_did: doc.node_did,
+            agent_did: doc.agent_did,
+            requester_did: doc.requester_did,
+            session_id: doc.session_id,
+            created_at: doc.created_at,
+        };
+        if scope.node_did != status.node_did || pin.is_some_and(|p| *p != scope) {
+            return Err(IdentityChanged);
+        }
+        let latest_request = doc
+            .observation
+            .and_then(|o| o.latest_request)
+            .map(|r| r.request_id);
+        if !valid(&scope)
+            || !identifier(&doc.state)
+            || latest_request.as_deref().is_some_and(|s| !identifier(s))
+            || !seen.insert(scope.session_id.clone())
+        {
+            return Err(InvalidResponse);
+        }
+        let mut agents = status
+            .node_readiness
+            .agents
+            .iter()
+            .filter(|a| a.agent_did == scope.agent_did);
+        let agent = match agents.next().map(|a| a.state.as_str()) {
+            Some("ready") => AgentReadiness::Ready,
+            Some("unavailable") => AgentReadiness::Unavailable,
+            Some("off") => AgentReadiness::Off,
+            _ => AgentReadiness::Unknown,
+        };
+        if agents.next().is_some() {
+            return Err(InvalidResponse);
+        }
+        sessions.push(GentsSession {
+            scope,
+            state: doc.state,
+            request_count: Revision(doc.request_count),
+            agent,
+            latest_request,
+        });
+    }
+    Ok(GentsView {
+        installation: reader.installation,
+        node_did: status.node_did,
+        readiness: status.readiness_status,
+        exact: pin.is_some(),
+        sessions,
+    })
+}

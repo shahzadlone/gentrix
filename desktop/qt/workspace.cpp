@@ -1772,6 +1772,11 @@ private:
             if (current())
                 showOperation(pages->window(), owner, ticket);
         }});
+        items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session by native identity. Read-only.",
+                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+            if (current())
+                showGents(pages->window(), owner);
+        }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         if (guide)

@@ -324,6 +324,14 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 `gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target, plus exit, EOF and history counts when verified at that frame. It cannot recover output from a lost keeper. Use `gentrix history task:ID FRAME START COUNT` for earlier rows. Both reads accept `--target JSON` from the original address to reject a changed occupant before reading output.
 
+### Inspect an existing Gents session
+
+**Search → Actions → Gents sessions → Read sessions** runs an optional local, read-only check. Select a row and **Inspect exact session** before copying its private scope. The session state, agent availability and request count are independent. A missing latest request means unknown. This does not open a conversation, run a model, continue the latest session, answer a question or connect a terminal to an agent.
+
+Set `GENTRIX_GENTS_RC8` and `GENTRIX_GENTS_HOME` **before starting gentrix-node**. Use absolute paths to the extracted [Linux x86-64 Gents v1.0.0-rc8 CLI](https://github.com/gents-ai/gents/releases/tag/v1.0.0-rc8) (regular file, not a symlink) and its existing private runtime directory, normally `$HOME/.gents`. The runtime must already be listening on `127.0.0.1:9191`. The CLI uses the node user's own Gents client identity. Gentrix does not install, initialize, pair or start Gents. No lookup runs when opening an ordinary shell.
+
+`gentrix gents list` returns existing session metadata. Pass one row’s complete `scope` object as a single JSON argument to `gentrix gents show SCOPE_JSON`. Both accept `--instance BOOT KEEPER`. A changed installation, node, agent, requester, creation time or missing ID requires a fresh review. There is no match by title, working directory or recency. One read at a time, six seconds for the CLI queries together, at most 2 MiB per reply and 256 sessions. A refusal is not an empty result.
+
 ### Adopt an existing directory
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

@@ -357,6 +357,11 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(json.loads(lost), {'refused': 'stale'})
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
+    def test_gents_reads_require_a_negotiated_installed_client(self):
+        with self.assertRaises(EOFError):
+            self.connect(['run.inspect'])(gents_list={})
+        self.assertEqual(self.connect(['gents.read'])(gents_list={}), {'refused': 'denied'})
+
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',
                         r'''printf '\033]2;Gents\007\033[?1049hAgent done: permission needed'; exec -a gents /bin/cat''')

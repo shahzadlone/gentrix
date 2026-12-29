@@ -355,12 +355,16 @@ pub use methods::METHODS;
 
 // Node projections with no keeper-side method or execution dependency.
 fn node_only(name: &str) -> bool {
-    matches!(name, "operation.pending" | "storage.footprint")
+    matches!(
+        name,
+        "operation.pending" | "storage.footprint" | "gents.read"
+    )
 }
 
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
+        Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::WaitExit { .. } => "program.exit",

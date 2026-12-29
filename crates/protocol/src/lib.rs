@@ -77,6 +77,7 @@ macro_rules! record {
     };
 }
 mod events;
+mod gents;
 mod images;
 mod layout;
 mod project;
@@ -84,6 +85,7 @@ mod reports;
 mod task;
 mod viewport;
 pub use events::*;
+pub use gents::*;
 pub use images::*;
 pub use layout::*;
 pub use project::*;
@@ -522,6 +524,8 @@ pub enum Maintenance {
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
     Describe {},
+    GentsList {},
+    GentsShow(Box<GentsScope>),
     Observe {
         tab: Option<TabId>,
     },
@@ -728,6 +732,8 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Outcome {
     Description(Box<Description>),
+    Gents(Box<GentsView>),
+    GentsUnavailable(GentsIssue),
     Observation(Box<Observation>),
     Events {
         cursor: EventCursor,

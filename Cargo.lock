@@ -163,8 +163,10 @@ dependencies = [
  "gentrix-core",
  "gentrix-local",
  "gentrix-protocol",
+ "libc",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

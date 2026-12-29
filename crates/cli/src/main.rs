@@ -61,6 +61,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs | parked | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
+  gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -327,7 +328,7 @@ fn run() -> io::Result<()> {
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
-            | "events" | "recovery-review" | "recovery-shell" | "route" | "describe"
+            | "events" | "recovery-review" | "recovery-shell" | "route" | "describe" | "gents"
             | "park-review" | "move-pane-review",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
@@ -403,6 +404,28 @@ fn run() -> io::Result<()> {
             reminders::finish(&mut client, op, Some(token), options)?
         }
         ("describe", args) => describe::run(&mut client, args)?,
+        ("gents", args) => {
+            let pin: Option<Box<GentsScope>> = match args {
+                [verb] if verb == "list" => None,
+                [verb, value] if verb == "show" => Some(serde_json::from_str(value)?),
+                _ => return Err(invalid()),
+            };
+            let exact = pin.is_some();
+            let action = pin.map_or(Action::GentsList {}, Action::GentsShow);
+            match client.request(action)? {
+                Outcome::Gents(view)
+                    if view.exact == exact && (!exact || view.sessions.len() == 1) =>
+                {
+                    println!("{}", serde_json::to_string(&view)?);
+                }
+                Outcome::GentsUnavailable(issue) => {
+                    println!("{}", serde_json::json!({"refused":issue}));
+                    return Err(io::Error::other(format!("Gents: {issue:?}")));
+                }
+                Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason))?,
+                _ => return Err(invalid()),
+            }
+        }
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", args) => events::wait_close(&mut client, args)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,

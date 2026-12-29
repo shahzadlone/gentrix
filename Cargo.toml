@@ -21,3 +21,8 @@ gentrix-client = { path = "crates/client" }
 gentrix-local = { path = "crates/local" }
 gentrix-terminal = { path = "crates/terminal" }
 gentrix-catalog = { path = "crates/catalog" }
+
+# The first explicit Gents read verifies a 302 MiB executable. Keep the
+# release digest implementation within the same deadline in developer builds.
+[profile.dev.package.sha2]
+opt-level = 2
