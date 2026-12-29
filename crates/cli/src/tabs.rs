@@ -1,0 +1,172 @@
+use super::*;
+use serde::Deserialize;
+use std::{fs, path::PathBuf};
+
+#[derive(Deserialize)]
+struct Profile {
+    schema: u32,
+    navigation: Option<Navigation>,
+}
+#[derive(Deserialize)]
+struct Navigation {
+    park_seconds: Option<DurationValue>,
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DurationValue {
+    Seconds(u32),
+    Manual(String),
+}
+
+fn configured() -> io::Result<Option<u32>> {
+    const DEFAULT: Option<u32> = Some(600);
+    let file = env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| io::Error::other("set XDG_CONFIG_HOME"))?
+        .join("gentrix/gentrix.toml");
+    let raw = match fs::read_to_string(file) {
+        Ok(s) => s,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(DEFAULT),
+        Err(e) => return Err(e),
+    };
+    let profile: Profile =
+        toml::from_str(&raw).map_err(|_| io::Error::other("invalid gentrix.toml"))?;
+    if profile.schema != 1 {
+        return Err(io::Error::other("unsupported profile schema"));
+    }
+    match profile.navigation.and_then(|n| n.park_seconds) {
+        Some(DurationValue::Seconds(n @ 1..=2_147_483_647)) => Ok(Some(n)),
+        Some(DurationValue::Manual(s)) if s == "unlimited" => Ok(None),
+        None => Ok(DEFAULT),
+        _ => Err(io::Error::other("invalid navigation.park_seconds")),
+    }
+}
+fn duration(value: &str) -> io::Result<Option<u32>> {
+    if value == "unlimited" {
+        return Ok(None);
+    }
+    let (digits, scale) = match value.as_bytes().last() {
+        Some(b's') => (&value[..value.len() - 1], 1),
+        Some(b'm') => (&value[..value.len() - 1], 60),
+        Some(b'h') => (&value[..value.len() - 1], 3600),
+        _ => (value, 1),
+    };
+    let seconds = digits
+        .parse::<u32>()
+        .ok()
+        .and_then(|n| n.checked_mul(scale))
+        .filter(|n| (1..=2_147_483_647).contains(n));
+    seconds
+        .map(Some)
+        .ok_or_else(|| io::Error::other("expected 1..2147483647 seconds or unlimited"))
+}
+fn tabs(client: &mut Client) -> io::Result<(Layout, Revision)> {
+    match checked(client, Action::Tabs {})? {
+        Outcome::Tabs { layout, now_ms } => Ok((layout, now_ms)),
+        _ => Err(invalid()),
+    }
+}
+pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
+    match client.request(action)? {
+        Outcome::Refused(e) => Err(io::Error::other(format!("{e:?}"))),
+        outcome => Ok(outcome),
+    }
+}
+pub fn list(client: &mut Client, parked: bool) -> io::Result<()> {
+    let (mut layout, now) = tabs(client)?;
+    if parked {
+        layout.tabs.retain(|t| t.hold.is_some());
+    }
+    let review: Vec<_> = layout
+        .tabs
+        .iter()
+        .filter(|t| {
+            t.hold
+                .and_then(|h| h.deadline_ms)
+                .is_some_and(|due| now >= due)
+        })
+        .map(|t| t.id)
+        .collect();
+    println!(
+        "{}",
+        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review})
+    );
+    Ok(())
+}
+pub fn saved(client: &mut Client) -> io::Result<()> {
+    let Outcome::Saved(record) = checked(client, Action::Saved {})? else {
+        return Err(invalid());
+    };
+    let evidence = match &record {
+        None => "absent",
+        Some(r) if r.layout.instance != client.instance() => "interrupted",
+        Some(_) => "same_keeper",
+    };
+    println!(
+        "{}",
+        serde_json::json!({"evidence":evidence,"readOnly":true,"checkpoint":record})
+    );
+    Ok(())
+}
+pub fn placement(
+    client: &mut Client,
+    pane: &str,
+    side: &str,
+    revision: &str,
+) -> io::Result<Placement> {
+    let pane: PaneId = pane.parse().map_err(io::Error::other)?;
+    let side = match side {
+        "left" => Side::Left,
+        "right" => Side::Right,
+        "above" => Side::Above,
+        "below" => Side::Below,
+        _ => return Err(invalid()),
+    };
+    let expected = Revision(revision.parse().map_err(|_| invalid())?);
+    let (layout, _) = tabs(client)?;
+    for t in &layout.tabs {
+        if let Some(anchor) = t.targets().find(|a| a.pane == pane) {
+            return Ok(Placement {
+                tab: t.id,
+                expected,
+                anchor,
+                side,
+            });
+        }
+    }
+    Err(io::Error::other("split anchor unavailable"))
+}
+pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()> {
+    let [id, revision, options @ ..] = args else {
+        return Err(invalid());
+    };
+    let tab = id.parse().map_err(io::Error::other)?;
+    let expected = Revision(revision.parse().map_err(|_| invalid())?);
+    let (operation, options) = operation(options)?;
+    let change = match (cmd, options) {
+        ("park", []) => Change::Park {
+            seconds: configured()?,
+        },
+        ("park", [value]) => Change::Park {
+            seconds: duration(value)?,
+        },
+        ("recover", [hold]) => Change::Recover {
+            hold: hold.parse().map_err(io::Error::other)?,
+        },
+        _ => return Err(invalid()),
+    };
+    let request = Edit {
+        operation,
+        instance: client.instance(),
+        tab,
+        expected,
+        change,
+    };
+    eprintln!("operation {operation}");
+    let outcome = checked(client, Action::Edit(request))?;
+    println!("{}", serde_json::to_string(&outcome)?);
+    Ok(())
+}

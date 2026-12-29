@@ -190,6 +190,34 @@ class Runtime(LocalDesk):
             os.write(fd, b'\x1d')
             self.assertEqual(client.wait(timeout=4), 0)
 
+    def test_history_windows_gap_and_stalled_terminal(self):
+        # Hold the TUI's outer output. Its own PTY fills; the child must still
+        # reach its last line, and another connection must get a coherent cut.
+        os.mkfifo(self.root / 'go')
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'read start < go; seq 1 18000; echo drained > receipt; exec cat')
+        fd, _ = self.attach(pane, '--read-only')
+        until(fd, b'\x1b[?1049h')
+        with (self.root / 'go').open('w') as go:
+            go.write('start\n')
+        deadline = time.monotonic() + 5
+        while '18000' not in self.cli('capture', pane):
+            if time.monotonic() >= deadline:
+                self.fail('the stalled reader blocked the producer')
+        self.assertEqual((self.root / 'receipt').read_text(), 'drained\n')
+        page = json.loads(self.cli('history', pane))['history']
+        self.assertTrue(page['gap'])
+        self.assertLess(page['retained'], 18000)
+        self.assertEqual(len(page['rows']), 64)
+        first = int(page['rows'][0]['text'])
+        frame = page['frame']
+        next_page = json.loads(self.cli('history', pane, frame, '64', '1'))['history']
+        self.assertEqual(next_page['rows'], [{'text': str(first + 64), 'wrapped': False}])
+        for count in ('0', '65'):
+            self.cli('history', pane, frame, '0', count, failure='Invalid')
+        self.cli('resize', pane, '100', '35')
+        self.cli('history', pane, frame, '64', '1', failure='Gap')
+
     def test_early_exit_and_exec_error_are_different(self):
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
         self.cli('inspect', OP, failure='LaunchFailed')

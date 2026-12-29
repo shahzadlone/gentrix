@@ -6,13 +6,20 @@ fn split_utf8_and_queries_stay_with_their_owner() -> io::Result<()> {
     let mut other = Terminal::new(12, 2)?;
     vt.feed(b"a\xe7\x95")?;
     assert_eq!(vt.capture()?, "a\n");
-    vt.feed(b"\x8c\x1b[?2026h\x1b[6")?;
+    vt.feed(b"\x8c\x1b[?2026")?;
+    assert!(!vt.synchronized()?);
+    vt.feed(b"h\x1b[6")?;
+    assert!(vt.synchronized()?);
     other.feed(b"\x1b[6n")?;
     assert_eq!(other.take_replies(), b"\x1b[1;1R");
     assert!(vt.take_replies().is_empty());
-    vt.feed(b"n\x1b[?2026l\x1b[5n")?;
+    vt.feed(b"n\x1b[?2026")?;
+    assert!(vt.synchronized()?);
+    assert_eq!(vt.take_replies(), b"\x1b[1;4R");
+    vt.feed(b"l\x1b[5n")?;
+    assert!(!vt.synchronized()?);
     assert_eq!(vt.capture()?, "a界\n");
-    assert_eq!(vt.take_replies(), b"\x1b[1;4R\x1b[0n");
+    assert_eq!(vt.take_replies(), b"\x1b[0n");
     assert!(vt.take_replies().is_empty());
     Ok(())
 }
@@ -75,6 +82,75 @@ fn visible_rows_exclude_history_and_keep_whole_clusters() -> io::Result<()> {
     assert_eq!(last.cells[0].width, 2);
     assert_eq!(last.cells[1].column, 2);
     assert_eq!(&last.text[last.cells[1].bytes.clone()], cluster);
+    Ok(())
+}
+
+#[test]
+fn history_preserves_physical_rows_across_screen_switches() -> io::Result<()> {
+    let mut vt = Terminal::new(6, 2)?;
+    let cluster = format!("e{}", "\u{301}".repeat(12));
+    vt.feed(format!("abcde文{cluster}  x").as_bytes())?;
+    let first = vt.row(0)?;
+    let second = vt.row(1)?;
+    assert!(first.wrapped);
+    assert_eq!(first.text, "abcde");
+    assert_eq!(second.cells[0].width, 2);
+    assert_eq!(&second.text[second.cells[1].bytes.clone()], cluster);
+
+    vt.feed(b"\r\nnew\r\nlast")?;
+    assert_eq!(vt.history_len()?, 2);
+    assert_eq!(vt.history_row(0)?, first);
+    assert_eq!(vt.history_row(1)?, second);
+    for index in [2, usize::MAX] {
+        assert_eq!(
+            vt.history_row(index).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+    vt.feed(b"\x1b[?1049ha\r\nb\r\nc\r\n")?;
+    assert_eq!(vt.history_len()?, 0);
+    assert!(vt.history_row(0).is_err());
+    vt.feed(b"\x1b[?1049l")?;
+    assert_eq!(vt.history_row(0)?, first);
+    assert_eq!(vt.history_row(1)?, second);
+    assert!(!vt.history_lost());
+    vt.feed(b"\x1b[3J")?;
+    assert_eq!(vt.history_len()?, 0);
+    assert!(vt.history_lost());
+    assert_eq!(vt.capture()?, "new\nlast");
+    Ok(())
+}
+
+#[test]
+fn one_fragment_can_prune_the_oldest_page() -> io::Result<()> {
+    let mut vt = Terminal::new(16, 3)?;
+    let mut input = b"first\r\n".to_vec();
+    input.extend_from_slice(&b"middle\r\n".repeat(30_000));
+    input.extend_from_slice(b"last\r\none\r\ntwo\r\nthree");
+    vt.feed(&input)?;
+    let retained = vt.history_len()?;
+    assert!((2..30_002).contains(&retained));
+    assert!(vt.history_lost());
+    assert_eq!(vt.history_row(0)?.text.trim_end(), "middle");
+    assert_eq!(vt.history_row(retained - 1)?.text.trim_end(), "last");
+    assert_eq!(vt.capture()?, "one\ntwo\nthree");
+    vt.feed(b"\x1b[?1049h")?;
+    assert_eq!(vt.history_len()?, 0);
+    assert!(vt.history_lost());
+    Ok(())
+}
+
+#[test]
+fn resize_ends_a_hold_and_reflows_retained_rows() -> io::Result<()> {
+    let mut vt = Terminal::new(4, 2)?;
+    vt.feed(b"abcdefghijk\x1b[?2026h")?;
+    assert!(vt.synchronized()?);
+    assert_eq!(vt.history_row(0)?.text, "abcd");
+    vt.resize(8, 2)?;
+    assert!(!vt.synchronized()?);
+    assert!(!vt.history_lost());
+    assert_eq!(vt.history_len()?, 0);
+    assert_eq!(vt.capture()?, "abcdefgh\nijk");
     Ok(())
 }
 

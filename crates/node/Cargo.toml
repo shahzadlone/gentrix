@@ -9,5 +9,6 @@ publish.workspace = true
 gentrix-protocol.workspace = true
 gentrix-local.workspace = true
 gentrix-catalog.workspace = true
+gentrix-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

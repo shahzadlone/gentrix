@@ -10,11 +10,21 @@ type Handle = *mut c_void;
 type Reply = unsafe extern "C" fn(Handle, *mut c_void, *const u8, usize);
 
 unsafe extern "C" {
-    fn gentrix_vt_new(cols: u16, rows: u16, reply: Reply, out: *mut Handle) -> c_int;
+    fn gentrix_vt_new(
+        cols: u16,
+        rows: u16,
+        reply: Reply,
+        out: *mut Handle,
+        origin: *mut Handle,
+    ) -> c_int;
     fn ghostty_terminal_free(vt: Handle);
+    fn ghostty_tracked_grid_ref_free(origin: Handle);
+    fn ghostty_tracked_grid_ref_has_value(origin: Handle) -> bool;
     fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
     fn gentrix_vt_resize(vt: Handle, ctx: *mut c_void, cols: u16, rows: u16) -> c_int;
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
+    fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
+    fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
     fn gentrix_vt_cursor(
         vt: Handle,
         x: *mut u16,
@@ -25,7 +35,8 @@ unsafe extern "C" {
     fn gentrix_vt_cell(
         vt: Handle,
         x: u16,
-        y: u16,
+        y: u32,
+        history: bool,
         wrapped: *mut bool,
         width: *mut u8,
         scalars: *mut u32,
@@ -91,20 +102,29 @@ pub(super) struct Cluster {
     spill: Vec<u32>,
 }
 
-// NonNull keeps the native owner thread-local. Only Drop releases the handle.
+#[derive(Clone, Copy)]
+pub(super) enum Line {
+    Active(u16),
+    History(u32),
+}
+
+// NonNull keeps both native handles thread-local. Only Drop releases them.
 pub(super) struct Terminal {
     handle: NonNull<c_void>,
+    origin: NonNull<c_void>,
     replies: Replies,
 }
 
 impl Terminal {
     pub(super) fn new(cols: u16, rows: u16) -> io::Result<Self> {
         let mut handle = ptr::null_mut();
-        // SAFETY: the bridge initializes the handle only on success, freeing
-        // the terminal itself if configuring its callbacks fails.
-        check(unsafe { gentrix_vt_new(cols, rows, reply, &mut handle) })?;
+        let mut origin = ptr::null_mut();
+        // SAFETY: the bridge transfers both handles on success and frees the
+        // terminal if callback setup or tracking fails.
+        check(unsafe { gentrix_vt_new(cols, rows, reply, &mut handle, &mut origin) })?;
         Ok(Self {
             handle: NonNull::new(handle).ok_or(io::ErrorKind::InvalidData)?,
+            origin: NonNull::new(origin).ok_or(io::ErrorKind::InvalidData)?,
             replies: Replies::default(),
         })
     }
@@ -141,6 +161,25 @@ impl Terminal {
         Ok((cols, rows))
     }
 
+    pub(super) fn history_len(&self) -> io::Result<usize> {
+        let mut rows = 0;
+        // SAFETY: live terminal and writable size_t.
+        check(unsafe { gentrix_vt_history_len(self.handle.as_ptr(), &mut rows) })?;
+        Ok(rows)
+    }
+
+    pub(super) fn history_lost(&self) -> bool {
+        // SAFETY: the tracked handle stays valid even if its cell is gone.
+        unsafe { !ghostty_tracked_grid_ref_has_value(self.origin.as_ptr()) }
+    }
+
+    pub(super) fn synchronized(&self) -> io::Result<bool> {
+        let mut held = false;
+        // SAFETY: live terminal and writable bool.
+        check(unsafe { gentrix_vt_synchronized(self.handle.as_ptr(), &mut held) })?;
+        Ok(held)
+    }
+
     pub(super) fn cursor(&self) -> io::Result<Cursor> {
         let mut cursor = Cursor::default();
         // SAFETY: outputs borrow distinct fields of a local cursor.
@@ -159,10 +198,14 @@ impl Terminal {
     pub(super) fn cell<'a>(
         &self,
         x: u16,
-        y: u16,
+        line: Line,
         wrapped: &mut bool,
         scratch: &'a mut Cluster,
     ) -> io::Result<(u8, &'a [u32])> {
+        let (y, history) = match line {
+            Line::Active(y) => (u32::from(y), false),
+            Line::History(y) => (y, true),
+        };
         let mut width = 0;
         let mut read = |buf: &mut [u32], count: &mut usize| {
             // SAFETY: all outputs are separate writable values, capacity is in
@@ -172,6 +215,7 @@ impl Terminal {
                     self.handle.as_ptr(),
                     x,
                     y,
+                    history,
                     wrapped,
                     &mut width,
                     buf.as_mut_ptr(),
@@ -198,7 +242,10 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: sole owner, no outstanding references or callbacks.
-        unsafe { ghostty_terminal_free(self.handle.as_ptr()) };
+        unsafe {
+            ghostty_tracked_grid_ref_free(self.origin.as_ptr());
+            ghostty_terminal_free(self.handle.as_ptr());
+        }
     }
 }
 

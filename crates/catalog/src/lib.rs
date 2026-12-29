@@ -2,6 +2,7 @@
 //! dispatch. A reservation without a receipt is unresolved, including on reopen.
 //! The node supplies redacted intent and receipt JSON, never the launch request.
 
+pub mod checkpoint;
 mod defra;
 mod directory;
 mod payload;

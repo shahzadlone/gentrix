@@ -33,10 +33,20 @@ pub fn nonce() -> io::Result<u128> {
         }
     }
 }
-pub fn digest(launch: &Launch) -> [u8; 32] {
+/// Keep the original open digest stable across upgrades. New effects include
+/// their action tag and all preconditions, never the request's connection ID.
+pub fn digest(action: &Action) -> [u8; 32] {
     let mut h = Sha256::new();
-    h.update(b"gentrix.v1.open\0");
-    h.update(serde_json::to_vec(launch).expect("launch has only scalar values and lists"));
+    match action {
+        Action::Open(launch) => {
+            h.update(b"gentrix.v1.open\0");
+            h.update(serde_json::to_vec(launch).unwrap());
+        }
+        _ => {
+            h.update(b"gentrix.v1.action\0");
+            h.update(serde_json::to_vec(action).unwrap());
+        }
+    }
     h.finalize().into()
 }
 fn uid() -> u32 {
@@ -203,20 +213,30 @@ impl Listener {
 
 pub const METHODS: &[&str] = &[
     "run.open",
+    "pane.split",
+    "tab.inspect",
+    "tab.edit",
+    "layout.saved",
     "run.inspect",
     "view.attach",
     "terminal.input",
     "terminal.resize",
     "pane.capture",
+    "pane.history",
     "program.wait",
     "operation.cancel",
 ];
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Open(_) => "run.open",
+        Action::Split { .. } => "pane.split",
+        Action::Tabs {} => "tab.inspect",
+        Action::Edit(_) => "tab.edit",
+        Action::Saved {} => "layout.saved",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
+        Action::History { .. } => "pane.history",
         Action::Input(_)
         | Action::Grant {
             right: Right::Write,

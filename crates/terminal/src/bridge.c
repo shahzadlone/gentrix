@@ -16,6 +16,7 @@ static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize
 }
 
 static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn reply) {
+    // Ghostty prunes whole pages. Neither target is an exact row cutoff.
     const size_t history_bytes = 8 * 1024 * 1024, history_rows = 10000;
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &history_bytes));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &history_rows));
@@ -23,11 +24,17 @@ static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn rep
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
 }
 
-int gentrix_vt_new(uint16_t cols, uint16_t rows, GhosttyTerminalWritePtyFn reply, GhosttyTerminal *out) {
+int gentrix_vt_new(uint16_t cols, uint16_t rows, GhosttyTerminalWritePtyFn reply,
+                   GhosttyTerminal *out, GhosttyTrackedGridRef *origin) {
     if (strcmp(ghostty_version(), GHOSTTY_VT_VERSION)) return GHOSTTY_UNSUPPORTED;
     GhosttyTerminal vt;
     TRY(ghostty_terminal_new(NULL, &vt, cols, rows));
     GhosttyResult result = configure(vt, reply);
+    if (result == GHOSTTY_SUCCESS) {
+        // Start before the first write: a single fragment can evict pages.
+        GhosttyPoint first = { .tag = GHOSTTY_POINT_TAG_SCREEN };
+        result = ghostty_terminal_grid_ref_track(vt, first, origin);
+    }
     if (result == GHOSTTY_SUCCESS) *out = vt;
     else ghostty_terminal_free(vt);
     return result;
@@ -53,6 +60,17 @@ int gentrix_vt_size(GhosttyTerminal vt, uint16_t *cols, uint16_t *rows) {
     return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ROWS, rows);
 }
 
+int gentrix_vt_history_len(GhosttyTerminal vt, size_t *rows) {
+    return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, rows);
+}
+
+int gentrix_vt_synchronized(GhosttyTerminal vt, bool *held) {
+    GhosttyTerminalModeConfig mode = { .mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT };
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_MODE, &mode));
+    *held = mode.value;
+    return GHOSTTY_SUCCESS;
+}
+
 int gentrix_vt_cursor(GhosttyTerminal vt, uint16_t *x, uint16_t *y, bool *visible, bool *pending_wrap) {
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_X, x));
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_Y, y));
@@ -61,9 +79,12 @@ int gentrix_vt_cursor(GhosttyTerminal vt, uint16_t *x, uint16_t *y, bool *visibl
 }
 
 // A grid ref borrows a mutable page; resolve all fields before returning.
-int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint16_t y, bool *wrapped, uint8_t *width,
-                    uint32_t *scalars, size_t capacity, size_t *count) {
-    GhosttyPoint point = { .tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {x, y} };
+int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, bool history, bool *wrapped,
+                    uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count) {
+    GhosttyPoint point = {
+        .tag = history ? GHOSTTY_POINT_TAG_HISTORY : GHOSTTY_POINT_TAG_ACTIVE,
+        .value.coordinate = {x, y},
+    };
     GhosttyGridRef ref = {0};
     TRY(ghostty_terminal_grid_ref(vt, point, &ref));
     if (x == 0) {

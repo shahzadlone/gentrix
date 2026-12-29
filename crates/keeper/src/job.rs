@@ -13,7 +13,7 @@ use std::{
     },
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -24,6 +24,7 @@ struct Progress {
 type Watch = (Mutex<Progress>, Condvar);
 pub struct Job {
     pub target: Target,
+    pub parked: crate::desk::Gate,
     tx: mpsc::SyncSender<Command>,
     wake: UnixStream,
     done: Arc<Watch>,
@@ -34,7 +35,7 @@ struct Command {
     reply: mpsc::Sender<Outcome>,
 }
 impl Job {
-    pub fn start(target: Target, launch: Launch) -> io::Result<Self> {
+    pub fn start(target: Target, launch: Launch, parked: crate::desk::Gate) -> io::Result<Self> {
         let (wake, reader) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         reader.set_nonblocking(true)?;
@@ -61,12 +62,37 @@ impl Job {
             .map_err(|_| io::Error::other("owner stopped during launch"))??;
         Ok(Self {
             target,
+            parked,
             tx,
             wake,
             done,
         })
     }
+    pub fn status(&self) -> Result<Status, Refusal> {
+        match self.request(
+            Action::Wait {
+                target: self.target,
+                millis: 0,
+            },
+            Vec::new(),
+        )? {
+            Outcome::Status(s) => Ok(s),
+            _ => Err(Refusal::Offline),
+        }
+    }
     pub fn request(&self, action: Action, bytes: Vec<u8>) -> Result<Outcome, Refusal> {
+        let _permit = if matches!(
+            action,
+            Action::Grant { .. } | Action::Input(_) | Action::Resize { .. }
+        ) {
+            let parked = self.parked.read().unwrap();
+            if *parked {
+                return Err(Refusal::Busy);
+            }
+            Some(parked)
+        } else {
+            None
+        };
         let (millis, after) = match action {
             Action::Wait { millis, .. } => (millis, None),
             Action::Watch { after, .. } => (5000, Some(after)),
@@ -120,6 +146,7 @@ struct Owner {
     control: Control,
     size: Size,
     frame: Revision,
+    sync_until: Option<Instant>,
     exit: Option<i32>,
     eof: bool,
     replies: Vec<u8>,
@@ -151,6 +178,7 @@ impl Owner {
             control: Control::new(target, Resource::Terminal),
             size,
             frame: Revision(0),
+            sync_until: None,
             exit: None,
             eof: false,
             replies: Vec::new(),
@@ -177,6 +205,7 @@ impl Owner {
         done: &Watch,
     ) -> io::Result<()> {
         let mut buf = [0; 16384];
+        let mut deferred = Vec::new();
         loop {
             let mut fds = [
                 libc::pollfd {
@@ -200,8 +229,11 @@ impl Owner {
                     revents: 0,
                 },
             ];
+            let timeout = self.sync_until.map_or(-1, |end| {
+                end.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
+            });
             // SAFETY: fds contains exactly the advertised number of live entries.
-            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } < 0 {
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
                 let e = io::Error::last_os_error();
                 if e.kind() == io::ErrorKind::Interrupted {
                     continue;
@@ -221,6 +253,10 @@ impl Owner {
                 self.drain(&mut buf)?;
                 self.flush_replies()?;
             }
+            if self.sync_until.is_some_and(|end| Instant::now() >= end) {
+                self.sync_until = None;
+                self.frame.0 += 1;
+            }
             if fds[0].revents != 0 {
                 let mut signals = [0; 64];
                 let n = wake.read(&mut signals)?;
@@ -229,10 +265,21 @@ impl Owner {
                 }
                 for _ in 0..n {
                     let Ok(cmd) = rx.try_recv() else { break };
-                    let result = self
-                        .apply(cmd.action, &cmd.bytes)
-                        .unwrap_or_else(Outcome::Refused);
-                    let _ = cmd.reply.send(result);
+                    if self.sync_until.is_some()
+                        && matches!(
+                            cmd.action,
+                            Action::Capture { .. } | Action::Watch { .. } | Action::History { .. }
+                        )
+                    {
+                        deferred.push(cmd);
+                    } else {
+                        self.respond(cmd);
+                    }
+                }
+            }
+            if self.sync_until.is_none() {
+                for cmd in deferred.drain(..) {
+                    self.respond(cmd);
                 }
             }
             let mut progress = done.0.lock().unwrap();
@@ -243,11 +290,32 @@ impl Owner {
             }
         }
     }
+    fn respond(&mut self, cmd: Command) {
+        let result = self
+            .apply(cmd.action, &cmd.bytes)
+            .unwrap_or_else(Outcome::Refused);
+        let _ = cmd.reply.send(result);
+    }
+
+    // A client can request a new cut mid-update. Wait for DEC 2026 release
+    // without holding back the parser, terminal replies or input. Bound broken
+    // applications that never release synchronized output.
+    fn advance(&mut self) -> io::Result<()> {
+        if !self.eof && self.terminal.synchronized()? {
+            self.sync_until
+                .get_or_insert_with(|| Instant::now() + Duration::from_millis(150));
+        } else {
+            self.sync_until = None;
+            self.frame.0 += 1;
+        }
+        Ok(())
+    }
     fn drain(&mut self, buf: &mut [u8]) -> io::Result<()> {
         for _ in 0..4 {
             match self.pty.read(buf) {
                 Ok(0) => {
                     self.eof = true;
+                    self.advance()?;
                     self.pty.hangup()?;
                     self.replies.clear();
                     break;
@@ -261,7 +329,7 @@ impl Owner {
                         }
                         self.reply_gap = true;
                     }
-                    self.frame.0 += 1;
+                    self.advance()?;
                     self.flush_replies()?;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -308,6 +376,53 @@ impl Owner {
                 Ok(Outcome::Accepted {})
             }
             Action::Wait { .. } => Ok(Outcome::Status(self.status())),
+            Action::History {
+                frame,
+                start,
+                count,
+                ..
+            } => {
+                if !(1..=64).contains(&count) || (frame.is_none() && start != 0) {
+                    return Err(Refusal::Invalid);
+                }
+                if frame.is_some_and(|f| f != self.frame) {
+                    return Err(Refusal::Gap);
+                }
+                let retained = self.terminal.history_len().map_err(|_| Refusal::Offline)? as u32;
+                if start > retained {
+                    return Err(Refusal::Gap);
+                }
+                let end = retained.min(start + u32::from(count));
+                let mut rows = Vec::with_capacity((end - start) as usize);
+                let mut bytes = 0;
+                for i in start..end {
+                    let mut row = self
+                        .terminal
+                        .history_row(i as usize)
+                        .map_err(|_| Refusal::Offline)?;
+                    if !row.wrapped {
+                        row.text.truncate(row.text.trim_end_matches(' ').len());
+                    }
+                    bytes += row.text.len();
+                    if bytes > 120 * 1024 {
+                        if rows.is_empty() {
+                            return Err(Refusal::Exhausted);
+                        }
+                        break;
+                    }
+                    rows.push(HistoryRow {
+                        text: row.text,
+                        wrapped: row.wrapped,
+                    });
+                }
+                Ok(Outcome::History {
+                    frame: self.frame,
+                    retained,
+                    gap: self.terminal.history_lost(),
+                    start,
+                    rows,
+                })
+            }
             Action::Capture { .. } | Action::Watch { .. } => {
                 let (text, cursor, cursor_utf16) =
                     self.terminal.projection().map_err(|_| Refusal::Offline)?;
@@ -354,7 +469,7 @@ impl Owner {
                         return Err(Refusal::Exhausted);
                     }
                     self.size = size;
-                    self.frame.0 += 1;
+                    self.advance().map_err(|_| Refusal::Unknown)?;
                     self.flush_replies().map_err(|_| Refusal::Unknown)?;
                 }
                 Ok(Outcome::Status(self.status()))

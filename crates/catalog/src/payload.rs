@@ -4,7 +4,11 @@ use std::fmt;
 use std::io::{self, Error, ErrorKind};
 
 pub(super) fn validate(text: &str) -> io::Result<()> {
-    if text.len() > 16 * 1024 || gentrix_protocol::decode::<Payload>(text.as_bytes()).is_err() {
+    validate_object(text, 16 * 1024)
+}
+
+pub(super) fn validate_object(text: &str, max: usize) -> io::Result<()> {
+    if text.len() > max || gentrix_protocol::decode::<Payload>(text.as_bytes()).is_err() {
         return Err(Error::new(ErrorKind::InvalidInput, "invalid catalog JSON"));
     }
     Ok(())
@@ -37,11 +41,27 @@ impl<'de> Visitor<'de> for Payload {
                 "argv",
                 "program",
                 "command",
+                "commands",
                 "commandline",
                 "command_line",
                 "cmd",
                 "cwd",
                 "env",
+                "environment",
+                "text",
+                "input",
+                "output",
+                "history",
+                "scrollback",
+                "terminal_text",
+                "terminaltext",
+                "stdin",
+                "stdout",
+                "stderr",
+                "paste",
+                "draft",
+                "clipboard",
+                "secret",
                 "token",
                 "accesstoken",
                 "access_token",

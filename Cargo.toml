@@ -13,6 +13,7 @@ publish = false
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 sha2 = "0.10"
 gentrix-protocol = { path = "crates/protocol" }
 gentrix-core = { path = "crates/core" }

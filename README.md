@@ -63,10 +63,18 @@ pane=$("$gx" open -- /bin/sh -i)
 
 Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. Restart **only the node**. Run `"$gx" attach "$pane"` again, type `point` and press Enter. The original shell prints `midpoint`. Run `exit` when done. Use `"$gx" list` to see process identities, grants, exit status and whether terminal output finished draining.
 
-- `attach PANE --read-only` watches without taking input. `capture PANE` prints the visible text grid. This rescue client does not yet reproduce colors, scrollback or every terminal input mode.
+- `attach PANE --read-only` watches without taking input. `capture PANE` prints the visible text grid. `history PANE` returns the first retained scrollback page, oldest first. Continue with `history PANE FRAME START COUNT` (1–64 rows). On `Gap`, the frame changed: request a fresh page. A page with `gap: true` has lost the original history anchor. The rescue client does not yet reproduce colors or every terminal input mode.
 - `resize PANE 100 30` changes the actual PTY size independently of typing. `send PANE` reads one exact fragment from stdin (1–16,384 bytes) and reports bytes written. It does not append Enter or replay partial writes.
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
-- This first build uses explicit services and one local domain. It retains up to 128 terminal records per keeper and 1,024 allocation intents in the private catalog. No automatic relaunch, permanent session recovery, parking timer or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
+- This first build uses explicit services and one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
+
+### Split and park a tab
+
+`gentrix tabs` lists the live layout with tab IDs and revisions. Each `open` creates a new tab. `gentrix split PANE right REV -- /bin/sh -i` adds a real terminal to that tab (also `left`, `above`, `below`). Supply the tab's current revision, not a pane or frame number. `--operation ID` before `--` lets a script recover a split receipt.
+
+Review `gentrix list` and disconnect writers and size controllers first. `gentrix park TAB REV` holds the whole layout, including every split. Output continues but a new writer or resize requires recovery. `gentrix parked` shows the holds. Use `gentrix recover TAB REV HOLD_OPERATION` with the **parked** revision and original hold operation. Recovery restores eligibility for a new grant, never an old writer.
+
+The default is 600 seconds. Set `navigation.park_seconds` in a schema 1 `~/.config/gentrix/gentrix.toml` (or under `XDG_CONFIG_HOME`), or append `90`, `5m`, `2h` or `unlimited` to one park command. Expired holds appear under `needsReview`: this prototype cannot verify unsaved terminal work and **never kills it on a timer**. `gentrix saved` shows a dated read-only layout checkpoint. `interrupted` means a different keeper, not a live attachment. No program, keystroke, screen contents or writer permission is restored from it.
 
 ### Native Linux client
 

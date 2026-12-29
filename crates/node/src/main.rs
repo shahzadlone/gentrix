@@ -1,6 +1,6 @@
-//! Local coordinator. Only allocation decisions touch the catalog. An attached
-//! view uses its own keeper stream and cannot be queued behind a database write.
-use gentrix_catalog::Catalog;
+//! Layout effects use the catalog writer. An attached view uses its own
+//! keeper stream and cannot be queued behind a database write.
+use gentrix_catalog::{Catalog, checkpoint::Store};
 use gentrix_local::{Channel, Listener, Peer, Service, digest, private_dir};
 use gentrix_protocol::*;
 use serde::{Deserialize, Serialize};
@@ -15,12 +15,13 @@ struct Intent {
 }
 
 enum Transaction {
-    Reserve(Launch),
+    Reserve(OperationId, [u8; 32]),
     Inspect(OperationId),
-    Publish(OperationId, String, Outcome),
+    Saved,
+    Publish(OperationId, String, Box<Outcome>, Option<Layout>),
 }
 enum Decision {
-    Dispatch(Launch, String),
+    Dispatch(String),
     Reconcile(OperationId, String),
     Known(Outcome),
 }
@@ -47,7 +48,8 @@ fn lookup(
             decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
         match result {
             Outcome::Opened(t) if t.instance == instance => (),
-            Outcome::Refused(Refusal::Cancelled | Refusal::LaunchFailed) => (),
+            Outcome::Changed(c) if c.instance == instance => (),
+            Outcome::Refused(e) if definitive(e) => (),
             _ => return Err(io::ErrorKind::InvalidData.into()),
         }
         Ok(Decision::Known(result))
@@ -55,18 +57,53 @@ fn lookup(
         Ok(Decision::Reconcile(operation, record.intent))
     }
 }
-fn transact(db: &mut Catalog, instance: Instance, tx: Transaction) -> io::Result<Decision> {
+fn definitive(reason: Refusal) -> bool {
+    matches!(
+        reason,
+        Refusal::LaunchFailed
+            | Refusal::Cancelled
+            | Refusal::Conflict
+            | Refusal::Stale
+            | Refusal::Invalid
+            | Refusal::Exhausted
+    )
+}
+
+fn saved(store: &Store) -> io::Result<Option<Box<SavedLayout>>> {
+    store
+        .load()?
+        .map(|g| {
+            let layout: Layout =
+                decode(g.json.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+            gentrix_core::layout::validate(&layout).map_err(|_| io::ErrorKind::InvalidData)?;
+            Ok(Box::new(SavedLayout {
+                serial: Revision(g.serial),
+                saved_unix_ms: Revision(g.saved_unix_ms),
+                fallback: g.fallback,
+                layout,
+            }))
+        })
+        .transpose()
+}
+
+fn transact(
+    db: &mut Catalog,
+    store: &mut Store,
+    instance: Instance,
+    tx: Transaction,
+) -> io::Result<Decision> {
     match tx {
-        Transaction::Reserve(launch) => {
+        Transaction::Saved => Ok(Decision::Known(Outcome::Saved(saved(store)?))),
+        Transaction::Reserve(operation, digest) => {
             let intent = Intent {
                 version: VERSION,
                 instance,
-                digest: digest(&launch),
+                digest,
             };
             let json = serde_json::to_string(&intent)?;
-            match db.reserve(&launch.operation.to_string(), &json) {
-                Ok(true) => Ok(Decision::Dispatch(launch, json)),
-                Ok(false) => lookup(db, instance, launch.operation, Some(&intent)),
+            match db.reserve(&operation.to_string(), &json) {
+                Ok(true) => Ok(Decision::Dispatch(json)),
+                Ok(false) => lookup(db, instance, operation, Some(&intent)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)))
                 }
@@ -74,13 +111,31 @@ fn transact(db: &mut Catalog, instance: Instance, tx: Transaction) -> io::Result
             }
         }
         Transaction::Inspect(op) => lookup(db, instance, op, None),
-        Transaction::Publish(operation, intent, outcome) => {
+        Transaction::Publish(operation, intent, outcome, layout) => {
+            if let Some(layout) = layout {
+                gentrix_core::layout::validate(&layout).map_err(|_| io::ErrorKind::InvalidData)?;
+                // Concurrent launches may reach this queue out of order. Never
+                // let a late reply roll a newer layout back to an earlier cut.
+                match saved(store)? {
+                    Some(old)
+                        if old.layout.instance == instance
+                            && old.layout.revision >= layout.revision =>
+                    {
+                        if old.layout.revision == layout.revision && old.layout != layout {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                    }
+                    _ => {
+                        store.publish(&serde_json::to_string(&layout)?)?;
+                    }
+                }
+            }
             db.publish(
                 &operation.to_string(),
                 &intent,
                 &serde_json::to_string(&outcome)?,
             )?;
-            Ok(Decision::Known(outcome))
+            Ok(Decision::Known(*outcome))
         }
     }
 }
@@ -102,8 +157,17 @@ impl Writer {
         thread::Builder::new()
             .name("catalog".into())
             .spawn(move || {
-                let mut db = match Catalog::open(&dir.join("catalog")) {
-                    Ok(db) => db,
+                let open = || -> io::Result<_> {
+                    let store = Store::open(&dir.join("layouts"))?;
+                    let prior = saved(&store)?;
+                    let catalog = dir.join("catalog");
+                    if prior.is_some() && !catalog.try_exists()? {
+                        return Err(io::Error::other("layout exists but catalog is missing"));
+                    }
+                    Ok((Catalog::open(&catalog)?, store))
+                };
+                let (mut db, mut store) = match open() {
+                    Ok(pair) => pair,
                     Err(e) => {
                         let _ = ready.send(Err(e));
                         return;
@@ -111,7 +175,9 @@ impl Writer {
                 };
                 let _ = ready.send(Ok(()));
                 for work in receiver {
-                    let _ = work.reply.send(transact(&mut db, instance, work.txn));
+                    let _ = work
+                        .reply
+                        .send(transact(&mut db, &mut store, instance, work.txn));
                 }
             })?;
         started
@@ -133,41 +199,62 @@ impl Writer {
         let call = |peer: &mut Peer, action, bytes: &[u8]| {
             peer.call(action, bytes).map_err(|_| Refusal::Unknown)
         };
-        let txn = match action {
-            Action::Open(launch) => {
+        let (op, txn) = match &action {
+            Action::Open(launch) | Action::Split { launch, .. } => {
                 launch.validate()?;
                 if launch.instance != peer.instance {
                     return Err(Refusal::Stale);
                 }
-                Transaction::Reserve(launch)
+                (
+                    launch.operation,
+                    Transaction::Reserve(launch.operation, digest(&action)),
+                )
             }
-            Action::Inspect { operation } => Transaction::Inspect(operation),
+            Action::Edit(e) => {
+                if e.instance != peer.instance {
+                    return Err(Refusal::Stale);
+                }
+                (
+                    e.operation,
+                    Transaction::Reserve(e.operation, digest(&action)),
+                )
+            }
+            Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),
+            Action::Saved {} => {
+                return match self.apply(Transaction::Saved)? {
+                    Decision::Known(outcome) => Ok(outcome),
+                    _ => unreachable!(),
+                };
+            }
             _ => return call(peer, action, bytes),
         };
-        let (op, intent, outcome) = match self.apply(txn)? {
+        let (intent, outcome) = match self.apply(txn)? {
             Decision::Known(outcome) => return Ok(outcome),
-            Decision::Dispatch(launch, intent) => (
-                launch.operation,
-                intent,
-                call(peer, Action::Open(launch), &[])?,
-            ),
+            Decision::Dispatch(intent) => (intent, call(peer, action, &[])?),
             Decision::Reconcile(operation, intent) => {
-                // Absence after intent is not permission to launch a second process.
+                // Absence after intent is not permission to perform the effect again.
                 let outcome = call(peer, Action::Inspect { operation }, &[])?;
                 if outcome == Outcome::Refused(Refusal::Missing) {
                     return Err(Refusal::Unknown);
                 }
-                (operation, intent, outcome)
+                (intent, outcome)
             }
         };
-        if !matches!(
-            outcome,
-            Outcome::Opened(_) | Outcome::Refused(Refusal::LaunchFailed | Refusal::Cancelled)
-        ) {
-            return Ok(outcome);
-        }
+        let layout = match outcome {
+            Outcome::Opened(_) | Outcome::Changed(_) => {
+                let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
+                    return Err(Refusal::Unknown);
+                };
+                if layout.instance != peer.instance {
+                    return Err(Refusal::Unknown);
+                }
+                Some(layout)
+            }
+            Outcome::Refused(reason) if definitive(reason) => None,
+            _ => return Ok(outcome),
+        };
         match self
-            .apply(Transaction::Publish(op, intent, outcome))
+            .apply(Transaction::Publish(op, intent, Box::new(outcome), layout))
             .map_err(|_| Refusal::Unknown)?
         {
             Decision::Known(o) => Ok(o),

@@ -3,6 +3,7 @@
 
 mod native;
 
+use native::Line;
 use std::{io, ops::Range};
 
 const MAX_CAPTURE_BYTES: usize = 1024 * 1024;
@@ -79,6 +80,36 @@ impl Terminal {
         self.vt.cursor()
     }
 
+    /// Whether DEC mode 2026 is holding presentation. Parsing and query
+    /// replies continue during a hold; grid reads still see the live state.
+    pub fn synchronized(&self) -> io::Result<bool> {
+        self.vt.synchronized()
+    }
+
+    /// Physical rows retained before the active grid, zero on the alternate
+    /// screen. Ghostty prunes whole pages against 8 MiB and 10,000-row targets.
+    pub fn history_len(&self) -> io::Result<usize> {
+        self.vt.history_len()
+    }
+
+    /// True once the primary screen's original grid anchor has been discarded,
+    /// even while the alternate screen is active. This signals a break in
+    /// continuity, not an eviction count: clearing history or resetting the
+    /// terminal can also invalidate the anchor.
+    pub fn history_lost(&self) -> bool {
+        self.vt.history_lost()
+    }
+
+    /// Read a retained physical row, oldest first. Indices are valid only
+    /// until the next feed or resize; the returned row is owned.
+    pub fn history_row(&self, index: usize) -> io::Result<Row> {
+        if index >= self.history_len()? {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let y = u32::try_from(index).map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.read_row(Line::History(y), self.vt.size()?.0)
+    }
+
     pub fn row(&self, y: u16) -> io::Result<Row> {
         let (cols, rows) = self.vt.size()?;
         if y >= rows {
@@ -87,9 +118,13 @@ impl Terminal {
                 "row outside grid",
             ));
         }
+        self.read_row(Line::Active(y), cols)
+    }
+
+    fn read_row(&self, line: Line, cols: u16) -> io::Result<Row> {
         let mut text = String::with_capacity(cols.into());
         let mut cells = Vec::new();
-        let wrapped = self.append_row(y, cols, &mut text, |cell| cells.push(cell))?;
+        let wrapped = self.append_row(line, cols, &mut text, |cell| cells.push(cell))?;
         Ok(Row {
             text,
             cells,
@@ -117,7 +152,7 @@ impl Terminal {
             if cursor.visible && y == cursor.y {
                 let start = text.len();
                 let (mut end, mut blanks) = (start, cursor.x);
-                self.append_row(y, cols, &mut text, |cell| {
+                self.append_row(Line::Active(y), cols, &mut text, |cell| {
                     if cell.column <= cursor.x {
                         if cursor.x < cell.column + u16::from(cell.width) {
                             end = cell.bytes.start;
@@ -130,7 +165,7 @@ impl Terminal {
                 })?;
                 utf16 = Some(text[start..end].encode_utf16().count() as u32 + u32::from(blanks));
             } else {
-                self.append_row(y, cols, &mut text, |_| {})?;
+                self.append_row(Line::Active(y), cols, &mut text, |_| {})?;
             }
             text.truncate(text.trim_end_matches(' ').len());
         }
@@ -139,7 +174,7 @@ impl Terminal {
 
     fn append_row(
         &self,
-        y: u16,
+        line: Line,
         cols: u16,
         text: &mut String,
         mut record: impl FnMut(Cell),
@@ -147,7 +182,7 @@ impl Terminal {
         let mut wrapped = false;
         let mut scratch = native::Cluster::default();
         for column in 0..cols {
-            let (width, scalars) = self.vt.cell(column, y, &mut wrapped, &mut scratch)?;
+            let (width, scalars) = self.vt.cell(column, line, &mut wrapped, &mut scratch)?;
             if width == 0 {
                 continue;
             }

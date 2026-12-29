@@ -1,3 +1,5 @@
+mod desk;
+use desk::State;
 mod job;
 mod pty;
 use gentrix_core::{Phase, Reservation};
@@ -10,11 +12,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[derive(Default)]
-struct State {
-    operations: BTreeMap<OperationId, Reservation>,
-    jobs: BTreeMap<PaneId, Arc<Job>>,
-}
 struct Keeper {
     instance: Instance,
     state: Mutex<State>,
@@ -28,13 +25,18 @@ fn result(phase: Phase) -> Result<Outcome, Refusal> {
     }
 }
 impl Keeper {
-    fn open(&self, launch: Launch) -> Result<Outcome, Refusal> {
+    fn open(&self, action: Action) -> Result<Outcome, Refusal> {
+        let fingerprint = digest(&action);
+        let (launch, placement) = match action {
+            Action::Open(launch) => (launch, None),
+            Action::Split { launch, placement } => (launch, Some(placement)),
+            _ => unreachable!(),
+        };
         launch.validate()?;
         if launch.instance != self.instance {
             return Err(Refusal::Stale);
         }
         let operation = launch.operation;
-        let fingerprint = digest(&launch);
         let id = || nonce().map_err(|_| Refusal::Offline);
         let target = Target {
             instance: self.instance,
@@ -43,35 +45,38 @@ impl Keeper {
             run: RunId::new(id()?).unwrap(),
             attempt: AttemptId::new(id()?).unwrap(),
         };
-        {
+        let tab = match placement {
+            Some(p) => p.tab,
+            None => TabId::new(id()?).unwrap(),
+        };
+        let parked = {
             let mut state = self.state.lock().unwrap();
-            if let Some(op) = state.operations.get(&operation) {
-                return result(op.retry(self.instance, fingerprint)?);
-            }
-            if state.operations.len() >= 1024 || state.jobs.len() >= 128 {
-                return Err(Refusal::Exhausted);
+            if let Some(prior) = state.previous(operation, Some(fingerprint)) {
+                return prior;
             }
             if state.jobs.contains_key(&target.pane) {
                 return Err(Refusal::Conflict);
             }
-            state
-                .operations
-                .insert(operation, Reservation::new(self.instance, fingerprint));
+            state.reserve(operation, fingerprint, tab, placement)?
+        };
+        {
+            let mut state = self.state.lock().unwrap();
+            if let Err(e) = state.operations.get_mut(&operation).unwrap().dispatch() {
+                state.release(tab);
+                return Err(e);
+            }
         }
-        self.state
-            .lock()
-            .unwrap()
+        // No global lock spans exec, PTY setup, or terminal communication.
+        let job = Job::start(target, launch, parked);
+        let mut state = self.state.lock().unwrap();
+        state.release(tab);
+        state
             .operations
             .get_mut(&operation)
             .unwrap()
-            .dispatch()?;
-        // No global lock spans exec, PTY setup, or terminal communication.
-        let job = Job::start(target, launch);
-        let mut state = self.state.lock().unwrap();
-        let op = state.operations.get_mut(&operation).unwrap();
-        op.finish(job.is_ok().then_some(target))?;
+            .finish(job.is_ok().then_some(target))?;
         if let Ok(job) = job {
-            state.jobs.insert(target.pane, Arc::new(job));
+            state.place(tab, placement, job);
             Ok(Outcome::Opened(target))
         } else {
             Err(Refusal::LaunchFailed)
@@ -106,17 +111,23 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
-            Action::Open(launch) => return self.open(launch),
+            Action::Open(_) | Action::Split { .. } => return self.open(action),
+            Action::Edit(request) => return self.change(request),
+            Action::Tabs {} => {
+                let state = self.state.lock().unwrap();
+                return Ok(Outcome::Tabs {
+                    layout: state.layout.clone(),
+                    now_ms: desk::clock()?,
+                });
+            }
+            Action::Saved {} => return Err(Refusal::Unsupported),
             Action::Inspect { operation } => {
-                return result(
-                    self.state
-                        .lock()
-                        .unwrap()
-                        .operations
-                        .get(&operation)
-                        .ok_or(Refusal::Missing)?
-                        .inspect(),
-                );
+                return self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .previous(operation, None)
+                    .unwrap_or(Err(Refusal::Missing));
             }
             Action::Cancel { operation } => {
                 self.state
@@ -132,17 +143,7 @@ impl Keeper {
                 let jobs: Vec<_> = self.state.lock().unwrap().jobs.values().cloned().collect();
                 let mut list = Vec::with_capacity(jobs.len());
                 for job in jobs {
-                    let Outcome::Status(s) = job.request(
-                        Action::Wait {
-                            target: job.target,
-                            millis: 0,
-                        },
-                        Vec::new(),
-                    )?
-                    else {
-                        return Err(Refusal::Offline);
-                    };
-                    list.push(s);
+                    list.push(job.status()?);
                 }
                 return Ok(Outcome::Inventory(list));
             }
@@ -159,6 +160,7 @@ impl Keeper {
             }
             Action::Wait { target, .. }
             | Action::Capture { target }
+            | Action::History { target, .. }
             | Action::Watch { target, .. } => return self.job(target)?.request(action, bytes),
             Action::Detach { view } => {
                 if attached.as_ref().is_none_or(|a| a.view != view) {
@@ -197,12 +199,13 @@ fn main() -> io::Result<()> {
         .replace('-', "")
         .parse()
         .map_err(io::Error::other)?;
+    let instance = Instance {
+        boot,
+        keeper: KeeperId::new(nonce()?).unwrap(),
+    };
     let keeper = Keeper {
-        instance: Instance {
-            boot,
-            keeper: KeeperId::new(nonce()?).unwrap(),
-        },
-        state: Mutex::default(),
+        instance,
+        state: Mutex::new(State::new(instance, SpaceId::new(nonce()?).unwrap())),
     };
     println!("gentrix-keeper ready");
     socket.serve(move |channel| keeper.run(channel))

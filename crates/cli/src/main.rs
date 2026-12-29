@@ -1,4 +1,5 @@
 mod screen;
+mod tabs;
 use gentrix_client::Client;
 use gentrix_protocol::*;
 use std::{
@@ -9,9 +10,14 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [-- /absolute/program args...]\n\
+  gentrix tabs | parked | saved\n\
+  gentrix split PANE left|right|above|below REV [--operation ID] [-- /absolute/program args...]\n\
+  gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
+  gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix list | inspect OPERATION | cancel OPERATION\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
+  gentrix history PANE [FRAME START COUNT]\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS\n\
 Run gentrix-keeper and gentrix-node first. Closing this client never ends a job.";
 fn invalid() -> io::Error {
@@ -24,6 +30,14 @@ fn main() -> std::process::ExitCode {
             eprintln!("gentrix: {e}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+fn operation(args: &[String]) -> io::Result<(OperationId, &[String])> {
+    match args {
+        [flag, id, rest @ ..] if flag == "--operation" => {
+            Ok((id.parse().map_err(io::Error::other)?, rest))
+        }
+        _ => Ok((Client::operation_id()?, args)),
     }
 }
 fn run() -> io::Result<()> {
@@ -39,13 +53,19 @@ fn run() -> io::Result<()> {
     let mut client = Client::connect()
         .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
     match (command.as_str(), rest) {
-        ("open", args) => {
-            let (operation, args) = match args {
-                [flag, id, rest @ ..] if flag == "--operation" => {
-                    (id.parse().map_err(io::Error::other)?, rest)
-                }
-                _ => (Client::operation_id()?, args),
+        ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
+        ("saved", []) => tabs::saved(&mut client)?,
+        ("park" | "recover", args) => tabs::change(&mut client, command, args)?,
+        ("open" | "split", args) => {
+            let (placement, args) = match (command.as_str(), args) {
+                ("open", args) => (None, args),
+                ("split", [pane, side, revision, args @ ..]) => (
+                    Some(tabs::placement(&mut client, pane, side, revision)?),
+                    args,
+                ),
+                _ => return Err(invalid()),
             };
+            let (operation, args) = operation(args)?;
             let (program, args) = match args {
                 [] => (
                     env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
@@ -55,13 +75,26 @@ fn run() -> io::Result<()> {
                 _ => return Err(invalid()),
             };
             eprintln!("operation {operation}");
-            let t = client.open(
-                operation,
-                program,
-                args,
-                &env::current_dir()?,
-                Size { cols: 80, rows: 24 },
-            )?;
+            let cwd = env::current_dir()?;
+            let size = Size { cols: 80, rows: 24 };
+            let t = if let Some(placement) = placement {
+                let launch = Launch {
+                    operation,
+                    program,
+                    args,
+                    cwd: cwd.to_str().ok_or_else(invalid)?.into(),
+                    size,
+                    instance: client.instance(),
+                };
+                let Outcome::Opened(t) =
+                    tabs::checked(&mut client, Action::Split { launch, placement })?
+                else {
+                    return Err(invalid());
+                };
+                t
+            } else {
+                client.open(operation, program, args, &cwd, size)?
+            };
             println!("{}", t.pane);
         }
         ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
@@ -83,6 +116,27 @@ fn run() -> io::Result<()> {
                 .resolve(pane.parse().map_err(io::Error::other)?)?
                 .target;
             match (command.as_str(), options) {
+                ("history", args) => {
+                    let (frame, start, count) = match args {
+                        [] => (None, 0, 64),
+                        [frame, start, count] => (
+                            Some(Revision(frame.parse().map_err(|_| invalid())?)),
+                            start.parse().map_err(|_| invalid())?,
+                            count.parse().map_err(|_| invalid())?,
+                        ),
+                        _ => return Err(invalid()),
+                    };
+                    let page = tabs::checked(
+                        &mut client,
+                        Action::History {
+                            target,
+                            frame,
+                            start,
+                            count,
+                        },
+                    )?;
+                    println!("{}", serde_json::to_string(&page)?);
+                }
                 ("capture", []) => {
                     let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;
                     println!("{}", snapshot.text);

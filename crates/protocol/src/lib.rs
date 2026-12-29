@@ -74,6 +74,8 @@ macro_rules! record {
         pub struct $name { $(pub $field: $ty),+ }
     };
 }
+mod layout;
+pub use layout::*;
 record!(Instance {
     boot: BootId,
     keeper: KeeperId
@@ -195,8 +197,22 @@ impl Launch {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub struct HistoryRow {
+    pub text: String,
+    pub wrapped: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
     Open(Launch),
+    Split {
+        launch: Launch,
+        placement: Placement,
+    },
+    Tabs {},
+    Saved {},
+    Edit(Edit),
     List {},
     Inspect {
         operation: OperationId,
@@ -229,6 +245,12 @@ pub enum Action {
     Capture {
         target: Target,
     },
+    History {
+        target: Target,
+        frame: Option<Revision>,
+        start: u32,
+        count: u16,
+    },
     Watch {
         target: Target,
         after: Revision,
@@ -251,6 +273,12 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 pub enum Outcome {
     Refused(Refusal),
     Opened(Target),
+    Tabs {
+        layout: Layout,
+        now_ms: Revision,
+    },
+    Saved(Option<Box<SavedLayout>>),
+    Changed(Changed),
     Attached {
         view: ViewId,
         grants: Grants,
@@ -268,6 +296,13 @@ pub enum Outcome {
         cursor: Option<(u16, u16)>,
         cursor_utf16: Option<u32>,
         finished: bool,
+    },
+    History {
+        frame: Revision,
+        retained: u32,
+        gap: bool,
+        start: u32,
+        rows: Vec<HistoryRow>,
     },
     Unchanged {},
 }

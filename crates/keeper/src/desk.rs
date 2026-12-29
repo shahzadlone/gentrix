@@ -1,0 +1,202 @@
+use super::*;
+use gentrix_core::layout::{MAX_PANES, check_split, edit};
+use std::{collections::BTreeSet, sync::RwLock};
+
+pub type Gate = Arc<RwLock<bool>>;
+
+pub fn clock() -> Result<Revision, Refusal> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: clock_gettime writes a single initialized timespec. BOOTTIME
+    // counts suspend and is comparable only inside the same boot identity.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
+        return Err(Refusal::Offline);
+    }
+    Ok(Revision(
+        time.tv_sec as u64 * 1000 + time.tv_nsec as u64 / 1_000_000,
+    ))
+}
+
+pub struct State {
+    pub operations: BTreeMap<OperationId, Reservation>,
+    pub jobs: BTreeMap<PaneId, Arc<Job>>,
+    pub layout: Layout,
+    // A reserved tab cannot change membership, park or recover until the
+    // pending preflight or allocation finishes. No mutex spans spawn or I/O.
+    pending: BTreeSet<TabId>,
+    launching: usize,
+    decisions: BTreeMap<OperationId, ([u8; 32], Result<Changed, Refusal>)>,
+    editing: BTreeSet<OperationId>,
+}
+impl State {
+    pub fn new(instance: Instance, space: SpaceId) -> Self {
+        Self {
+            operations: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            layout: Layout {
+                instance,
+                space,
+                revision: Revision(0),
+                tabs: Vec::new(),
+            },
+            pending: BTreeSet::new(),
+            launching: 0,
+            decisions: BTreeMap::new(),
+            editing: BTreeSet::new(),
+        }
+    }
+    pub fn previous(
+        &self,
+        op: OperationId,
+        fingerprint: Option<[u8; 32]>,
+    ) -> Option<Result<Outcome, Refusal>> {
+        if let Some((prior, receipt)) = self.decisions.get(&op) {
+            if fingerprint.is_some_and(|f| f != *prior) {
+                return Some(Err(Refusal::Conflict));
+            }
+            return Some(receipt.map(Outcome::Changed));
+        }
+        if self.editing.contains(&op) {
+            return Some(Err(Refusal::Busy));
+        }
+        self.operations.get(&op).map(|r| match fingerprint {
+            Some(f) => result(r.retry(self.layout.instance, f)?),
+            None => result(r.inspect()),
+        })
+    }
+    fn capacity(&self) -> Result<(), Refusal> {
+        if self.operations.len() + self.decisions.len() + self.editing.len() >= 1024 {
+            return Err(Refusal::Exhausted);
+        }
+        Ok(())
+    }
+    fn tab(&self, id: TabId) -> Result<&Tab, Refusal> {
+        self.layout
+            .tabs
+            .iter()
+            .find(|t| t.id == id)
+            .ok_or(Refusal::Missing)
+    }
+    pub fn reserve(
+        &mut self,
+        operation: OperationId,
+        fingerprint: [u8; 32],
+        id: TabId,
+        placement: Option<Placement>,
+    ) -> Result<Gate, Refusal> {
+        self.capacity()?;
+        let gate = (|| {
+            if self.jobs.len() + self.launching >= MAX_PANES {
+                return Err(Refusal::Exhausted);
+            }
+            let gate = if let Some(p) = placement {
+                check_split(self.tab(id)?, p)?;
+                self.jobs[&p.anchor.pane].parked.clone()
+            } else {
+                if self.tab(id).is_ok() {
+                    return Err(Refusal::Conflict);
+                }
+                Gate::default()
+            };
+            if !self.pending.insert(id) {
+                return Err(Refusal::Conflict);
+            }
+            Ok(gate)
+        })();
+        if let Err(e) = gate {
+            self.decisions.insert(operation, (fingerprint, Err(e)));
+            return Err(e);
+        }
+        self.launching += 1;
+        self.operations.insert(
+            operation,
+            Reservation::new(self.layout.instance, fingerprint),
+        );
+        gate
+    }
+    pub fn release(&mut self, id: TabId) {
+        self.pending.remove(&id);
+        self.launching -= 1;
+    }
+    pub fn place(&mut self, id: TabId, placement: Option<Placement>, job: Job) {
+        let target = job.target;
+        if let Some(p) = placement {
+            let tab = self.layout.tabs.iter_mut().find(|t| t.id == id).unwrap();
+            tab.splits.push(Branch {
+                anchor: p.anchor.pane,
+                side: p.side,
+                target,
+            });
+            tab.revision.0 += 1;
+        } else {
+            self.layout.tabs.push(Tab {
+                id,
+                root: target,
+                revision: Revision(1),
+                splits: Vec::new(),
+                hold: None,
+            });
+        }
+        self.jobs.insert(target.pane, Arc::new(job));
+        self.layout.revision.0 += 1;
+    }
+}
+impl Keeper {
+    pub fn change(&self, request: Edit) -> Result<Outcome, Refusal> {
+        if request.instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let op = request.operation;
+        let fingerprint = digest(&Action::Edit(request));
+        let jobs: Vec<_> = {
+            let mut s = self.state.lock().unwrap();
+            if let Some(result) = s.previous(op, Some(fingerprint)) {
+                return result;
+            }
+            s.capacity()?;
+            if s.tab(request.tab).is_err() || !s.pending.insert(request.tab) {
+                s.decisions
+                    .insert(op, (fingerprint, Err(Refusal::Conflict)));
+                return Err(Refusal::Conflict);
+            }
+            s.editing.insert(op);
+            s.tab(request.tab)?
+                .targets()
+                .map(|t| s.jobs[&t.pane].clone())
+                .collect()
+        };
+        // Hold the gate through the membership commit. Every grant, resize and
+        // write also passes it. Readers and the parser are never suspended.
+        let mut gate = jobs[0].parked.write().unwrap();
+        let preflight = if matches!(request.change, Change::Park { .. }) {
+            jobs.iter().try_for_each(|job| {
+                let s = job.status()?;
+                if s.grants.writer.owner.is_some() || s.grants.size.owner.is_some() {
+                    return Err(Refusal::Conflict);
+                }
+                Ok(())
+            })
+        } else {
+            Ok(())
+        };
+        let mut s = self.state.lock().unwrap();
+        let receipt = preflight.and_then(|()| {
+            let tab = s
+                .layout
+                .tabs
+                .iter_mut()
+                .find(|t| t.id == request.tab)
+                .unwrap();
+            let changed = edit(tab, request, clock()?)?;
+            *gate = changed.hold.is_some();
+            s.layout.revision.0 += 1;
+            Ok(changed)
+        });
+        s.pending.remove(&request.tab);
+        s.editing.remove(&op);
+        s.decisions.insert(op, (fingerprint, receipt));
+        receipt.map(Outcome::Changed)
+    }
+}
