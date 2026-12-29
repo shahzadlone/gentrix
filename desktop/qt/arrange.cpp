@@ -247,7 +247,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     auto *grid = new QGridLayout;
     box->addLayout(grid);
     auto *group = new QButtonGroup(dialog);
-    label("Share applies in this window. Minimum pane sizes may limit it.");
+    label("Local dock share · Minimum tile sizes may limit it.");
     QComboBox *content = nullptr;
     if (!existing.isEmpty()) {
         auto *row = new QHBoxLayout;
@@ -270,7 +270,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         deskStyle(content, "QComboBox { padding: 5px; background: palette(base); border: 1px solid palette(mid); }"
                            "QComboBox:focus { border-color: palette(link); }");
     }
-    auto *choice = label("Select a side to continue.");
+    auto *choice = label("Select a side or Window to continue.");
     choice->setObjectName("splitChoice");
     auto *actions = new QHBoxLayout;
     box->addLayout(actions);
@@ -286,15 +286,18 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     actions->addWidget(open);
     int i = 0;
     const auto path = project.isEmpty() ? QDir::homePath() : "Project " + project;
-    for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
+    for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below"), QString("window")}) {
+        const bool window = side == "window";
         auto *item = new QToolButton;
         item->setObjectName(side);
         item->setCheckable(true);
-        item->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        item->setToolButtonStyle(window ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonTextUnderIcon);
         const auto action = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
         const auto mapping = keys.shortcut(action);
         item->setText(side.left(1).toUpper() + side.mid(1) + "  ·  " + (mapping.isEmpty() ? "Unbound" : mapping));
-        item->setIconSize(QSize(192, 104));
+        item->setIconSize(window ? QSize(96, 52) : QSize(136, 74));
+        if (window)
+            item->setToolTip("Float the incoming pane here. Its shared tile docks " + best + ".");
         item->setIcon(preview(side, share->value()));
         if (side == best)
             QObject::connect(fit, &QPushButton::clicked, item, &QToolButton::click);
@@ -302,16 +305,16 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
             QToolButton { background: palette(button); border: 1px solid palette(mid); border-radius: 8px; padding: 7px; }
             QToolButton:hover { background: palette(midlight); }
             QToolButton:checked { color: palette(link); background: palette(alternate-base); border-color: palette(bright-text); }
-            QToolButton:focus { border-color: white; }
+            QToolButton:focus { border-color: palette(window-text); }
         )");
-        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
         group->addButton(item);
-        grid->addWidget(item, i / 2, i % 2);
+        grid->addWidget(item, i / 2, i % 2, 1, window ? 2 : 1);
         ++i;
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [group, content, choice, open, path] {
+    const auto describe = [dialog, group, content, choice, open, path, best] {
         auto *button = group->checkedButton();
         if (!button)
             return;
@@ -319,9 +322,12 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (content)
             content->setEnabled(true);
         const bool moving = content && content->currentIndex() > 0;
-        choice->setText(moving ? "Move · " + side + " · Same job and folder. No new shell." : "New pane · " + side + " · " + path);
+        const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
+        choice->setText(moving ? "Move · " + where + " · Same job and folder. No new shell." : "New pane · " + where + " · " + path);
         open->setText(moving ? "Review move…" : "Open host shell");
         open->setEnabled(true);
+        if (dialog->isVisible())
+            dialog->adjustSize();
     };
     QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
     if (content)
@@ -332,8 +338,10 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         for (auto *button : group->buttons())
             button->setIcon(preview(button->objectName(), percent));
     });
-    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, content, existing, pane, commit = std::move(commit)] {
-        const SplitPlan plan{pane, group->checkedButton()->objectName(), share->value()};
+    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, content, existing, pane, best, commit = std::move(commit)] {
+        const auto side = group->checkedButton()->objectName();
+        const bool window = side == "window";
+        const SplitPlan plan{pane, window ? best : side, share->value(), window};
         if (content && content->currentIndex() > 0) {
             commit(plan, existing.at(content->currentIndex() - 1));
         } else {

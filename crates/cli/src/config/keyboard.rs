@@ -10,6 +10,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt+shift+right", "split.right"),
     ("alt+shift+up", "split.up"),
     ("alt+shift+down", "split.down"),
+    ("alt+shift+w", "split.window"),
     ("leader p", "palette"),
     ("leader z", "pane.zoom"),
     ("leader =", "pane.equalize"),
@@ -78,6 +79,7 @@ fn implemented(action: &str) -> bool {
             | "tab.new"
             | "tab.rename"
             | "terminal.find"
+            | "split.window"
     ) || matches!(
         action.split_once('.'),
         Some((

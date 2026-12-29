@@ -378,7 +378,7 @@ private slots:
         dialog = QApplication::activeModalWidget();
         auto *content = dialog->findChild<QComboBox *>("splitContent");
         QVERIFY(!content->isEnabled());
-        dialog->findChild<QToolButton *>("right")->click();
+        dialog->findChild<QToolButton *>("window")->click();
         QCOMPARE(content->count(), 2);
         content->setCurrentIndex(content->findData(panes[2]));
         dialog->findChild<QPushButton *>("splitOpen")->click();
@@ -386,9 +386,15 @@ private slots:
         apply = review->findChild<QPushButton *>("moveApply");
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
+        QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("Float here · Shared tile right"));
+        if (!capture.isEmpty())
+            QVERIFY(review->grab().save(capture + ".existing-window.png", "PNG"));
         apply->click();
         activate();
-        QTRY_VERIFY(to->isAncestorOf(peer) && peer->parentWidget() == first->parentWidget());
+        QTRY_VERIFY(to->isAncestorOf(peer) && peer->parentWidget()->objectName() == "paneFloat");
+        QTRY_VERIFY(peer->focusProxy()->hasFocus());
+        peer->parentWidget()->findChild<QToolButton *>("floatDock")->click();
+        QTRY_VERIFY(peer->parentWidget() == first->parentWidget());
         QCOMPARE(tabs->findChildren<QPushButton *>().size(), 3);
         QCOMPARE(pair->sizes(), shares);
         QCOMPARE(terminal->document()->firstBlock().text(), "local");
@@ -3471,6 +3477,114 @@ private slots:
         QTest::keyClick(terminal, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("inserted"));
         QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
+    }
+
+    void splitWindow()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const bool project = panes[1] == "project", late = panes[1] == "late";
+        auto desk = makeDesk({}, false);
+        const QSize wide(1640, 680);
+        desk->resize(wide);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *source = desk->findChild<QWidget *>(panes[2]);
+        auto *origin = source->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "local");
+        QTRY_VERIFY(origin->toPlainText().contains("local"));
+        if (project)
+            source->findChild<QAction *>("floatFromPane")->trigger();
+        auto *before = source->parentWidget();
+        const auto bounds = before->geometry();
+        const auto activate = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        const auto choose = [&] {
+            if (project) {
+                QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+                QTest::keyClick(origin, Qt::Key_W);
+            } else {
+                QTest::keyClick(origin, Qt::Key_W, Qt::AltModifier | Qt::ShiftModifier);
+            }
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "splitPlacement");
+            auto *window = dialog->findChild<QToolButton *>("window");
+            QVERIFY(window && window->isChecked() && window->text().contains(project ? "Ctrl+Space" : "Alt+Shift+W"));
+            const auto choice = dialog->findChild<QLabel *>("splitChoice")->text();
+            QVERIFY(choice.contains("Float here") && choice.contains("tile right"));
+            QCOMPARE(choice.contains("Project "), project);
+            auto *percent = dialog->findChild<QSpinBox *>("splitShare");
+            const auto preview = window->icon().pixmap(192, 104).toImage();
+            percent->setValue(37);
+            QVERIFY(preview != window->icon().pixmap(192, 104).toImage());
+            if (!capture.isEmpty() && project)
+                QVERIFY(dialog->grab().save(capture + ".window-choice.png", "PNG"));
+        };
+        choose();
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        activate();
+        QTRY_VERIFY(origin->hasFocus());
+        QCOMPARE(source->parentWidget(), before);
+        QCOMPARE(before->geometry(), bounds);
+        QCOMPARE(desk->findChildren<QPlainTextEdit *>().size(), 1);
+        choose();
+        QApplication::activeModalWidget()->findChild<QPushButton *>("splitOpen")->click();
+        if (late) {
+            origin->setFocus();
+            QTest::keyClicks(origin, "-later");
+        }
+        activate();
+        QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>().size(), 2);
+        auto views = desk->findChildren<QPlainTextEdit *>();
+        views.removeOne(origin);
+        auto *added = views.first();
+        auto *incoming = added->parentWidget();
+        if (late) {
+            QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("local-later"));
+            QVERIFY(!added->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(qobject_cast<QSplitter *>(incoming->parentWidget()));
+            QVERIFY(!desk->findChild<QWidget *>("paneFloat"));
+            return;
+        }
+        QTRY_VERIFY(added->hasFocus() && added->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *frame = incoming->parentWidget();
+        QCOMPARE(frame->objectName(), "paneFloat");
+        QVERIFY(frame->isVisible() && source->isVisible());
+        if (project) {
+            QCOMPARE(source->parentWidget(), before);
+            QCOMPARE(before->geometry(), bounds);
+        }
+        QTest::keyClicks(added, "pwd > $HOME/window-path");
+        QTest::keyClick(added, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("window-path"));
+        if (!capture.isEmpty() && project)
+            QVERIFY(desk->grab().save(capture + ".window-placed.png", "PNG"));
+        const auto saved = frame->geometry();
+        desk->resize(590, 580);
+        QTRY_VERIFY(added->isVisible() && !origin->isVisible());
+        desk->resize(wide);
+        QTRY_VERIFY(added->isVisible() && origin->isVisible());
+        QCOMPARE(frame->geometry(), saved);
+        auto observer = makeDesk({}, true);
+        observer->resize(wide);
+        observer->show();
+        QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+        QTRY_VERIFY(observer->findChild<QWidget *>(incoming->objectName()));
+        auto *other = observer->findChild<QWidget *>(incoming->objectName());
+        QVERIFY(qobject_cast<QSplitter *>(other->parentWidget()));
+        QVERIFY(!other->focusProxy()->testAttribute(Qt::WA_InputMethodEnabled));
+        observer->close();
+        activate();
+        frame->findChild<QToolButton *>("floatDock")->click();
+        if (project)
+            before->findChild<QToolButton *>("floatDock")->click();
+        auto *pair = qobject_cast<QSplitter *>(incoming->parentWidget());
+        QVERIFY(pair && pair->widget(0) == source && pair->widget(1) == incoming);
+        QTRY_COMPARE(qRound(100.0 * pair->sizes()[1] / (pair->sizes()[0] + pair->sizes()[1])), 37);
+        QVERIFY(origin->toPlainText().contains("local"));
     }
 
     void splitShares()
@@ -8068,6 +8182,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitExisting"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--split-window")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "splitWindow"});
     if (test.panes.size() == 2 && test.panes.first() == "--split-shares")
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")

@@ -631,6 +631,13 @@ public:
             if (placement && placement->isVisible())
                 placement->reject();
         }
+        // A local placement belongs only to the exact incoming branch. A
+        // delayed or superseded response renders the keeper's ordinary tree.
+        const auto placed = [&plan, &claimPane](const QJsonObject &branch) {
+            return !plan.anchor.isEmpty() && branch["anchor"] == plan.anchor && branch["side"] == plan.side &&
+                   paneId(branch["target"]) == claimPane;
+        };
+        const bool window = plan.floating && !rewrite && old.size() + 1 == branches.size() && placed(branches.last().toObject());
         const bool focused = isAncestorOf(QApplication::focusWidget());
         QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
         if (changed && (single() || partial() || !savedSizes.isEmpty())) {
@@ -640,7 +647,7 @@ public:
             project(false, true, true);
             // A committed split beside a floating target returns that target
             // to the tiles. Canceled previews and pure rewrites leave it up.
-            for (int i = old.size(); i < branches.size(); ++i) {
+            for (int i = old.size(); !window && i < branches.size(); ++i) {
                 const auto branch = branches.at(i).toObject();
                 auto *leaf = leaves.value(branch["anchor"].toString());
                 if (auto *frame = floats.take(leaf)) {
@@ -711,8 +718,7 @@ public:
             leaf->show();
             split->show();
             auto weights = shares.value(fork);
-            if (!rewrite && !plan.anchor.isEmpty() && branch["anchor"] == plan.anchor && side == plan.side &&
-                paneId(branch["target"]) == claimPane) {
+            if (!rewrite && placed(branch)) {
                 weights = {100 - plan.percent, plan.percent};
                 // Leave zoom before fit() can snapshot a just-inserted
                 // splitter at its temporary, minimum-constrained geometry.
@@ -746,6 +752,13 @@ public:
                     lift(link->leaf)->restoreBounds(link->bounds);
                     link->bounds = {};
                 }
+            }
+            if (window) {
+                // Measure the full tree before hiding the new seat. Otherwise
+                // docking a first split can restore the divider at minimum size.
+                box->activate();
+                rememberSizes();
+                lift(leaves.value(claimPane));
             }
             measureVisible();
             if (!canZoom())
@@ -781,9 +794,24 @@ public:
 
     // Replay the committed branch order, borrowing proportions from this
     // window when available. Off-space previews require no new PTY views.
-    QIcon preview(const QString &side, int percent) const
+    QIcon preview(const QString &side, int percent, bool floating) const
     {
-        return diagram(window()->palette(), tree, true, this, current, side, {}, percent);
+        const auto colors = window()->palette();
+        const auto dock = diagram(colors, tree, true, this, current, side, {}, percent);
+        if (!floating)
+            return dock;
+        auto image = dock.pixmap(192, 104);
+        QPainter painter(&image);
+        const QRect frame(34, 14, 100, 64);
+        painter.fillRect(frame, colors.window());
+        painter.setPen(QPen(colors.windowText().color(), 2));
+        painter.drawRect(frame);
+        painter.drawLine(frame.topLeft() + QPoint(0, 12), frame.topRight() + QPoint(0, 12));
+        const auto center = frame.center() + QPoint(0, 6);
+        painter.drawLine(center - QPoint(8, 0), center + QPoint(8, 0));
+        painter.drawLine(center - QPoint(0, 8), center + QPoint(0, 8));
+        painter.end();
+        return QIcon(image);
     }
 
     QString bestSplit() const
@@ -1687,9 +1715,11 @@ private:
                 }});
             }
         }
-        for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
+        for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below"), QString("window")}) {
             const auto id = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
-            items.append({id, "Split " + side, "Preview a new terminal " + side + " of this pane. Nothing starts until confirmed.",
+            const auto detail = side == "window" ? QString("Preview a floating pane and its shared dock position. Nothing starts until confirmed.") :
+                                "Preview a new or existing pane " + side + " of this pane. Nothing starts until confirmed.";
+            items.append({id, "Split " + side, detail,
                           fence.keys->shortcut(id), split->isEnabled(), true, [this, current, side] {
                 if (current() && split->isEnabled())
                     placement(side);
@@ -1761,9 +1791,12 @@ private:
             for (const auto &branch : branches)
                 existing.append({id, paneId(branch.toObject()["target"]), label});
         }
+        const auto best = page->bestSplit();
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                    page->id, page->current, project, page->bestSplit(),
-                    [page](const QString &side, int percent) { return page->preview(side, percent); }, existing,
+                    page->id, page->current, project, best,
+                    [page, best](const QString &side, int percent) {
+                        return page->preview(side == "window" ? best : side, percent, side == "window");
+                    }, existing,
                     [this, page, revision = page->revision](const SplitPlan &plan, const SplitSource &source) {
             if (source.tab.isEmpty())
                 allocate({plan.anchor, plan.side, revision}, plan);
@@ -1799,7 +1832,7 @@ private:
         auto *review = reviewPaneTransfer(stage ? stage.data() : page->window(), snapshot["layout"].toObject(),
             id, pane, destination, tabNames(), [this, destination, pane, plan](const QJsonObject &tab, const QString &focus) {
                 if (!plan.anchor.isEmpty() && tab["id"] == destination && focus == pane)
-                    return byId.value(destination)->preview(plan.side, plan.percent);
+                    return byId.value(destination)->preview(plan.side, plan.percent, plan.floating);
                 return Page::diagram(pages->window()->palette(), tab, true, byId.value(tab["id"].toString()),
                                      focus, {}, QSize(188, 100));
             }, [this, stage, plan](const PaneTransfer &change) {
@@ -1846,7 +1879,7 @@ private:
     {
         if (!active() || !active()->isAncestorOf(QApplication::focusWidget()) || interacting())
             return false;
-        if (command.startsWith("split.") && command != "split.window" && split->isEnabled()) {
+        if (command.startsWith("split.") && split->isEnabled()) {
             const auto side = command.mid(6);
             placement(side == "up" ? "above" : side == "down" ? "below" : side);
             return true;

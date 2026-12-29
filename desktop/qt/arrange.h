@@ -10,6 +10,7 @@ class QDialog;
 struct SplitPlan {
     QString anchor, side;
     int percent = 50;
+    bool floating = false; // Local projection; side and percent describe the retained dock seat.
 };
 
 struct SplitSource {

@@ -788,6 +788,55 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(tab['revision'], '3')
         self.assertIsNone(tab.get('hold'))
 
+    def test_window_placement_is_local_and_preserves_the_shared_dock(self):
+        self.window_split('host')
+
+    def test_window_placement_inherits_project_and_keeps_the_first_float(self):
+        self.window_split('project')
+
+    def test_window_placement_does_not_take_focus_from_newer_input(self):
+        self.window_split('late')
+
+    def window_split(self, mode):
+        root = self.root
+        project = None
+        if mode == 'project':
+            profile = root / '.config/gentrix/gentrix.toml'
+            profile.parent.mkdir(parents=True)
+            profile.write_text('schema=1\n[bindings]\n"alt+shift+w"="pane.next"\n"leader w"="split.window"\n')
+            root = root / 'floating project'
+            root.mkdir()
+            project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+            source = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        else:
+            source = self.cli('open', '--', '/bin/cat')
+        before = self.status(source)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-window', mode, source],
+               cwd=self.root, env=env, timeout=25, check=True)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        branch, = tab['splits']
+        self.assertEqual((branch['anchor'], branch['side']), (source, 'right'))
+        pane = branch['target']['pane']
+        self.assertEqual(json.loads(self.cli('address', pane)).get('project'), project)
+        self.assertEqual(self.status(source)['pid'], before['pid'])
+        self.assertEqual(self.status(source)['grants']['size'], before['grants']['size'])
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        reminders = json.loads(self.cli('reminders'))['reminders']
+        if mode == 'late':
+            ticket, = reminders
+            self.assertEqual(ticket['placement']['anchor'], before['target'])
+            self.assertEqual(ticket['placement']['side'], 'right')
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+            self.assertEqual(self.cli('capture', source), 'local-later')
+        else:
+            self.assertEqual(reminders, [])
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+            self.assertEqual((self.root / 'window-path').read_text().strip(), str(root))
+
     def test_requested_split_shares_are_private_and_follow_the_incoming_side(self):
         source = self.cli('open', '--', '/bin/cat')
         before = self.status(source)

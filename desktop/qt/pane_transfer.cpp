@@ -212,11 +212,16 @@ private:
                 text += "\nProject: " + result["project"].toObject()["root"].toString();
             if (src.isEmpty())
                 text += "\nThis is the last pane. Its empty source tab will be removed.";
-            if (!split.anchor.isEmpty())
+            if (split.floating)
+                text += QString("\nFloat here · Shared tile %1 · Dock at %2% in this window.").arg(split.side).arg(split.percent);
+            else if (!split.anchor.isEmpty())
                 text += QString("\nTile %1 at %2% in this window, subject to minimum sizes.").arg(split.side).arg(split.percent);
             text += "\nSame job, folder and input owner. No restart. All windows see the new layout.";
             status->setText(text);
             confirm->setEnabled(true);
+            // The verified destination and retirement warning can wrap over
+            // several lines. Don't squeeze them into the preflight label.
+            adjustSize();
         });
     }
 
