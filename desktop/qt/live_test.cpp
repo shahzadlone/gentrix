@@ -2657,6 +2657,125 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("left日right"));
     }
 
+    void profileConflict()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto file = QDir::homePath() + "/.config/gentrix/gentrix.toml";
+        auto save = [](const QString &path, const QByteArray &bytes) {
+            QSaveFile out(path);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            QCOMPARE(out.write(bytes), bytes.size());
+            QVERIFY(out.commit());
+        };
+        const auto contents = [file] {
+            QFile source(file);
+            return source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray();
+        };
+        const auto initial = contents();
+        auto external = QByteArray(initial).replace("20", "31").replace("mini_maps", "detailed_maps");
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "before");
+        QTRY_VERIFY(terminal->toPlainText().contains("before"));
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile);
+        auto *draft = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *plan = profile->findChild<QPushButton *>("profilePlan");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *rollback = profile->findChild<QPushButton *>("profileRollback");
+        auto *status = profile->findChild<QLabel *>("profileStatus");
+        QTRY_VERIFY(plan->isEnabled() && draft->toPlainText().contains("original"));
+        const auto mine = draft->toPlainText().replace("original", "draft").replace("20", "25");
+        draft->setPlainText(mine);
+        save(file, external);
+        QWidget *comparison = nullptr;
+        QPushButton *stage = nullptr;
+        auto compare = [&](QPushButton *trigger) {
+            trigger->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != profile);
+            comparison = QApplication::activeModalWidget();
+            QCOMPARE(comparison->objectName(), "profileConflict");
+            stage = comparison->findChild<QPushButton *>("stageResolution");
+            QVERIFY(stage && !apply->isEnabled());
+        };
+        auto choose = [&](const char *which, const QString &disk) {
+            auto *next = comparison->findChild<QPushButton *>("conflictNext");
+            auto *proposed = comparison->findChild<QPlainTextEdit *>("conflictDraft");
+            for (int i = 0; i < 4 && !proposed->toPlainText().contains("park_seconds=25"); ++i)
+                next->click();
+            QVERIFY(proposed->toPlainText().contains("park_seconds=25"));
+            QVERIFY(comparison->findChild<QPlainTextEdit *>("conflictDisk")->toPlainText().contains("park_seconds=" + disk));
+            QVERIFY(!stage->isEnabled());
+            comparison->findChild<QPushButton *>(which)->click();
+            QVERIFY(stage->isEnabled());
+        };
+        compare(plan);
+        choose("chooseDraft", "31");
+        if (!capture.isEmpty())
+            QVERIFY(comparison->grab().save(capture + ".profile-conflict.png", "PNG"));
+        QTest::keyClick(comparison, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QCOMPARE(draft->toPlainText(), mine);
+        QCOMPARE(contents(), external);
+        compare(plan);
+        choose("chooseDraft", "31");
+        external.replace("31", "32");
+        save(file, external);
+        stage->click();
+        QTRY_VERIFY(plan->isEnabled() && status->text().contains("changed again"));
+        QCOMPARE(draft->toPlainText(), mine);
+        QVERIFY(!apply->isEnabled());
+        compare(plan);
+        choose("chooseDraft", "32");
+        stage->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(draft->toPlainText().contains("detailed_maps") && draft->toPlainText().contains("park_seconds=25"));
+        QCOMPARE(contents(), external);
+        external.replace("32", "44");
+        save(file, external);
+        compare(apply);
+        choose("chooseDisk", "44");
+        stage->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(contents(), external);
+        const auto merged = QByteArray(external).replace("original", "draft");
+        apply->click();
+        QTRY_VERIFY(rollback->isEnabled() && contents() == merged);
+        rollback->click();
+        QTRY_VERIFY(apply->isEnabled() && apply->text().contains("rollback"));
+        const QByteArray invalid("schema=1\n[bad\n");
+        save(file, invalid);
+        compare(apply);
+        QVERIFY(!stage->isEnabled());
+        comparison->findChild<QPushButton *>("cancelResolution")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QCOMPARE(contents(), invalid);
+        QCOMPARE(draft->toPlainText(), QString::fromUtf8(merged).replace("\r\n", "\n"));
+        const auto target = QDir::homePath() + "/retarget.toml";
+        save(target, merged);
+        QVERIFY(QFile::remove(file));
+        QVERIFY(QFile::link(target, file));
+        compare(plan);
+        QVERIFY(stage->isEnabled());
+        stage->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(profile->findChild<QLabel *>("profilePath")->text().contains(target));
+        QCOMPARE(contents(), merged);
+        QTest::keyClick(profile, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "after");
+        QTRY_VERIFY(terminal->toPlainText().contains("beforeafter"));
+    }
+
     void profileReview()
     {
         auto desk = makeDesk({}, false);
@@ -5296,6 +5415,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
+    if (test.panes.size() == 2 && test.panes.first() == "--profile-conflict")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "profileConflict"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")

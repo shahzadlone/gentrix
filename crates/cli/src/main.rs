@@ -20,6 +20,7 @@ use std::{
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
+  gentrix config [--file PATH] compare ORIGINAL DRAFT    (three-way source changes against disk)\n\
   gentrix config shortcuts read tmux|rex|t3|orca|herdr|gentrix SOURCE\n\
   gentrix config [--file PATH] shortcuts plan merge|replace ROWS.json|reset\n\
   gentrix config shortcuts stage merge|replace|reset -\n\

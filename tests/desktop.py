@@ -741,6 +741,24 @@ with open('typed', 'wb', buffering=0) as f:
             self.assertEqual(self.cli('capture', pane), '')
         self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], tabs)
 
+    def test_profile_conflict_keeps_draft_and_reviews_against_actual_destination(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        base = '# original Ω\r\nschema=1\r\n[navigation]\r\npark_seconds=20\r\n# keep\r\ntabs="mini_maps"\r\n'.encode()
+        profile.write_bytes(base)
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--profile-conflict', pane], env=env, cwd=self.root,
+               timeout=35, check=True)
+        expected = base.replace(b'original', b'draft').replace(b'20', b'44').replace(b'mini_maps', b'detailed_maps')
+        self.assertTrue(profile.is_symlink())
+        self.assertEqual(profile.read_bytes(), expected)
+        self.assertEqual((self.root / 'retarget.toml').read_bytes(), expected)
+        self.assertEqual(self.cli('capture', pane), 'beforeafter')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_profile_reload_is_atomic_private_and_keeps_the_original_writer(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

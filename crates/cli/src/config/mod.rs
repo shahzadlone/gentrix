@@ -1,4 +1,5 @@
 //! All profile operations run locally, before connecting to any service.
+mod compare;
 mod edit;
 mod keyboard;
 mod list_keys;
@@ -148,6 +149,7 @@ fn diff<'a>(
 #[serde(rename_all = "camelCase")]
 struct Report<'a> {
     path: &'a Path,
+    present: bool,
     source: &'a str,
     #[serde(flatten)]
     resolved: &'a Resolved,
@@ -181,6 +183,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
             .is_some_and(|s| s != active.source && resolve(&s).is_ok());
     let report = Report {
         path: &file.path,
+        present: file.current.is_some(),
         source: &active.source,
         resolved: &active.value,
         keyboard: keyboard::desktop(&active.value),
@@ -227,6 +230,58 @@ fn review(
     }
 }
 
+fn compare_source(file: &Source, args: &[String]) -> io::Result<()> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Inputs {
+        original: String,
+        draft: String,
+    }
+    let Inputs { original, draft } = match args {
+        [original, draft] if original != "-" || draft != "-" => Inputs {
+            original: store::proposal(original)?,
+            draft: store::proposal(draft)?,
+        },
+        [] => {
+            // Two UTF-8 sources with worst-case JSON escaping plus framing.
+            let limit = store::LIMIT * 12 + 128;
+            let mut bytes = Vec::new();
+            io::stdin().lock().take(limit + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > limit {
+                return Err(error("profile comparison exceeds input limit"));
+            }
+            serde_json::from_slice(&bytes)?
+        }
+        _ => return Err(invalid()),
+    };
+    if original.len() as u64 > store::LIMIT || draft.len() as u64 > store::LIMIT {
+        return Err(error("profile exceeds 256 KiB"));
+    }
+    // Never replace a rejected on-disk document with the approved backup.
+    // Comparison only reads. Plan and apply retain their own validity gates.
+    let source = file.current.as_deref().unwrap_or(MINIMAL);
+    #[derive(Serialize)]
+    struct Comparison<'a> {
+        path: &'a Path,
+        base: String,
+        present: bool,
+        source: &'a str,
+        error: Option<String>,
+        regions: Vec<compare::Region<'a>>,
+    }
+    let result = Comparison {
+        path: &file.path,
+        base: file.plan("", false),
+        present: file.current.is_some(),
+        source,
+        error: resolve(source).err().map(|reason| reason.to_string()),
+        regions: compare::regions(&original, &draft, source),
+    };
+    serde_json::to_writer(io::stdout().lock(), &result)?;
+    println!();
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> io::Result<()> {
     let (path, args) = match args {
         [flag, path, rest @ ..] if flag == "--file" => (Some(path), rest),
@@ -248,6 +303,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let mut file = Source::load(&path)?;
     match (command.as_str(), args) {
         ("show", []) => report(&file, &Active::read(&file)?, None),
+        ("compare", args) => compare_source(&file, args),
         ("keys", []) => {
             let active = Active::read(&file)?;
             let keys: Vec<_> = active

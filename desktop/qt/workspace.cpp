@@ -1070,7 +1070,6 @@ public:
             auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), pages->window(), settings, &QPushButton::click);
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
-                settings->setFocus();
                 profile(settings->window(), {}, {});
             });
         }

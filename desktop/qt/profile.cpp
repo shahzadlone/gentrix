@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "profile_conflict.h"
 #include "list_editor.h"
 #include "shortcuts.h"
 
@@ -544,14 +545,55 @@ private:
         status->setText(message);
     }
 
-    void run(QStringList args, const QByteArray &input = {})
+    void compareDisk(const QString &reason)
     {
+        // A changed rollback is not a replacement draft. Return to the
+        // user's editor before comparing, without losing their pending text.
+        discardPlan();
+        const auto draft = draftBytes();
+        if (!draft)
+            return fail("Draft exceeds 256 KiB. Reduce it before comparing changes.");
+        comparisonReason = reason;
+        run({"compare"}, QJsonDocument(QJsonObject{
+            {"original", current["source"]}, {"draft", QString::fromUtf8(*draft)}
+        }).toJson(QJsonDocument::Compact));
+    }
+
+    void resolveConflict(const QJsonObject &data, quint64 revision)
+    {
+        const auto base = data["base"].toString();
+        const auto draft = draftBytes();
+        if (base.isEmpty() || !data["regions"].isArray() || !data["source"].isString()
+            || !data["present"].isBool() || data["path"].toString().isEmpty()
+            || (base == current["base"] && current["warning"].toString().isEmpty())) {
+            fail(comparisonReason);
+            return;
+        }
+        if (!draft || source->revision() != revision)
+            return fail("Draft changed · Compare again.");
+        fail("Profile changed outside Settings. Compare with disk before applying.");
+        compareProfile(this, current, *draft, data, [this, base, revision](const QByteArray &resolved) {
+            if (revision != source->revision())
+                return fail("Draft changed · Compare again.");
+            run({"show"}, {}, Resolution{base, resolved});
+        });
+    }
+
+    struct Resolution {
+        QString base;
+        QByteArray bytes;
+    };
+
+    void run(QStringList args, const QByteArray &input = {}, std::optional<Resolution> resolution = {})
+    {
+        const bool comparing = args.first() == "compare";
         const bool planning = args.first() == "plan";
         const bool restore = planning && args.last() == "--previous";
         saving = args.first() == "apply" || args.first() == "rollback";
         busy = true;
         controls();
-        status->setText(planning ? "Preparing review…" : saving ? "Applying reviewed profile…" : "Reading profile…");
+        status->setText(comparing ? "Comparing draft with disk…" : planning ? "Preparing review…" :
+                        saving ? "Applying reviewed profile…" : "Reading profile…");
         auto *proc = new QProcess(this);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::started, proc, [proc, input] {
@@ -565,15 +607,21 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, planning, restore, input, revision = source->revision()]
+        connect(proc, &QProcess::finished, this, [this, proc, comparing, planning, restore, input,
+                                                   resolution, revision = source->revision()]
                 (int code, QProcess::ExitStatus result) {
             proc->deleteLater();
             if (code || result != QProcess::NormalExit) {
                 const auto error = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+                if ((planning || saving) && result == QProcess::NormalExit && !error.isEmpty()
+                    && !error.contains("profile replaced; recovery sync failed"))
+                    return compareDisk(error);
                 fail(error.isEmpty() ? "No confirmed result. Reopen Settings to check the profile." : error);
                 return;
             }
             const auto data = QJsonDocument::fromJson(proc->readAllStandardOutput()).object();
+            if (comparing)
+                return resolveConflict(data, revision);
             const auto text = data["source"].toString();
             const auto bytes = text.toUtf8();
             if (!data["source"].isString() || bytes.size() > maxBytes || !data["intent"].isObject() ||
@@ -585,10 +633,17 @@ private:
                 fail("Incomplete profile response. Reopen Settings to check the profile.");
                 return;
             }
-            if (planning && data["base"] != current["base"]) {
-                fail("Profile changed outside Settings. Copy your draft and reopen Settings before reviewing.");
-                return;
+            if (resolution) {
+                if (source->revision() != revision || data["base"] != resolution->base
+                    || !data["warning"].toString().isEmpty())
+                    return fail("Profile or draft changed again. Draft retained · Review again.");
+                current = data;
+                setDraft(QString::fromUtf8(resolution->bytes), resolution->bytes);
+                present(current);
+                return review();
             }
+            if (planning && data["base"] != current["base"])
+                return compareDisk("Profile changed during review. Draft retained · Review again.");
             if (planning && source->revision() != revision) {
                 fail("Draft changed · Review again before applying.");
                 return;
@@ -647,7 +702,7 @@ private:
     QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
     QJsonObject current;
     QByteArray reviewed;
-    QString token;
+    QString token, comparisonReason;
     bool busy = false, saving = false;
 };
 

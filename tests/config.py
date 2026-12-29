@@ -118,6 +118,64 @@ class Config(unittest.TestCase):
         self.assertEqual(restored['action'], 'pane.zoom')
         self.assertTrue(restored['available'])
 
+    def test_three_way_source_changes_are_exact_and_offline(self):
+        base = '# base Ω\r\nschema=1\r\n[navigation]\r\npark_seconds=70\r\n# keep\r\n'.encode()
+        draft = base.replace(b'base', b'my edit').replace(b'70', b'81')
+        disk = base.replace(b'70', b'92') + b'alerts = "badges"'
+        self.apply(base)
+        self.path.write_bytes(disk)
+        original = self.home / 'original'
+        original.write_bytes(base)
+        comparison = self.config('compare', original, '-', data=draft)
+        self.assertIsNone(comparison['error'])
+        self.assertEqual(comparison['source'].encode(), disk)
+        self.assertEqual(comparison['base'], self.config('show')['base'])
+        self.assertTrue(comparison['present'])
+        regions = comparison['regions']
+        self.assertEqual([r['kind'] for r in regions], ['draft', 'conflict', 'disk'])
+        self.assertEqual([r['line'] for r in regions], [1, 4, 6])
+        for side, expected in [('draft', draft), ('disk', disk)]:
+            output = base
+            for item in reversed(regions):
+                output = output[:item['start']] + item[side].encode() + output[item['end']:]
+            self.assertEqual(output, expected)
+        self.assertEqual(self.path.read_bytes(), disk)
+        self.assertEqual(original.read_bytes(), base)
+        self.assertEqual(self.config('compare', data=json.dumps(
+            dict(original=base.decode(), draft=draft.decode())).encode()), comparison)
+        self.path.write_bytes(b'schema=1\n[malformed\n')
+        rejected = self.config('compare', original, '-', data=draft)
+        self.assertIn('line', rejected['error'])
+        self.assertEqual(rejected['source'].encode(), self.path.read_bytes())
+        self.assertNotEqual(rejected['source'], self.config('show')['source'])
+        self.path.unlink()
+        removed = self.config('compare', original, '-', data=draft)
+        self.assertFalse(removed['present'])
+        self.assertEqual(removed['source'], self.config('show')['source'])
+        self.assertFalse(self.path.exists())
+
+    def test_profile_comparison_bounds_and_destination_identity(self):
+        raw = b'schema=1\n#' + b'x' * (256 * 1024 - 10)
+        a, b = self.home / 'a', self.home / 'b'
+        for target in [a, b]:
+            target.write_bytes(raw)
+        self.path.parent.mkdir(parents=True)
+        self.path.symlink_to(a)
+        before = self.config('compare', a, b)
+        self.assertEqual(before['regions'], [])
+        self.path.unlink()
+        self.path.symlink_to(b)
+        after = self.config('compare', a, b)
+        self.assertEqual(after['regions'], [])
+        self.assertNotEqual(before['base'], after['base'])
+        self.assertEqual(after['path'], str(b))
+        self.config('compare', a, '-', data=raw + b'x', failure='256 KiB')
+        self.config('compare', data=json.dumps(dict(original='', draft='x' * 262145)).encode(), failure='256 KiB')
+        self.config('compare', a, '-', data=b'\xff', failure='UTF-8')
+        self.assertEqual(a.read_bytes(), raw)
+        self.assertEqual(b.read_bytes(), raw)
+        self.assertTrue(self.path.is_symlink())
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')
