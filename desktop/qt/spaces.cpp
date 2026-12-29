@@ -1,0 +1,330 @@
+#include "spaces.h"
+
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSysInfo>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace {
+
+QLabel *note(const QString &text)
+{
+    auto *label = new QLabel(text);
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    return label;
+}
+
+struct Reply {
+    bool success;
+    QByteArray output;
+    QString error;
+};
+
+class SpaceDialog : public QDialog {
+public:
+    SpaceDialog(QWidget *parent, const QString &prefix, const QString &title,
+                std::function<void(QString)> callback)
+        : QDialog(parent), callback(std::move(callback))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle(title);
+        setObjectName(prefix + "Dialog");
+        setStyleSheet(R"(
+            QLineEdit, QComboBox, QPlainTextEdit { background: #0b0b0b; border: 1px solid #393939;
+                padding: 5px; selection-background-color: #216539; selection-color: white; }
+            QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: #39e265; }
+            QPushButton[confirm="true"]:enabled { background: #10271a; color: #39e265; }
+        )");
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(16, 14, 16, 14);
+        auto *host = note("Machine: Local · " + QSysInfo::machineHostName());
+        host->setObjectName(prefix + "Machine");
+        box->addWidget(host);
+        box->addLayout(fields, 1);
+        status->setObjectName(prefix + "Status");
+        box->addWidget(status);
+        auto *row = new QHBoxLayout;
+        row->addStretch();
+        cancel->setObjectName(prefix + "Cancel");
+        cancel->setDefault(true);
+        row->addWidget(cancel);
+        confirm->setText(title);
+        confirm->setObjectName(prefix + "Confirm");
+        confirm->setProperty("confirm", true);
+        confirm->setAutoDefault(false);
+        confirm->setEnabled(false);
+        row->addWidget(confirm);
+        box->addLayout(row);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    }
+
+protected:
+    void run(const QStringList &args, std::function<void(Reply)> receive)
+    {
+        // Superseded reviews cannot enable a move, even after selecting the same space again.
+        if (active)
+            active->kill();
+        auto *proc = new QProcess(QCoreApplication::instance());
+        active = proc;
+        proc->setWorkingDirectory(QDir::homePath());
+        proc->setStandardInputFile(QProcess::nullDevice());
+        connect(this, &QObject::destroyed, proc, &QProcess::kill);
+        const auto collect = [this, proc] {
+            if (active != proc)
+                return;
+            const auto out = proc->readAllStandardOutput();
+            const auto err = proc->readAllStandardError();
+            if (output.size() + out.size() > 512 * 1024 || errors.size() + err.size() > 4096) {
+                oversized = true;
+                proc->kill();
+                return;
+            }
+            output += out;
+            errors += err;
+        };
+        output.clear();
+        errors.clear();
+        oversized = false;
+        connect(proc, &QProcess::readyReadStandardOutput, this, collect);
+        connect(proc, &QProcess::readyReadStandardError, this, collect);
+        const auto finish = [this, proc, collect, receive = std::move(receive)](bool normal, int code) {
+            if (active != proc)
+                return;
+            collect();
+            active = nullptr;
+            const bool complete = normal && !oversized;
+            receive({complete && !code, output, complete ? QString::fromUtf8(errors).trimmed() : QString()});
+        };
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        connect(proc, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus result) {
+            finish(result == QProcess::NormalExit, code);
+        });
+        connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                proc->deleteLater();
+        });
+        connect(proc, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                finish(false, -1);
+        });
+        QTimer::singleShot(10000, proc, &QProcess::kill);
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+    }
+
+    void mutate(const QStringList &args, QWidget *input, std::function<QString(const QByteArray &)> receipt)
+    {
+        input->setEnabled(false);
+        confirm->setEnabled(false);
+        cancel->setEnabled(false);
+        pending = true;
+        status->setText("Waiting for the local keeper…");
+        run(args, [this, input, receipt = std::move(receipt)](const Reply &reply) {
+            pending = false;
+            cancel->setEnabled(true);
+            const auto id = reply.success ? receipt(reply.output) : QString();
+            if (!id.isEmpty()) {
+                auto done = std::move(callback);
+                accept();
+                done(id);
+                return;
+            }
+            const auto reason = reply.error.section('\n', -1);
+            if (!reply.success && reply.output.isEmpty() &&
+                (reason == "gentrix: Conflict" || reason == "gentrix: Invalid" || reason == "gentrix: Stale"
+                 || reason == "gentrix: Exited" || reason == "gentrix: Exhausted" || reason == "gentrix: StorageBlocked")) {
+                if (auto *name = qobject_cast<QLineEdit *>(input)) {
+                    status->setText(reason.endsWith("Conflict") ? "Name already in use. Choose another name."
+                        : reason.endsWith("Invalid") ? "Invalid space name. Choose another name."
+                        : "Cannot create this space · " + reason);
+                    name->setEnabled(true);
+                    name->setFocus();
+                    return;
+                }
+                status->setText("Move refused. Refresh the layout and review again.\n" + reason);
+            } else {
+                status->setText("Result unknown. Check the local spaces before trying again.\n" + reply.error);
+            }
+            cancel->setText("Close");
+            cancel->setFocus();
+        });
+    }
+
+    void reject() override
+    {
+        if (!pending)
+            QDialog::reject();
+    }
+
+    QVBoxLayout *fields = new QVBoxLayout;
+    QLabel *status = note({});
+    QPushButton *cancel = new QPushButton("Cancel");
+    QPushButton *confirm = new QPushButton;
+
+private:
+    std::function<void(QString)> callback;
+    QProcess *active = nullptr;
+    QByteArray output, errors;
+    bool oversized = false;
+    bool pending = false;
+};
+
+class NewSpaceDialog final : public SpaceDialog {
+public:
+    NewSpaceDialog(QWidget *parent, std::function<void(QString)> submit)
+        : SpaceDialog(parent, "newSpace", "Create space", std::move(submit))
+    {
+        auto *name = new QLineEdit;
+        name->setObjectName("spaceName");
+        name->setAccessibleName("Space name");
+        fields->addWidget(note("Space name"));
+        fields->addWidget(name);
+        status->setText("Creates an empty space on this machine.");
+        connect(name, &QLineEdit::textChanged, this, [this](const QString &text) {
+            static const QRegularExpression controls("\\p{Cc}");
+            const bool valid = !text.isEmpty() && text == text.trimmed() && text.toUtf8().size() <= 96
+                && !text.contains(controls);
+            confirm->setEnabled(valid);
+            status->setText(valid ? "Creates an empty space on this machine."
+                                  : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
+        });
+        connect(confirm, &QPushButton::clicked, this, [this, name] {
+            mutate({"space-new", name->text()}, name, [](const QByteArray &out) {
+                static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\n?\\z");
+                const auto text = QString::fromLatin1(out);
+                return id.match(text).hasMatch() ? text.left(32) : QString();
+            });
+        });
+        name->setFocus();
+        open();
+    }
+};
+
+class MoveDialog final : public SpaceDialog {
+public:
+    MoveDialog(QWidget *parent, const QJsonObject &layout, const QString &tab,
+               std::function<void(QString)> moved)
+        : SpaceDialog(parent, "move", "Move tab", std::move(moved)), tab(tab),
+          instance(layout["instance"].toObject()), layoutRevision(layout["revision"].toString())
+    {
+        resize(640, 470);
+        const auto home = layout["space"].toString();
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto entry = value.toObject();
+            if (entry["id"].toString() != tab)
+                continue;
+            source = entry["space"].toString(home);
+            revision = entry["revision"].toString();
+            panes.append(entry["root"].toObject()["pane"].toString());
+            for (const auto &branch : entry["splits"].toArray())
+                panes.append(branch.toObject()["target"].toObject()["pane"].toString());
+            break;
+        }
+        const auto addSpace = [this](const QString &id, const QString &name) {
+            if (id == source)
+                sourceName = name;
+            else
+                destination->addItem(name, id);
+        };
+        addSpace(home, "Home");
+        for (const auto &value : layout["spaces"].toArray()) {
+            const auto space = value.toObject();
+            addSpace(space["id"].toString(), space["name"].toString());
+        }
+        fields->addWidget(note("Destination space"));
+        destination->setObjectName("moveDestination");
+        destination->setAccessibleName("Destination space");
+        destination->setEnabled(destination->count() > 0);
+        fields->addWidget(destination);
+        preview->setObjectName("moveReview");
+        preview->setAccessibleName("Whole tab move review");
+        preview->setReadOnly(true);
+        fields->addWidget(preview, 1);
+        fields->addWidget(note("All panes move together. Processes keep running, drafts stay with their terminals "
+                               "and working directories do not change. No machine migration."));
+        connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
+        connect(confirm, &QPushButton::clicked, this, [this] {
+            const auto target = destination->currentData().toString();
+            mutate({"move", this->tab, revision, source, target, layoutRevision}, destination,
+                   [this, target](const QByteArray &out) {
+                const auto outcome = QJsonDocument::fromJson(out).object();
+                const auto changed = outcome["changed"].toObject();
+                if (outcome.size() != 1 || changed["instance"] != instance || changed["tab"].toString() != this->tab
+                    || changed["destination"].toString() != target
+                    || changed["revision"].toString() != QString::number(revision.toULongLong() + 1))
+                    return QString();
+                return target;
+            });
+        });
+        cancel->setFocus();
+        open();
+        review();
+    }
+
+private:
+    void review()
+    {
+        confirm->setEnabled(false);
+        preview->clear();
+        const auto target = destination->currentData().toString();
+        const auto name = destination->currentText();
+        if (target.isEmpty()) {
+            status->setText("Create another space before moving this tab.");
+            return;
+        }
+        status->setText("Checking the tab and destination…");
+        run({"move-review", tab, revision, target}, [this, target, name](const Reply &reply) {
+            const auto data = QJsonDocument::fromJson(reply.output).object();
+            if (!reply.success || instance.isEmpty() || data["instance"] != instance
+                || layoutRevision.isEmpty() || data["layout"].toString() != layoutRevision
+                || data["tab"].toString() != tab || revision.isEmpty() || data["revision"].toString() != revision
+                || sourceName.isEmpty() || data["sourceName"].toString() != sourceName || data["source"].toString() != source
+                || data["destinationName"].toString() != name || data["destination"].toString() != target
+                || !data["emptiesSource"].isBool() || panes.isEmpty() || data["panes"] != panes) {
+                status->setText("Review unavailable or layout changed. Refresh the layout and review again.");
+                return;
+            }
+            QString text = "From: " + sourceName + "\nSpace ID: " + source + "\nTo: " + name + "\nSpace ID: " + target
+                + "\nTab: " + tab + "\nTab revision: " + revision + " · Layout revision: " + layoutRevision + "\nPanes:";
+            for (const auto &pane : std::as_const(panes))
+                text += '\n' + pane.toString();
+            preview->setPlainText(text);
+            status->setText(data["emptiesSource"].toBool() ? "This will leave the source space empty."
+                                                          : "Other tabs stay in the source space.");
+            confirm->setEnabled(true);
+        });
+    }
+
+    QString tab;
+    QJsonObject instance;
+    QString layoutRevision, source, sourceName, revision;
+    QJsonArray panes;
+    QComboBox *destination = new QComboBox;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+};
+
+} // namespace
+
+void newSpace(QWidget *parent, std::function<void(QString)> submit)
+{
+    new NewSpaceDialog(parent, std::move(submit));
+}
+
+void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,
+             std::function<void(QString)> moved)
+{
+    new MoveDialog(parent, layout, tab, std::move(moved));
+}

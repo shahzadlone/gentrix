@@ -611,10 +611,11 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     bar->addWidget(status);
     bar->addSpacing(8);
     bar->addWidget(reason, 1);
-    bar->addWidget(resume);
     bar->addWidget(review);
     bar->addWidget(copy);
     layout->addLayout(bar);
+    // Releasing control must not widen a split and move its divider.
+    layout->addWidget(resume);
     page->setFocusProxy(terminal);
     return page;
 }

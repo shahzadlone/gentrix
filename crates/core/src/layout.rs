@@ -3,6 +3,92 @@
 use gentrix_protocol::*;
 use std::collections::BTreeSet;
 
+const MAX_SPACES: usize = 64;
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 96
+        && name.trim() == name
+        && !name.chars().any(char::is_control)
+}
+
+pub fn create_space(layout: &mut Layout, space: Space) -> Result<CreatedSpace, Refusal> {
+    if !valid_name(&space.name) {
+        return Err(Refusal::Invalid);
+    }
+    let name = space.name.to_lowercase();
+    if name == "home"
+        || layout.space == space.id
+        || layout
+            .spaces
+            .iter()
+            .any(|s| s.id == space.id || s.name.to_lowercase() == name)
+    {
+        return Err(Refusal::Conflict);
+    }
+    if layout.spaces.len() >= MAX_SPACES - 1 {
+        return Err(Refusal::Exhausted);
+    }
+    let revision = layout.revision.next()?;
+    let id = space.id;
+    layout.spaces.push(space);
+    layout.revision = revision;
+    Ok(CreatedSpace {
+        instance: layout.instance,
+        space: id,
+        revision,
+    })
+}
+
+pub fn has_space(layout: &Layout, id: SpaceId) -> bool {
+    id == layout.space || layout.spaces.iter().any(|s| s.id == id)
+}
+
+// The desk revision covers both source and destination membership, including
+// whether the last visible tab would leave a space empty. Never touch the jobs.
+pub fn move_tab(layout: &mut Layout, request: Edit) -> Result<Changed, Refusal> {
+    let Change::Move {
+        source,
+        destination,
+        layout: expected,
+    } = request.change
+    else {
+        return Err(Refusal::Invalid);
+    };
+    if request.instance != layout.instance
+        || expected != layout.revision
+        || !has_space(layout, destination)
+    {
+        return Err(Refusal::Stale);
+    }
+    let tab = layout
+        .tabs
+        .iter_mut()
+        .find(|t| t.id == request.tab)
+        .ok_or(Refusal::Stale)?;
+    if tab.revision != request.expected || tab.space.unwrap_or(layout.space) != source {
+        return Err(Refusal::Stale);
+    }
+    if tab.end.is_some() {
+        return Err(Refusal::Exited);
+    }
+    if tab.hold.is_some() || source == destination {
+        return Err(Refusal::Conflict);
+    }
+    let revision = tab.revision.next()?;
+    layout.revision = layout.revision.next()?;
+    tab.space = (destination != layout.space).then_some(destination);
+    tab.revision = revision;
+    Ok(Changed {
+        instance: request.instance,
+        tab: tab.id,
+        revision,
+        destination: Some(destination),
+        hold: None,
+        stops: Vec::new(),
+    })
+}
+
 pub const MAX_PANES: usize = 128;
 pub const MAX_SECONDS: u32 = i32::MAX as u32;
 
@@ -10,8 +96,25 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
     let mut tabs = BTreeSet::new();
     let mut panes = BTreeSet::new();
     let mut runs = BTreeSet::new();
-    let mut revisions = 0u64;
+    let mut spaces = BTreeSet::new();
+    let mut names = BTreeSet::from([String::from("home")]);
+    if layout.spaces.len() >= MAX_SPACES {
+        return Err(Refusal::Invalid);
+    }
+    for space in &layout.spaces {
+        if !valid_name(&space.name)
+            || space.id == layout.space
+            || !spaces.insert(space.id)
+            || !names.insert(space.name.to_lowercase())
+        {
+            return Err(Refusal::Invalid);
+        }
+    }
+    let mut revisions = layout.spaces.len() as u64;
     for tab in &layout.tabs {
+        if tab.space.is_some_and(|id| !spaces.contains(&id)) {
+            return Err(Refusal::Invalid);
+        }
         if !tabs.insert(tab.id) || tab.revision.0 <= tab.splits.len() as u64 {
             return Err(Refusal::Invalid);
         }
@@ -117,6 +220,7 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
         tab: tab.id,
         revision,
         hold,
+        destination: None,
         stops: Vec::new(),
     })
 }

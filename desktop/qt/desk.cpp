@@ -12,6 +12,8 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QSet>
+#include <utility>
 
 namespace {
 
@@ -49,7 +51,18 @@ public:
         tab->setAutoExclusive(true);
         tab->setFocusPolicy(Qt::StrongFocus);
         tab->installEventFilter(this);
-        row->addWidget(tab);
+        if (!order.contains(id))
+            order.append(id);
+        int index = 0;
+        for (const auto &prior : std::as_const(order)) {
+            if (prior == id)
+                break;
+            if (visible.contains(prior))
+                ++index;
+        }
+        visible.insert(id);
+        row->insertWidget(index, tab);
+        tab->show();
         pages->addWidget(page);
         connect(tab, &QPushButton::clicked, this, [this, tab, page, id] {
             cancelDrag();
@@ -75,13 +88,18 @@ public:
         const bool selected = active == tab;
         if (selected)
             active = nullptr;
+        visible.remove(tab->accessibleName());
         row->removeWidget(tab);
         delete tab;
         // The workspace retains parked pages, including private selections and
         // split proportions. Removing a strip entry is not a lifecycle event.
         pages->removeWidget(page);
-        if (selected && row->count())
-            static_cast<QPushButton *>(row->itemAt(qMin(index, row->count() - 1))->widget())->click();
+        if (selected && row->count()) {
+            active = static_cast<QPushButton *>(row->itemAt(qMin(index, row->count() - 1))->widget());
+            active->setChecked(true);
+            pages->setCurrentWidget(pages->findChild<QWidget *>(active->accessibleName(), Qt::FindDirectChildrenOnly));
+            window()->setWindowTitle("Gentrix · " + active->accessibleName());
+        }
     }
 
     void toggleFocus()
@@ -203,6 +221,8 @@ private:
 
     void moveTab(QPushButton *tab, int index)
     {
+        const auto anchor = row->itemAt(index)->widget()->accessibleName();
+        order.move(order.indexOf(tab->accessibleName()), order.indexOf(anchor));
         row->removeWidget(tab);
         row->insertWidget(index, tab);
         row->activate();
@@ -212,6 +232,8 @@ private:
     QStackedWidget *pages;
     QHBoxLayout *row;
     QWidget *marker;
+    QStringList order;
+    QSet<QString> visible;
     QPushButton *active = nullptr;
     QPushButton *pressed = nullptr;
     QPushButton *anchor = nullptr;
@@ -262,13 +284,15 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
     auto *pages = new QStackedWidget;
     auto *tabs = new Tabs(pages);
     header->addWidget(tabs, 1);
-    layout->addWidget(pages, 1);
+    auto *body = new QHBoxLayout;
+    body->addWidget(pages, 1);
+    layout->addLayout(body, 1);
     auto *hint = new QLabel("F6  Tabs    ·    ← →  Explore    ·    Ctrl + ← →  Move    ·    Enter  Open    ·    Esc  Return    ·    Ctrl + Shift + W  Close window");
     hint->setObjectName("hint");
     hint->setWordWrap(true);
     layout->addWidget(hint);
     if (panes.isEmpty()) {
-        openWorkspace(pages, header, desk->fence, readOnly, {
+        openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
             [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); }
         });

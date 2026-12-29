@@ -1,6 +1,7 @@
 mod config;
 mod events;
 mod screen;
+mod spaces;
 mod tabs;
 use gentrix_client::Client;
 use gentrix_protocol::*;
@@ -15,12 +16,15 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix start                    (start or verify local services)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
-  gentrix open [--operation ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  gentrix spaces | space-new [--operation ID] NAME\n\
+  gentrix open [--operation ID] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
   gentrix tabs | parked | saved | storage | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
-  gentrix split PANE left|right|above|below REV [same options as open]\n\
+  gentrix split PANE left|right|above|below REV [open options except --space]\n\
+  gentrix move-review TAB REV DEST\n\
+  gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
   gentrix park-review TAB REV       (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
@@ -68,11 +72,12 @@ fn selector(value: &str, allow_label: bool) -> io::Result<Selector> {
     Ok(Selector::Pane(value.parse().map_err(io::Error::other)?))
 }
 
-fn launch(instance: Instance, args: &[String]) -> io::Result<Launch> {
+fn launch(instance: Instance, args: &[String]) -> io::Result<(Launch, Option<SpaceId>)> {
     let (operation, mut args) = operation(args)?;
-    let (mut purpose, mut cwd) = (None, None);
+    let (mut purpose, mut cwd, mut space) = (None, None, None);
     while let [flag, value, rest @ ..] = args {
         match flag.as_str() {
+            "--space" if space.is_none() => space = Some(value.parse().map_err(io::Error::other)?),
             "--purpose" if purpose.is_none() => purpose = Some(value.clone()),
             "--cwd" if cwd.is_none() => cwd = Some(std::path::absolute(value)?),
             _ => break,
@@ -91,7 +96,7 @@ fn launch(instance: Instance, args: &[String]) -> io::Result<Launch> {
         [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
         _ => return Err(invalid()),
     };
-    Ok(Launch {
+    let launch = Launch {
         operation,
         instance,
         program,
@@ -99,7 +104,8 @@ fn launch(instance: Instance, args: &[String]) -> io::Result<Launch> {
         purpose,
         cwd: cwd.into_os_string().into_string().map_err(|_| invalid())?,
         size: Size { cols: 80, rows: 24 },
-    })
+    };
+    Ok((launch, space))
 }
 
 fn run() -> io::Result<()> {
@@ -118,13 +124,14 @@ fn run() -> io::Result<()> {
     if command == "open" || command == "split" {
         config::check_host(false)?;
     }
-    let mut client =
-        if command == "open" || (matches!(command.as_str(), "start" | "desk") && rest.is_empty()) {
-            Client::start()
-        } else {
-            Client::connect()
-        }
-        .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
+    let mut client = if matches!(command.as_str(), "open" | "space-new")
+        || (matches!(command.as_str(), "start" | "desk") && rest.is_empty())
+    {
+        Client::start()
+    } else {
+        Client::connect()
+    }
+    .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("desk", []) => tabs::desk(&mut client)?,
@@ -138,13 +145,18 @@ fn run() -> io::Result<()> {
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
+        ("spaces", []) => spaces::list(&mut client)?,
+        ("space-new", args) => spaces::create(&mut client, args)?,
+        ("move-review", [tab, revision, destination]) => {
+            spaces::review(&mut client, tab, revision, destination)?
+        }
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("storage", []) => println!(
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
         ),
-        ("park" | "recover" | "end", args) => tabs::change(&mut client, command, args)?,
+        ("park" | "recover" | "end" | "move", args) => tabs::change(&mut client, command, args)?,
         ("open" | "split", args) => {
             let (placement, args) = match (command.as_str(), args) {
                 ("open", args) => (None, args),
@@ -154,9 +166,22 @@ fn run() -> io::Result<()> {
                 ),
                 _ => return Err(invalid()),
             };
-            let launch = launch(client.instance(), args)?;
+            let (launch, space) = launch(client.instance(), args)?;
+            if space.is_some() && placement.is_some() {
+                return Err(io::Error::other("A split inherits its tab's space"));
+            }
             eprintln!("operation {}", launch.operation);
-            println!("{}", client.open(launch, placement)?.pane);
+            let target = if let Some(space) = space {
+                let Outcome::Opened(target) =
+                    tabs::checked(&mut client, Action::OpenIn { launch, space })?
+                else {
+                    return Err(invalid());
+                };
+                target
+            } else {
+                client.open(launch, placement)?
+            };
+            println!("{}", target.pane);
         }
         ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
         ("inspect" | "cancel", [op]) => {

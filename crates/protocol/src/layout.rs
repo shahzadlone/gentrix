@@ -4,6 +4,19 @@ identity!(TabId, SpaceId, ReviewId);
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Space {
+    pub id: SpaceId,
+    pub name: String,
+}
+
+record!(CreatedSpace {
+    instance: Instance,
+    space: SpaceId,
+    revision: Revision
+});
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Member {
     pub status: Status,
     pub executable: Option<String>,
@@ -55,6 +68,9 @@ record!(Hold {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Tab {
     pub id: TabId,
+    /// Only non-Home membership is explicit, including in v1 checkpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
     pub revision: Revision,
     pub root: Target,
     /// Each branch replaces one leaf with a pair of children in insertion order.
@@ -74,6 +90,9 @@ impl Tab {
 pub struct Layout {
     pub instance: Instance,
     pub space: SpaceId,
+    /// Additional spaces, in creation order. `space` is always Home.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spaces: Vec<Space>,
     pub revision: Revision,
     pub tabs: Vec<Tab>,
     /// Pre-addressing checkpoints contain no bindings and remain evidence only.
@@ -84,9 +103,21 @@ pub struct Layout {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Change {
-    Park { seconds: Option<u32> },
-    Recover { hold: OperationId },
-    End { hold: OperationId, review: ReviewId },
+    Park {
+        seconds: Option<u32>,
+    },
+    Recover {
+        hold: OperationId,
+    },
+    End {
+        hold: OperationId,
+        review: ReviewId,
+    },
+    Move {
+        source: SpaceId,
+        destination: SpaceId,
+        layout: Revision,
+    },
 }
 record!(Edit {
     operation: OperationId,
@@ -102,6 +133,8 @@ pub struct Changed {
     pub tab: TabId,
     pub revision: Revision,
     pub hold: Option<Hold>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<SpaceId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<Stop>,
 }

@@ -2,6 +2,7 @@
 #include "gentrix.h"
 #include "park.h"
 #include "profile.h"
+#include "spaces.h"
 #include "terminal.h"
 
 #include <QApplication>
@@ -12,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenu>
 #include <QPainter>
 #include <QProcess>
@@ -21,6 +23,7 @@
 #include <QSocketNotifier>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QSysInfo>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <ctime>
@@ -65,6 +68,7 @@ public:
     Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot)
         : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly)
     {
+        setObjectName(id);
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
         current = paneId(tab["root"]);
@@ -142,6 +146,7 @@ public:
                     bool claimAll, const QString &claimPane)
     {
         detailed = detailedMaps;
+        tree = tab;
         revision = tab["revision"].toString();
         const auto root = tab["root"].toObject();
         tasks.insert(paneId(root), bindings.value(root["run"].toString()));
@@ -172,6 +177,7 @@ public:
             split->insertWidget(side == "left" || side == "above" ? 0 : 1, added);
             added->show();
             split->setSizes({1, 1});
+            dividers.insert(child, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
             leaf->show();
             split->show();
@@ -189,7 +195,63 @@ public:
         }
     }
 
+    static QSize mapSize(bool detailed) { return detailed ? QSize(64, 36) : QSize(36, 24); }
+
+    // Replay the committed branch order, borrowing proportions from this
+    // window when available. Off-space previews require no new PTY views.
+    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page)
+    {
+        QPixmap map(mapSize(detailed));
+        map.fill(Qt::transparent);
+        QPainter painter(&map);
+        const auto root = paneId(tab["root"]);
+        const auto active = page ? page->current : root;
+        QHash<QString, QRectF> cells;
+        cells.insert(root, map.rect());
+        for (const auto &value : tab["splits"].toArray()) {
+            const auto branch = value.toObject();
+            const auto id = paneId(branch["target"]);
+            const auto anchor = branch["anchor"].toString();
+            const auto side = branch["side"].toString();
+            auto a = cells.value(anchor), b = a;
+            double fraction = 0.5;
+            if (auto *split = page ? page->dividers.value(id) : nullptr) {
+                const auto sizes = split->sizes();
+                if (sizes.size() == 2 && sizes[0] + sizes[1])
+                    fraction = double(sizes[0]) / (sizes[0] + sizes[1]);
+            }
+            if (side == "left" || side == "right") {
+                a.setWidth(a.width() * fraction);
+                b.setLeft(a.right());
+            } else {
+                a.setHeight(a.height() * fraction);
+                b.setTop(a.bottom());
+            }
+            if (side == "left" || side == "above")
+                std::swap(a, b);
+            cells.insert(anchor, a);
+            cells.insert(id, b);
+        }
+        painter.setPen(QPen(QColor("#0b0b0b"), 1.5));
+        for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
+            const auto rect = it.value();
+            if (rect.width() <= 2 || rect.height() <= 2)
+                continue;
+            painter.fillRect(rect.adjusted(1, 1, -1, -1),
+                             it.key() == active ? QColor("#39e265") : QColor("#66776d"));
+            if (detailed && rect.width() >= 15 && rect.height() >= 12) {
+                const auto center = rect.center();
+                painter.drawLine(center + QPointF(-5, -3), center + QPointF(-2, 0));
+                painter.drawLine(center + QPointF(-2, 0), center + QPointF(-5, 3));
+                painter.drawLine(center + QPointF(0, 3), center + QPointF(5, 3));
+            }
+        }
+        painter.end();
+        return QIcon(map);
+    }
+
     QString id, revision, current;
+    std::function<void(const QIcon &)> mapChanged;
     QPushButton *button = nullptr;
 
 private:
@@ -202,48 +264,14 @@ private:
         return leaf;
     }
 
-    void draw(QPainter &painter, QWidget *widget, QRectF rect) const
-    {
-        if (auto *split = qobject_cast<QSplitter *>(widget)) {
-            if (split->count() != 2)
-                return;
-            const auto sizes = split->sizes();
-            const auto sum = sizes[0] + sizes[1];
-            const double f = sum ? double(sizes[0]) / sum : 0.5;
-            auto a = rect, b = rect;
-            if (split->orientation() == Qt::Horizontal) {
-                a.setWidth(rect.width() * f);
-                b.setLeft(a.right());
-            } else {
-                a.setHeight(rect.height() * f);
-                b.setTop(a.bottom());
-            }
-            draw(painter, split->widget(0), a);
-            draw(painter, split->widget(1), b);
-        } else {
-            painter.fillRect(rect.adjusted(1, 1, -1, -1),
-                             widget == leaves.value(current) ? QColor("#39e265") : QColor("#66776d"));
-            if (detailed && rect.width() >= 15 && rect.height() >= 12) {
-                const auto center = rect.center();
-                painter.setPen(QPen(QColor("#0b0b0b"), 1.5));
-                painter.drawLine(center + QPointF(-5, -3), center + QPointF(-2, 0));
-                painter.drawLine(center + QPointF(-2, 0), center + QPointF(-5, 3));
-                painter.drawLine(center + QPointF(0, 3), center + QPointF(5, 3));
-            }
-        }
-    }
-
     void updateMap()
     {
         if (!button)
             return;
-        QPixmap map(detailed ? QSize(64, 36) : QSize(36, 24));
-        map.fill(Qt::transparent);
-        QPainter painter(&map);
-        draw(painter, layout()->itemAt(0)->widget(), map.rect());
-        painter.end();
-        button->setIcon(QIcon(map));
-        button->setIconSize(map.size());
+        button->setIcon(diagram(tree, detailed, this));
+        button->setIconSize(mapSize(detailed));
+        if (mapChanged)
+            mapChanged(button->icon());
         auto title = "Terminal · " + id.left(6);
         if (detailed)
             title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
@@ -258,6 +286,8 @@ private:
     InputFence &fence;
     bool readOnly;
     QHash<QString, QWidget *> leaves;
+    QHash<QString, QSplitter *> dividers;
+    QJsonObject tree;
     QHash<QString, QString> tasks;
     QAction *copy = nullptr;
     qsizetype outstanding = 0;
@@ -269,7 +299,7 @@ private:
 // stream stays on the native Rust bridge; no polling or shell interpolation.
 class Workspace final : public QObject {
 public:
-    Workspace(QStackedWidget *pages, QHBoxLayout *header, InputFence &fence, bool readOnly, Strip strip)
+    Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence, bool readOnly, Strip strip)
         : QObject(pages), pages(pages), fence(fence), readOnly(readOnly), strip(std::move(strip))
     {
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
@@ -278,6 +308,49 @@ public:
         notice->setWordWrap(true);
         notice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         layout->insertWidget(1, notice);
+        auto *rail = new QWidget;
+        rail->setFixedWidth(188);
+        auto *column = new QVBoxLayout(rail);
+        column->setContentsMargins(0, 0, 5, 0);
+        auto *host = new QLabel("Local · " + QSysInfo::machineHostName());
+        host->setTextFormat(Qt::PlainText);
+        host->setWordWrap(true);
+        column->addWidget(host);
+        column->addWidget(new QLabel("Spaces"));
+        list = new QListWidget;
+        list->setObjectName("spaceList");
+        list->setAccessibleName("Spaces");
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setStyleSheet(R"(
+            QListWidget { border: none; outline: 0; }
+            QListWidget::item { padding: 7px 3px; border-radius: 6px; }
+            QListWidget::item:selected { background: #10271a; color: #39e265; }
+            QListWidget::item:focus { border: 1px solid #39e265; }
+        )");
+        column->addWidget(list, 1);
+        addSpace = new QPushButton("New space");
+        addSpace->setObjectName("newSpace");
+        addSpace->setVisible(!readOnly);
+        column->addWidget(addSpace);
+        move = new QPushButton("Move tab");
+        move->setObjectName("moveTab");
+        move->setVisible(!readOnly);
+        column->addWidget(move);
+        body->insertWidget(0, rail);
+        auto *shortcut = new QShortcut(QKeySequence("Alt+N"), addSpace, addSpace, &QPushButton::click);
+        shortcut->setAutoRepeat(false);
+        shortcut->setEnabled(!readOnly);
+        connect(addSpace, &QPushButton::clicked, this, [this] {
+            newSpace(list->window(), [this](QString id) { enterAfterChange(id, {}); });
+        });
+        connect(move, &QPushButton::clicked, this, [this] {
+            if (auto *page = active()) {
+                moveTab(list->window(), snapshot["layout"].toObject(), page->id,
+                    [this, id = page->id](QString destination) { enterAfterChange(destination, id); });
+            }
+        });
+        connect(list, &QListWidget::itemClicked, this, &Workspace::enter);
+        connect(list, &QListWidget::itemActivated, this, &Workspace::enter);
         auto button = [header](const QString &name) {
             auto *b = new QPushButton(name);
             b->setAccessibleName(name);
@@ -324,10 +397,13 @@ public:
                     detailed = enabled;
                     for (auto *page : std::as_const(byId))
                         page->setDetailed(enabled);
+                    updateRail();
                 });
             });
         }
-        connect(create, &QPushButton::clicked, this, [this] { run({"open"}); });
+        connect(create, &QPushButton::clicked, this, [this] {
+            run({"open", "--space", currentSpace});
+        });
         connect(reload, &QPushButton::clicked, this, [this] { run({"tabs"}); });
         connect(split->menu(), &QMenu::aboutToShow, this, [this] {
             auto *menu = split->menu();
@@ -431,10 +507,78 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         create->setEnabled(canEdit);
+        list->setEnabled(ready && !busy);
+        addSpace->setEnabled(canEdit);
+        move->setEnabled(canEdit && active() && list->count() > 1);
         split->setEnabled(canEdit && active());
         park->setEnabled(canEdit && active());
         parked->setEnabled(canEdit);
     }
+    void updateRail()
+    {
+        if (!ready)
+            return;
+        const auto layout = snapshot["layout"].toObject();
+        const auto home = layout["space"].toString();
+        QHash<QString, QJsonObject> previews;
+        QHash<QString, int> counts;
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            if (tab.contains("end") || tab["hold"].isObject())
+                continue;
+            const auto owner = tab["space"].toString(home);
+            ++counts[owner];
+            if (!previews.contains(owner) || tab["id"].toString() == lastTab.value(owner))
+                previews.insert(owner, tab);
+        }
+        list->setIconSize(Page::mapSize(detailed));
+        auto display = [&](const QString &id, const QString &name) {
+            auto *&row = rows[id];
+            if (!row) {
+                row = new QListWidgetItem(list);
+                row->setData(Qt::UserRole, id);
+                row->setToolTip(("Local · " + name + "\nSpace " + id).toHtmlEscaped());
+            }
+            const auto count = counts.value(id);
+            row->setText(name + (count ? QString(" · %1").arg(count) : QString(" · Empty")));
+            if (count) {
+                const auto tab = previews.value(id);
+                const auto tabId = tab["id"].toString();
+                const auto *page = byId.value(tabId, cached.value(tabId));
+                row->setIcon(page && page->button ? page->button->icon() : Page::diagram(tab, detailed, page));
+            } else {
+                row->setIcon({});
+            }
+            if (id == currentSpace)
+                list->setCurrentItem(row);
+        };
+        display(home, "Home");
+        for (const auto &value : layout["spaces"].toArray()) {
+            const auto space = value.toObject();
+            display(space["id"].toString(), space["name"].toString());
+        }
+    }
+
+    void enterAfterChange(const QString &destination, const QString &tab)
+    {
+        if (!tab.isEmpty())
+            lastTab[destination] = tab;
+        run({"tabs"}, {}, visit, {}, false, destination);
+    }
+
+    void enter(QListWidgetItem *item)
+    {
+        if (busy || !item)
+            return;
+        const auto id = item->data(Qt::UserRole).toString();
+        if (id != currentSpace) {
+            currentSpace = id;
+            present(snapshot, {}, {}, true);
+        } else if (active()) {
+            active()->setFocus();
+        }
+    }
+
     void parkTab(const QString &id, const QString &rev, const QString &duration)
     {
         auto *page = byId.value(id);
@@ -471,7 +615,7 @@ private:
         controls();
     }
     void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
-             const QString &recovered = {}, bool automatic = false)
+             const QString &recovered = {}, bool automatic = false, const QString &destination = {})
     {
         if (busy)
             return;
@@ -485,7 +629,7 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic,
+        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic, destination,
                 issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = false;
@@ -530,19 +674,26 @@ private:
                 releasing = nullptr;
             }
             refresh.stop();
-            present(data, intent == visit ? select : QString(), recovered);
+            snapshot = data;
+            const bool entering = !destination.isEmpty() && intent == visit;
+            if (entering)
+                currentSpace = destination;
+            present(snapshot, intent == visit ? select : QString(), recovered, entering);
             watch();
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
-    void present(const QJsonObject &data, const QString &select, const QString &recovered)
+    void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
     {
         const bool first = !ready;
         ready = true;
         const auto layout = data["layout"].toObject();
+        if (first)
+            currentSpace = layout["space"].toString();
+        const auto preferred = lastTab.value(currentSpace);
         auto *menu = parked->menu();
         menu->clear();
-        QSet<QString> activeIds, parkedIds;
+        QSet<QString> activeIds, retainedIds;
         QHash<QString, QString> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
             const auto binding = v.toObject();
@@ -551,9 +702,15 @@ private:
         for (const auto &v : layout["tabs"].toArray()) {
             const auto tab = v.toObject();
             const auto id = tab["id"].toString();
+            if (tab.contains("end"))
+                continue;
+            if (tab["space"].toString(layout["space"].toString()) != currentSpace) {
+                retainedIds.insert(id);
+                continue;
+            }
             const auto hold = tab["hold"].toObject();
             if (!hold.isEmpty()) {
-                parkedIds.insert(id);
+                retainedIds.insert(id);
                 const QStringList args{"recover", id, tab["revision"].toString(), hold["operation"].toString()};
                 const auto name = "Recover · " + id.left(8) + " · ";
                 auto *action = menu->addAction(name + (hold["seconds"].isNull() ? "Unlimited" : "Timed"));
@@ -564,8 +721,6 @@ private:
                 connect(action, &QAction::triggered, this, [this, args, pane] { run(args, pane); });
                 continue;
             }
-            if (tab.contains("end"))
-                continue;
             activeIds.insert(id);
             const bool claimAll = first || id == recovered;
             auto *page = byId.value(id);
@@ -575,6 +730,16 @@ private:
                     page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select);
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
+                page->mapChanged = [this, id](const QIcon &icon) {
+                    if (lastTab.value(currentSpace) == id)
+                        if (auto *row = rows.value(currentSpace))
+                            row->setIcon(icon);
+                };
+                connect(page->button, &QPushButton::clicked, page, [this, id, page] {
+                    lastTab[currentSpace] = id;
+                    if (auto *row = rows.value(currentSpace))
+                        row->setIcon(page->button->icon());
+                });
             }
             page->updateTree(tab, bindings, detailed, claimAll, select);
             if (id == recovered)
@@ -586,17 +751,22 @@ private:
             if (!activeIds.contains(id)) {
                 auto *page = byId.take(id);
                 strip.remove(std::exchange(page->button, nullptr), page);
-                if (parkedIds.contains(id))
+                if (retainedIds.contains(id))
                     cached.insert(id, page);
                 else
                     delete page;
             }
         }
         for (const auto &id : cached.keys())
-            if (!parkedIds.contains(id))
+            if (!retainedIds.contains(id))
                 delete cached.take(id);
-        if (first && active())
+        if (entering && byId.contains(preferred))
+            byId[preferred]->button->click();
+        if ((first || entering) && active())
             active()->setFocus();
+        if (active())
+            lastTab[currentSpace] = active()->id;
+        updateRail();
         parked->setVisible(!menu->isEmpty());
         parked->setText(QString("Parked · %1").arg(menu->actions().size()));
         const auto fault = data["storageFault"].toString();
@@ -609,10 +779,18 @@ private:
             notice->setText(QString("Interrupted · %1 saved tabs · read-only layout, no processes restored. Use gentrix saved to inspect.")
                 .arg(prior["layout"].toObject()["tabs"].toArray().size()));
         } else if (byId.isEmpty()) {
-            notice->setText(readOnly ? "No visible terminals" : "No open tabs. Open a new host shell or recover a parked tab.");
+            notice->setText(readOnly ? "No visible terminals" : menu->isEmpty()
+                ? "Empty space · Choose New tab to open a host shell."
+                : "No open tabs. Open a new host shell or recover a parked tab.");
         }
         controls();
     }
+    QListWidget *list;
+    QPushButton *addSpace, *move;
+    QJsonObject snapshot;
+    QString currentSpace;
+    QHash<QString, QString> lastTab;
+    QHash<QString, QListWidgetItem *> rows;
     QStackedWidget *pages;
     InputFence &fence;
     bool readOnly, busy = false, ready = false, storageBlocked = false;
@@ -630,8 +808,8 @@ private:
 };
 } // namespace
 
-void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, InputFence &fence,
+void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
                    bool readOnly, Strip strip)
 {
-    new Workspace(pages, header, fence, readOnly, std::move(strip));
+    new Workspace(pages, header, body, fence, readOnly, std::move(strip));
 }

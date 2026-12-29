@@ -113,6 +113,35 @@ class Events(LocalDesk):
         self.assertEqual(self.status(left)['grants'], before)
         self.assertEqual(self.events('--after', cut['resume']), batch)
 
+    def test_space_creation_and_tab_move_have_distinct_scopes(self):
+        legacy = self.connect(['events.subscribe', 'run.inspect', 'tab.inspect'])
+        pane = self.cli('open', '--', '/bin/cat')
+        before = legacy(tabs={})['tabs']['layout']
+        self.assertNotIn('spaces', before)
+        tab = before['tabs'][0]['id']
+        home = before['space']
+        global_cut = self.events()['resume']
+        local_cut = self.events('--tab', tab)['resume']
+        first = self.cli('space-new', 'Private destination')
+        self.assertEqual(self.events('--after', local_cut)['events'], [])
+        self.assertEqual(legacy(tabs={}), {'refused': 'unsupported'})
+        self.assertEqual(legacy(list={})['inventory'][0]['target']['pane'], pane)
+        args = ('move', tab, '1', home, first, '2', '--operation', OP)
+        result = self.cli(*args)
+        self.assertEqual(self.cli(*args), result)
+        other = self.cli('space-new', 'Other space')
+        full = self.events('--after', global_cut)['events']
+        self.assertEqual([e['tab'] for e in full], [None, tab, None])
+        self.assertEqual(full[0]['activity']['space_created']['space'], first)
+        self.assertNotIn('Private destination', str(full))
+        self.assertEqual(full[1]['activity']['moved'], dict(
+            operation=OP, source=home, destination=first, revision='2'))
+        self.assertEqual(self.events('--after', local_cut)['events'], [full[1]])
+        scoped = self.events('--tab', tab)['snapshot']['layout']
+        self.assertEqual(scoped['tabs'][0]['space'], first)
+        self.assertNotIn(other, str(scoped))
+        self.assertNotIn('Other space', str(scoped))
+
     def test_exact_compaction_boundary_and_unrelated_tab(self):
         pane = self.cli('open', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')

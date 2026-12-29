@@ -14,5 +14,5 @@ struct Strip {
     std::function<void(QPushButton *, QWidget *)> remove;
 };
 
-void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, InputFence &fence,
+void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
                    bool readOnly, Strip strip);

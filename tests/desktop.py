@@ -10,6 +10,27 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_move_preserves_widget_and_input_generation(self):
+        left = self.cli('open', '--', '/bin/sh', '-i')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
+        before = self.status(right)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--spaces', left, right],
+               cwd=self.root, env=env, timeout=25, check=True)
+        current = self.status(right)
+        self.assertEqual(current['target'], before['target'])
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'receipt').read_text(), f"{before['pid']} preserved\n")
+        layout = json.loads(self.cli('tabs'))['layout']
+        home, studio, other = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual(other['tabs'], [])
+        self.assertEqual(home['tabs'], [])
+        self.assertEqual(studio['name'], 'Studio')
+        self.assertEqual(studio['tabs'], [t['id'] for t in layout['tabs']])
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+
     def test_live_membership_preserves_focus_and_does_not_claim_imports(self):
         active = self.cli('open', '--', '/bin/cat')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

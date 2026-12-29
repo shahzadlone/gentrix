@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QTreeWidget>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -474,6 +475,115 @@ private slots:
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void spaceNavigation()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1220, 680);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *create = desk->findChild<QPushButton *>("newSpace");
+        auto *move = desk->findChild<QPushButton *>("moveTab");
+        QVERIFY(rail && create && move);
+        QTRY_VERIFY(create->isEnabled() && rail->count() == 1);
+        QVERIFY(!move->isEnabled());
+        auto *pane = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(pane->testAttribute(Qt::WA_InputMethodEnabled));
+        pane->setFocus();
+        QTest::keyClicks(pane, "echo $$ pre");
+        QTRY_VERIFY(pane->toPlainText().contains("$$ pre"));
+        auto *split = desk->findChild<QSplitter *>();
+        QVERIFY(split);
+        split->setSizes({570, 350});
+        const auto sizes = split->sizes();
+        QTest::mouseClick(create, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *name = dialog->findChild<QLineEdit *>("spaceName");
+        auto *save = dialog->findChild<QPushButton *>("newSpaceConfirm");
+        QVERIFY(name && save && !save->isEnabled());
+        QTest::keyClicks(name, "Home");
+        QTest::mouseClick(save, Qt::LeftButton);
+        QTRY_VERIFY(name->isEnabled());
+        QCOMPARE(name->text(), "Home");
+        name->selectAll();
+        QTest::keyClicks(name, "Studio");
+        QTest::mouseClick(save, Qt::LeftButton);
+        QTRY_COMPARE(rail->count(), 2);
+        QTRY_COMPARE(rail->currentRow(), 1);
+        QVERIFY(rail->currentItem()->text().contains("Empty"));
+        QVERIFY(!move->isEnabled() && !pane->isVisible());
+        QVERIFY(!rail->item(0)->icon().isNull() && rail->item(1)->icon().isNull());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto choose = [rail](int index) {
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              rail->visualItemRect(rail->item(index)).center());
+        };
+        choose(0);
+        QTRY_VERIFY(pane->hasFocus());
+        QVERIFY(move->isEnabled());
+        QTest::mouseClick(move, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *approve = dialog->findChild<QPushButton *>("moveConfirm");
+        QVERIFY(approve);
+        QTRY_VERIFY(approve->isEnabled());
+        auto *review = dialog->findChild<QPlainTextEdit *>("moveReview");
+        QVERIFY(review && review->toPlainText().contains("To: Studio"));
+        for (const auto &id : panes)
+            QVERIFY(review->toPlainText().contains(id));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(rail->currentRow(), 0);
+        QVERIFY(pane->isVisible());
+        QTest::mouseClick(move, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        approve = dialog->findChild<QPushButton *>("moveConfirm");
+        QTRY_VERIFY(approve->isEnabled());
+        QProcess external;
+        external.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Other"});
+        QVERIFY(external.waitForFinished(3000));
+        QCOMPARE(external.exitCode(), 0);
+        QTest::mouseClick(approve, Qt::LeftButton);
+        QTRY_VERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Move refused"));
+        QVERIFY(!approve->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(rail->count(), 3);
+        QCOMPARE(rail->currentRow(), 0);
+        QVERIFY(pane->isVisible());
+        QTest::mouseClick(move, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        approve = QApplication::activeModalWidget()->findChild<QPushButton *>("moveConfirm");
+        QTRY_VERIFY(approve->isEnabled());
+        QTest::mouseClick(approve, Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 1);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(pane->hasFocus());
+        QVERIFY(rail->item(0)->text().contains("Empty"));
+        QCOMPARE(desk->findChild<QSplitter *>(), split);
+        QCOMPARE(split->sizes(), sizes);
+        choose(0);
+        QVERIFY(!pane->isVisible());
+        choose(1);
+        QTRY_VERIFY(pane->hasFocus());
+        QVERIFY(pane->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(split->sizes(), sizes);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".spaces.png", "PNG"));
+        QTest::keyClicks(pane, "served >> receipt");
+        QTest::keyClick(pane, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("receipt"));
+        for (auto *button : desk->findChildren<QPushButton *>())
+            if (button->accessibleName() == "New tab")
+                QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(rail->item(1)->text().contains("· 2"));
+        QTRY_VERIFY(!pane->isVisible());
+    }
+
     void liveMembership()
     {
         auto desk = makeDesk({}, false);
@@ -567,6 +677,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--spaces") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceNavigation"});
+    }
     if (test.panes.size() == 2 && test.panes.first() == "--watch")
         return QTest::qExec(&test, QStringList{app.applicationName(), "liveMembership"});
     if (test.panes.size() == 3 && test.panes.first() == "--park") {

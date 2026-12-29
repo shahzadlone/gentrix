@@ -34,9 +34,10 @@ impl Keeper {
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
-        let (launch, placement) = match action {
-            Action::Open(launch) | Action::Initialize(launch) => (launch, None),
-            Action::Split { launch, placement } => (launch, Some(placement)),
+        let (launch, placement, destination) = match action {
+            Action::Open(launch) | Action::Initialize(launch) => (launch, None, None),
+            Action::OpenIn { launch, space } => (launch, None, Some(space)),
+            Action::Split { launch, placement } => (launch, Some(placement), None),
             _ => unreachable!(),
         };
         launch.validate()?;
@@ -57,18 +58,18 @@ impl Keeper {
             Some(p) => p.tab,
             None => TabId::new(id()?).unwrap(),
         };
-        let parked = {
+        let (parked, space) = {
             let mut state = self.state.lock().unwrap();
             if let Some(prior) = state.previous(operation, Some(fingerprint)) {
                 return prior;
             }
-            if initial && !state.operations.is_empty() {
+            if initial && (!state.operations.is_empty() || !state.layout.spaces.is_empty()) {
                 return Err(Refusal::Conflict);
             }
             if state.jobs.contains_key(&target.pane) {
                 return Err(Refusal::Conflict);
             }
-            state.reserve(operation, fingerprint, tab, placement)?
+            state.reserve(operation, fingerprint, tab, placement, destination)?
         };
         {
             let mut state = self.state.lock().unwrap();
@@ -88,13 +89,14 @@ impl Keeper {
             .unwrap()
             .finish(job.is_ok().then_some(target))?;
         if let Ok((job, start)) = job {
-            state.place(tab, placement, job);
+            state.place(tab, placement, space, job);
             self.feed.publish(
                 tab,
                 Activity::Opened {
                     operation,
                     revision: placement.map_or(Revision(1), |p| Revision(p.expected.0 + 1)),
                     task,
+                    space,
                     split: placement.map(|p| (p.anchor.pane, p.side)),
                     program: Program {
                         target,
@@ -145,7 +147,11 @@ impl Keeper {
             Action::Describe {} => return Err(Refusal::Unsupported),
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
-            Action::Open(_) | Action::Initialize(_) | Action::Split { .. } => {
+            Action::CreateSpace { .. } => return self.create(action),
+            Action::Open(_)
+            | Action::OpenIn { .. }
+            | Action::Initialize(_)
+            | Action::Split { .. } => {
                 return self.open(action);
             }
             Action::ReviewEnd {

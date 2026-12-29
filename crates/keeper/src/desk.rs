@@ -1,5 +1,5 @@
 use super::*;
-use gentrix_core::layout::{MAX_PANES, check_split, edit};
+use gentrix_core::layout::{MAX_PANES, check_split, create_space, edit, has_space, move_tab};
 use std::{collections::BTreeSet, sync::RwLock};
 
 pub type Gate = Arc<RwLock<bool>>;
@@ -19,6 +19,20 @@ pub fn clock() -> Result<Revision, Refusal> {
     ))
 }
 
+#[derive(Clone)]
+enum Decision {
+    Tab(Changed),
+    Space(CreatedSpace),
+}
+impl Decision {
+    fn outcome(self) -> Outcome {
+        match self {
+            Self::Tab(changed) => Outcome::Changed(changed),
+            Self::Space(created) => Outcome::CreatedSpace(created),
+        }
+    }
+}
+
 pub struct State {
     pub operations: BTreeMap<OperationId, Reservation>,
     pub jobs: BTreeMap<PaneId, Arc<Job>>,
@@ -27,7 +41,7 @@ pub struct State {
     // pending preflight or allocation finishes. No mutex spans spawn or I/O.
     pending: BTreeSet<TabId>,
     launching: usize,
-    decisions: BTreeMap<OperationId, ([u8; 32], Result<Changed, Refusal>)>,
+    decisions: BTreeMap<OperationId, ([u8; 32], Result<Decision, Refusal>)>,
     editing: BTreeMap<OperationId, [u8; 32]>,
 }
 impl State {
@@ -38,6 +52,7 @@ impl State {
             layout: Layout {
                 instance,
                 space,
+                spaces: Vec::new(),
                 revision: Revision(0),
                 tabs: Vec::new(),
                 tasks: Vec::new(),
@@ -69,7 +84,7 @@ impl State {
             if fingerprint.is_some_and(|f| f != *prior) {
                 return Some(Err(Refusal::Conflict));
             }
-            return Some(receipt.clone().map(Outcome::Changed));
+            return Some(receipt.clone().map(Decision::outcome));
         }
         if self.editing.contains_key(&op) {
             return Some(Err(Refusal::Busy));
@@ -109,7 +124,7 @@ impl State {
         Ok(Location {
             task: job.task,
             purpose: job.purpose.clone(),
-            space: self.layout.space,
+            space: tab.space.unwrap_or(self.layout.space),
             tab: tab.id,
             tab_revision: tab.revision,
             target: job.target,
@@ -137,25 +152,33 @@ impl State {
         fingerprint: [u8; 32],
         id: TabId,
         placement: Option<Placement>,
-    ) -> Result<Gate, Refusal> {
+        destination: Option<SpaceId>,
+    ) -> Result<(Gate, Option<SpaceId>), Refusal> {
         self.capacity()?;
         let gate = (|| {
             if self.jobs.len() + self.launching >= MAX_PANES {
                 return Err(Refusal::Exhausted);
             }
-            let gate = if let Some(p) = placement {
-                check_split(self.tab(id)?, p)?;
-                self.jobs[&p.anchor.pane].parked.clone()
+            let binding = if let Some(p) = placement {
+                let tab = self.tab(id)?;
+                check_split(tab, p)?;
+                (self.jobs[&p.anchor.pane].parked.clone(), tab.space)
             } else {
                 if self.tab(id).is_ok() {
                     return Err(Refusal::Conflict);
                 }
-                Gate::default()
+                if destination.is_some_and(|space| !has_space(&self.layout, space)) {
+                    return Err(Refusal::Stale);
+                }
+                (
+                    Gate::default(),
+                    destination.filter(|id| *id != self.layout.space),
+                )
             };
             if !self.pending.insert(id) {
                 return Err(Refusal::Conflict);
             }
-            Ok(gate)
+            Ok(binding)
         })();
         if let Err(e) = gate {
             self.decisions.insert(operation, (fingerprint, Err(e)));
@@ -172,7 +195,13 @@ impl State {
         self.pending.remove(&id);
         self.launching -= 1;
     }
-    pub fn place(&mut self, id: TabId, placement: Option<Placement>, job: Job) {
+    pub fn place(
+        &mut self,
+        id: TabId,
+        placement: Option<Placement>,
+        space: Option<SpaceId>,
+        job: Job,
+    ) {
         let target = job.target;
         if let Some(p) = placement {
             let tab = self.layout.tabs.iter_mut().find(|t| t.id == id).unwrap();
@@ -185,6 +214,7 @@ impl State {
         } else {
             self.layout.tabs.push(Tab {
                 id,
+                space,
                 root: target,
                 revision: Revision(1),
                 splits: Vec::new(),
@@ -201,6 +231,35 @@ impl State {
     }
 }
 impl Keeper {
+    pub fn create(&self, action: Action) -> Result<Outcome, Refusal> {
+        let fingerprint = digest(&action);
+        let Action::CreateSpace {
+            operation,
+            instance,
+            name,
+        } = action
+        else {
+            unreachable!()
+        };
+        if instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let id = SpaceId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap();
+        let mut state = self.state.lock().unwrap();
+        if let Some(prior) = state.previous(operation, Some(fingerprint)) {
+            return prior;
+        }
+        state.capacity()?;
+        let result = create_space(&mut state.layout, Space { id, name });
+        if result.is_ok() {
+            self.feed.created(operation, id);
+        }
+        state
+            .decisions
+            .insert(operation, (fingerprint, result.map(Decision::Space)));
+        result.map(Outcome::CreatedSpace)
+    }
+
     pub fn review_end(
         &self,
         id: TabId,
@@ -235,6 +294,34 @@ impl Keeper {
                 return result;
             }
             s.capacity()?;
+            if let Change::Move {
+                source,
+                destination,
+                ..
+            } = request.change
+            {
+                // No job or grant changes. Commit membership and publish the
+                // event under the same desk lock as open and park.
+                let result = if s.pending.contains(&request.tab) {
+                    Err(Refusal::Conflict)
+                } else {
+                    move_tab(&mut s.layout, request)
+                };
+                if let Ok(changed) = &result {
+                    self.feed.publish(
+                        request.tab,
+                        Activity::Moved {
+                            operation: op,
+                            revision: changed.revision,
+                            source,
+                            destination,
+                        },
+                    );
+                }
+                s.decisions
+                    .insert(op, (fingerprint, result.clone().map(Decision::Tab)));
+                return result.map(Outcome::Changed);
+            }
             if let Change::End { hold, .. } = request.change {
                 let tab = s.tab(request.tab)?;
                 if tab.revision != request.expected || tab.hold.map(|h| h.operation) != Some(hold) {
@@ -306,6 +393,7 @@ impl Keeper {
                     tab: tab.id,
                     revision: tab.revision,
                     hold: tab.hold,
+                    destination: None,
                     stops: Vec::new(),
                 }
             } else {
@@ -327,7 +415,8 @@ impl Keeper {
         });
         s.pending.remove(&request.tab);
         s.editing.remove(&op);
-        s.decisions.insert(op, (fingerprint, receipt.clone()));
+        s.decisions
+            .insert(op, (fingerprint, receipt.clone().map(Decision::Tab)));
         receipt.map(Outcome::Changed)
     }
 }

@@ -16,10 +16,12 @@ struct Journal {
 }
 
 impl Journal {
-    fn append(&mut self, tab: TabId, activity: Activity) {
+    fn append(&mut self, tab: Option<TabId>, activity: Activity) {
         if self.history.len() == RETAIN {
             let lost = self.history.pop_front().unwrap();
-            self.compacted.insert(lost.tab, lost.sequence);
+            if let Some(id) = lost.tab {
+                self.compacted.insert(id, lost.sequence);
+            }
         }
         self.sequence.0 += 1;
         self.history.push_back(Event {
@@ -47,12 +49,20 @@ pub(super) struct Feed {
 }
 
 impl Feed {
+    pub fn created(&self, operation: OperationId, space: SpaceId) {
+        self.journal
+            .lock()
+            .unwrap()
+            .append(None, Activity::SpaceCreated { operation, space });
+        self.changed.notify_all();
+    }
+
     pub fn publish(&self, tab: TabId, activity: Activity) {
         let mut journal = self.journal.lock().unwrap();
         if let Activity::Opened { program, .. } = activity {
             journal.programs.insert(program.target.pane, (tab, program));
         }
-        journal.append(tab, activity);
+        journal.append(Some(tab), activity);
         drop(journal);
         self.changed.notify_all();
     }
@@ -62,7 +72,7 @@ impl Feed {
         let (tab, current) = journal.programs.get_mut(&next.target.pane).unwrap();
         *current = next;
         let tab = *tab;
-        journal.append(tab, Activity::Program(next));
+        journal.append(Some(tab), Activity::Program(next));
         drop(journal);
         self.changed.notify_all();
     }
@@ -78,6 +88,7 @@ impl Keeper {
             layout
                 .tasks
                 .retain(|binding| selected.targets().any(|t| t.run == binding.run));
+            layout.spaces.retain(|s| Some(s.id) == selected.space);
             layout.revision = selected.revision;
         }
         let journal = self.feed.journal.lock().unwrap();
@@ -123,7 +134,7 @@ impl Keeper {
             return Err(Refusal::Gap);
         }
         let matches = |event: &Event| {
-            event.sequence > after.sequence && after.tab.is_none_or(|tab| tab == event.tab)
+            event.sequence > after.sequence && (after.tab.is_none() || after.tab == event.tab)
         };
         let (journal, _) = self
             .feed

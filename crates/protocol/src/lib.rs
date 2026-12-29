@@ -272,6 +272,15 @@ pub enum Action {
         target: Target,
     },
     Open(Launch),
+    OpenIn {
+        launch: Launch,
+        space: SpaceId,
+    },
+    CreateSpace {
+        operation: OperationId,
+        instance: Instance,
+        name: String,
+    },
     Initialize(Launch),
     Split {
         launch: Launch,
@@ -364,6 +373,7 @@ pub enum Outcome {
     },
     Refused(Refusal),
     Opened(Target),
+    CreatedSpace(CreatedSpace),
     Tabs {
         layout: Layout,
         now_ms: Revision,

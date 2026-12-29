@@ -17,10 +17,22 @@ record!(Program {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Activity {
+    SpaceCreated {
+        operation: OperationId,
+        space: SpaceId,
+    },
+    Moved {
+        operation: OperationId,
+        revision: Revision,
+        source: SpaceId,
+        destination: SpaceId,
+    },
     Opened {
         operation: OperationId,
         revision: Revision,
         task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<SpaceId>,
         split: Option<(PaneId, Side)>,
         program: Program,
     },
@@ -34,7 +46,7 @@ pub enum Activity {
 }
 record!(Event {
     sequence: Revision,
-    tab: TabId,
+    tab: Option<TabId>,
     activity: Activity
 });
 

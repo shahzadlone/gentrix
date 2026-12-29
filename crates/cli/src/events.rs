@@ -55,7 +55,7 @@ fn next(
     for event in &events {
         if event.sequence <= previous
             || event.sequence > cursor.sequence
-            || after.tab.is_some_and(|id| id != event.tab)
+            || (after.tab.is_some() && after.tab != event.tab)
         {
             return Err(invalid());
         }

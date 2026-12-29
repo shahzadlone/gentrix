@@ -64,6 +64,7 @@ fn decode_receipt(receipt: &str, instance: Instance) -> io::Result<Outcome> {
     let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
     match &result {
         Outcome::Opened(t) if t.instance == instance => (),
+        Outcome::CreatedSpace(c) if c.instance == instance && c.revision.0 > 0 => (),
         Outcome::Changed(c) if c.instance == instance => (),
         Outcome::Refused(e) if definitive(*e) => (),
         _ => return Err(io::ErrorKind::InvalidData.into()),
@@ -257,7 +258,10 @@ impl Writer {
             Action::ReviewEnd { .. } | Action::Cancel { .. } if self.fault.get().is_some() => {
                 return Err(Refusal::StorageBlocked);
             }
-            Action::Open(launch) | Action::Initialize(launch) | Action::Split { launch, .. } => {
+            Action::Open(launch)
+            | Action::OpenIn { launch, .. }
+            | Action::Initialize(launch)
+            | Action::Split { launch, .. } => {
                 launch.validate()?;
                 if launch.instance != peer.instance {
                     return Err(Refusal::Stale);
@@ -271,14 +275,23 @@ impl Writer {
                     },
                 )
             }
-            Action::Edit(e) => {
-                if e.instance != peer.instance {
+            Action::CreateSpace {
+                operation,
+                instance,
+                ..
+            }
+            | Action::Edit(Edit {
+                operation,
+                instance,
+                ..
+            }) => {
+                if *instance != peer.instance {
                     return Err(Refusal::Stale);
                 }
                 (
-                    e.operation,
+                    *operation,
                     Transaction::Reserve {
-                        operation: e.operation,
+                        operation: *operation,
                         digest: digest(&action),
                         initial: false,
                     },
@@ -306,7 +319,7 @@ impl Writer {
             }
         };
         let layout = match outcome {
-            Outcome::Opened(_) | Outcome::Changed(_) => {
+            Outcome::Opened(_) | Outcome::Changed(_) | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
                     return Err(Refusal::Unknown);
                 };

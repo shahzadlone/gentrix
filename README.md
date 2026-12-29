@@ -114,6 +114,14 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
+### Organize local spaces
+
+**New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
+
+**Move tab** previews every pane and whether the source will be empty. Moving changes only membership on the same keeper. The PTYs, working directories, drafts, tasks and writer grants stay in place. A changed layout requires a fresh review. Recover a parked tab before moving it.
+
+For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix space-new NAME` creates an empty space and prints its ID. `gentrix open --space ID` opens there; omitting `--space` uses Home. Run `gentrix move-review TAB REV DEST` and pass its `tab`, `revision`, `source`, `destination` and `layout` to `gentrix move TAB REV SOURCE DEST LAYOUT_REV`. A lost reply is not a reason to move again: inspect the printed operation ID.
+
 ### Split and park a tab
 
 `gentrix tabs` lists the live layout with tab IDs and revisions. Each `open` creates a new tab. `gentrix split PANE right REV -- /bin/sh -i` adds a real terminal to that tab (also `left`, `above`, `below`). Supply the tab's current revision, not a pane or frame number. `--operation ID` before `--` lets a script recover a split receipt.

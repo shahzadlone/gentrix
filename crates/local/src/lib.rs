@@ -320,6 +320,12 @@ fn method(action: &Action) -> &'static str {
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::WaitExit { .. } => "program.exit",
         Action::Open(_) => "run.open",
+        Action::OpenIn { .. } => "space.open",
+        Action::CreateSpace { .. } => "space.create",
+        Action::Edit(Edit {
+            change: Change::Move { .. },
+            ..
+        }) => "tab.move",
         Action::Initialize(_) => "space.initialize",
         Action::Split { .. } => "pane.split",
         Action::Tabs {} => "tab.inspect",
@@ -453,6 +459,31 @@ impl Channel {
                 Outcome::Tabs { layout, .. } => layout.tasks.clear(),
                 Outcome::Saved(Some(saved)) => saved.layout.tasks.clear(),
                 _ => (),
+            }
+        }
+        // Never flatten a multi-space desk into the old single-space schema.
+        // Older clients retain access to individual jobs and input streams.
+        if !self.methods.iter().any(|m| m == "space.list") {
+            let incompatible = match &outcome {
+                Outcome::Tabs { layout, .. } => !layout.spaces.is_empty(),
+                Outcome::Saved(Some(s)) => !s.layout.spaces.is_empty(),
+                Outcome::Observation(s) => !s.layout.spaces.is_empty(),
+                Outcome::Events { events, .. } => events.iter().any(|e| {
+                    matches!(
+                        e.activity,
+                        Activity::SpaceCreated { .. }
+                            | Activity::Moved { .. }
+                            | Activity::Opened { space: Some(_), .. }
+                    )
+                }),
+                Outcome::CreatedSpace(_) => !self.methods.iter().any(|m| m == "space.create"),
+                Outcome::Changed(c) => {
+                    c.destination.is_some() && !self.methods.iter().any(|m| m == "tab.move")
+                }
+                _ => false,
+            };
+            if incompatible {
+                outcome = Outcome::Refused(Refusal::Unsupported);
             }
         }
         let response = Response { call_id, outcome };

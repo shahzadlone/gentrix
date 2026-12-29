@@ -19,7 +19,7 @@ fn duration(value: &str) -> io::Result<Option<u32>> {
         .map(Some)
         .ok_or_else(|| io::Error::other("expected 1..2147483647 seconds or unlimited"))
 }
-fn tabs(client: &mut Client) -> io::Result<(Layout, Revision)> {
+pub(super) fn tabs(client: &mut Client) -> io::Result<(Layout, Revision)> {
     match checked(client, Action::Tabs {})? {
         Outcome::Tabs { layout, now_ms } => Ok((layout, now_ms)),
         _ => Err(invalid()),
@@ -31,7 +31,7 @@ pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
         outcome => Ok(outcome),
     }
 }
-fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
+pub(super) fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
     let Outcome::Storage { fault } = checked(client, Action::Storage {})? else {
         return Err(invalid());
     };
@@ -40,7 +40,7 @@ fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
 pub fn desk(client: &mut Client) -> io::Result<()> {
     let (layout, now) = tabs(client)?;
     let fault = storage(client)?;
-    if !layout.tabs.is_empty() || fault.is_some() {
+    if !layout.tabs.is_empty() || !layout.spaces.is_empty() || fault.is_some() {
         return print_layout(layout, now, fault);
     }
     let Outcome::Saved(saved) = checked(client, Action::Saved {})? else {
@@ -303,24 +303,29 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     };
     let tab = id.parse().map_err(io::Error::other)?;
     let expected = Revision(revision.parse().map_err(|_| invalid())?);
-    let (operation, options) = operation(options)?;
-    let change = match (cmd, options) {
-        ("park", []) => Change::Park {
-            seconds: config::park_seconds()?,
-        },
-        ("park", [value]) => Change::Park {
-            seconds: duration(value)?,
-        },
-        ("end", [hold]) => confirm(
-            client,
-            tab,
-            expected,
-            hold.parse().map_err(io::Error::other)?,
-        )?,
-        ("recover", [hold]) => Change::Recover {
-            hold: hold.parse().map_err(io::Error::other)?,
-        },
-        _ => return Err(invalid()),
+    let (operation, change) = if cmd == "move" {
+        spaces::parse_move(options)?
+    } else {
+        let (operation, options) = operation(options)?;
+        let change = match (cmd, options) {
+            ("park", []) => Change::Park {
+                seconds: config::park_seconds()?,
+            },
+            ("park", [value]) => Change::Park {
+                seconds: duration(value)?,
+            },
+            ("end", [hold]) => confirm(
+                client,
+                tab,
+                expected,
+                hold.parse().map_err(io::Error::other)?,
+            )?,
+            ("recover", [hold]) => Change::Recover {
+                hold: hold.parse().map_err(io::Error::other)?,
+            },
+            _ => return Err(invalid()),
+        };
+        (operation, change)
     };
     let request = Edit {
         operation,
