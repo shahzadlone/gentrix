@@ -91,6 +91,7 @@ fn implemented(action: &str) -> bool {
                 | "equalize"
                 | "rotate"
                 | "transfer"
+                | "close"
                 | "float"
                 | "moveFloat"
                 | "minimize"
@@ -104,6 +105,7 @@ fn implemented(action: &str) -> bool {
         .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
 }
 
+pub(super) const REMOVE_REVIEW: &str = "Opens irreversible removal review for a finished split only. Never stops a job or closes the tab.";
 pub(super) const PARK_REVIEW: &str =
     "Opens Park review for the whole tab. Does not stop programs or close a single pane.";
 
@@ -113,6 +115,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push("Starts a new terminal in the current space, without a picker.");
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
+    } else if action == "pane.close" {
+        notes.push(REMOVE_REVIEW);
     } else if matches!(action, "pane.transfer" | "pane.rotate") {
         notes.push("Opens a review. Confirmed layout changes affect all windows on this desk.");
     }

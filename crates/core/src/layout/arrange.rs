@@ -148,6 +148,48 @@ fn transfer_member(
     Ok((index, target, project))
 }
 
+/// The keeper supplies a reviewed, drained exit, never a signal receipt.
+/// Keep the historical task binding even after its tab moves or retires.
+pub fn close_pane(layout: &mut Layout, request: Edit, exit: i32) -> Result<Changed, Refusal> {
+    let Change::Close { pane, .. } = request.change else {
+        return Err(Refusal::Invalid);
+    };
+    if request.instance != layout.instance {
+        return Err(Refusal::Stale);
+    }
+    let version = TabVersion {
+        tab: request.tab,
+        revision: request.expected,
+    };
+    let (index, target, _) = transfer_member(layout, version, pane)?;
+    let tab = &mut layout.tabs[index];
+    if tab.splits.is_empty() {
+        return Err(Refusal::Conflict);
+    }
+    let desk = layout.revision.next()?;
+    let revision = tab.revision.next()?;
+    promote_sibling(tab, target);
+    tab.revision = revision;
+    layout.revision = desk;
+    layout.closed.push(ClosedPane {
+        target,
+        space: tab.space.unwrap_or(layout.space),
+        tab: tab.id,
+        revision,
+        operation: request.operation,
+        exit,
+    });
+    Ok(Changed {
+        instance: request.instance,
+        tab: tab.id,
+        revision,
+        hold: None,
+        destination: None,
+        closed: Some(pane),
+        stops: Vec::new(),
+    })
+}
+
 /// Move the exact existing occupant. Resolve both ends and all counters
 /// before rewriting either tree; a preview uses the same transition.
 pub fn transfer_pane(

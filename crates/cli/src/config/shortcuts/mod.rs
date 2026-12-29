@@ -62,14 +62,18 @@ impl Rows {
         if action.is_empty() && note.is_empty() {
             note.push_str("Unsupported rule · choose a replacement or skip");
         }
-        // A source may have called this “kill window”. Ask the user to
-        // choose our non-destructive interpretation rather than presume it.
-        let held = held || action == "tab.close";
-        if action == "tab.close" {
+        // Imported kill/close commands require opt-in to our review semantics.
+        let close = matches!(action, "tab.close" | "pane.close");
+        let held = held || close;
+        if close {
             if !note.is_empty() {
                 note.push_str(" · ");
             }
-            note.push_str(keyboard::PARK_REVIEW);
+            note.push_str(if action == "tab.close" {
+                keyboard::PARK_REVIEW
+            } else {
+                keyboard::REMOVE_REVIEW
+            });
         }
         self.0.push(Row {
             location: location.into(),

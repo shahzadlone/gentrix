@@ -5553,6 +5553,91 @@ private slots:
         QCOMPARE(rail->currentRow(), 1);
     }
 
+    void removeSplit()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *left = desk->findChild<QWidget *>(panes[0]);
+        QPointer<QWidget> right = desk->findChild<QWidget *>(panes[1]);
+        auto *shell = left->findChild<QPlainTextEdit *>();
+        auto *done = right->findChild<QPlainTextEdit *>();
+        auto *remove = right->findChild<QToolButton *>("removeSplit");
+        auto *stay = left->findChild<QToolButton *>("removeSplit");
+        QTRY_VERIFY(stay && stay->isVisible() && remove && remove->isVisible());
+        QTRY_VERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled) && done->toPlainText().contains("retained"));
+        shell->setFocus();
+        QTest::keyClicks(shell, "echo unchanged");
+        QTRY_VERIFY(shell->toPlainText().contains("echo unchanged"));
+        QTest::mouseClick(stay, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("endStatus")->text().contains("blocked"));
+        QVERIFY(!dialog->findChild<QPushButton *>("endConfirm")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
+        done->setFocus();
+        QTest::keyClick(done, Qt::Key_X, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QTRY_VERIFY(dialog->findChild<QCheckBox *>("endSaved")->isEnabled());
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("endCancel")->hasFocus());
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(right && right->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".split-chrome.png", "PNG"));
+        QTest::mouseClick(remove, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *saved = dialog->findChild<QCheckBox *>("endSaved");
+        auto *confirm = dialog->findChild<QPushButton *>("endConfirm");
+        auto *status = dialog->findChild<QLabel *>("endStatus");
+        QTRY_VERIFY(saved->isEnabled());
+        auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+        QCOMPARE(members->topLevelItemCount(), 1);
+        QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
+        QVERIFY(members->topLevelItem(0)->text(4).contains("18"));
+        QVERIFY(!confirm->isEnabled() && !dialog->findChild<QPushButton *>("stopInspect"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".remove.png", "PNG"));
+        saved->click();
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QTRY_VERIFY(status->text().contains("Pane removed") && status->text().contains("Operation "));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right.isNull() && !stay->isVisible());
+        QVERIFY(!shell->hasFocus());
+        QCOMPARE(left, desk->findChild<QWidget *>(panes[0]));
+        QVERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
+        desk->findChild<QPushButton *>("openActivity")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        dialog->findChild<QLineEdit *>("activityQuery")->setText(panes[1]);
+        auto *preview = dialog->findChild<QPlainTextEdit *>("activityPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("Pane removed"));
+        QVERIFY(preview->toPlainText().contains("Exited (18)"));
+        QVERIFY(!dialog->findChild<QPushButton *>("activityJump")->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("activityObserver")->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".removed-activity.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        shell->setFocus();
+        QTest::keyClicks(shell, "-draft > proof");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
+    }
+
     void stopJob()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -8329,6 +8414,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});
+    }
+    if (test.panes.size() == 3 && test.panes.first() == "--remove") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }
     if (test.panes.size() == 5 && test.panes.first() == "--stop") {
         test.panes.removeFirst();

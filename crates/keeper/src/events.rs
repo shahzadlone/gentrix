@@ -148,13 +148,21 @@ impl Keeper {
                 .iter()
                 .find(|t| t.id == id)
                 .ok_or(Refusal::Missing)?;
+            let closed: Vec<_> = live
+                .closed
+                .iter()
+                .filter(|p| p.tab == id)
+                .copied()
+                .collect();
             Layout {
                 instance: live.instance,
                 space: live.space,
                 spaces: live
                     .spaces
                     .iter()
-                    .filter(|s| Some(s.id) == selected.space)
+                    .filter(|s| {
+                        Some(s.id) == selected.space || closed.iter().any(|p| p.space == s.id)
+                    })
                     .cloned()
                     .collect(),
                 revision: selected.revision,
@@ -164,9 +172,13 @@ impl Keeper {
                 tasks: live
                     .tasks
                     .iter()
-                    .filter(|binding| selected.targets().any(|t| t.run == binding.run))
+                    .filter(|binding| {
+                        selected.targets().any(|t| t.run == binding.run)
+                            || closed.iter().any(|p| p.target.run == binding.run)
+                    })
                     .copied()
                     .collect(),
+                closed,
             }
         } else {
             live.clone()
@@ -176,6 +188,7 @@ impl Keeper {
             .tabs
             .iter()
             .flat_map(Tab::targets)
+            .chain(layout.closed.iter().map(|closed| closed.target))
             .map(|target| journal.programs[&target.pane].1)
             .collect();
         let cursor = EventCursor {

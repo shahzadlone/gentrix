@@ -217,6 +217,11 @@ class Config(unittest.TestCase):
             self.assertTrue(row['held'])
             self.assertFalse(row['selected'])
             self.assertIn('Park review', row['note'])
+        remove, = read('tmux', 'bind x kill-pane')
+        self.assertEqual(remove['action'], 'pane.close')
+        self.assertTrue(remove['held'])
+        self.assertFalse(remove['selected'])
+        self.assertIn('finished split only', remove['note'])
         rows = read('tmux', '''set -g prefix C-b
 bind % split-window -h
 bind '"' split-window -v

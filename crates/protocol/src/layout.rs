@@ -143,6 +143,10 @@ pub struct Layout {
     /// their revision contribution to the keeper's monotonic desk counter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired: Option<Vec<TabVersion>>,
+    /// Original placement at the instant a finished split was removed.
+    /// The target and its task binding stay reserved for this keeper's lifetime.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<ClosedPane>,
     /// Pre-addressing checkpoints contain no bindings and remain evidence only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tasks: Vec<Binding>,
@@ -166,6 +170,10 @@ pub enum Change {
         pane: PaneId,
         review: ReviewId,
     },
+    Close {
+        pane: PaneId,
+        review: ReviewId,
+    },
     Move {
         source: SpaceId,
         destination: SpaceId,
@@ -173,14 +181,32 @@ pub enum Change {
     },
 }
 
-// A live job review can never authorize ending a tab (or the reverse).
+record!(ClosedPane {
+    target: Target,
+    space: SpaceId,
+    tab: TabId,
+    revision: Revision,
+    operation: OperationId,
+    exit: i32
+});
+
+// A review is valid for exactly one effect, even on the same target.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StopScope {
+pub enum ReviewScope {
     Parked(OperationId),
     Job(PaneId),
+    Finished(PaneId),
 }
 
-impl StopScope {
+impl ReviewScope {
+    pub fn capability(self) -> &'static str {
+        match self {
+            Self::Parked(_) => "tab.end",
+            Self::Job(_) => "run.stop",
+            Self::Finished(_) => "pane.close",
+        }
+    }
+
     pub fn request(self, tab: TabId, expected: Revision) -> Action {
         match self {
             Self::Parked(hold) => Action::ReviewEnd {
@@ -193,6 +219,11 @@ impl StopScope {
                 expected,
                 pane,
             },
+            Self::Finished(pane) => Action::ReviewClose {
+                tab,
+                expected,
+                pane,
+            },
         }
     }
 
@@ -200,6 +231,7 @@ impl StopScope {
         match self {
             Self::Parked(hold) => Change::End { hold, review },
             Self::Job(pane) => Change::Stop { pane, review },
+            Self::Finished(pane) => Change::Close { pane, review },
         }
     }
 
@@ -207,14 +239,18 @@ impl StopScope {
         tab.end.is_none()
             && match self {
                 Self::Parked(hold) => tab.hold.is_some_and(|h| h.operation == hold),
-                Self::Job(pane) => tab.hold.is_none() && tab.targets().any(|t| t.pane == pane),
+                Self::Job(pane) | Self::Finished(pane) => {
+                    tab.hold.is_none()
+                        && (!matches!(self, Self::Finished(_)) || !tab.splits.is_empty())
+                        && tab.targets().any(|t| t.pane == pane)
+                }
             }
     }
 
     pub fn targets(self, tab: &Tab) -> impl Iterator<Item = Target> + '_ {
         tab.targets().filter(move |t| match self {
             Self::Parked(_) => true,
-            Self::Job(pane) => t.pane == pane,
+            Self::Job(pane) | Self::Finished(pane) => t.pane == pane,
         })
     }
 }
@@ -376,6 +412,8 @@ pub struct Changed {
     pub hold: Option<Hold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<SpaceId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<PaneId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<Stop>,
 }

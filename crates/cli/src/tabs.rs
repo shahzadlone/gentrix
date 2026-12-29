@@ -504,43 +504,67 @@ fn confirm(
     client: &mut Client,
     tab: TabId,
     expected: Revision,
-    scope: StopScope,
+    scope: ReviewScope,
 ) -> io::Result<Change> {
     use std::io::{BufRead, IsTerminal, Write};
-    if matches!(scope, StopScope::Job(_)) && !client.supports("run.stop") {
-        return Err(io::Error::other("Unsupported: run.stop"));
+    if !client.supports(scope.capability()) {
+        return Err(io::Error::other(format!(
+            "Unsupported: {}",
+            scope.capability()
+        )));
     }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(io::Error::other(
-            "Stop or End needs an interactive terminal; cancelled",
+            "This review needs an interactive terminal; cancelled",
         ));
     }
-    if matches!(scope, StopScope::Job(_)) {
+    if !matches!(scope, ReviewScope::Parked(_)) {
         let Outcome::Journal(budget) = checked(client, Action::Journal {})? else {
             return Err(invalid());
         };
         if budget.ordinary_remaining == 0 {
-            return Err(io::Error::other("Journal exhausted; no stop sent"));
+            return Err(io::Error::other("Journal exhausted; no action sent"));
         }
     }
     let Outcome::Review { review, members } = checked(client, scope.request(tab, expected))
         .map_err(|e| {
-            io::Error::other(format!(
-                "review unavailable ({e}); inspect the jobs and control grants first"
-            ))
+            let advice = if matches!(scope, ReviewScope::Finished(_)) {
+                "only an open split with exit and drained output can be removed. Check grants or park the tab instead"
+            } else {
+                "inspect the jobs and control grants first"
+            };
+            io::Error::other(format!("review unavailable ({e}); {advice}"))
         })?
     else {
         return Err(invalid());
     };
     let phrase = match scope {
-        StopScope::Parked(_) => {
+        ReviewScope::Parked(_) => {
             eprintln!(
                 "End parked tab {tab} at revision {}? This cannot be undone.",
                 expected.0
             );
             format!("end {tab}")
         }
-        StopScope::Job(pane) => {
+        ReviewScope::Finished(pane) => {
+            let [member] = members.as_slice() else {
+                return Err(invalid());
+            };
+            let s = &member.status;
+            if s.target.pane != pane
+                || s.target.instance != client.instance()
+                || s.exit.is_none()
+                || !s.eof
+            {
+                return Err(invalid());
+            }
+            eprintln!(
+                "Remove this finished split from tab {tab} at revision {}? This cannot be undone. Other panes stay open.",
+                expected.0
+            );
+            format!("close {pane}")
+        }
+        ReviewScope::Job(pane) => {
             let [member] = members.as_slice() else {
                 return Err(invalid());
             };
@@ -569,12 +593,16 @@ fn confirm(
             None => eprintln!("  {pane} · already exited ({:?}), output drained", s.exit),
         }
     }
-    eprintln!(
-        "SIGTERM will be requested only for the listed active leaders. It does not prove exit."
-    );
-    eprintln!(
-        "Check each pane first. Unsaved work and unfinished input can be lost. No files will be removed by Gentrix."
-    );
+    if matches!(scope, ReviewScope::Finished(_)) {
+        eprintln!("Save any output you need. No signal will be sent and no files will be removed.");
+    } else {
+        eprintln!(
+            "SIGTERM will be requested only for the listed active leaders. It does not prove exit."
+        );
+        eprintln!(
+            "Check each pane first. Unsaved work and unfinished input can be lost. No files will be removed by Gentrix."
+        );
+    }
     eprint!("If you verified the work is saved, type {phrase} within 60 seconds [Cancel]: ");
     io::stderr().flush()?;
     let mut answer = String::new();
@@ -607,13 +635,19 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
                 client,
                 tab,
                 expected,
-                StopScope::Parked(hold.parse().map_err(io::Error::other)?),
+                ReviewScope::Parked(hold.parse().map_err(io::Error::other)?),
+            )?,
+            ("close-pane", [pane]) => confirm(
+                client,
+                tab,
+                expected,
+                ReviewScope::Finished(pane.parse().map_err(io::Error::other)?),
             )?,
             ("stop", [pane]) => confirm(
                 client,
                 tab,
                 expected,
-                StopScope::Job(pane.parse().map_err(io::Error::other)?),
+                ReviewScope::Job(pane.parse().map_err(io::Error::other)?),
             )?,
             ("recover", [hold]) => Change::Recover {
                 hold: hold.parse().map_err(io::Error::other)?,
@@ -631,10 +665,19 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     };
     eprintln!("operation {operation}");
     let outcome = checked(client, Action::Edit(request))?;
+    if let Change::Close { pane, .. } = change
+        && !matches!(&outcome, Outcome::Changed(c) if c.instance == request.instance && c.tab == tab
+            && Ok(c.revision) == expected.next() && c.hold.is_none() && c.destination.is_none()
+            && c.closed == Some(pane) && c.stops.is_empty())
+    {
+        return Err(io::Error::other(
+            "Unexpected closure receipt; inspect the operation",
+        ));
+    }
     if let Change::Stop { pane, .. } = change
         && !matches!(&outcome, Outcome::Changed(c) if c.instance == request.instance && c.tab == tab
             && Ok(c.revision) == expected.next() && c.hold.is_none() && c.destination.is_none()
-            && matches!(c.stops.as_slice(), [stop] if stop.pane == pane))
+            && c.closed.is_none() && matches!(c.stops.as_slice(), [stop] if stop.pane == pane))
     {
         return Err(io::Error::other(
             "Stop result unknown; inspect the operation before proceeding",

@@ -88,7 +88,7 @@ struct PaneLink final : QObject {
     Page *page = nullptr;
     QWidget *leaf = nullptr;
     QToolButton *grip = nullptr;
-    QAction *lift = nullptr, *move = nullptr, *stop = nullptr;
+    QAction *lift = nullptr, *move = nullptr, *stop = nullptr, *remove = nullptr;
     QRect bounds;
     bool minimized = false;
 };
@@ -338,6 +338,7 @@ public:
                 link->grip->setEnabled(movable);
                 link->move->setEnabled(movable);
                 link->stop->setEnabled(allowed);
+                link->remove->setEnabled(allowed && leaves.size() > 1);
             }
         }
     }
@@ -745,7 +746,13 @@ public:
             split->setSizes({weights[0] * scale, weights[1] * scale});
         }
         if (changed) {
+            // A departure can leave only minimized panes. Keep a valid ticket
+            // even when the tray, rather than a visible leaf, has focus.
+            if (!leaves.contains(current))
+                current = paneId(root);
             for (auto *link : std::as_const(links)) {
+                if (link->remove)
+                    link->remove->setVisible(leaves.size() > 1);
                 if (std::exchange(link->minimized, false))
                     ensureTray()->add(link->leaf);
                 if (link->bounds.isValid()) {
@@ -913,7 +920,7 @@ public:
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
-    std::function<void(const QJsonObject &, QWidget *)> stopRequested;
+    std::function<void(const QJsonObject &, QWidget *, PaneReview)> reviewRequested;
     QAction *stopAction() const { return links.value(current)->stop; }
     TabButton *button = nullptr;
     QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers, transferPane;
@@ -939,6 +946,8 @@ public:
             PaneCommand{"pane.emphasize", emphasize, "Preview enlarging this tile without hiding its neighbors."},
             PaneCommand{"pane.undoSizes", undoSizes, "Restore the sizes before the last balance or emphasis in this window."},
             PaneCommand{"pane.rotate", rearrange, "Preview a change to this tab’s shared layout before applying it."},
+            PaneCommand{"pane.close", leaves.size() > 1 ? links.value(current)->remove : nullptr,
+                        "Review irreversibly removing this finished split in every window. Never signals a job."},
             PaneCommand{"pane.transfer", transferPane, "Review moving the same job to another tab in this space for all windows."}
         };
     }
@@ -1160,6 +1169,12 @@ private:
             link = new PaneLink;
             const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
             link->grip = readOnly ? nullptr : makeGrip(pane);
+            if (link->grip) {
+                link->remove = new QAction("Remove finished pane…", link);
+                link->remove->setIconText("×");
+                link->remove->setVisible(false);
+                link->remove->setAutoRepeat(false);
+            }
             auto *hide = new QAction("Minimize pane in this window", link);
             hide->setObjectName("minimizePane");
             auto *leaf = makePane(this, pane, access, fence, [link] {
@@ -1167,7 +1182,7 @@ private:
                     return false;
                 link->page->setZoom(false);
                 return true;
-            }, link->grip, {}, hide);
+            }, link->grip, {}, hide, link->remove);
             leaf->setObjectName(pane);
             link->setParent(leaf);
             link->leaf = leaf;
@@ -1178,11 +1193,13 @@ private:
             if (link->grip) {
                 link->stop = new QAction("Review Stop job…", leaf->focusProxy());
                 link->stop->setObjectName("stopFromPane");
-                connect(link->stop, &QAction::triggered, link, [link] {
+                const auto review = [link](PaneReview effect) {
                     auto *page = link->page;
-                    if (page && link->leaf->isVisible() && !page->fence.composing)
-                        page->stopRequested(page->tree, link->leaf);
-                });
+                    if (page && link->leaf->isVisible() && !page->fence.composing && !page->rebuilding)
+                        page->reviewRequested(page->tree, link->leaf, effect);
+                };
+                connect(link->stop, &QAction::triggered, link, [review] { review(PaneReview::Stop); });
+                connect(link->remove, &QAction::triggered, link, [review] { review(PaneReview::Remove); });
                 link->move = new QAction("Move pane to tab…", leaf->focusProxy());
                 link->move->setObjectName("moveFromPane");
                 connect(link->move, &QAction::triggered, link, [link, pane] { link->page->transfer(pane, {}); });
@@ -2539,7 +2556,7 @@ private:
     // Off-space and held destinations defer adoption without dropping grants.
     bool reconcileMembership(const QJsonObject &layout)
     {
-        if (!layout.contains("retired") || membership == revision)
+        if ((!layout.contains("retired") && !layout.contains("closed")) || membership == revision)
             return false;
         membership = revision;
         bool interrupted = false;
@@ -2629,11 +2646,11 @@ private:
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
                 page->visibilityChanged = [this] { controls(); };
-                page->stopRequested = [this](const QJsonObject &tab, QWidget *leaf) {
+                page->reviewRequested = [this](const QJsonObject &tab, QWidget *leaf, PaneReview effect) {
                     if (busy || readOnly || storageBlocked || !active() || active()->id != tab["id"].toString() ||
                         active()->revision != tab["revision"].toString() || QApplication::activeModalWidget())
                         return;
-                    reviewStop(leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString());
+                    reviewPane(leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(), effect);
                 };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);

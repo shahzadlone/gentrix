@@ -1645,6 +1645,27 @@ with open("release") as gate:
             finally:
                 runtime.stop(self.node)
 
+    def test_remove_finished_split_requires_review_and_preserves_the_other_writer(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+x"="pane.close"\n')
+        first = self.cli('open', '--', '/bin/sh', '-i')
+        job = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-c', 'echo retained; exit 18')
+        self.cli('wait', job, '3')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        with self.review_install(True) as desktop:
+            sp.run([desktop, '--remove', first, job], cwd=self.root, env=env, timeout=30, check=True)
+            current, = json.loads(self.cli('tabs'))['layout']['tabs']
+            self.assertEqual(current, dict(tab, splits=[], revision='3'))
+            self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
+            self.assertEqual((self.root / 'proof').read_text(), 'unchanged-draft\n')
+            closed = json.loads(self.cli('wait-close', '--pane', job, '0'))
+            self.assertEqual(json.loads(self.cli('inspect', closed['closed']))['changed']['closed'], job)
+            self.assertEqual(self.cli('capture', job), 'retained')
+
     def review_stop(self, mode):
         first = self.cli('open', '--', '/bin/sh', '-i')
         job = self.cli('split', first, 'right', '1', '--', '/bin/cat')

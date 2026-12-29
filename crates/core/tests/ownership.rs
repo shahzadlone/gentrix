@@ -193,6 +193,7 @@ fn move_selection(count: u128) -> (Layout, MoveTabs) {
         revision: Revision(1),
         tabs: Vec::new(),
         retired: None,
+        closed: Vec::new(),
         tasks: Vec::new(),
     };
     for n in 1..=count {
@@ -275,6 +276,53 @@ fn transfer_selection() -> (Layout, TransferPane) {
         },
     };
     (desk, request)
+}
+
+#[test]
+fn close_promotes_the_sibling_without_reusing_a_task_or_removal() {
+    let (mut desk, source) = transfer_selection();
+    let before = desk.clone();
+    let request = Edit {
+        instance: desk.instance,
+        operation: source.operation,
+        tab: source.source.tab,
+        expected: source.source.revision,
+        change: Change::Close {
+            pane: source.pane,
+            review: ReviewId::new(1).unwrap(),
+        },
+    };
+    desk.revision = Revision(u64::MAX);
+    assert_eq!(
+        layout::close_pane(&mut desk, request, 42),
+        Err(Refusal::Exhausted)
+    );
+    desk.revision = before.revision;
+    assert_eq!(desk, before);
+    let receipt = layout::close_pane(&mut desk, request, 42).unwrap();
+    assert_eq!(receipt.closed, Some(source.pane));
+    assert_eq!(desk.tabs[0].root, before.tabs[0].splits[1].target);
+    assert_eq!(desk.tabs[0].splits[0].anchor, desk.tabs[0].root.pane);
+    assert_eq!(desk.tabs[0].splits[1].fork, Some(Revision(4)));
+    assert_eq!(desk.tabs[1], before.tabs[1]);
+    assert_eq!(desk.tasks, before.tasks);
+    assert_eq!(desk.closed[0].target, before.tabs[0].root);
+    assert_eq!(desk.closed[0].exit, 42);
+    layout::validate(&desk).unwrap();
+    let good = desk.clone();
+    assert_eq!(
+        layout::close_pane(&mut desk, request, 42),
+        Err(Refusal::Stale)
+    );
+    assert_eq!(desk, good);
+    desk.closed[0].target = desk.tabs[0].root;
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    desk = good.clone();
+    desk.closed[0].revision = receipt.revision.next().unwrap();
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    desk = good;
+    desk.tasks.remove(0);
+    assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
 }
 
 #[test]

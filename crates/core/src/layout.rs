@@ -4,7 +4,7 @@ use gentrix_protocol::*;
 use std::collections::BTreeSet;
 
 mod arrange;
-pub use arrange::{arrange, transfer_pane};
+pub use arrange::{arrange, close_pane, transfer_pane};
 
 const MAX_SPACES: usize = 64;
 
@@ -76,6 +76,7 @@ pub fn move_tab(layout: &mut Layout, request: Edit) -> Result<Changed, Refusal> 
         revision: tabs[0].revision,
         destination: Some(destination),
         hold: None,
+        closed: None,
         stops: Vec::new(),
     })
 }
@@ -312,6 +313,38 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
             .checked_add(tab.revision.0)
             .ok_or(Refusal::Invalid)?;
     }
+    let mut removals = BTreeSet::new();
+    let mut operations = BTreeSet::new();
+    for closed in &layout.closed {
+        let target = closed.target;
+        let current = layout
+            .tabs
+            .iter()
+            .find(|t| t.id == closed.tab)
+            .map(|t| t.revision)
+            .or_else(|| {
+                layout
+                    .retired
+                    .as_ref()?
+                    .iter()
+                    .find(|t| t.tab == closed.tab)
+                    .map(|t| t.revision)
+            });
+        if target.instance != layout.instance
+            || target.occupant.0 == 0
+            || !panes.insert(target.pane)
+            || !runs.insert(target.run)
+            || panes.len() > MAX_PANES
+            || !has_space(layout, closed.space)
+            || closed.revision.0 < 3
+            || current.is_none_or(|r| r < closed.revision)
+            || !removals.insert((closed.tab, closed.revision.0))
+            || !operations.insert(closed.operation)
+            || layout.tasks.is_empty()
+        {
+            return Err(Refusal::Invalid);
+        }
+    }
     if !layout.tasks.is_empty() {
         let mut tasks = BTreeSet::new();
         if layout.tasks.len() != runs.len()
@@ -390,6 +423,7 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
         revision,
         hold,
         destination: None,
+        closed: None,
         stops: Vec::new(),
     })
 }

@@ -214,6 +214,7 @@ Both tabs change together or neither does. The same task, terminal, working dire
 - Each page carries up to 64 opens, tab changes, resizes, leader exits or PTY drains. These are keeper observations, not durable receipts. Use `inspect OPERATION` for a receipt.
 - The keeper retains the latest 256 events across tabs. `Gap` means a requested interval cannot be supplied; `Stale` means a different keeper. Get a fresh snapshot instead of treating either as completion.
 - `gentrix wait PANE SECONDS --exit` waits only for the leader. Without `--exit`, it also waits for the PTY to drain. Negative exit values identify signals. `gentrix wait-close TAB SECONDS` waits for a reviewed tab end, not an exit, park or window close. Zero seconds checks the current state.
+- `gentrix wait-close --pane PANE SECONDS` follows the pane across tab moves until a reviewed removal or its current tab’s End. Exit, EOF, Park and retiring an empty source tab do not count. Zero seconds checks the current snapshot. A missing ID or event gap is an error, not proof of closure.
 
 **Wait for output** without taking a writer or changing the view:
 
@@ -323,6 +324,10 @@ With `tab.park_many`, `gentrix park-tabs-review TAB REV TAB REV ...` reviews 2�
 In either Recovery or a one-time Park review, enter whole seconds, minutes or hours. Use **−**/**+** or the Up/Down keys to step by one. The preview converts the value to seconds (1–2,147,483,647). **Unlimited** has no deadline. A one-time override starts only when accepted and never changes the saved default.
 
 The default is 600 seconds. Set `navigation.park_seconds` in a schema 1 `~/.config/gentrix/gentrix.toml` (or under `XDG_CONFIG_HOME`), or append `90`, `5m`, `2h` or `unlimited` to one park command. Expired holds appear under `needsReview`: this prototype cannot verify unsaved terminal work and **never kills it on a timer**. `gentrix saved` shows a dated read-only layout checkpoint. `interrupted` means a different keeper, not a live attachment. No program, keystroke, screen contents or writer permission is restored from it.
+
+**Remove a finished split.** Choose × on the pane, **Remove finished pane…** in Search, or `gentrix close-pane TAB REV PANE` in an interactive terminal. `pane.close` opens the review; imported shortcuts start unchecked. Only a split with a confirmed exit, drained output and no control grants can be removed. Cancel is the default. To keep the layout, park the whole tab instead.
+
+Removal is irreversible in all windows. It sends no signal, never removes the last pane and leaves sibling jobs and drafts alone. Activity shows **Pane removed** separately from exit. Use `gentrix capture task:ID` for retained output while the original keeper is running. A removed pane’s ID, task and output still count toward that keeper’s limits.
 
 **Stop one job without closing its pane.** Right-click a terminal → **Review Stop job…**. Check the pane ID before **Release input and inspect**. This releases only that pane’s writer. Save your work before confirming. Cancel is the default. After release, use **Resume input** if you cancel or the job keeps running. The tab and its other writers stay in place.
 

@@ -1,7 +1,7 @@
 use super::*;
 use gentrix_core::layout::{
-    MAX_OPERATIONS, MAX_PANES, arrange, check_park_tabs, check_split, create_space, edit,
-    has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
+    MAX_OPERATIONS, MAX_PANES, arrange, check_park_tabs, check_split, close_pane, create_space,
+    edit, has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
 };
 use std::{collections::BTreeSet, sync::RwLockWriteGuard};
 
@@ -76,6 +76,7 @@ impl State {
                 revision: Revision(0),
                 tabs: Vec::new(),
                 retired: None,
+                closed: Vec::new(),
                 tasks: Vec::new(),
             },
             pending: BTreeSet::new(),
@@ -136,12 +137,25 @@ impl State {
                 job
             }
         };
-        let tab = self
-            .layout
-            .tabs
-            .iter()
-            .find(|t| t.targets().any(|target| target == job.target))
-            .ok_or(Refusal::Stale)?;
+        let (space, tab, tab_revision, parked, ended, closed) =
+            if let Some(c) = self.layout.closed.iter().find(|c| c.target == job.target) {
+                (c.space, c.tab, c.revision, false, false, Some(c.operation))
+            } else {
+                let tab = self
+                    .layout
+                    .tabs
+                    .iter()
+                    .find(|t| t.targets().any(|target| target == job.target))
+                    .ok_or(Refusal::Stale)?;
+                (
+                    tab.space.unwrap_or(self.layout.space),
+                    tab.id,
+                    tab.revision,
+                    tab.hold.is_some(),
+                    tab.end.is_some(),
+                    None,
+                )
+            };
         Ok(Location {
             task: job.task,
             project: self
@@ -151,12 +165,13 @@ impl State {
                 .find(|b| b.run == job.target.run)
                 .and_then(|b| b.project),
             purpose: job.purpose.clone(),
-            space: tab.space.unwrap_or(self.layout.space),
-            tab: tab.id,
-            tab_revision: tab.revision,
+            space,
+            tab,
+            tab_revision,
             target: job.target,
-            parked: tab.hold.is_some(),
-            ended: tab.end.is_some(),
+            parked,
+            ended,
+            closed,
         })
     }
 
@@ -305,6 +320,7 @@ impl State {
             revision: tab.revision,
             hold: None,
             destination: None,
+            closed: None,
             stops: Vec::new(),
         })
     }
@@ -324,12 +340,12 @@ impl State {
         let target = job.target;
         if let Some(p) = placement {
             let tab = self.layout.tabs.iter_mut().find(|t| t.id == id).unwrap();
-            // A transfer can remove the last fork. Never recycle its ordinal
+            // Moving or closing a pane can remove the last fork. Never recycle its ordinal
             // when a later launch splits that single pane again.
-            let explicit = tab
-                .splits
-                .first()
-                .map_or(self.layout.retired.is_some(), |b| b.fork.is_some());
+            let explicit = tab.splits.first().map_or(
+                self.layout.retired.is_some() || !self.layout.closed.is_empty(),
+                |b| b.fork.is_some(),
+            );
             tab.splits.push(Branch {
                 anchor: p.anchor.pane,
                 side: p.side,
@@ -492,7 +508,7 @@ impl Keeper {
         &self,
         id: TabId,
         expected: Revision,
-        scope: StopScope,
+        scope: ReviewScope,
         slot: &mut Option<end::Review>,
     ) -> Result<Outcome, Refusal> {
         let jobs: Vec<_> = {
@@ -507,7 +523,7 @@ impl Keeper {
                 .map(|t| s.jobs[&t.pane].clone())
                 .collect()
         };
-        if matches!(scope, StopScope::Job(_)) {
+        if !matches!(scope, ReviewScope::Parked(_)) {
             jobs[0].check_park()?;
         }
         let (review, outcome) = end::Review::issue(id, expected, scope, &jobs)?;
@@ -521,8 +537,9 @@ impl Keeper {
         let op = request.operation;
         let fingerprint = digest(&Action::Edit(request));
         let scope = match request.change {
-            Change::End { hold, .. } => Some(StopScope::Parked(hold)),
-            Change::Stop { pane, .. } => Some(StopScope::Job(pane)),
+            Change::End { hold, .. } => Some(ReviewScope::Parked(hold)),
+            Change::Stop { pane, .. } => Some(ReviewScope::Job(pane)),
+            Change::Close { pane, .. } => Some(ReviewScope::Finished(pane)),
             _ => None,
         };
         let jobs: Vec<_> = {
@@ -589,7 +606,7 @@ impl Keeper {
                 return Err(Refusal::Conflict);
             }
             s.editing.insert(op, fingerprint);
-            if let Some(StopScope::Job(pane)) = scope {
+            if let Some(ReviewScope::Job(pane) | ReviewScope::Finished(pane)) = scope {
                 vec![s.jobs[&pane].clone()]
             } else {
                 s.tab(request.tab)?
@@ -600,29 +617,48 @@ impl Keeper {
         };
         // Hold every gate through publication. Readers and the parser keep running.
         let mut gates = fence(&jobs);
-        let preflight = if matches!(request.change, Change::Park { .. } | Change::Stop { .. }) {
+        let preflight = if matches!(
+            request.change,
+            Change::Park { .. } | Change::Stop { .. } | Change::Close { .. }
+        ) {
             jobs.iter().try_for_each(|job| job.check_park())
         } else {
             Ok(())
         };
         let prepared = preflight.and_then(|()| {
             let now = clock()?;
-            let stops = if scope.is_some() {
+            let reviewed = if scope.is_some() {
                 review.ok_or(Refusal::Denied)?.apply(request, now, &jobs)?
             } else {
-                Vec::new()
+                end::Reviewed::Signals(Vec::new())
             };
-            Ok((now, stops))
+            Ok((now, reviewed))
         });
         let mut s = self.state.lock().unwrap();
-        let receipt = prepared.and_then(|(now, stops)| {
+        let receipt = prepared.and_then(|(now, reviewed)| {
+            let stops = match reviewed {
+                end::Reviewed::Finished(exit) => {
+                    let changed = close_pane(&mut s.layout, request, exit)?;
+                    *gates[0] = true;
+                    self.feed.publish(
+                        request.tab,
+                        Activity::Closed {
+                            operation: op,
+                            revision: changed.revision,
+                            pane: jobs[0].target.pane,
+                        },
+                    );
+                    return Ok(changed);
+                }
+                end::Reviewed::Signals(stops) => stops,
+            };
             let tab = s
                 .layout
                 .tabs
                 .iter_mut()
                 .find(|t| t.id == request.tab)
                 .unwrap();
-            let single = matches!(scope, Some(StopScope::Job(_)));
+            let single = matches!(scope, Some(ReviewScope::Job(_)));
             let mut changed = if single
                 || stops
                     .iter()
@@ -637,6 +673,7 @@ impl Keeper {
                     revision: tab.revision,
                     hold: tab.hold,
                     destination: None,
+                    closed: None,
                     stops: Vec::new(),
                 }
             } else {

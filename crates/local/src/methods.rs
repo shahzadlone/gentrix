@@ -37,6 +37,7 @@ methods! {
     "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
     "run.stop" => ("stop TAB REV PANE", "Interactive review; request SIGTERM only for one verified live leader. The pane stays open", "Changed with one stop result, not proof of exit", true),
+    "pane.close" => ("close-pane TAB REV PANE", "Irreversible interactive review of one finished split after exit and EOF. No signal", "Changed with closed pane; closed event", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
     "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
@@ -66,7 +67,7 @@ methods! {
     "program.wait" => ("wait PANE SECONDS", "Wait for both leader exit and output drain", "Status", false),
     "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),
     "output.wait" => ("output-cursor PANE | wait-output PANE SECONDS --after CURSOR | --screen TEXT | --recent ROWS TEXT [--physical] [--line]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),
-    "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] | wait-close TAB SECONDS", "Observe layout and program changes without attaching", "Observation or Events; Gap requires a new snapshot", false),
+    "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] | wait-close TAB SECONDS | wait-close --pane PANE SECONDS (needs pane.close)", "Observe layout and program changes without attaching", "Observation or Events; Gap requires a new snapshot", false),
     "operation.finish" => ("finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
     "shell.directory" => ("desk [--remember] --cwd PATH | allocate BOOT KEEPER SPACE LAYOUT_REV --cwd PATH --review TOKEN", "Pin a starting directory for the first or a reviewed additional host shell without adopting it. Requires operation.finish and the launch method", "Opened or original desk with directory review", true),
     "operation.cancel" => ("cancel OPERATION", "Cancel a reservation only before dispatch", "Accepted or Conflict", true),
@@ -78,7 +79,7 @@ impl Channel {
         instance: Instance,
         fault: Option<StorageFault>,
     ) -> io::Result<Outcome> {
-        let interactive = |s: &str| matches!(s, "tab.end" | "run.stop");
+        let interactive = |s: &str| matches!(s, "tab.end" | "run.stop" | "pane.close");
         let review = self.methods.iter().any(|s| interactive(s)) && self.review_client()?;
         let methods = self
             .methods

@@ -249,6 +249,7 @@ public:
 
     SizeControl *sizing;
     QAction *minimize = nullptr;
+    QAction *removePane = nullptr;
 
     void watchMinimized(QAction *action)
     {
@@ -436,6 +437,8 @@ private:
             menu->addAction(move);
         if (auto *stop = findChild<QAction *>("stopFromPane", Qt::FindDirectChildrenOnly))
             menu->addAction(stop);
+        if (removePane && removePane->isVisible())
+            menu->addAction(removePane);
         menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)
             ->setEnabled(!rectangle.active() && !motions && !allPending);
         if (!observer) {
@@ -1541,7 +1544,8 @@ private:
 } // namespace
 
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
-                  std::function<bool()> dismiss, QWidget *grip, const QByteArray &selection, QAction *minimize)
+                  std::function<bool()> dismiss, QWidget *grip, const QByteArray &selection, QAction *minimize,
+                  QAction *remove)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -1582,6 +1586,23 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     bar->addWidget(find);
     bar->addWidget(review);
     bar->addWidget(copy);
+    if (remove) {
+        terminal->removePane = remove;
+        auto *button = new QToolButton;
+        button->setObjectName("removeSplit");
+        button->setDefaultAction(remove);
+        button->setAccessibleName("Review removing this finished pane");
+        button->setToolTip("Remove only this pane after exit and output drain…");
+        button->setText("×");
+        button->setFixedSize(24, 26);
+        deskStyle(button, "QToolButton { border: 1px solid palette(mid); border-radius: 4px; }"
+                          "QToolButton:focus, QToolButton:hover { border-color: palette(link); }");
+        button->hide();
+        QObject::connect(remove, &QAction::visibleChanged, button, [button, remove] {
+            button->setVisible(remove->isVisible());
+        });
+        bar->addWidget(button);
+    }
     layout->addLayout(bar);
     // State changes must not push the divider. Keep the longest ownership
     // label reachable and give explanations a full line of their own.

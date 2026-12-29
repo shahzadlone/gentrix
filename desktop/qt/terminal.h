@@ -18,7 +18,7 @@ struct InputFence {
 enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite };
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
-                  QAction *minimize = nullptr);
+                  QAction *minimize = nullptr, QAction *remove = nullptr);
 void watchMinimizedPane(QWidget *pane, QAction *restore);
 
 // Only for widgets returned by makePane. Completion means the keeper

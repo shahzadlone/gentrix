@@ -30,9 +30,10 @@ class Program final : public QTreeWidgetItem {
 public:
     Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
             const QJsonObject &program)
-        : ticket(std::move(route)), active(!tab["end"].isString() && !tab["hold"].isObject())
+        : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject())
     {
-        const QString placement = active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
+        const bool closed = tab.contains("operation");
+        const QString placement = closed ? "Pane removed" : active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
         const auto code = program["exit"].toInteger();
         const bool exited = !program["exit"].isNull(), eof = program["eof"].toBool();
         group = !exited ? (eof ? NoExitDrained : NoExitOpen) : !eof ? ExitedOpen : code ? Nonzero : Zero;
@@ -53,7 +54,10 @@ public:
             "\nLocal · " + space + " · Space: " + ticket.space +
             "\ntask:" + ticket.task + "\nTab: " + ticket.tab + " · Revision: " + ticket.revision +
             "\nPane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString();
-        if (!active)
+        if (closed)
+            details += "\nOriginal placement at removal · Operation " + tab["operation"].toString() +
+                       "\nRead retained output with gentrix capture task:" + ticket.task;
+        else if (!active)
             details += tab["end"].isString() ? "\nThis tab ended. No program will be restarted."
                                              : "\nRecover this tab from Parked in its space before jumping.";
     }
@@ -238,6 +242,20 @@ private:
             for (const auto &split : tab["splits"].toArray())
                 if (!add(split.toObject()["target"].toObject()))
                     return false;
+        }
+        for (const auto &value : layout["closed"].toArray()) {
+            const auto closed = value.toObject();
+            const auto target = closed["target"].toObject();
+            const auto space = closed["space"].toString();
+            Ticket ticket{space, closed["tab"].toString(), tasks.take(target["run"].toString()), target,
+                          closed["revision"].toString()};
+            const auto program = programs.take(ticket.pane());
+            if (program["target"] != target || target["instance"] != instance || ticket.task.isEmpty() ||
+                ticket.pane().isEmpty() || ticket.tab.isEmpty() || ticket.revision.isEmpty() || !spaces.contains(space) ||
+                !program["eof"].toBool() || !closed["exit"].isDouble() || closed["exit"] != program["exit"] ||
+                closed["operation"].toString().isEmpty())
+                return false;
+            new Program(groups, std::move(ticket), spaces.value(space), closed, program);
         }
         if (!programs.isEmpty() || !tasks.isEmpty())
             return false;

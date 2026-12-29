@@ -2,8 +2,8 @@
 //! only the reviewed facts and the operation ID it must explicitly acknowledge.
 use gentrix_client::Client;
 use gentrix_protocol::{
-    Action, CONTROL_MAX, Edit, Member, OperationId, Outcome, PaneId, Refusal, ReviewId, StopScope,
-    StopState, Tab, decode,
+    Action, CONTROL_MAX, Edit, Member, OperationId, Outcome, PaneId, Refusal, ReviewId,
+    ReviewScope, StopState, Tab, decode,
 };
 use serde_json::{Value, json};
 use std::{
@@ -77,9 +77,9 @@ fn acknowledged(
 fn prepare(
     client: &mut Client,
     tab: &Tab,
-    scope: StopScope,
+    scope: ReviewScope,
 ) -> Result<(ReviewId, Vec<Member>), Refusal> {
-    if matches!(scope, StopScope::Job(_)) && !client.supports("run.stop") {
+    if !client.supports(scope.capability()) {
         return Err(Refusal::Unsupported);
     }
     let instance = client.instance();
@@ -112,8 +112,8 @@ fn prepare(
         return Err(Refusal::Unknown);
     };
     let remaining = match scope {
-        StopScope::Job(_) => budget.ordinary_remaining,
-        StopScope::Parked(_) => budget.end_remaining,
+        ReviewScope::Job(_) | ReviewScope::Finished(_) => budget.ordinary_remaining,
+        ReviewScope::Parked(_) => budget.end_remaining,
     };
     if remaining == 0 {
         return Err(Refusal::Exhausted);
@@ -124,8 +124,10 @@ fn prepare(
     if !scope
         .targets(tab)
         .eq(members.iter().map(|m| m.status.target))
-        || matches!(scope, StopScope::Job(_))
+        || matches!(scope, ReviewScope::Job(_))
             && !matches!(members.as_slice(), [m] if m.executable.is_some() && m.status.exit.is_none())
+        || matches!(scope, ReviewScope::Finished(_))
+            && !matches!(members.as_slice(), [m] if m.status.exit.is_some() && m.status.eof)
     {
         return Err(Refusal::Unknown);
     }
@@ -140,7 +142,7 @@ fn refused(socket: &mut UnixStream, reason: Refusal) -> io::Result<()> {
     send(socket, json!({"refused": reason}))
 }
 
-fn run(mut socket: UnixStream, tab: Tab, scope: StopScope) -> io::Result<()> {
+fn run(mut socket: UnixStream, tab: Tab, scope: ReviewScope) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     let mut client = Client::connect()?;
     let (review, members) = match prepare(&mut client, &tab, scope) {
@@ -183,10 +185,18 @@ fn run(mut socket: UnixStream, tab: Tab, scope: StopScope) -> io::Result<()> {
                 || Ok(changed.revision) != tab.revision.next()
                 || changed.destination.is_some()
                 || changed.hold != tab.hold.filter(|_| partial)
-                || !scope
-                    .targets(&tab)
-                    .map(|t| t.pane)
-                    .eq(changed.stops.iter().map(|s| s.pane))
+                || match scope {
+                    ReviewScope::Finished(id) => {
+                        changed.closed != Some(id) || !changed.stops.is_empty()
+                    }
+                    _ => {
+                        changed.closed.is_some()
+                            || !scope
+                                .targets(&tab)
+                                .map(|t| t.pane)
+                                .eq(changed.stops.iter().map(|s| s.pane))
+                    }
+                }
             {
                 return Ok(());
             }
@@ -199,7 +209,7 @@ fn run(mut socket: UnixStream, tab: Tab, scope: StopScope) -> io::Result<()> {
     }
 }
 
-fn start(tab: Tab, scope: StopScope) -> Option<i32> {
+fn start(tab: Tab, scope: ReviewScope) -> Option<i32> {
     if !scope.applicable(&tab) {
         return None;
     }
@@ -218,7 +228,7 @@ fn start(tab: Tab, scope: StopScope) -> Option<i32> {
 /// `data` must span `len` readable bytes containing the displayed [Tab, PaneId].
 /// The caller owns the nonblocking review socket.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gx_review_stop(data: *const u8, len: usize) -> i32 {
+pub unsafe extern "C" fn gx_review_pane(data: *const u8, len: usize, remove: bool) -> i32 {
     panic::catch_unwind(|| {
         if data.is_null() || len == 0 || len > CONTROL_MAX {
             return None;
@@ -226,7 +236,14 @@ pub unsafe extern "C" fn gx_review_stop(data: *const u8, len: usize) -> i32 {
         // SAFETY: the caller supplies this bounded slice for the call only.
         let (tab, pane): (Tab, PaneId) =
             serde_json::from_slice(unsafe { slice::from_raw_parts(data, len) }).ok()?;
-        start(tab, StopScope::Job(pane))
+        start(
+            tab,
+            if remove {
+                ReviewScope::Finished(pane)
+            } else {
+                ReviewScope::Job(pane)
+            },
+        )
     })
     .ok()
     .flatten()
@@ -245,7 +262,7 @@ pub unsafe extern "C" fn gx_review_end(tab: *const u8, len: usize) -> i32 {
         // SAFETY: the caller supplies this bounded slice for the call only.
         let tab: Tab = decode(unsafe { slice::from_raw_parts(tab, len) }).ok()?;
         let hold = tab.hold?.operation;
-        start(tab, StopScope::Parked(hold))
+        start(tab, ReviewScope::Parked(hold))
     })
     .ok()
     .flatten()

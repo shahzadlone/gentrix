@@ -266,7 +266,7 @@ impl Keeper {
                 hold,
             } => {
                 *review = None;
-                return self.review_end(tab, expected, StopScope::Parked(hold), review);
+                return self.review_end(tab, expected, ReviewScope::Parked(hold), review);
             }
             Action::ReviewStop {
                 tab,
@@ -274,7 +274,15 @@ impl Keeper {
                 pane,
             } => {
                 *review = None;
-                return self.review_end(tab, expected, StopScope::Job(pane), review);
+                return self.review_end(tab, expected, ReviewScope::Job(pane), review);
+            }
+            Action::ReviewClose {
+                tab,
+                expected,
+                pane,
+            } => {
+                *review = None;
+                return self.review_end(tab, expected, ReviewScope::Finished(pane), review);
             }
             Action::Edit(request) => return self.change(request, review.take()),
             Action::Tabs {} => {

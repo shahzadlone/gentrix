@@ -47,6 +47,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
+  gentrix wait-close --pane PANE SECONDS\n\
   gentrix output-cursor PANE | wait-output PANE SECONDS --after CURSOR\n\
   gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
@@ -69,6 +70,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix stop TAB REV PANE           (interactive SIGTERM review; leaves the pane open)\n\
+  gentrix close-pane TAB REV PANE     (interactive; finished splits only)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
@@ -341,7 +343,7 @@ fn run() -> io::Result<()> {
             println!("{}", serde_json::to_string(&info)?);
         }
         ("events", args) => events::read(&mut client, args)?,
-        ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
+        ("wait-close", args) => events::wait_close(&mut client, args)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs)?,
         ("parked", []) => tabs::list(&mut client, tabs::Listing::Parked)?,
         ("spaces", []) => spaces::list(&mut client)?,
@@ -385,7 +387,7 @@ fn run() -> io::Result<()> {
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
         ),
-        ("park" | "recover" | "end" | "stop" | "move" | "arrange", args) => {
+        ("park" | "recover" | "end" | "stop" | "close-pane" | "move" | "arrange", args) => {
             tabs::change(&mut client, command, args)?
         }
         ("open" | "split", args) => {

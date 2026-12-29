@@ -41,6 +41,7 @@ impl Selection {
             || current.tab_revision != self.revision
             || current.parked
             || current.ended
+            || current.closed.is_some()
         {
             return Err(io::Error::other(
                 "Destination changed. Search again in the original desk.",

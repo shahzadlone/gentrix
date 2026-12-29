@@ -43,6 +43,8 @@ pub struct Location {
     pub target: Target,
     pub parked: bool,
     pub ended: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<OperationId>,
 }
 
 // Native Linux units keep counters exact. The interval is CLOCK_BOOTTIME

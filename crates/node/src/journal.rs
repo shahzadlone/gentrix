@@ -50,6 +50,7 @@ impl Rescue {
     ) -> bool {
         changed.hold.is_none()
             && changed.destination.is_none()
+            && changed.closed.is_none()
             && changed.stops.is_empty()
             && changed.revision.0 > 1
             && !matches!(self, Self::Tab { tab, .. } if tab != changed.tab)

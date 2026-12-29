@@ -55,6 +55,7 @@ fn parked() -> (SavedLayout, Edit) {
                 revision: tab.revision,
                 tabs: vec![tab],
                 retired: None,
+                closed: Vec::new(),
                 tasks: vec![],
             },
         },

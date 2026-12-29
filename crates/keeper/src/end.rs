@@ -9,6 +9,11 @@ pub struct Evidence {
     file: Option<(u64, u64)>,
 }
 
+pub enum Reviewed {
+    Finished(i32),
+    Signals(Vec<Stop>),
+}
+
 pub struct Review {
     tab: TabId,
     revision: Revision,
@@ -78,15 +83,23 @@ impl Review {
     pub fn issue(
         tab: TabId,
         revision: Revision,
-        scope: StopScope,
+        scope: ReviewScope,
         jobs: &[Arc<Job>],
     ) -> Result<(Self, Outcome), Refusal> {
         let review = ReviewId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap();
         let members: Vec<_> = jobs
             .iter()
-            .map(|job| Evidence::observe(job.status()?))
+            .map(|job| {
+                let status = job.status()?;
+                if matches!(scope, ReviewScope::Finished(_))
+                    && (status.exit.is_none() || !status.eof)
+                {
+                    return Err(Refusal::Busy);
+                }
+                Evidence::observe(status)
+            })
             .collect::<Result<_, _>>()?;
-        if matches!(scope, StopScope::Job(_)) && members[0].member.status.exit.is_some() {
+        if matches!(scope, ReviewScope::Job(_)) && members[0].member.status.exit.is_some() {
             return Err(Refusal::Exited);
         }
         let reply = Outcome::Review {
@@ -110,7 +123,7 @@ impl Review {
         request: Edit,
         now: Revision,
         jobs: &[Arc<Job>],
-    ) -> Result<Vec<Stop>, Refusal> {
+    ) -> Result<Reviewed, Refusal> {
         if self.tab != request.tab
             || self.revision != request.expected
             || self.change != request.change
@@ -125,6 +138,15 @@ impl Review {
             if Evidence::observe(job.status()?)? != *prior {
                 return Err(Refusal::Stale);
             }
+        }
+        if matches!(self.change, Change::Close { .. }) {
+            // Closing is strictly a layout operation. Never enter the signal loop.
+            let status = &self.members[0].member.status;
+            return status
+                .exit
+                .filter(|_| status.eof)
+                .map(Reviewed::Finished)
+                .ok_or(Refusal::Busy);
         }
         let mut stops = Vec::with_capacity(jobs.len());
         let mut blocked = false;
@@ -142,6 +164,6 @@ impl Review {
                 state,
             });
         }
-        Ok(stops)
+        Ok(Reviewed::Signals(stops))
     }
 }

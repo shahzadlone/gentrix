@@ -153,6 +153,11 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
         }
         Outcome::Changed(c) => {
             c.instance == instance
+                && (c.closed.is_none()
+                    || (c.revision.0 >= 3
+                        && c.destination.is_none()
+                        && c.hold.is_none()
+                        && c.stops.is_empty()))
                 && intent
                     .rescue
                     .is_none_or(|key| key.valid_recovery(c, operation, intent.digest))
@@ -485,7 +490,10 @@ impl Writer {
                 // Never run these through durable intent or publication.
                 return call(peer, action, &[]);
             }
-            Action::ReviewEnd { .. } | Action::ReviewStop { .. } | Action::Cancel { .. }
+            Action::ReviewEnd { .. }
+            | Action::ReviewStop { .. }
+            | Action::ReviewClose { .. }
+            | Action::Cancel { .. }
                 if self.fault.get().is_some() =>
             {
                 return Err(Refusal::StorageBlocked);
@@ -643,6 +651,17 @@ impl Writer {
                 {
                     return Err(Refusal::Unknown);
                 }
+                if let Outcome::Changed(c) = &outcome
+                    && let Some(pane) = c.closed
+                    && !layout.closed.iter().any(|p| {
+                        p.target.pane == pane
+                            && p.operation == op
+                            && p.tab == c.tab
+                            && p.revision == c.revision
+                    })
+                {
+                    return Err(Refusal::Unknown);
+                }
                 Some(layout)
             }
             Outcome::Refused(reason) if definitive(reason) => None,
@@ -697,8 +716,9 @@ fn main() -> io::Result<()> {
                 request.action,
                 Action::ReviewEnd { .. }
                     | Action::ReviewStop { .. }
+                    | Action::ReviewClose { .. }
                     | Action::Edit(Edit {
-                        change: Change::End { .. } | Change::Stop { .. },
+                        change: Change::End { .. } | Change::Stop { .. } | Change::Close { .. },
                         ..
                     })
             ) && !client.review_client()?

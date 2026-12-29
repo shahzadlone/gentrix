@@ -395,6 +395,11 @@ fn method(action: &Action) -> &'static str {
             change: Change::Stop { .. },
             ..
         }) => "run.stop",
+        Action::ReviewClose { .. }
+        | Action::Edit(Edit {
+            change: Change::Close { .. },
+            ..
+        }) => "pane.close",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
@@ -638,6 +643,7 @@ impl Channel {
         let supports = |name: &str| self.methods.iter().any(|m| m == name);
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
+                || (!layout.closed.is_empty() && !supports("pane.close"))
                 || (!supports("pane.arrange")
                     && layout
                         .tabs
@@ -653,15 +659,19 @@ impl Channel {
                 let arrange = supports("pane.arrange");
                 let transfer = supports("pane.transfer");
                 let stop = supports("run.stop");
-                (!arrange || !transfer || !stop)
+                let close = supports("pane.close");
+                (!arrange || !transfer || !stop || !close)
                     && events.iter().any(|e| match e.activity {
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
                         Activity::Signal { .. } => !stop,
+                        Activity::Closed { .. } => !close,
                         _ => false,
                     })
             }
             // Inspect may encounter a newer receipt on an older connection.
+            Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
+            Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),
@@ -773,6 +783,7 @@ impl Peer {
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"
+                        | "pane.close"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"

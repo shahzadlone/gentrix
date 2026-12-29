@@ -61,8 +61,8 @@ int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
 // Read a final line (operation, changed). Either stage can return {refused}.
 // Lines are at most 1 MiB. EOF without a receipt after confirmation is unknown.
 int gx_review_end(const uint8_t *tab, size_t len);
-// Same confirmation protocol; [Tab, PaneId] selects one live job, never a tab end.
-int gx_review_stop(const uint8_t *data, size_t len);
+// [Tab, PaneId] selects one job. Removal never asks for a signal.
+int gx_review_pane(const uint8_t *data, size_t len, bool remove);
 
 // Called on one client thread. Only GX_WRITER and GX_TEMP_WRITER request
 // initial input. GX_IDLE waits for an explicit request. Address is a pane

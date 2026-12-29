@@ -107,19 +107,51 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
-pub fn wait_close(client: &mut Client, tab: &str, secs: &str) -> io::Result<()> {
-    let tab = tab.parse::<TabId>().map_err(io::Error::other)?;
+pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let (filter, pane, secs) = match args {
+        [tab, secs] => (
+            Some(tab.parse::<TabId>().map_err(io::Error::other)?),
+            None,
+            secs,
+        ),
+        [flag, id, secs] if flag == "--pane" => {
+            if !client.supports("pane.close") {
+                return Err(io::Error::other("Unsupported: pane.close"));
+            }
+            (
+                None,
+                Some(id.parse::<PaneId>().map_err(io::Error::other)?),
+                secs,
+            )
+        }
+        _ => return Err(invalid()),
+    };
     let timeout = Duration::from_secs(secs.parse::<u32>().map_err(|_| invalid())?.into());
     let start = Instant::now();
-    let snapshot = observe(client, Some(tab))?;
-    let mut after = snapshot.cursor;
-    let mut end = snapshot
+    // A pane can move out of its original tab while waiting. Follow the global
+    // cursor from the same cut; a retired source is not a closed pane.
+    let snapshot = observe(client, filter)?;
+    if let Some(id) = pane
+        && let Some(c) = snapshot.layout.closed.iter().find(|c| c.target.pane == id)
+    {
+        println!(
+            "{}",
+            serde_json::json!({"pane":id,"tab":c.tab,"closed":c.operation})
+        );
+        return Ok(());
+    }
+    let member = snapshot
         .layout
         .tabs
-        .first()
-        .filter(|t| t.id == tab)
-        .ok_or_else(invalid)?
-        .end;
+        .iter()
+        .find(|t| match pane {
+            Some(p) => t.targets().any(|target| target.pane == p),
+            None => Some(t.id) == filter,
+        })
+        .ok_or_else(|| io::Error::other("Missing pane or tab"))?;
+    let mut tab = member.id;
+    let mut after = snapshot.cursor;
+    let mut end = member.end;
     while end.is_none() {
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
@@ -128,14 +160,34 @@ pub fn wait_close(client: &mut Client, tab: &str, secs: &str) -> io::Result<()> 
         let (cursor, events) = next(client, after, remaining.as_millis().clamp(1, 5000) as u32)?;
         after = cursor;
         end = events.iter().find_map(|event| match event.activity {
+            Activity::Transferred {
+                pane: moved,
+                destination,
+                ..
+            } if Some(moved) == pane => {
+                tab = destination.tab;
+                None
+            }
+            Activity::Closed {
+                operation,
+                pane: closed,
+                ..
+            } if Some(closed) == pane && event.tab == Some(tab) => Some(operation),
             Activity::Changed {
                 operation,
                 ended: true,
                 ..
-            } => Some(operation),
+            } if event.tab == Some(tab) => Some(operation),
             _ => None,
         });
     }
-    println!("{}", serde_json::json!({"tab":tab,"end":end}));
+    if let Some(pane) = pane {
+        println!(
+            "{}",
+            serde_json::json!({"pane":pane,"tab":tab,"closed":end})
+        );
+    } else {
+        println!("{}", serde_json::json!({"tab":tab,"end":end}));
+    }
     Ok(())
 }

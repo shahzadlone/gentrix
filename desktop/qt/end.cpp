@@ -27,11 +27,12 @@ namespace {
 
 class EndDialog final : public QDialog {
 public:
-    EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr)
-        : QDialog(parent), tab(tab), pane(leaf ? leaf->objectName() : QString())
+    EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
+              PaneReview effect = PaneReview::Stop)
+        : QDialog(parent), tab(tab), pane(leaf ? leaf->objectName() : QString()), removing(effect == PaneReview::Remove)
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle(leaf ? "Stop one job?" : "End parked tab now?");
+        setWindowTitle(removing ? "Remove finished pane?" : leaf ? "Stop one job?" : "End parked tab now?");
         setObjectName("endDialog");
         resize(800, 440);
         deskStyle(this, R"(
@@ -47,7 +48,8 @@ public:
         auto *path = new QLabel("Local · " + QSysInfo::machineHostName() + " / " + space + "\nTab "
                                 + tab["id"].toString() + " · Revision " + tab["revision"].toString());
         if (leaf)
-            path->setText(path->text() + "\nPane " + pane + " · This pane stays open. Other jobs are not included.");
+            path->setText(path->text() + "\nPane " + pane + (removing ? " · Only this pane will be removed." :
+                          " · This pane stays open. Other jobs are not included."));
         path->setTextFormat(Qt::PlainText);
         path->setWordWrap(true);
         box->addWidget(path);
@@ -59,7 +61,9 @@ public:
         members->header()->setStretchLastSection(false);
         members->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(members, 1);
-        auto *warning = new QLabel(leaf ?
+        auto *warning = new QLabel(removing ?
+            "This permanently removes the finished pane from the shared tab in every window. "
+            "Other panes stay open. No signal is sent and no files are deleted. Cancel and park the tab to keep this layout." : leaf ?
             "Stopping this job may lose unfinished input and unsaved work. Gentrix requests SIGTERM only for "
             "the reviewed process. It does not force a kill." :
             "This cannot be undone. Unfinished input and unsaved work can be lost. "
@@ -81,7 +85,11 @@ public:
         cancel->setObjectName("endCancel");
         cancel->setDefault(true);
         buttons->addWidget(cancel);
-        if (leaf) {
+        if (removing) {
+            confirm->setText("Remove pane");
+            saved->setText("I saved any output I need. I understand this cannot be undone.");
+            status->setText("Checking this job’s exit, output and control grants…");
+        } else if (leaf) {
             confirm->setText("Request SIGTERM");
             saved->setText("I checked this job and saved the work I need.");
             status->setText("Release input to this pane and check the job before confirming. No signal will be sent yet. "
@@ -118,7 +126,7 @@ public:
         connect(&deadline, &QTimer::timeout, this, &EndDialog::lost);
         cancel->setFocus();
         open();
-        if (!leaf)
+        if (!leaf || removing)
             begin();
     }
 
@@ -129,8 +137,8 @@ private:
     {
         const auto scope = pane.isEmpty() ? QJsonDocument(tab) : QJsonDocument(QJsonArray{tab, pane});
         const auto bytes = scope.toJson(QJsonDocument::Compact);
-        const auto start = pane.isEmpty() ? gx_review_end : gx_review_stop;
-        fd = start(reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size());
+        const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
+        fd = pane.isEmpty() ? gx_review_end(data, bytes.size()) : gx_review_pane(data, bytes.size(), removing);
         if (fd < 0) {
             lost();
             return;
@@ -178,7 +186,10 @@ private:
 
     void lost()
     {
-        if (pane.isEmpty())
+        if (removing)
+            finish(sent ? "Removal result unknown. Use gentrix inspect with this operation before taking further action."
+                        : "Review expired or unavailable. No removal requested.");
+        else if (pane.isEmpty())
             finish(sent ? "End result unknown. Use gentrix inspect with this operation before taking further action."
                         : "Review expired or unavailable. No End sent. Recover and inspect the work first.");
         else
@@ -223,6 +234,12 @@ private:
             line.clear();
             if (data["refused"].isString()) {
                 const auto reason = data["refused"].toString();
+                if (removing) {
+                    finish((sent ? "Removal refused: " : "Review blocked: ") + reason +
+                           ". Only a finished split with drained output and no control grants can be removed. "
+                           "Refresh and check the job or park the whole tab instead.");
+                    return;
+                }
                 const auto prefix = !sent ? "Review blocked: " : pane.isEmpty() ? "End refused: " : "Stop refused: ";
                 finish(prefix + reason + (pane.isEmpty() ? ". Refresh and inspect the original work." :
                        ". Inspect the original job, its children and control grants. Use Resume input if needed."));
@@ -259,6 +276,13 @@ private:
 
     void showResult(const QJsonObject &changed)
     {
+        if (removing) {
+            if (changed["tab"] != tab["id"] || changed["closed"] != pane || changed.contains("stops"))
+                return lost();
+            members->topLevelItem(0)->setText(4, "Removed");
+            finish("Pane removed. The other panes stay open. No signal sent.");
+            return;
+        }
         const auto stops = changed["stops"].toArray();
         if (changed["tab"] != tab["id"] || stops.size() != members->topLevelItemCount()) {
             lost();
@@ -286,6 +310,7 @@ private:
 
     const QJsonObject tab;
     const QString pane;
+    const bool removing;
     int fd = -1;
     QSocketNotifier *watch = nullptr;
     QTimer deadline;
@@ -305,7 +330,7 @@ void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space)
     new EndDialog(parent, tab, space);
 }
 
-void reviewStop(QWidget *leaf, const QJsonObject &tab, const QString &space)
+void reviewPane(QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect)
 {
-    new EndDialog(leaf->window(), tab, space, leaf);
+    new EndDialog(leaf->window(), tab, space, leaf, effect);
 }

@@ -85,6 +85,8 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
             result += "\nHold: " + changed["hold"].toObject()["operation"].toString();
         if (changed["destination"].isString())
             result += "\nDestination: " + changed["destination"].toString();
+        if (changed["closed"].isString())
+            result += "\nRemoved finished pane: " + changed["closed"].toString() + " · No signal sent";
         if (changed.contains("stops")) {
             result += "\nSignal outcomes at review time, not proof of exit:";
             for (const auto &member : changed["stops"].toArray()) {

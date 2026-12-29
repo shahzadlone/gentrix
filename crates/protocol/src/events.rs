@@ -53,6 +53,11 @@ pub enum Activity {
         hold: Option<Hold>,
         ended: bool,
     },
+    Closed {
+        operation: OperationId,
+        revision: Revision,
+        pane: PaneId,
+    },
     Signal {
         operation: OperationId,
         revision: Revision,
