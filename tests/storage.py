@@ -443,6 +443,71 @@ class Storage(ReceiptDesk):
         stop(self.node)
         self.cli('footprint', failure='cannot connect')
 
+    def test_offline_diagnostics_bind_report_and_folder_before_private_publication(self):
+        self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        raw = (self.cli('health', '--redacted') + '\n').encode()
+        different = raw.replace(b'\n', b'\r\n')
+        full = self.cli('health').encode()
+        stop(self.node)
+        stop(self.keeper)
+        path = self.root / 'support folder'
+        path.mkdir(mode=0o700)
+        link = self.root / 'alias'
+        link.symlink_to(path)
+        output = path / 'gentrix-diagnostics.json'
+        def review(data, failure=None):
+            return json.loads(self.cli('diagnostics', 'review', link, data=data, failure=failure))
+        report = json.loads(raw)
+        for data in [full, b'', b'{"schema":1,' + raw[1:], raw + b'junk',
+                     json.dumps(dict(report, clientVersion='private-name')).encode(),
+                     json.dumps(dict(report, live=dict(report['live'], command='private'))).encode(),
+                     json.dumps(dict(report, journal=dict(report['journal'], path='/private'))).encode(),
+                     json.dumps(dict(report, protocol=99)).encode(),
+                     json.dumps({k: v for k, v in report.items() if k != 'saved'}).encode()]:
+            self.assertEqual(review(data, 'Invalid'), {'refused': 'invalid'})
+        review(raw + b' ' * 16384, 'Exhausted')
+        path.chmod(0o770)
+        review(raw, 'Denied')
+        path.chmod(0o700)
+        plan = review(raw)
+        self.assertEqual((plan['path'], plan['bytes']), (str(output), len(raw)))
+        self.assertEqual(list(path.iterdir()), [])
+        args = ('diagnostics', 'save', link, plan['review'])
+        self.cli(*args, data=different, failure='Stale')
+        self.cli('diagnostics', 'save', path, plan['review'], data=raw, failure='Stale')
+        original = path.rename(self.root / 'old')
+        path.mkdir(mode=0o700)
+        self.cli(*args, data=raw, failure='Stale')
+        self.assertFalse(any(path.iterdir()) or any(original.iterdir()))
+        args = ('diagnostics', 'save', link, review(raw)['review'])
+        victim = self.root / 'other'
+        victim.write_bytes(b'preserve me')
+        output.symlink_to(victim)
+        self.cli(*args, data=raw, failure='Conflict')
+        self.assertEqual(victim.read_bytes(), b'preserve me')
+        self.assertTrue(output.is_symlink())
+        output.unlink()
+        for call in [b'fsync', b'linkat']:
+            proc = sp.run([self.bin / 'gentrix', *args], input=raw, capture_output=True, env=self.env,
+                          cwd=self.root, timeout=5, preexec_fn=lambda: no_space(call))
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(json.loads(proc.stdout), {'refused': 'storage_blocked'})
+            self.assertEqual(list(path.iterdir()), [])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            def save(_):
+                return sp.run([self.bin / 'gentrix', *args], input=raw, capture_output=True, env=self.env,
+                              cwd=self.root, timeout=5)
+            good, collision = sorted(pool.map(save, range(2)), key=lambda p: p.returncode)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(json.loads(good.stdout), dict(path=str(output), bytes=len(raw), saved=True))
+        self.assertNotEqual(collision.returncode, 0)
+        self.assertEqual(json.loads(collision.stdout), {'refused': 'conflict'})
+        self.assertEqual(list(path.iterdir()), [output])
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(output.read_bytes(), raw)
+        review(raw, 'Conflict')
+        self.cli('list', failure='cannot connect')
+
     def test_health_comparison_and_redaction_never_rearm_or_identify_work(self):
         initial = json.loads(self.cli('health'))
         owner = initial['instance']

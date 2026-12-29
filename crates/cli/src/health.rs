@@ -1,9 +1,12 @@
 //! Read-only observations on one connection. The diagnostic is constructed
 //! from counts and enums, never by scrubbing a serialized desk or error log.
 use super::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Serialize)]
+pub(super) mod export;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Counts {
     spaces: usize,
     tabs: usize,
@@ -28,7 +31,7 @@ impl From<&Layout> for Counts {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Comparison {
     Unavailable,
@@ -39,11 +42,11 @@ enum Comparison {
     Different,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Diagnostics {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Diagnostics<'a> {
     schema: u8,
-    client_version: &'static str,
+    client_version: &'a str,
     protocol: u16,
     live: Counts,
     programs: usize,
@@ -67,7 +70,7 @@ struct Local {
     saved_revision: Option<Revision>,
     serial: Option<Revision>,
     saved_unix_ms: Option<Revision>,
-    diagnostics: Diagnostics,
+    diagnostics: Diagnostics<'static>,
 }
 
 pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {

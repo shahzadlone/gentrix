@@ -71,6 +71,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs | parked | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
+  gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
@@ -317,6 +318,9 @@ fn run() -> io::Result<()> {
     }
     if command == "config" {
         return config::run(rest);
+    }
+    if command == "diagnostics" {
+        return health::export::run(rest);
     }
     if command == "route"
         && rest

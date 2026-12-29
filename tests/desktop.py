@@ -2262,6 +2262,9 @@ if sys.argv[1] == 'changed':
         args = [self.bin / 'gentrix-qt-test', '--health', pane, self.cli('health', '--redacted')]
         sp.run(args, cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'proof').read_text(), 'private-before-after\n')
+        report = self.root / 'gentrix-diagnostics.json'
+        self.assertEqual(report.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(report.read_bytes()), json.loads(self.cli('health', '--redacted')))
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'access')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)

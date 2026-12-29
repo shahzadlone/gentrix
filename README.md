@@ -282,6 +282,10 @@ Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed P
 
 `gentrix health` reads the same facts without starting missing services. Add `--instance BOOT KEEPER` to require the original keeper. **Redacted diagnostics** or `gentrix health --redacted` shows only versions, aggregate counts, capacity, feature availability and status categories. Review the JSON before copying it. **Copy reviewed JSON** uses the system clipboard, which may have its own history. No issue is filed and nothing is uploaded.
 
+**Save locally…** in Redacted diagnostics freezes the JSON on screen. Review the resolved destination, then choose **Save new file**. Gentrix creates `gentrix-diagnostics.json` with owner-only permissions, never overwrites a file, and does not submit an issue. Use an existing folder you own that others cannot write to. Avoid synced or network folders. If private atomic creation is unavailable, choose another filesystem. Delete the file to discard it.
+
+The CLI can export the same reviewed report offline. Keep the redacted JSON from `gentrix health --redacted` unchanged, including its whitespace. Pass it on stdin to `gentrix diagnostics review DIRECTORY`. Check the returned path and byte count, then pass the same bytes to `gentrix diagnostics save DIRECTORY REVIEW` using the returned `review` value. A changed folder or report requires a new review. If the result is unknown, check the destination before trying again.
+
 ### If storage is blocked
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. Saved launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.
