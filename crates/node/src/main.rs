@@ -452,9 +452,25 @@ impl Writer {
     }
 }
 fn main() -> io::Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    let expected = match args.as_slice() {
+        [] => None,
+        [flag, boot, keeper] if flag == "--reconnect" => Some(Instance {
+            boot: boot.parse().map_err(io::Error::other)?,
+            keeper: keeper.parse().map_err(io::Error::other)?,
+        }),
+        _ => {
+            return Err(io::Error::other(
+                "usage: gentrix-node [--reconnect BOOT KEEPER]",
+            ));
+        }
+    };
     let listener = Listener::bind(Service::Node)?;
     let mut keeper = Peer::connect(Service::Keeper)?;
     let instance = keeper.instance;
+    if expected.is_some_and(|prior| prior != instance) {
+        return Err(io::Error::other("keeper changed; reconnect refused"));
+    }
     let writer = Writer::start(&mut keeper)?;
     drop(keeper);
     println!("gentrix-node ready");

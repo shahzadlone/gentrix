@@ -18,6 +18,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix start                    (start or verify local services)\n\
+  gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN NAME  (apply new-space preferences)\n\
@@ -149,6 +150,16 @@ fn run() -> io::Result<()> {
     }
     if command == "config" {
         return config::run(rest);
+    }
+    if command == "reconnect" {
+        let [boot, keeper] = rest else {
+            return Err(invalid());
+        };
+        let mut client = Client::reconnect(Instance {
+            boot: boot.parse().map_err(io::Error::other)?,
+            keeper: keeper.parse().map_err(io::Error::other)?,
+        })?;
+        return tabs::list(&mut client, false);
     }
     if matches!(command.as_str(), "open" | "split" | "project-open") {
         config::check_host(false)?;

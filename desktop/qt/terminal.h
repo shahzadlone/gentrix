@@ -23,3 +23,5 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
 bool canDrainPane(QWidget *pane);
 void drainPane(QWidget *pane, std::function<void(bool)> done);
 void resumePane(QWidget *pane);
+// Only a failed stream with a verified prior target can be reconnected.
+void reconnectPane(QWidget *pane);

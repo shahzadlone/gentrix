@@ -98,6 +98,7 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
         assert!(gx_open(GX_ABI, size, [0xff; 32].as_ptr(), 32, GX_IDLE).is_null());
         assert!(gx_open(GX_ABI, size, [b'0'; 32].as_ptr(), 32, GX_VIEW).is_null());
         assert_eq!(gx_notify_fd(ptr::null()), -1);
+        assert_eq!(gx_reconnect(ptr::null_mut()), -1);
         assert!(!gx_take(
             ptr::null_mut(),
             MaybeUninit::uninit().as_mut_ptr()
@@ -349,6 +350,37 @@ fn terminal_and_close_win_over_late_receipts_and_detach() {
         } else {
             assert_eq!(take(&mut view).state, outcome);
             assert!(view.reason.contains("unconfirmed"));
+            assert!(!resume(&mut view));
+        }
+    }
+}
+
+#[test]
+fn reader_loss_cannot_clear_uncertain_writer_delivery_or_detach() {
+    for failure_first in [true, false] {
+        for queued in [true, false] {
+            let mut view = GxView::new().unwrap();
+            let m = Arc::clone(&view.mailbox);
+            m.publish(Some(screen(4)), Some((GX_WRITER, String::new())));
+            take(&mut view);
+            if queued {
+                assert!(send(&mut view, b"typed"));
+                m.next_input().unwrap();
+            } else {
+                assert!(drain(&mut view));
+                assert!(m.next_input().is_none());
+            }
+            let fail = || m.writer_done(Err(io::ErrorKind::BrokenPipe.into()));
+            if failure_first {
+                fail();
+            }
+            m.publish(None, Some((GX_ERROR, "reader lost".into())));
+            if !failure_first {
+                fail();
+            }
+            assert_eq!(take(&mut view).state, GX_ERROR);
+            assert!(m.uncertain());
+            assert!(!send(&mut view, b"more"));
             assert!(!resume(&mut view));
         }
     }

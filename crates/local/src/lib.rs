@@ -110,6 +110,22 @@ impl Service {
 /// Serialize competing launchers separately from the lifetime locks used
 /// by the services themselves. An incompatible live peer is never replaced.
 pub fn start() -> io::Result<Peer> {
+    ensure(None)
+}
+
+/// Only the coordinator can be missing on a reconnect. The new coordinator
+/// checks this incarnation before opening storage; verify its greeting too.
+pub fn reconnect(instance: Instance) -> io::Result<Peer> {
+    let peer = ensure(Some(instance))?;
+    if peer.instance != instance {
+        return Err(io::Error::other(
+            "keeper changed; reopen to inspect the new desk",
+        ));
+    }
+    Ok(peer)
+}
+
+fn ensure(expected: Option<Instance>) -> io::Result<Peer> {
     let absent = |e: &io::Error| {
         matches!(
             e.kind(),
@@ -135,15 +151,26 @@ pub fn start() -> io::Result<Peer> {
     let keeper = Service::Keeper;
     match UnixStream::connect(keeper.socket()?) {
         Ok(stream) => verify(&stream, Some(keeper))?,
-        Err(e) if absent(&e) => launch(keeper)?,
+        Err(e) if absent(&e) && expected.is_none() => launch(keeper, None)?,
+        Err(e) if absent(&e) => {
+            return Err(io::Error::other(
+                "original keeper unavailable; no service started",
+            ));
+        }
         Err(e) => return Err(e),
     }
-    launch(Service::Node)?;
+    launch(Service::Node, expected)?;
     Peer::connect(Service::Node)
 }
 
-fn launch(service: Service) -> io::Result<()> {
+fn launch(service: Service, expected: Option<Instance>) -> io::Result<()> {
     let mut command = Command::new(service.exe()?);
+    if let Some(instance) = expected {
+        command
+            .arg("--reconnect")
+            .arg(instance.boot.to_string())
+            .arg(instance.keeper.to_string());
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -188,6 +215,11 @@ fn launch(service: Service) -> io::Result<()> {
     let n = stdout.read(&mut line)?;
     if line[..n] != *format!("{} ready\n", service.name()).as_bytes() {
         let _ = child.try_wait();
+        if expected.is_some() {
+            return Err(io::Error::other(
+                "could not confirm the original keeper; inspect the local services",
+            ));
+        }
         return Err(io::Error::other(format!(
             "{} did not start; run it in the foreground for diagnostics",
             service.name()

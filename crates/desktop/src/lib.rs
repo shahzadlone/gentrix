@@ -50,6 +50,8 @@ pub struct GxView {
     rows: Vec<GxRow>,
     reason: String,
     mode: u32,
+    observer: bool,
+    uncertain: bool,
 }
 
 impl GxView {
@@ -60,6 +62,8 @@ impl GxView {
             rows: Vec::new(),
             reason: String::new(),
             mode: GX_VIEW,
+            observer: false,
+            uncertain: false,
         })
     }
 
@@ -136,15 +140,56 @@ pub unsafe extern "C" fn gx_open(
         else {
             return ptr::null_mut();
         };
-        let Ok(view) = GxView::new() else {
+        let Ok(mut view) = GxView::new() else {
             return ptr::null_mut();
         };
-        if session::start(Arc::clone(&view.mailbox), pane, access).is_err() {
+        view.observer = access == GX_VIEW;
+        if session::start(
+            Arc::clone(&view.mailbox),
+            session::Source::Open(pane, access),
+        )
+        .is_err()
+        {
             return ptr::null_mut();
         }
         Box::into_raw(Box::new(view))
     })
     .unwrap_or(ptr::null_mut())
+}
+
+/// # Safety
+/// Disable the notifier first. On success replace it with the returned
+/// borrowed fd. Prior frame slices remain valid until the next take or close.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_reconnect(view: *mut GxView) -> i32 {
+    panic::catch_unwind(|| {
+        // SAFETY: the caller holds this handle exclusively for the call.
+        let v = unsafe { view.as_mut() }?;
+        if v.mode != GX_ERROR {
+            return None;
+        }
+        let screen = v.screen.as_ref()?;
+        v.uncertain |= v.mailbox.uncertain();
+        let source = session::Source::Reconnect {
+            target: screen.target,
+            frame: screen.frame,
+            geometry: screen.geometry,
+            parsed: screen.parsed,
+            observer: v.observer,
+            uncertain: v.uncertain,
+        };
+        // Never revive the old queue or let a late grant or detach receipt
+        // reach the new reader. A fresh worker can only start as an observer.
+        let mailbox = Arc::new(Mailbox::new().ok()?);
+        session::start(Arc::clone(&mailbox), source).ok()?;
+        v.mailbox.close();
+        v.mailbox = mailbox;
+        v.mode = GX_VIEW;
+        Some(v.mailbox.fd())
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
 }
 
 /// # Safety

@@ -11,6 +11,41 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def reconnect_desk(self, cold):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        initial = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([runtime.BIN / 'gentrix-qt-test', '--reconnect', 'cold' if cold else 'warm', pane],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'draft-ready')
+        runtime.stop(self.node)
+        if cold:
+            runtime.stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.root / 'services-ready').touch()
+        output, _ = ui.communicate(timeout=25)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        if cold:
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.assertFalse((self.root / 'continued').exists())
+        else:
+            final, = json.loads(self.cli('list'))
+            for field in ('pid', 'target', 'size'):
+                self.assertEqual(final[field], initial[field])
+            self.assertEqual(final['grants']['writer']['generation'], '2')
+            self.assertEqual(final['grants']['size'], initial['grants']['size'])
+            self.assertEqual((self.root / 'continued').read_text(), f"{initial['pid']} interrupted\n")
+
+    def test_refresh_preserves_the_original_draft_without_reclaiming_input(self):
+        self.reconnect_desk(False)
+
+    def test_refresh_refuses_a_replacement_keeper(self):
+        self.reconnect_desk(True)
+
     def test_find_holds_exact_wraps_and_history_without_writing(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

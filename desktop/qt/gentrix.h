@@ -49,6 +49,9 @@ int gx_review_end(const uint8_t *tab, size_t len);
 // until an explicit request. Only GX_WRITER requests a grant on initial attach.
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
+// GX_ERROR with a prior screen only. Disable the old notifier first. Returns
+// the replacement borrowed fd or -1. Never requests input or replaces a job.
+int gx_reconnect(GxView *view);
 // Owned read-only socket for the held frame. Read to EOF: JSON HistoryRow[]
 // plus '+' (complete) or '~' (lost earlier rows), at most 8 MiB. "changed"
 // means the frame expired. Other incomplete results cannot extend the screen.

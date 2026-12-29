@@ -207,7 +207,9 @@ Drag a divider to resize this window’s layout. Both the tab and space maps fol
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
-Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If updates pause, use **Refresh** to reconnect to the same keeper. A replacement keeper needs a new window.
+`gentrix reconnect BOOT KEEPER` uses the two IDs from `layout.instance` in a prior `gentrix tabs` result. It can restart a missing node and read the current layout, but never starts a keeper, launches a shell or requests a writer. A different boot or keeper is not a continuation.
+
+Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If the node stops, **Refresh** reconnects the layout and disconnected terminals; **Reconnect view** checks a single terminal. Both can start a missing node, never a keeper or a job. Held output stays held. Leave Review before requesting input again. A read-only window or a view with unconfirmed input stays read-only; nothing is resent. A replacement keeper needs a new window.
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 

@@ -103,7 +103,10 @@ public:
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         setCursorWidth(0);
         connect(resume, &QPushButton::clicked, this, [this] {
-            requestWriter(true);
+            if (frame.state == GX_ERROR)
+                reconnect();
+            else
+                requestWriter(true);
             setFocus();
         });
         connect(copyButton, &QPushButton::clicked, this, [this] {
@@ -137,8 +140,7 @@ public:
             frame.state = GX_ERROR;
             explanation = "Cannot open this view. Check the pane ID and client library.";
         } else {
-            notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-            connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
+            listen(fd);
         }
         updateMode();
     }
@@ -149,6 +151,25 @@ public:
             notifier->setEnabled(false);
         if (view)
             gx_close(view);
+    }
+
+    void reconnect()
+    {
+        if (frame.state != GX_ERROR || !frame.count)
+            return;
+        resetInput();
+        // GX_ERROR disabled the old notifier. Keep the last cut and private
+        // selection until the new observer verifies the original target.
+        const int fd = gx_reconnect(view);
+        if (fd < 0) {
+            explanation = "Could not start a new observer. No input sent.";
+        } else {
+            delete notifier;
+            listen(fd);
+            frame.state = 0;
+            explanation = "Reconnecting original terminal · Last known output";
+        }
+        updateMode();
     }
 
     void findOutput()
@@ -191,6 +212,12 @@ public:
     }
 
 private:
+    void listen(int fd)
+    {
+        notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
+    }
+
     QMimeData *createMimeDataFromSelection() const override
     {
         auto *data = new QMimeData;
@@ -211,9 +238,12 @@ private:
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
-        resume->setText(frame.state == GX_IDLE ? "Request input" : "Resume input");
-        resume->setVisible(canRequest());
-        resume->setEnabled(canRequest() && !requesting);
+        const bool disconnected = frame.state == GX_ERROR && frame.count;
+        resume->setText(disconnected ? "Reconnect view" : frame.state == GX_IDLE ? "Request input" : "Resume input");
+        resume->setToolTip(disconnected ? "Check the original terminal without requesting input or restarting the job" :
+                           "Request a new writer for this terminal · Nothing will be resent");
+        resume->setVisible(disconnected || canRequest());
+        resume->setEnabled(disconnected || (canRequest() && !requesting && !held));
         const auto label = draining ? "Releasing" :
                            frame.state == GX_ERROR ? "Unavailable" :
                            frame.state == GX_FINISHED ? "Finished" :
@@ -692,7 +722,6 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     copy->setEnabled(false);
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");
-    resume->setToolTip("Request a new writer for this terminal · Nothing will be resent");
     auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss));
     layout->addWidget(terminal, 1);
     auto *find = new QToolButton;
@@ -726,6 +755,11 @@ bool canDrainPane(QWidget *pane)
 void drainPane(QWidget *pane, std::function<void(bool)> done)
 {
     static_cast<Terminal *>(pane->focusProxy())->drain(std::move(done));
+}
+
+void reconnectPane(QWidget *pane)
+{
+    static_cast<Terminal *>(pane->focusProxy())->reconnect();
 }
 
 void resumePane(QWidget *pane)

@@ -1,33 +1,80 @@
 //! Each worker owns its connection. The target is resolved once, never on a retry.
 use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
-use gentrix_protocol::{PaneId, Right, Selector, Target};
+use gentrix_protocol::{PaneId, Revision, Right, Selector, Target};
 use std::{io, panic, sync::Arc, thread};
 
-pub(super) fn start(mailbox: Arc<Mailbox>, pane: PaneId, access: u32) -> io::Result<()> {
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    Open(PaneId, u32),
+    Reconnect {
+        target: Target,
+        frame: Revision,
+        geometry: Revision,
+        parsed: Revision,
+        observer: bool,
+        uncertain: bool,
+    },
+}
+
+impl Source {
+    fn uncertain(self) -> bool {
+        matches!(
+            self,
+            Self::Reconnect {
+                uncertain: true,
+                ..
+            }
+        )
+    }
+}
+
+const UNCERTAIN: &str = "Prior input unconfirmed · Read-only; nothing retried.";
+
+pub(super) fn start(mailbox: Arc<Mailbox>, source: Source) -> io::Result<()> {
     thread::Builder::new()
         .name("gx-view".into())
         .spawn(move || {
-            let result = panic::catch_unwind(|| observe(&mailbox, pane, access));
-            let reason = match result {
+            let result = panic::catch_unwind(|| observe(&mailbox, source));
+            let mut reason = match result {
                 Ok(Ok(())) => return,
                 Ok(Err(e)) => format!("View unavailable: {e}"),
                 Err(_) => "View worker stopped unexpectedly".into(),
             };
+            if source.uncertain() {
+                reason.push(' ');
+                reason.push_str(UNCERTAIN);
+            }
             mailbox.publish(None, Some((GX_ERROR, reason)));
         })?;
     Ok(())
 }
 
-fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, access: u32) -> io::Result<()> {
+fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
     if !mailbox.active() {
         return Ok(());
     }
-    let mut reader = Client::connect()?;
-    if !mailbox.active() {
-        return Ok(());
-    }
-    let target = reader.resolve(Selector::Pane(pane))?.target;
+    let (mut reader, target, access) = match source {
+        Source::Open(pane, access) => {
+            let mut reader = Client::connect()?;
+            let target = reader.resolve(Selector::Pane(pane))?.target;
+            (reader, target, access)
+        }
+        Source::Reconnect {
+            target,
+            observer,
+            uncertain,
+            ..
+        } => (
+            Client::reconnect(target.instance)?,
+            target,
+            if observer || uncertain {
+                GX_VIEW
+            } else {
+                GX_IDLE
+            },
+        ),
+    };
     let mut prior = None;
     // A quiet watch expires in five seconds. Only this reader can outlive an
     // idle view for that interval; it holds no grant or borrowed UI data.
@@ -38,17 +85,34 @@ fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, access: u32) -> io::Result<()> 
         if !mailbox.active() {
             break;
         }
-        let status = if prior.is_none() && !screen.finished {
+        // A reconnect asks for a full cut, not a potentially idle long poll.
+        // Client::viewport checks the full target even on that first cut.
+        if prior.is_none()
+            && let Source::Reconnect {
+                frame,
+                geometry,
+                parsed,
+                ..
+            } = source
+            && (screen.frame < frame || screen.geometry < geometry || screen.parsed < parsed)
+        {
+            return Err(io::Error::other("original terminal state regressed"));
+        }
+        let status = if prior.is_some() {
+            None
+        } else if source.uncertain() {
+            Some((GX_VIEW, UNCERTAIN.into()))
+        } else if screen.finished {
+            Some((GX_VIEW, String::new()))
+        } else {
             match access {
                 GX_IDLE => Some((GX_IDLE, String::new())),
                 GX_WRITER => Some(match start_writer(mailbox, target) {
                     Ok(()) => (GX_WRITER, String::new()),
                     Err(e) => (GX_IDLE, format!("Input unavailable: {e}")),
                 }),
-                _ => None,
+                _ => Some((GX_VIEW, String::new())),
             }
-        } else {
-            None
         };
         let screen = Arc::new(screen);
         prior = Some(Arc::clone(&screen));

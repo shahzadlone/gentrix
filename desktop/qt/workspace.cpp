@@ -288,6 +288,12 @@ public:
         }
     }
 
+    void reconnectViews()
+    {
+        for (auto *leaf : std::as_const(leaves))
+            reconnectPane(leaf);
+    }
+
     void requestWriters()
     {
         for (auto *leaf : std::as_const(leaves))
@@ -750,7 +756,12 @@ public:
         connect(create, &QPushButton::clicked, this, [this] {
             run({"open", "--space", currentSpace});
         });
-        connect(reload, &QPushButton::clicked, this, [this] { run({"tabs"}); });
+        connect(reload, &QPushButton::clicked, this, [this] {
+            if (!ready)
+                return run({"tabs"});
+            const auto instance = snapshot["layout"].toObject()["instance"].toObject();
+            run({"reconnect", instance["boot"].toString(), keeper});
+        });
         connect(split, &QPushButton::clicked, this, [this] { placement({}); });
         connect(pages, &QStackedWidget::currentChanged, this, [this] { controls(); });
         qApp->installEventFilter(this);
@@ -1184,6 +1195,12 @@ private:
             if (entering)
                 currentSpace = destination;
             present(snapshot, intent == visit ? select : QString(), intent == visit ? recovered : QString(), entering);
+            if (args[0] == "reconnect") {
+                for (auto *page : std::as_const(byId))
+                    page->reconnectViews();
+                for (auto *page : std::as_const(cached))
+                    page->reconnectViews();
+            }
             watch();
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);

@@ -106,6 +106,42 @@ class Package(unittest.TestCase):
         self.assertEqual(remaining['target'], row['target'])
         self.assertIsNone(remaining['exit'])
 
+    def test_reconnect_requires_both_original_identities_and_never_creates_a_keeper(self):
+        def refuse(boot, keeper, reason):
+            result = sp.run([self.cli, 'reconnect', boot, keeper], cwd=self.home, env=self.env,
+                            capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(reason, result.stderr)
+            self.assertFalse(result.stdout)
+
+        other = '1' * 32
+        refuse(other, other, 'original keeper unavailable')
+        self.assertFalse((self.home / 'gentrix/gentrix-keeper.sock').exists())
+        pane = self.gx('open', '--', '/bin/cat')
+        row, = json.loads(self.gx('list'))
+        instance = row['target']['instance']
+        boot, keeper = instance['boot'], instance['keeper']
+        refuse(other, keeper, 'keeper changed')
+        refuse(boot, other, 'keeper changed')
+        self.shutdown('gentrix-node')
+        refuse(boot, other, 'could not confirm the original keeper')
+        with socket.socket(socket.AF_UNIX) as s:
+            with self.assertRaises((ConnectionRefusedError, FileNotFoundError)):
+                s.connect(str(self.home / 'gentrix/gentrix-node.sock'))
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda _: json.loads(self.gx('reconnect', boot, keeper)), range(4)))
+        for result in results:
+            self.assertEqual(result['layout']['instance'], instance)
+            tab, = result['layout']['tabs']
+            self.assertEqual(tab['root'], row['target'])
+        current, = json.loads(self.gx('list'))
+        self.assertEqual(current['pid'], row['pid'])
+        self.assertEqual(current['grants'], row['grants'])
+        self.assertEqual(current['target']['pane'], pane)
+        self.shutdown('gentrix-node')
+        self.shutdown('gentrix-keeper')
+        refuse(boot, keeper, 'original keeper unavailable')
+
     def test_offline_first_launch_and_replace(self):
         for family in (socket.AF_INET, socket.AF_INET6):
             with self.assertRaises(PermissionError):

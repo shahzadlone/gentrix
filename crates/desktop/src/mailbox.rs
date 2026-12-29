@@ -29,6 +29,7 @@ struct State {
     pending: Option<Update>,
     mode: u32,
     switching: bool, // draining the writer or requesting a new grant
+    uncertain: bool, // lost input credit or an unconfirmed writer release
     input: VecDeque<Gesture>,
     bytes: usize, // includes the in-flight write
 }
@@ -59,6 +60,7 @@ impl Mailbox {
                 pending: None,
                 mode: GX_VIEW,
                 switching: false,
+                uncertain: false,
                 input: VecDeque::new(),
                 bytes: 0,
             }),
@@ -79,6 +81,10 @@ impl Mailbox {
         self.state.lock().unwrap().active()
     }
 
+    pub fn uncertain(&self) -> bool {
+        self.state.lock().unwrap().uncertain
+    }
+
     // Both transitions of pending and the corresponding eventfd operations
     // occur under one lock. A racing publisher either contributes to this
     // take or arms a new wake; the consumer can never drain the next wake.
@@ -89,6 +95,11 @@ impl Mailbox {
         }
         let mut reason = None;
         if let Some((mode, message)) = status {
+            // A failed writer may report before or after the reader loses its
+            // connection. Neither order may turn uncertain delivery into Idle.
+            if s.mode == GX_WRITER && (mode == GX_VIEW || (mode == GX_ERROR && s.switching)) {
+                s.uncertain = true;
+            }
             s.mode = mode;
             s.switching = false;
             reason = Some(message);
@@ -97,6 +108,7 @@ impl Mailbox {
             s.mode = GX_FINISHED;
         }
         if s.mode != GX_WRITER && s.bytes != 0 {
+            s.uncertain = true;
             if s.mode != GX_VIEW {
                 let message = reason.get_or_insert_default();
                 if !message.is_empty() {

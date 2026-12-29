@@ -136,6 +136,97 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void reconnectOriginal()
+    {
+        const bool cold = panes.first() == "cold";
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *pane = desk->findChild<QWidget *>(panes.last());
+        auto *terminal = pane->findChild<QPlainTextEdit *>();
+        auto *button = pane->findChild<QPushButton *>("resumeInput");
+        auto *refresh = desk->findChild<QPushButton *>("refreshDesk");
+        QVERIFY(terminal && button && refresh);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(terminal->toPlainText().contains("gx-ready>"));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo $$ inter");
+        QTRY_VERIFY(terminal->toPlainText().contains("$$ inter"));
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(terminal, Qt::Key_F, chord);
+        auto *query = pane->findChild<QLineEdit *>("findQuery");
+        QVERIFY(query && query->hasFocus());
+        QTest::keyClicks(query, "inter");
+        QTRY_COMPARE(terminal->textCursor().selectedText(), "inter");
+        auto reader = makeDesk({panes.last()}, true);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *other = reader->findChild<QPlainTextEdit *>();
+        auto *retry = reader->findChild<QPushButton *>("resumeInput");
+        QVERIFY(other && retry);
+        QTRY_VERIFY(other->toPlainText().contains("$$ inter"));
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("draft-ready\n");
+        notify.flush();
+        QTRY_VERIFY(button->isVisible() && retry->isVisible());
+        QCOMPARE(button->text(), "Reconnect view");
+        QCOMPARE(retry->text(), "Reconnect view");
+        QTRY_VERIFY(QFile::exists("services-ready"));
+        QTest::mouseClick(retry, Qt::LeftButton);
+        if (cold) {
+            QTRY_VERIFY(reader->findChild<QLabel *>("hint")->text().contains("keeper changed"));
+            QCOMPARE(retry->text(), "Reconnect view");
+            QVERIFY(!other->testAttribute(Qt::WA_InputMethodEnabled));
+        } else {
+            QTRY_COMPARE(reader->findChild<QLabel *>("status")->text(), "Read-only");
+            QVERIFY(!retry->isVisible());
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTest::mouseClick(refresh, Qt::LeftButton);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(pane->findChild<QPlainTextEdit *>(), terminal);
+        QCOMPARE(query->text(), "inter");
+        QCOMPARE(terminal->textCursor().selectedText(), "inter");
+        if (cold) {
+            bool stale = false;
+            for (auto *label : desk->findChildren<QLabel *>())
+                stale |= label->isVisible() && label->text().contains("keeper changed");
+            QVERIFY(stale);
+            QCOMPARE(button->text(), "Reconnect view");
+            return;
+        }
+        QTRY_COMPARE(button->text(), "Request input");
+        QVERIFY(!button->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".reconnect.png", "PNG"));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(terminal, Qt::Key_Escape);
+        QTRY_VERIFY(button->isEnabled());
+        QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "discarded");
+        QProcess list;
+        list.start(QCoreApplication::applicationDirPath() + "/gentrix", {"list"});
+        QVERIFY(list.waitForFinished(3000));
+        QCOMPARE(list.exitCode(), 0);
+        auto rows = QJsonDocument::fromJson(list.readAllStandardOutput()).array();
+        QCOMPARE(rows.size(), 1);
+        auto grant = rows.first().toObject()["grants"].toObject()["writer"].toObject();
+        QVERIFY(grant["owner"].isNull());
+        QCOMPARE(grant["generation"].toString(), "1");
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "rupted >> continued");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("continued"));
+        QTRY_VERIFY(other->toPlainText().contains("interrupted >> continued"));
+        QVERIFY(!retry->isVisible() && !other->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
     void terminalFind()
     {
         auto desk = makeDesk({}, false);
@@ -1929,6 +2020,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
     if (test.panes.size() == 2 && test.panes.first() == "--find")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {

@@ -19,6 +19,12 @@ impl Client {
             peer: gentrix_local::start()?,
         })
     }
+    /// Reconnect only to an existing keeper; never create a new one.
+    pub fn reconnect(instance: Instance) -> io::Result<Self> {
+        Ok(Self {
+            peer: gentrix_local::reconnect(instance)?,
+        })
+    }
     pub fn connect() -> io::Result<Self> {
         Ok(Self {
             peer: Peer::connect(Service::Node)?,
