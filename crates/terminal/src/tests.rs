@@ -132,6 +132,70 @@ fn prompt_clear_requires_a_current_unambiguous_primary_boundary() -> io::Result<
 }
 
 #[test]
+fn command_marks_track_cells_not_metadata_through_scrollback() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 3)?;
+    vt.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07echo ")?;
+    vt.feed("界e\u{301}\r\n\x1b]133;C;cmdline_url=SECRET\x07".as_bytes())?;
+    vt.feed(b"one\r\nlong line\r\n")?;
+    assert!(vt.marked(false).is_err());
+    vt.feed(b"\x1b]133;D;1;err=hidden\x07\x1b]133;A\x07$ \x1b]133;B\x07next")?;
+    assert!(vt.history_len()? > 0);
+    assert_eq!(
+        vt.marked(false)?,
+        [
+            ("echo ".into(), true),
+            ("界e\u{301}".into(), false),
+            (String::new(), false)
+        ]
+    );
+    assert_eq!(
+        vt.marked(true)?,
+        [
+            ("one".into(), false),
+            ("long lin".into(), true),
+            ("e".into(), false),
+            (String::new(), false)
+        ]
+    );
+    vt.feed(b"\x1b[?1049h")?;
+    assert_eq!(
+        vt.marked(true).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    vt.feed(b"\x1b[?1049l")?;
+    vt.purge_history()?;
+    assert!(vt.marked(false).is_err());
+    assert!(vt.marked(true).is_err());
+    vt.feed(b"\r\n\x1b]133;B\x07\x1b]133;C\x07fake\x1b]133;D\x07")?;
+    assert!(vt.marked(true).is_err());
+    Ok(())
+}
+
+#[test]
+fn marked_ranges_reject_wrong_cell_roles_and_overflow() -> io::Result<()> {
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07hello\x1b]133;C\x07reply\x1b]133;D\x07")?;
+    assert_eq!(vt.marked(false)?, [("hello".into(), false)]);
+    assert_eq!(vt.marked(true)?, [("reply".into(), false)]);
+    vt.feed(b"\x1b[1;3H!")?;
+    assert!(vt.marked(false).is_err());
+    vt.feed(b"\r\n\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C\x07")?;
+    vt.feed(&b"row\r\n".repeat(512))?;
+    vt.feed(b"\x1b]133;D\x07")?;
+    assert_eq!(
+        vt.marked(true).unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
+    assert_eq!(
+        vt.marked(false)?,
+        [("run".into(), false), (String::new(), false)]
+    );
+    vt.resize(25, 4)?;
+    assert!(vt.marked(false).is_err());
+    Ok(())
+}
+
+#[test]
 fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
     let mut vt = Terminal::new(40, 3)?;
     let mut out = [0; 512];

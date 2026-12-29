@@ -11,7 +11,7 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 8;
+const GX_ABI: u32 = 9;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;

@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 8, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 9, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
@@ -73,7 +73,9 @@ int gx_size_control(const GxView *view);
 // Owned read-only socket for the held frame. Read to EOF: JSON HistoryRow[]
 // plus '+' (complete) or '~' (lost earlier rows), at most 8 MiB. "changed"
 // means the frame expired. Other incomplete results cannot extend the screen.
-int gx_history(const GxView *view, uint64_t frame);
+enum { GX_HISTORY = 0, GX_COMMAND = 1, GX_OUTPUT = 2 };
+int gx_history(const GxView *view, uint64_t frame, uint8_t scope);
+bool gx_supports_marked(const GxView *view);
 bool gx_take(GxView *view, GxFrame *out); // nonblocking, consumes the latest state
 bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for delivery, not a receipt
 // action (1 press, 2 repeat, 3 release), Shift/Alt/Ctrl mask, big-endian

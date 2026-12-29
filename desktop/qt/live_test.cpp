@@ -967,6 +967,19 @@ private slots:
         auto *physical = dialog->findChild<QCheckBox *>("copyPhysical");
         QTest::keyClick(physical, Qt::Key_Space);
         QCOMPARE(text->toPlainText(), "early\n0123456789\nmore123456\n7\nab界éY\nTAIL\nEND");
+        scope->setCurrentText("Last marked command");
+        QVERIFY(!confirm->isEnabled());
+        QTRY_COMPARE(text->toPlainText(), "arly\n");
+        scope->setCurrentText("Last marked output");
+        QTRY_COMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
+        QVERIFY(coverage->text().contains("OSC 133"));
+        const auto markedCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!markedCapture.isEmpty())
+            QVERIFY(dialog->grab().save(markedCapture + ".marked.png", "PNG"));
+        QTest::keyClick(physical, Qt::Key_Space);
+        QCOMPARE(text->toPlainText(), "0123456789\nmore123456\n7\nab界éY\nTAIL");
+        scope->setCurrentText("Last marked command");
+        QCOMPARE(text->toPlainText(), "arly\n");
         QTest::keyClick(dialog, Qt::Key_Escape);
         back();
         QCOMPARE(clipboard->text(), "untouched");
@@ -979,10 +992,17 @@ private slots:
         QTest::keyClick(query, Qt::Key_Escape);
         QCOMPARE(screen->textCursor().selectedText(), "a");
         open();
+        scope->setCurrentText("Last marked output");
+        QTRY_COMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
         QFile gate("alternate");
         QVERIFY(gate.open(QIODevice::WriteOnly));
         gate.close();
         QTRY_VERIFY(hint->text().contains("New output"));
+        scope->setCurrentText("Last marked command");
+        QTRY_VERIFY(coverage->text().contains("Output changed"));
+        QVERIFY(text->toPlainText().isEmpty() && !confirm->isEnabled());
+        scope->setCurrentText("Last marked output");
+        QCOMPARE(text->toPlainText(), "0123456789more1234567\nab界éY\nTAIL");
         scope->setCurrentText("Screen before program cursor");
         QCOMPARE(text->toPlainText(), "more1234567\nab界é");
         scope->setCurrentText("Retained history + screen");

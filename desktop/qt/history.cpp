@@ -6,14 +6,14 @@
 #include <unistd.h>
 #include <utility>
 
-HistoryRead *HistoryRead::start(QObject *parent, GxView *view, quint64 frame)
+HistoryRead *HistoryRead::start(QObject *parent, GxView *view, quint64 frame, uint8_t scope)
 {
-    const int fd = gx_history(view, frame);
-    return fd < 0 ? nullptr : new HistoryRead(parent, fd);
+    const int fd = gx_history(view, frame, scope);
+    return fd < 0 ? nullptr : new HistoryRead(parent, fd, scope != GX_HISTORY);
 }
 
-HistoryRead::HistoryRead(QObject *parent, int fd)
-    : QObject(parent), fd(fd), notifier(new QSocketNotifier(fd, QSocketNotifier::Read, this))
+HistoryRead::HistoryRead(QObject *parent, int fd, bool marked)
+    : QObject(parent), marked(marked), fd(fd), notifier(new QSocketNotifier(fd, QSocketNotifier::Read, this))
 {
     connect(notifier, &QSocketNotifier::activated, this, &HistoryRead::receive);
 }
@@ -43,6 +43,13 @@ void HistoryRead::receive()
     notifier->setEnabled(false);
     deleteLater();
     auto data = std::move(pending);
+    if (marked && !data.endsWith('+')) {
+        emit finished({}, data == "changed" ? "Output changed before the marked range loaded" :
+                          data == "limit" ? "Marked range exceeds the capture limit" :
+                          data == "missing" ? "No complete retained OSC 133 range" :
+                          "Marked text unavailable", false);
+        return;
+    }
     if (data == "changed") {
         emit finished({}, "Screen only · Output changed before history loaded", false);
         return;
@@ -58,6 +65,9 @@ void HistoryRead::receive()
         return;
     }
     const auto rows = doc.array();
-    emit finished(rows, QString("Screen + %1 history rows").arg(rows.size()) +
-                        (gap ? " · Earlier output lost" : ""), true);
+    if (marked)
+        emit finished(rows, "OSC 133 · Displayed cells only · Not shell history", true);
+    else
+        emit finished(rows, QString("Screen + %1 history rows").arg(rows.size()) +
+                            (gap ? " · Earlier output lost" : ""), true);
 }

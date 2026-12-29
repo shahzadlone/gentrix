@@ -385,6 +385,14 @@ pub struct HistoryRow {
     pub spans: Option<Vec<CellSpan>>,
 }
 
+/// Displayed text between guest marks; never command metadata from OSC.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkedScope {
+    Command,
+    Output,
+}
+
 /// PTY bytes advance independently of presentation (e.g. during DEC 2026).
 /// A resize changes the frame without proving any program output arrived.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +535,11 @@ pub enum Action {
     Capture {
         target: Target,
     },
+    Marked {
+        target: Target,
+        frame: Option<Revision>,
+        scope: MarkedScope,
+    },
     History {
         target: Target,
         frame: Option<Revision>,
@@ -624,6 +637,12 @@ pub enum Outcome {
         cursor: Option<(u16, u16)>,
         cursor_utf16: Option<u32>,
         finished: bool,
+    },
+    Marked {
+        target: Target,
+        frame: Revision,
+        scope: MarkedScope,
+        rows: Vec<HistoryRow>,
     },
     History {
         frame: Revision,

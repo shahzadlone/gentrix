@@ -173,7 +173,9 @@ impl Terminal {
             cursor.y + 1,
             cursor.x + 1
         );
-        self.erase_primary(control.as_bytes())
+        self.erase_primary(control.as_bytes())?;
+        self.vt.forget_command();
+        Ok(())
     }
 
     pub fn purge_history(&mut self) -> io::Result<()> {
@@ -251,6 +253,68 @@ impl Terminal {
     /// terminal can also invalidate the anchor.
     pub fn history_lost(&self) -> bool {
         self.reset_gap || self.vt.history_lost()
+    }
+
+    /// Displayed cells between the latest completed OSC 133 B/C/D marks.
+    /// Never consult the shell's optional command string or join separate
+    /// submissions. Refuse an incomplete, overwritten or oversized interval.
+    pub fn marked(&self, output: bool) -> io::Result<Vec<(String, bool)>> {
+        if self.modes()?.alternate {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let ((top, left), (bottom, right)) = self.vt.marked(output)?;
+        if (top, left) >= (bottom, right) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let (cols, _) = self.vt.size()?;
+        if bottom - top >= 512 || (bottom - top + 1) * u32::from(cols) > 128 * 1024 {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        let mut rows = Vec::with_capacity((bottom - top + 1) as usize);
+        let mut remaining = 64 * 1024;
+        let mut scratch = native::Cluster::default();
+        for y in top..=bottom {
+            let start = if y == top { left } else { 0 };
+            let line = Line::Marked {
+                row: y,
+                start,
+                output,
+            };
+            let stop = if y == bottom { right } else { cols };
+            let mut text = String::new();
+            let mut keep = 0;
+            let mut wrapped = false;
+            for x in start..stop {
+                let (width, scalars) = self.vt.cell(x, line, &mut wrapped, &mut scratch)?;
+                if width == 0 {
+                    if x == start {
+                        return Err(io::ErrorKind::NotFound.into());
+                    }
+                    continue;
+                }
+                if x + u16::from(width) > stop {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
+                if scalars.is_empty() {
+                    text.push(' ');
+                } else {
+                    for &scalar in scalars {
+                        text.push(char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?);
+                    }
+                    keep = text.len();
+                }
+                if text.len() > remaining {
+                    return Err(io::ErrorKind::FileTooLarge.into());
+                }
+            }
+            wrapped &= y != bottom;
+            if !wrapped {
+                text.truncate(keep);
+            }
+            remaining -= text.len();
+            rows.push((text, wrapped));
+        }
+        Ok(rows)
     }
 
     /// Read a retained physical row, oldest first. Indices are valid only

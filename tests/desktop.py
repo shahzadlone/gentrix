@@ -314,7 +314,8 @@ os.write(1, b'\r\nfinished')
         pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty
 tty.setraw(0)
-os.write(1, 'early\r\n0123456789more1234567\r\nab界e\u0301Y\r\nTAIL\r\nEND\x1b[3;6H'.encode())
+os.write(1, ('\x1b]133;A\x07e\x1b]133;B\x07arly\r\n\x1b]133;C;cmdline_url=undisplayed\x07'
+             '0123456789more1234567\r\nab界e\u0301Y\r\nTAIL\x1b]133;D;0\x07\r\nEND\x1b[3;6H').encode())
 while not os.path.exists('alternate'):
     time.sleep(.01)
 os.write(1, b'\x1b[?1049h\x1b[?25l\x1b[Halt')

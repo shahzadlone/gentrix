@@ -64,6 +64,7 @@ unsafe extern "C" {
     ) -> c_int;
     fn ghostty_tracked_grid_ref_free(origin: Handle);
     fn ghostty_tracked_grid_ref_has_value(origin: Handle) -> bool;
+    fn gentrix_vt_pin_point(pin: Handle, row: *mut u32, col: *mut u16) -> c_int;
     fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
     fn gentrix_vt_resize(
         vt: Handle,
@@ -121,7 +122,7 @@ unsafe extern "C" {
         vt: Handle,
         x: u16,
         y: u32,
-        history: bool,
+        source: u8,
         wrapped: *mut bool,
         width: *mut u8,
         scalars: *mut u32,
@@ -138,6 +139,7 @@ fn check(result: c_int) -> io::Result<()> {
         0 => Ok(()),
         -1 => Err(io::ErrorKind::OutOfMemory.into()),
         -2 => Err(io::ErrorKind::InvalidInput.into()),
+        -4 => Err(io::ErrorKind::NotFound.into()),
         -8 => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "expected libghostty-vt 1.1.0 with grid introspection",
@@ -154,9 +156,39 @@ enum Prompt {
     Editing(u16),
 }
 
+struct Pin(NonNull<c_void>);
+
+type Point = (u32, u16);
+
+impl Pin {
+    fn point(&self) -> io::Result<Point> {
+        let (mut y, mut x) = (0, 0);
+        // SAFETY: the owned reference remains valid even after eviction.
+        check(unsafe { gentrix_vt_pin_point(self.0.as_ptr(), &mut y, &mut x) })?;
+        Ok((y, x))
+    }
+}
+
+impl Drop for Pin {
+    fn drop(&mut self) {
+        // SAFETY: sole owner. A tracked reference can outlive its terminal.
+        unsafe { ghostty_tracked_grid_ref_free(self.0.as_ptr()) };
+    }
+}
+
+#[derive(Default)]
+enum Command {
+    #[default]
+    None,
+    Running(Pin, Pin),
+    Finished(Pin, Pin, Pin),
+}
+
 #[derive(Default)]
 struct Replies {
     prompt: Prompt,
+    input: Option<Pin>,
+    command: Command,
     bytes: Vec<u8>,
     error: Option<io::ErrorKind>,
 }
@@ -172,15 +204,34 @@ impl Replies {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn gentrix_vt_marker(context: *mut c_void, phase: u8, row: u16) {
-    // SAFETY: same synchronous context as the write_pty callback. No
-    // pointer or guest string is retained after returning to the parser.
-    let replies = unsafe { &mut *context.cast::<Replies>() };
-    replies.prompt = match (phase, replies.prompt) {
-        (1, _) => Prompt::Drawing(row),
-        (2, Prompt::Drawing(start)) if row >= start => Prompt::Editing(start),
-        _ => Prompt::Absent,
-    };
+unsafe extern "C" fn gentrix_vt_marker(context: *mut c_void, phase: u8, row: u16, pin: Handle) {
+    // SAFETY: same synchronous context as write_pty. Each non-null pin is
+    // transferred exactly once. No borrowed grid references escape.
+    let state = unsafe { &mut *context.cast::<Replies>() };
+    let point = NonNull::new(pin).map(Pin);
+    let input = state.input.take();
+    let prompt = mem::take(&mut state.prompt);
+    match (phase, point, prompt) {
+        (1, _, _) => {
+            state.prompt = Prompt::Drawing(row);
+            if matches!(state.command, Command::Running(..)) {
+                state.command = Command::None;
+            }
+        }
+        (2, Some(begin), Prompt::Drawing(start)) if row >= start => {
+            state.input = Some(begin);
+            state.prompt = Prompt::Editing(start);
+        }
+        (3, Some(output), _) => {
+            state.command = input.map_or(Command::None, |begin| Command::Running(begin, output));
+        }
+        (4, Some(end), _) => {
+            if let Command::Running(begin, output) = mem::take(&mut state.command) {
+                state.command = Command::Finished(begin, output, end);
+            }
+        }
+        _ => state.command = Command::None,
+    }
 }
 
 unsafe extern "C" fn reply(_: Handle, context: *mut c_void, data: *const u8, len: usize) {
@@ -313,6 +364,7 @@ impl Drop for Render {
 pub(super) enum Line {
     Active(u16),
     History(u32),
+    Marked { row: u32, start: u16, output: bool },
 }
 
 // Cache the effective mode until the next parser or geometry change. Input
@@ -377,6 +429,8 @@ impl Terminal {
         self.render.get_mut().current = false;
         self.mouse.get_mut().mode = None;
         self.replies.prompt = Prompt::Absent;
+        self.replies.input = None;
+        self.replies.command = Command::None;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
             gentrix_vt_resize(
@@ -483,6 +537,22 @@ impl Terminal {
     pub(super) fn take_replies(&mut self) -> Vec<u8> {
         self.replies.error = None;
         mem::take(&mut self.replies.bytes)
+    }
+
+    pub(super) fn marked(&self, output: bool) -> io::Result<(Point, Point)> {
+        let Command::Finished(begin, middle, end) = &self.replies.command else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        let (from, to) = if output {
+            (middle, end)
+        } else {
+            (begin, middle)
+        };
+        Ok((from.point()?, to.point()?))
+    }
+
+    pub(super) fn forget_command(&mut self) {
+        self.replies.command = Command::None;
     }
 
     pub(super) fn prompt_start(&self, cursor: u16) -> io::Result<u16> {
@@ -594,9 +664,10 @@ impl Terminal {
         wrapped: &mut bool,
         scratch: &'a mut Cluster,
     ) -> io::Result<(u8, &'a [u32])> {
-        let (y, history) = match line {
-            Line::Active(y) => (u32::from(y), false),
-            Line::History(y) => (y, true),
+        let (y, source, first) = match line {
+            Line::Active(y) => (u32::from(y), 0, 0),
+            Line::History(y) => (y, 1, 0),
+            Line::Marked { row, start, output } => (row, 2 + u8::from(output), start),
         };
         let mut width = 0;
         let scalars = scratch.read(|buf, count| {
@@ -607,8 +678,8 @@ impl Terminal {
                     self.handle.as_ptr(),
                     x,
                     y,
-                    history,
-                    wrapped,
+                    source,
+                    if x == first { wrapped } else { ptr::null_mut() },
                     &mut width,
                     buf.as_mut_ptr(),
                     buf.len(),

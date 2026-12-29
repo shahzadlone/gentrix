@@ -275,6 +275,7 @@ impl Keeper {
             | Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
+            | Action::Marked { target, .. }
             | Action::History { target, .. }
             | Action::Viewport { target, .. }
             | Action::Watch { target, .. } => return self.job(target)?.request(action, bytes),

@@ -399,6 +399,7 @@ fn method(action: &Action) -> &'static str {
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
+        Action::Marked { .. } => "pane.marked",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
         Action::Maintain {
             operation: Maintenance::ClearAbovePrompt,
@@ -719,9 +720,10 @@ impl Peer {
             .filter(|s| matches!(service, Service::Node) || !node_only(s))
             .map(|s| s.to_string())
             .partition(|s| match service {
-                Service::Keeper => {
-                    !matches!(s.as_str(), "terminal.maintain" | "terminal.clear_prompt")
-                }
+                Service::Keeper => !matches!(
+                    s.as_str(),
+                    "terminal.maintain" | "terminal.clear_prompt" | "pane.marked"
+                ),
                 Service::Node => s == "run.inspect",
             });
         let hello = Hello {

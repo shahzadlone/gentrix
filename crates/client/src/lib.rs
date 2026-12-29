@@ -76,6 +76,38 @@ impl Client {
         };
         Ok(status)
     }
+    pub fn marked(
+        &mut self,
+        target: Target,
+        frame: Option<Revision>,
+        scope: MarkedScope,
+    ) -> io::Result<Result<Vec<HistoryRow>, Refusal>> {
+        match self.request(Action::Marked {
+            target,
+            frame,
+            scope,
+        })? {
+            Outcome::Refused(reason) => Ok(Err(reason)),
+            Outcome::Marked {
+                target: seen,
+                frame: cut,
+                scope: kind,
+                rows,
+            } if seen == target
+                && frame.is_none_or(|f| f == cut)
+                && kind == scope
+                && (1..=512).contains(&rows.len())
+                && !rows.last().unwrap().wrapped
+                && rows
+                    .iter()
+                    .all(|row| !row.text.contains(['\0', '\n', '\r']) && row.spans.is_none())
+                && rows.iter().map(|row| row.text.len()).sum::<usize>() <= 64 * 1024 =>
+            {
+                Ok(Ok(rows))
+            }
+            _ => Err(unexpected()),
+        }
+    }
     /// after=None requests the first cut. Subsequent waits coalesce obsolete
     /// frames; on a quiet five-second interval no screen data is resent.
     pub fn snapshot(

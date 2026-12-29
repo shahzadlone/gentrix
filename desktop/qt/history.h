@@ -11,14 +11,15 @@ class QSocketNotifier;
 class HistoryRead final : public QObject {
     Q_OBJECT
 public:
-    static HistoryRead *start(QObject *parent, GxView *view, quint64 frame);
+    static HistoryRead *start(QObject *parent, GxView *view, quint64 frame, uint8_t scope = GX_HISTORY);
     ~HistoryRead() override;
 
 signals:
     void finished(const QJsonArray &rows, const QString &coverage, bool available);
 
 private:
-    HistoryRead(QObject *parent, int fd);
+    HistoryRead(QObject *parent, int fd, bool marked);
+    bool marked;
     void receive();
     int fd;
     QByteArray pending;

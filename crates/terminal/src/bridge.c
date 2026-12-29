@@ -21,13 +21,13 @@ static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize
     return true;
 }
 
-// Keep only the phase and primary row. Never retain a guest's command,
-// exit description or callback pointers into the parser.
-extern void gentrix_vt_marker(void *context, uint8_t phase, uint16_t row);
+// Transfer only owned grid anchors. Never retain or copy the OSC command
+// string or exit description; neither is necessarily displayed text.
+extern void gentrix_vt_marker(void *context, uint8_t phase, uint16_t row, GhosttyTrackedGridRef pin);
 
 static void reset_prompt(GhosttyTerminal vt, void *context) {
     (void)vt;
-    gentrix_vt_marker(context, 0, 0);
+    gentrix_vt_marker(context, 0, 0, NULL);
 }
 
 static void semantic_prompt(GhosttyTerminal vt, void *context,
@@ -40,12 +40,22 @@ static void semantic_prompt(GhosttyTerminal vt, void *context,
         !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)) {
         if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START &&
             event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY && x == 0) {
-            gentrix_vt_marker(context, 1, y);
+            gentrix_vt_marker(context, 1, y, NULL);
             return;
         }
-        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START) {
-            gentrix_vt_marker(context, 2, y);
-            return;
+        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START ||
+            event->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START ||
+            event->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END) {
+            GhosttyTrackedGridRef pin = NULL;
+            GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {x, y}};
+            bool wrap;
+            // A pending wrap names the last cell, not the next insertion
+            // point. Refuse ambiguous endpoints rather than dropping a glyph.
+            if (!ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, &wrap) && !wrap &&
+                !ghostty_terminal_grid_ref_track(vt, point, &pin)) {
+                gentrix_vt_marker(context, event->kind, y, pin);
+                return;
+            }
         }
     }
     reset_prompt(vt, context);
@@ -97,6 +107,14 @@ int gentrix_vt_resize(GhosttyTerminal vt, void *context, uint16_t cols, uint16_t
 int gentrix_vt_size(GhosttyTerminal vt, uint16_t *cols, uint16_t *rows) {
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_COLS, cols));
     return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ROWS, rows);
+}
+
+int gentrix_vt_pin_point(GhosttyTrackedGridRef pin, uint32_t *row, uint16_t *col) {
+    GhosttyPointCoordinate point;
+    TRY(ghostty_tracked_grid_ref_point(pin, GHOSTTY_POINT_TAG_SCREEN, &point));
+    *row = point.y;
+    *col = point.x;
+    return GHOSTTY_SUCCESS;
 }
 
 int gentrix_vt_history_len(GhosttyTerminal vt, size_t *rows) {
@@ -169,15 +187,16 @@ int gentrix_vt_cursor(GhosttyTerminal vt, uint16_t *x, uint16_t *y, bool *visibl
 }
 
 // A grid ref borrows a mutable page; resolve all fields before returning.
-int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, bool history, bool *wrapped,
+int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t source, bool *wrapped,
                     uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count) {
     GhosttyPoint point = {
-        .tag = history ? GHOSTTY_POINT_TAG_HISTORY : GHOSTTY_POINT_TAG_ACTIVE,
+        .tag = source >= 2 ? GHOSTTY_POINT_TAG_SCREEN :
+               source == 1 ? GHOSTTY_POINT_TAG_HISTORY : GHOSTTY_POINT_TAG_ACTIVE,
         .value.coordinate = {x, y},
     };
     GhosttyGridRef ref = {0};
     TRY(ghostty_terminal_grid_ref(vt, point, &ref));
-    if (x == 0) {
+    if (wrapped) {
         GhosttyRow row;
         TRY(ghostty_grid_ref_row(&ref, &row));
         TRY(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, wrapped));
@@ -192,7 +211,14 @@ int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, bool history, bo
         return GHOSTTY_SUCCESS;
     }
     *width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1;
-    return ghostty_grid_ref_graphemes(&ref, scalars, capacity, count);
+    TRY(ghostty_grid_ref_graphemes(&ref, scalars, capacity, count));
+    if (source >= 2 && *count) {
+        GhosttyCellSemanticContent kind;
+        TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &kind));
+        if (kind != (source == 2 ? GHOSTTY_CELL_SEMANTIC_INPUT : GHOSTTY_CELL_SEMANTIC_OUTPUT))
+            return GHOSTTY_NO_VALUE;
+    }
+    return GHOSTTY_SUCCESS;
 }
 
 // Keep sequential viewport reads linear. Rebind both iterators after an

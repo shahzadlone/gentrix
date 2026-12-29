@@ -57,6 +57,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
         self.assertNotIn('terminal.maintain', names)
         self.assertNotIn('terminal.clear_prompt', names)
+        self.assertNotIn('pane.marked', names)
+        self.cli('capture', pane, '--command', failure='Unsupported')
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(3)
             sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

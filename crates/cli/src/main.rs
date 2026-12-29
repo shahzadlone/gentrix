@@ -13,7 +13,7 @@ use gentrix_client::Client;
 use gentrix_protocol::*;
 use std::{
     env,
-    io::{self, Read},
+    io::{self, Read, Write},
     time::{Duration, Instant},
 };
 
@@ -60,7 +60,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
+  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
@@ -414,6 +414,25 @@ fn run() -> io::Result<()> {
                 ("output-cursor", []) => output::cursor(&mut client, target)?,
                 ("wait-output", [seconds, args @ ..]) => {
                     output::wait(&mut client, target, seconds, args)?
+                }
+                ("capture", [option]) => {
+                    let scope = match option.as_str() {
+                        "--command" => MarkedScope::Command,
+                        "--output" => MarkedScope::Output,
+                        _ => return Err(invalid()),
+                    };
+                    let rows = client.marked(target, None, scope)?.map_err(|reason| {
+                        io::Error::other(format!("Marked display range unavailable: {reason:?}"))
+                    })?;
+                    let mut out = io::stdout().lock();
+                    let mut newline = false;
+                    for row in rows {
+                        if newline {
+                            out.write_all(b"\n")?;
+                        }
+                        out.write_all(row.text.as_bytes())?;
+                        newline = !row.wrapped;
+                    }
                 }
                 ("capture", []) => {
                     let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;

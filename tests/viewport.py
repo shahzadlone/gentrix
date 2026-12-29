@@ -137,6 +137,30 @@ for mode in %r:
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
 
+    def test_marked_captures_are_observational_and_never_rebased(self):
+        self._mouse_guest(b'\x1b]133;A\x07$ \x1b]133;B\x07command\r\n'
+                          b'\x1b]133;C;cmdline_url=not-displayed\x07' + b'a' * 81 + b'\r\n'
+                          b'\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07draft',
+                          b'\r\n\x1b]133;C\x07incomplete',
+                          b'\x1b]133;D\x07\x1b[?1049h')
+        initial = self.status(self.pane)
+        target = self.target
+        frame = self.cut()[0]['frame']
+        rpc, _ = self._connect(target, ['pane.marked'])
+        query = dict(target=target, frame=frame, scope='command')
+        result = rpc(marked=query)['marked']
+        self.assertEqual(result, dict(**query, rows=[dict(text='command', wrapped=False),
+                                                     dict(text='', wrapped=False)]))
+        self.assertEqual(self.cli('capture', self.pane, '--command'), 'command')
+        self.assertEqual(self.cli('capture', self.pane, '--output'), 'a' * 81)
+        self.assertEqual(self.status(self.pane), initial)
+        self._advance(1)
+        self.assertEqual(rpc(marked=query), {'refused': 'gap'})
+        self.cli('capture', self.pane, '--command', failure='Missing')
+        self._advance(2)
+        self.cli('capture', self.pane, '--output', failure='Unsupported')
+        self._detach()
+
     def test_reviewed_emulator_changes_do_not_write_or_advance_guest_bytes(self):
         self._mouse_guest(b'old\r\n' * 28 + b'visible\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h',
                           b'fresh', b'\x1b[?1049h\x1b[Hfull-screen\x1b[>11u')

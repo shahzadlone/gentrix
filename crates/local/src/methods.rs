@@ -50,6 +50,7 @@ methods! {
     "terminal.clear_prompt" => ("terminal PANE clear-above", "Erase only visible rows above an OSC 133 prompt; requires terminal.input and the exact primary frame", "Status or refusal if no safe boundary; no PTY input", false),
     "terminal.resize" => ("resize PANE COLS ROWS", "Acquire size independently of input; change PTY geometry", "Status; program event on change", false),
     "pane.capture" => ("capture PANE | evidence task:ID", "Read a visible text cut without taking control", "Snapshot", false),
+    "pane.marked" => ("capture PANE --command|--output", "Read the last completed OSC 133 command or output from retained display cells, without taking control", "Marked rows at one frame, Missing, Gap, Unsupported or Exhausted; never a partial range", false),
     "viewport.v1" => ("viewport {target, after}", "Read styled damage from a frame or request a full cut", "Viewport plus binary rows or Unchanged", false),
     "viewport.cells" => ("viewport | history", "Include sparse terminal column and UTF-16 spans in negotiated rows", "Cluster boundaries; requires viewport.v1 or pane.history", false),
     "pane.history" => ("history PANE [FRAME START COUNT]", "Read retained rows pinned to one frame", "History or Gap", false),

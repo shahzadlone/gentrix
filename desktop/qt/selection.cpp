@@ -75,7 +75,7 @@ QString extract(const QTextCursor &selection, QList<int> *seams)
 }
 
 class Preview final : public QDialog {
-    enum Scope { Selected, Grid, Before, Retained };
+    enum Scope { Selected, Grid, Before, Retained, Command, Output };
     struct Text {
         QString content;
         QList<int> seams;
@@ -121,6 +121,10 @@ public:
             scope->addItem("Screen before program cursor", Before);
         if (!cut.alternate)
             scope->addItem("Retained history + screen", Retained);
+        if (!cut.alternate && gx_supports_marked(cut.view)) {
+            scope->addItem("Last marked command", Command);
+            scope->addItem("Last marked output", Output);
+        }
         box->addWidget(scope);
         coverage = new QLabel;
         coverage->setObjectName("copyCoverage");
@@ -202,6 +206,18 @@ private:
                 seams.removeLast();
             coverage->setText(QString("Grid start to row %1 · Cursor cell excluded · No history")
                               .arg(cut.cursor.y() + 1));
+        } else if (choice == Command || choice == Output) {
+            auto &held = choice == Command ? command : outputRows;
+            original = held.content;
+            seams = held.seams;
+            if (held.content.isNull()) {
+                reader = HistoryRead::start(this, cut.view, cut.frame, choice == Command ? GX_COMMAND : GX_OUTPUT);
+                coverage->setText(reader ? "Reading marked rows for this frame…" : "Marked text unavailable");
+                if (reader)
+                    connect(reader, &HistoryRead::finished, this, &Preview::readHistory);
+            } else {
+                coverage->setText("OSC 133 · Displayed cells only · Not shell history");
+            }
         } else {
             if (!history.isNull()) {
                 retained.content = extract(history, &retained.seams);
@@ -234,16 +250,21 @@ private:
             coverage->setText(description + " · Choose Screen grid to copy only that scope");
             return;
         }
-        cut.coverage = description;
-        for (const auto &entry : rows) {
-            const auto row = entry.toObject();
-            retained.content += FindBar::displayText(row["text"].toString());
+        const auto choice = Scope(scope->currentData().toInt());
+        auto &target = choice == Command ? command : choice == Output ? outputRows : retained;
+        target.content = QStringLiteral("");
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            const auto row = rows.at(i).toObject();
+            target.content += FindBar::displayText(row["text"].toString());
             if (row["wrapped"].toBool())
-                retained.seams.append(retained.content.size());
-            else
-                retained.content += '\n';
+                target.seams.append(target.content.size());
+            else if (choice == Retained || i + 1 < rows.size())
+                target.content += '\n';
         }
-        finishHistory();
+        if (choice == Retained) {
+            cut.coverage = description;
+            finishHistory();
+        }
         choose();
     }
 
@@ -309,7 +330,7 @@ private:
     Cut cut;
     QString range, original, output;
     QTextCursor history;
-    Text selected, grid, retained;
+    Text selected, grid, retained, command, outputRows;
     int before = 0;
     bool loaded = false;
     HistoryRead *reader = nullptr;

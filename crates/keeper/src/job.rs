@@ -391,6 +391,7 @@ impl Owner {
                                     | Action::Watch { .. }
                                     | Action::Viewport { .. }
                                     | Action::History { .. }
+                                    | Action::Marked { .. }
                             )
                         )
                     {
@@ -607,6 +608,35 @@ impl Owner {
                     return Err(Refusal::Busy);
                 }
                 self.paste.acknowledge(generation)
+            }
+            Action::Marked { frame, scope, .. } => {
+                if frame.is_some_and(|f| f != self.frame) {
+                    return Err(Refusal::Gap);
+                }
+                let rows =
+                    self.terminal
+                        .marked(scope == MarkedScope::Output)
+                        .map_err(|e| match e.kind() {
+                            io::ErrorKind::NotFound => Refusal::Missing,
+                            io::ErrorKind::Unsupported => Refusal::Unsupported,
+                            io::ErrorKind::OutOfMemory | io::ErrorKind::FileTooLarge => {
+                                Refusal::Exhausted
+                            }
+                            _ => Refusal::Offline,
+                        })?;
+                Ok(Outcome::Marked {
+                    target: self.target,
+                    frame: self.frame,
+                    scope,
+                    rows: rows
+                        .into_iter()
+                        .map(|(text, wrapped)| HistoryRow {
+                            text,
+                            wrapped,
+                            spans: None,
+                        })
+                        .collect(),
+                })
             }
             Action::History {
                 frame,
