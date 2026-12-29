@@ -5,10 +5,22 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, os::unix::fs::MetadataExt};
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Leader {
+    task: TaskId,
+    target: Target,
+    tab: TabId,
+    tab_revision: Revision,
+    project: Option<ProjectId>,
+    pid: u32,
+}
+
 pub(super) struct Folder {
     source: String,
     root: String,
     pub identity: DirectoryIdentity,
+    leader: Option<Leader>,
 }
 
 impl Folder {
@@ -31,28 +43,92 @@ impl Folder {
             source: folder.source,
             root: folder.root,
             identity,
+            leader: None,
         })
+    }
+
+    pub fn proposal(
+        client: &mut Client,
+        layout: &Layout,
+        space: SpaceId,
+        source: &[String],
+    ) -> io::Result<Self> {
+        let (task, target) = match source {
+            [flag, path] if flag == "--cwd" && !path.is_empty() => {
+                return Self::resolve(client, path);
+            }
+            [flag, selector_text, pin, value] if flag == "--from" && pin == "--target" => {
+                let Selector::Task(task) = selector(selector_text, false)? else {
+                    return Err(invalid());
+                };
+                (task, serde_json::from_str::<Target>(value)?)
+            }
+            _ => return Err(invalid()),
+        };
+        let stale = || {
+            io::Error::other(
+                "Original pane changed or no longer live. Review again or choose a directory.",
+            )
+        };
+        let location = client.resolve(Selector::Task(task))?;
+        if location.task != task
+            || location.target != target
+            || location.space != space
+            || location.closed.is_some()
+            || location.ended
+            || location.parked
+        {
+            return Err(stale());
+        }
+        let live = |client: &mut Client| -> io::Result<u32> {
+            client
+                .list()?
+                .iter()
+                .find(|s| s.target == target && s.exit.is_none() && !s.eof)
+                .map(|s| s.pid)
+                .ok_or_else(stale)
+        };
+        // Observe only the original leader, never a foreground child, a
+        // reported path or a shell prompt. Bracket /proc access so a recycled
+        // PID cannot supply the reviewed path. The keeper pins the resulting
+        // directory again and starts via that descriptor, not via /proc/PID.
+        let pid = live(client)?;
+        let mut directory = Self::resolve(client, &format!("/proc/{pid}/cwd"))?;
+        if live(client)? != pid || tabs::tabs(client)?.0.revision != layout.revision {
+            return Err(stale());
+        }
+        directory.leader = Some(Leader {
+            task,
+            target,
+            pid,
+            tab: location.tab,
+            tab_revision: location.tab_revision,
+            project: location.project,
+        });
+        Ok(directory)
     }
 
     pub fn apply(&self, launch: &mut Launch) {
         launch.cwd.clone_from(&self.root);
     }
 
-    fn token(&self, layout: &Layout, program: &str) -> io::Result<String> {
+    fn token(&self, layout: &Layout, space: SpaceId, program: &str) -> io::Result<String> {
         let intent = (
             "gentrix.v1.shell.directory",
             layout.instance,
-            layout.space,
+            space,
             layout.revision,
             program,
             &self.source,
             &self.root,
             self.identity,
         );
-        Ok(format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&intent)?)
-        ))
+        let mut hash = Sha256::new();
+        serde_json::to_writer(&mut hash, &intent)?;
+        if let Some(leader) = &self.leader {
+            serde_json::to_writer(&mut hash, leader)?;
+        }
+        Ok(format!("{:x}", hash.finalize()))
     }
 
     pub fn verify(
@@ -62,7 +138,7 @@ impl Folder {
         program: &str,
         token: &str,
     ) -> io::Result<()> {
-        if space != layout.space || self.token(layout, program)? != token {
+        if self.token(layout, space, program)? != token {
             return Err(io::Error::other(
                 "Starting folder, program or desk changed. Review again.",
             ));
@@ -109,7 +185,36 @@ impl Folder {
         Ok(json!({
             "source":self.source, "cwd":self.root, "program":program,
             "matches":matches, "unknown":unknown,
-            "review":available.then(|| self.token(layout, &program)).transpose()?,
+            "review":available.then(|| self.token(layout, layout.space, &program)).transpose()?,
         }))
     }
+}
+
+pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [id, source @ ..] = args else {
+        return Err(invalid());
+    };
+    let space: SpaceId = id.parse().map_err(io::Error::other)?;
+    config::check_host(false)?;
+    if tabs::storage(client)?.is_some() {
+        return Err(io::Error::other(
+            "Storage unavailable. Repair it before requesting a new shell.",
+        ));
+    }
+    let (layout, _) = tabs::tabs(client)?;
+    let name = spaces::names(&layout)
+        .find(|(s, _)| *s == space)
+        .ok_or_else(|| io::Error::other("Unknown destination space"))?
+        .1;
+    let directory = Folder::proposal(client, &layout, space, source)?;
+    let program = shell();
+    let review = directory.token(&layout, space, &program)?;
+    println!(
+        "{}",
+        json!({
+            "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
+            "cwd":directory.root, "program":program, "leader":directory.leader, "review":review,
+        })
+    );
+    Ok(())
 }

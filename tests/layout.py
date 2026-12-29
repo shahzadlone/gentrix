@@ -29,6 +29,95 @@ class Layout(LocalDesk):
     def tabs(self, name='tabs'):
         return json.loads(self.cli(name))['layout']['tabs']
 
+    def test_inherit_verified_process_folder_and_never_fall_back(self):
+        space = self.cli('space-new', 'Working')
+        root = self.root / 'actual cwd'
+        root.mkdir()
+        pane, peer = [self.cli('open', '--space', space, '--', '/bin/sh', '-i') for _ in range(2)]
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        source = ['--from', 'task:' + address['task'], '--target', json.dumps(address['target'])]
+        args = ['directory-review', space, *source, '--instance', owner['boot'], owner['keeper']]
+        # Two equal shells and a lying OSC directory do not select a source.
+        fd, _ = self.attach(pane)
+        until(fd, b'gx-ready>')
+        os.write(fd, b"cd 'actual cwd'; printf '\\033]7;file://localhost/tmp\\007'; echo ready-$$\n")
+        pid = self.status(pane)['pid']
+        until(fd, f'ready-{pid}'.encode())
+        grant = self.status(pane)['grants']
+        preview = json.loads(self.cli(*args))
+        self.assertEqual((preview['cwd'], preview['leader']['pid'], preview['spaceName']), (str(root), pid, 'Working'))
+        self.assertEqual(preview['leader']['target'], address['target'])
+        base = ['allocate', owner['boot'], owner['keeper'], space, preview['layout']]
+        proof = ['--review', preview['review']]
+        self.cli(*base, '--cwd', root, *proof, failure='Review again')
+        other = json.loads(self.cli('address', peer))
+        self.cli(*base, *source[:-1], json.dumps(other['target']), *proof, failure='no longer live')
+        self.cli(*args[:-1], 'f' * 32, failure='Stale')
+        home = json.loads(self.cli('tabs'))['layout']['space']
+        self.cli('directory-review', home, *source, failure='no longer live')
+        self.env['SHELL'] = '/bin/false'
+        self.cli(*base, *source, *proof, failure='Review again')
+        self.env['SHELL'] = '/bin/sh'
+        os.write(fd, b'cd ..; echo moved-$$\n')
+        until(fd, f'moved-{pid}'.encode())
+        self.cli(*base, *source, *proof, failure='Review again')
+        root.rename(self.root / 'old')
+        root.mkdir()
+        os.write(fd, b"cd 'actual cwd'; echo replaced-$$\n")
+        until(fd, f'replaced-{pid}'.encode())
+        self.cli(*base, *source, *proof, failure='Review again')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        fresh = json.loads(self.cli(*args))
+        os.write(fd, b'echo kept')
+        until(fd, b'echo kept')
+        result = json.loads(self.cli(*base, *source, '--review', fresh['review']))
+        child = result['target']['pane']
+        self.assertEqual(os.readlink(f"/proc/{self.status(child)['pid']}/cwd"), str(root))
+        self.assertEqual(json.loads(self.cli('address', child))['space'], space)
+        self.assertEqual(self.status(pane)['grants'], grant)
+        self.assertEqual(self.status(child)['grants']['writer']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('inspect', result['operation']))['opened'], result['target'])
+        reminder, = json.loads(self.cli('reminders'))['reminders']
+        self.assertTrue(reminder['needsDirectory'])
+        self.assertNotIn(bytes(root), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        self.cli(*base, *source, '--review', fresh['review'], failure='Stale')
+        os.write(fd, b'-intact > proof; exit\n')
+        self.cli('wait', pane, '3')
+        self.assertEqual((root / 'proof').read_text(), 'kept-intact\n')
+        self.cli(*args, failure='no longer live')
+        self.cli('park', other['tab'], '1', 'unlimited')
+        self.cli('directory-review', space, '--from', 'task:' + other['task'], '--target', json.dumps(other['target']), failure='no longer live')
+        root.rename(self.root / 'away')
+        self.cli('directory-review', space, '--cwd', root, failure='Starting folder unavailable')
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+
+    def test_explicit_directory_review_is_bound_to_destination_and_resolved_alias(self):
+        left = self.cli('space-new', 'One')
+        right = self.cli('space-new', 'Two')
+        directory = self.root / 'here'
+        directory.mkdir()
+        alias = self.root / 'there'
+        alias.symlink_to(directory)
+        command = ['directory-review', left, '--cwd', alias]
+        preview = json.loads(self.cli(*command))
+        self.assertIsNone(preview['leader'])
+        owner = preview['instance']
+        def submit(space, failure=None):
+            return self.cli('allocate', owner['boot'], owner['keeper'], space, preview['layout'], '--cwd', alias,
+                            '--review', preview['review'], failure=failure)
+        submit(right, failure='Review again')
+        alias.unlink()
+        alias.symlink_to(self.root)
+        submit(left, failure='Review again')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        alias.unlink()
+        alias.symlink_to(directory)
+        pane = json.loads(submit(left))['target']['pane']
+        self.assertEqual(os.readlink(f"/proc/{self.status(pane)['pid']}/cwd"), str(directory))
+        self.assertEqual(json.loads(self.cli('address', pane))['space'], left)
+        self.assertEqual(json.loads(self.cli('projects')), [])
+
     def test_desktop_folder_pins_alias_and_offers_existing_leaders_without_adoption(self):
         path = self.root / 'local work'
         alias = self.root / 'shortcut'

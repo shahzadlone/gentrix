@@ -31,6 +31,7 @@
 #include <cmath>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
@@ -8928,6 +8929,71 @@ private slots:
         QFAIL("Expected client termination before consuming the reply");
     }
 
+    void newFolder()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo original-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("echo original-draft"));
+        for (bool cancel : {true, false}) {
+            QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+            auto *query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+            query->setText("new tab in folder");
+            QTest::keyClick(query, Qt::Key_Return);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "newFolder");
+            auto *dialog = QApplication::activeModalWidget();
+            auto *review = dialog->findChild<QPushButton *>("newFolderReview");
+            auto *create = dialog->findChild<QPushButton *>("newFolderCreate");
+            auto *details = dialog->findChild<QPlainTextEdit *>("newFolderDetails");
+            auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
+            QVERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
+            if (cancel || panes[3] == "choose") {
+                QTest::keyClick(dialog->findChild<QRadioButton *>("folderChoose"), Qt::Key_Space);
+                QVERIFY(!create->isEnabled() && !review->isEnabled() && path->isEnabled());
+                path->setText("missing");
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_VERIFY(details->toPlainText().contains("Nothing started"));
+                QVERIFY(!create->isEnabled());
+                path->setText(panes[2]);
+            }
+            QTest::keyClick(review, Qt::Key_Space);
+            QTRY_VERIFY(create->isEnabled());
+            QVERIFY(details->isReadOnly() && details->toPlainText().contains(panes[2]));
+            if (cancel) {
+                path->clear();
+                QVERIFY(!create->isEnabled() && !details->toPlainText().contains(panes[2]));
+                QTest::keyClick(dialog, Qt::Key_Escape);
+            } else {
+                if (panes[3] == "inherit") {
+                    QVERIFY(details->toPlainText().contains(panes[1]));
+                    if (!capture.isEmpty())
+                        QVERIFY(dialog->grab().save(capture + ".new-folder.png", "PNG"));
+                }
+                create->setFocus();
+                QTest::keyClick(create, Qt::Key_Space);
+            }
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            if (cancel) QTRY_VERIFY(origin->hasFocus());
+        }
+        QTRY_VERIFY(desk->focusWidget() != origin && qobject_cast<QPlainTextEdit *>(desk->focusWidget()) &&
+                    desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(desk->focusWidget(), "pwd > new-tab");
+        QTest::keyClick(desk->focusWidget(), Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists(panes[2] + "/new-tab"));
+        QVERIFY(origin->toPlainText().contains("echo original-draft"));
+    }
+
     void startingFolder()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -9655,6 +9721,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--new-folder")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "newFolder"});
     if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
     if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--finish")

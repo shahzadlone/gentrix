@@ -367,6 +367,14 @@ Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with t
 
 Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
 
+### Start a new tab in a working directory
+
+**Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply. Ordinary **New tab** still starts at Home.
+
+The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
+
+For the CLI, use `gentrix directory-review SPACE --from task:ID --target JSON` with the exact address from `gentrix address PANE`, or `gentrix directory-review SPACE --cwd PATH`. Use the returned instance, space and layout revision with `gentrix allocate BOOT KEEPER SPACE LAYOUT_REV` followed by the same folder arguments and `--review TOKEN`. Directory review also accepts a trailing `--instance BOOT KEEPER`. For an interrupted request, Operations needs the reviewed folder, not a fresh lookup of the process.
+
 ### Organize local spaces
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.

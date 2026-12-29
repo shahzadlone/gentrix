@@ -359,8 +359,8 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut folder = None;
     let (placement, project) = match rest {
         [] => (None, None),
-        [flag, path, review, token] if flag == "--cwd" && review == "--review" => {
-            let directory = folder::Folder::resolve(client, path)?;
+        [source @ .., review, token] if review == "--review" => {
+            let directory = folder::Folder::proposal(client, &layout, space, source)?;
             directory.verify(&layout, space, &shell(), token)?;
             folder = Some(directory);
             (None, None)

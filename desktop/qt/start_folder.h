@@ -14,6 +14,10 @@
 #include <functional>
 #include <utility>
 
+struct Ticket;
+void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
+                    std::function<void(QStringList)> start);
+
 // Only the CLI compares directory identities. The picker receives matching
 // targets, not a list of other processes' working directories.
 inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, const QJsonObject &layout,

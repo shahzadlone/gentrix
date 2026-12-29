@@ -80,7 +80,7 @@ methods! {
     "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] [--explain] [--instance BOOT KEEPER] | wait-close TAB SECONDS | wait-close --pane PANE SECONDS (needs pane.close)", "Observe layout and program changes without attaching; explain scope and undo limits", "Observation or Events; Gap requires a new snapshot", false),
     "events.follow" => ("events --after CURSOR --wait-change [--explain] [--instance BOOT KEEPER]", "Wait for one nonempty page on an unattached stream; disconnect to cancel. Requires events.subscribe", "Events; Gap requires a new snapshot", false),
     "operation.finish" => ("finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
-    "shell.directory" => ("desk [--remember] --cwd PATH | allocate BOOT KEEPER SPACE LAYOUT_REV --cwd PATH --review TOKEN", "Pin a starting directory for the first or a reviewed additional host shell without adopting it. Requires operation.finish and the launch method", "Opened or original desk with directory review", true),
+    "shell.directory" => ("desk [--remember] --cwd PATH | directory-review SPACE FOLDER | allocate BOOT KEEPER SPACE LAYOUT_REV FOLDER --review TOKEN", "Pin a host folder (--cwd PATH or --from task:ID --target JSON) without adopting it. Requires operation.finish and the launch method", "Opened or directory review", true),
     "operation.cancel" => ("cancel OPERATION", "Cancel a reservation only before dispatch", "Accepted or Conflict", true),
 }
 

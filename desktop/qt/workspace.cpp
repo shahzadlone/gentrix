@@ -1591,7 +1591,7 @@ public:
                 });
         });
         create = actions->add("New tab", !readOnly);
-        create->setToolTip("Open a plain shell on this host");
+        create->setToolTip("Open a plain shell at Home. Search → Actions → New tab in folder to choose a directory.");
         split = actions->add("Split", !readOnly);
         split->setObjectName("splitPane");
         split->setToolTip("Preview a new pane beside the current terminal");
@@ -1772,6 +1772,19 @@ private:
                       {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
             if (current())
                 showOperation(pages->window(), owner, ticket);
+        }});
+        items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder for a host shell.",
+                      {}, create->isEnabled() && !readOnly, false, [this, current, layout, ticket, space] {
+            if (!current() || !create->isEnabled())
+                return;
+            newTabInFolder(pages->window(), layout, space, ticket, [this, current, layout](QStringList proposal) {
+                if (current() && create->isEnabled() && snapshot["layout"].toObject()["revision"] == layout["revision"])
+                    allocate(proposal);
+                else {
+                    notice->setText("The original desk changed. Review the folder again. Nothing started.");
+                    notice->show();
+                }
+            });
         }});
         items.append({"map", "Import map", "Preview a Session Map or focus a saved local bookmark without starting a program.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, space, owner = layout["instance"].toObject()] {
