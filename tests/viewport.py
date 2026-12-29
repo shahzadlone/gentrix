@@ -104,7 +104,7 @@ for mode in %r:
         self.target = self.status(self.pane)['target']
         self.cut = self.connect_view(self.target, mouse=True)
         self.rpc, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.mouse',
-                                                  'terminal.paste', 'terminal.maintain'])
+                                                  'terminal.paste', 'terminal.maintain', 'terminal.clear_prompt'])
         self.view = self.rpc(attach=dict(target=self.target))['attached']['view']
         grant = self.rpc(grant=dict(view=self.view, right='write', expected='0'))
         self.generation = grant['granted']['generation']
@@ -136,6 +136,28 @@ for mode in %r:
         self.cli('send', self.pane, data=b'!')
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_scrolled_prompt_keeps_the_program_cursor_and_raw_input(self):
+        self._mouse_guest(b'previous\r\n' * 23 + b'\x1b]133;A\x07label\r\n$ \x1b]133;B\x07' + b'x' * 83,
+                          b'\r\n' * 24 + b'no prompt')
+        first, grid = self.cut()
+        self.assertEqual(grid[21][0], 'label')
+        initial = self.status(self.pane)
+        history = json.loads(self.cli('history', self.pane))['history']['rows']
+        request = dict(target=self.target, view=self.view, generation=self.generation,
+                       frame=first['frame'], operation='clear_above_prompt')
+        result = self.rpc(maintain=request)['status']
+        self.assertEqual(result['grants'], initial['grants'])
+        changed, after = self.cut()
+        for key in ('parsed', 'cursor', 'geometry', 'modes'):
+            self.assertEqual(changed[key], first[key])
+        self.assertEqual([after[i] for i in range(21, 24)], [grid[i] for i in range(21, 24)])
+        self.assertFalse(any(after[i][0] for i in range(21)))
+        self.assertEqual(json.loads(self.cli('history', self.pane))['history']['rows'], history)
+        self._advance(1)
+        request['frame'] = self.cut()[0]['frame']
+        self.assertEqual(self.rpc(maintain=request), {'refused': 'unsupported'})
+        self._detach()
 
     def test_marked_captures_are_observational_and_never_rebased(self):
         self._mouse_guest(b'\x1b]133;A\x07$ \x1b]133;B\x07command\r\n'

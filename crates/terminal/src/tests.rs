@@ -132,6 +132,49 @@ fn prompt_clear_requires_a_current_unambiguous_primary_boundary() -> io::Result<
 }
 
 #[test]
+fn prompt_pins_follow_a_scrolling_multiline_draft() -> io::Result<()> {
+    let mut vt = Terminal::new(10, 5)?;
+    vt.feed(b"history\r\nfirst\r\nsecond\r\n\x1b]133;A\x07project\r\n")?;
+    vt.feed("$ \x1b]133;B\x07abc界defghijkl".as_bytes())?;
+    let cursor = vt.cursor()?;
+    let rows = [vt.styled_row(2)?, vt.styled_row(3)?, vt.styled_row(4)?];
+    let history = vt.history_row(0)?;
+    assert_eq!(rows[0].text, "project");
+    assert!(rows[1].wrapped);
+    vt.clear_above_prompt()?;
+    assert_eq!(vt.cursor()?, cursor);
+    assert_eq!(vt.history_row(0)?, history);
+    assert_eq!(vt.history_len()?, 1);
+    assert!(vt.styled_row(0)?.text.is_empty() && vt.styled_row(1)?.text.is_empty());
+    assert_eq!(
+        [vt.styled_row(2)?, vt.styled_row(3)?, vt.styled_row(4)?],
+        rows
+    );
+    vt.feed(b"\r\nmore\r\nanother\r\nend")?;
+    assert_eq!(
+        vt.clear_above_prompt().unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    Ok(())
+}
+
+#[test]
+fn prompt_clear_rejects_displaced_or_overwritten_prompt_text() -> io::Result<()> {
+    for change in [&b"\rX\x1b[9G"[..], b"\r\x1b[2K\x1b[9G", b"\x1b[1G"] {
+        let mut vt = Terminal::new(20, 4)?;
+        vt.feed(b"previous\r\n\x1b]133;A\x07shell> \x1b]133;B\x07input")?;
+        vt.feed(change)?;
+        let old = vt.capture()?;
+        assert_eq!(
+            vt.clear_above_prompt().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(vt.capture()?, old);
+    }
+    Ok(())
+}
+
+#[test]
 fn command_marks_track_cells_not_metadata_through_scrollback() -> io::Result<()> {
     let mut vt = Terminal::new(8, 3)?;
     vt.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07echo ")?;

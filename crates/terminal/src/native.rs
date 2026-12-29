@@ -77,7 +77,13 @@ unsafe extern "C" {
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
     fn gentrix_vt_ground(vt: Handle, ground: *mut bool) -> c_int;
-    fn gentrix_vt_prompt_boundary(vt: Handle, start: u16, cursor: u16) -> c_int;
+    fn gentrix_vt_prompt_boundary(
+        vt: Handle,
+        start: u16,
+        cursor: u16,
+        input_y: u16,
+        input_x: u16,
+    ) -> c_int;
     fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
     fn ghostty_render_state_new(allocator: *const c_void, state: *mut Handle) -> c_int;
     fn ghostty_render_state_update(state: Handle, vt: Handle) -> c_int;
@@ -148,12 +154,15 @@ fn check(result: c_int) -> io::Result<()> {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 enum Prompt {
     #[default]
     Absent,
-    Drawing(u16),
-    Editing(u16),
+    Drawing(Pin),
+    Editing {
+        start: Pin,
+        input: Pin,
+    },
 }
 
 struct Pin(NonNull<c_void>);
@@ -187,7 +196,6 @@ enum Command {
 #[derive(Default)]
 struct Replies {
     prompt: Prompt,
-    input: Option<Pin>,
     command: Command,
     bytes: Vec<u8>,
     error: Option<io::ErrorKind>,
@@ -204,26 +212,24 @@ impl Replies {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn gentrix_vt_marker(context: *mut c_void, phase: u8, row: u16, pin: Handle) {
+unsafe extern "C" fn gentrix_vt_marker(context: *mut c_void, phase: u8, pin: Handle) {
     // SAFETY: same synchronous context as write_pty. Each non-null pin is
     // transferred exactly once. No borrowed grid references escape.
     let state = unsafe { &mut *context.cast::<Replies>() };
     let point = NonNull::new(pin).map(Pin);
-    let input = state.input.take();
     let prompt = mem::take(&mut state.prompt);
     match (phase, point, prompt) {
-        (1, _, _) => {
-            state.prompt = Prompt::Drawing(row);
+        (1, Some(start), _) => {
+            state.prompt = Prompt::Drawing(start);
             if matches!(state.command, Command::Running(..)) {
                 state.command = Command::None;
             }
         }
-        (2, Some(begin), Prompt::Drawing(start)) if row >= start => {
-            state.input = Some(begin);
-            state.prompt = Prompt::Editing(start);
+        (2, Some(input), Prompt::Drawing(start)) => {
+            state.prompt = Prompt::Editing { start, input };
         }
-        (3, Some(output), _) => {
-            state.command = input.map_or(Command::None, |begin| Command::Running(begin, output));
+        (3, Some(output), Prompt::Editing { input, .. }) => {
+            state.command = Command::Running(input, output);
         }
         (4, Some(end), _) => {
             if let Command::Running(begin, output) = mem::take(&mut state.command) {
@@ -429,7 +435,6 @@ impl Terminal {
         self.render.get_mut().current = false;
         self.mouse.get_mut().mode = None;
         self.replies.prompt = Prompt::Absent;
-        self.replies.input = None;
         self.replies.command = Command::None;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
@@ -555,12 +560,25 @@ impl Terminal {
         self.replies.command = Command::None;
     }
 
-    pub(super) fn prompt_start(&self, cursor: u16) -> io::Result<u16> {
-        let Prompt::Editing(start) = self.replies.prompt else {
+    pub(super) fn prompt_start(&self, cursor: Cursor) -> io::Result<u16> {
+        let Prompt::Editing { start, input } = &self.replies.prompt else {
             return Err(io::ErrorKind::Unsupported.into());
         };
+        // Resolve both anchors at this cut. A long draft can push either
+        // endpoint up into scrollback between two parser callbacks.
+        let history = self.history_len()? as u32;
+        let active = |pin: &Pin| {
+            let (row, x) = pin.point().ok()?;
+            Some((u16::try_from(row.checked_sub(history)?).ok()?, x))
+        };
+        let (Some((start, 0)), Some((y, x))) = (active(start), active(input)) else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        if (start, 0) >= (y, x) || (y, x) > (cursor.y, cursor.x) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         // SAFETY: read-only row queries on the live parser.
-        check(unsafe { gentrix_vt_prompt_boundary(self.handle.as_ptr(), start, cursor) })?;
+        check(unsafe { gentrix_vt_prompt_boundary(self.handle.as_ptr(), start, cursor.y, y, x) })?;
         Ok(start)
     }
 

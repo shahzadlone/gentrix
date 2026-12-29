@@ -23,11 +23,11 @@ static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize
 
 // Transfer only owned grid anchors. Never retain or copy the OSC command
 // string or exit description; neither is necessarily displayed text.
-extern void gentrix_vt_marker(void *context, uint8_t phase, uint16_t row, GhosttyTrackedGridRef pin);
+extern void gentrix_vt_marker(void *context, uint8_t phase, GhosttyTrackedGridRef pin);
 
 static void reset_prompt(GhosttyTerminal vt, void *context) {
     (void)vt;
-    gentrix_vt_marker(context, 0, 0, NULL);
+    gentrix_vt_marker(context, 0, NULL);
 }
 
 static void semantic_prompt(GhosttyTerminal vt, void *context,
@@ -38,12 +38,9 @@ static void semantic_prompt(GhosttyTerminal vt, void *context,
         screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY &&
         !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x) &&
         !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)) {
-        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START &&
-            event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY && x == 0) {
-            gentrix_vt_marker(context, 1, y, NULL);
-            return;
-        }
-        if (event->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START ||
+        if ((event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START &&
+             event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY && x == 0) ||
+            event->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START ||
             event->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START ||
             event->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END) {
             GhosttyTrackedGridRef pin = NULL;
@@ -53,7 +50,7 @@ static void semantic_prompt(GhosttyTerminal vt, void *context,
             // point. Refuse ambiguous endpoints rather than dropping a glyph.
             if (!ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP, &wrap) && !wrap &&
                 !ghostty_terminal_grid_ref_track(vt, point, &pin)) {
-                gentrix_vt_marker(context, event->kind, y, pin);
+                gentrix_vt_marker(context, event->kind, pin);
                 return;
             }
         }
@@ -130,12 +127,16 @@ static GhosttyResult get_mode(GhosttyTerminal vt, GhosttyMode key, bool *value) 
 
 // Validate the whole prompt boundary on the current screen. A row mark
 // alone can survive OSC 133 C, even after a command has started.
-int gentrix_vt_prompt_boundary(GhosttyTerminal vt, uint16_t start, uint16_t cursor) {
+int gentrix_vt_prompt_boundary(GhosttyTerminal vt, uint16_t start, uint16_t cursor,
+                               uint16_t input_y, uint16_t input_x) {
     bool origin, mouse, prompt;
     TRY(get_mode(vt, GHOSTTY_MODE_ORIGIN, &origin));
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse));
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_CURSOR_AT_PROMPT, &prompt));
     if (!prompt || mouse || origin || !start || start > cursor) return GHOSTTY_UNSUPPORTED;
+    uint16_t cols;
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_COLS, &cols));
+    bool has_text = false;
     for (uint16_t y = start; y <= cursor; ++y) {
         GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {0, y}};
         GhosttyGridRef ref = {0};
@@ -151,8 +152,26 @@ int gentrix_vt_prompt_boundary(GhosttyTerminal vt, uint16_t start, uint16_t curs
         } else if (kind != GHOSTTY_ROW_SEMANTIC_PROMPT_CONTINUATION) {
             return GHOSTTY_UNSUPPORTED;
         }
+        // Erasing or overwriting a prompt need not remove its row marker.
+        // Ignore empty columns, but every surviving glyph in A..B must
+        // still belong to that prompt, not to the program or the draft.
+        if (y > input_y) continue;
+        const uint16_t end = y == input_y ? input_x : cols;
+        for (uint16_t x = 0; x < end; ++x) {
+            point.value.coordinate.x = x;
+            GhosttyCell cell;
+            uint32_t cp;
+            TRY(ghostty_terminal_grid_ref(vt, point, &ref));
+            TRY(ghostty_grid_ref_cell(&ref, &cell));
+            TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &cp));
+            if (!cp) continue;
+            GhosttyCellSemanticContent role;
+            TRY(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &role));
+            if (role != GHOSTTY_CELL_SEMANTIC_PROMPT) return GHOSTTY_UNSUPPORTED;
+            has_text = true;
+        }
     }
-    return GHOSTTY_SUCCESS;
+    return has_text ? GHOSTTY_SUCCESS : GHOSTTY_UNSUPPORTED;
 }
 
 int gentrix_vt_ground(GhosttyTerminal vt, bool *ground) {

@@ -166,7 +166,7 @@ impl Terminal {
         if !cursor.visible || cursor.pending_wrap {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let start = self.vt.prompt_start(cursor.y)?;
+        let start = self.vt.prompt_start(cursor)?;
         let (cols, _) = self.vt.size()?;
         let control = format!(
             "\x1b[{start};{cols}H\x1b[1J\x1b[{};{}H",
