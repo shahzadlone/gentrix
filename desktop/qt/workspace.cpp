@@ -1591,7 +1591,8 @@ public:
         connect(parked, &QPushButton::clicked, this, [this] {
             const auto layout = snapshot["layout"].toObject();
             const auto home = layout["space"].toString();
-            showShelf(parked->window(), layout, currentSpace, [this](const QJsonObject &tab) {
+            const auto access = this->readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
+            showShelf(parked->window(), layout, currentSpace, access, [this](const QJsonObject &tab) {
                 const auto *page = cached.value(tab["id"].toString());
                 return Page::diagram(this->pages->window()->palette(), tab, true, page, {}, {}, QSize(180, 104));
             }, [this, home](const QJsonObject &tab) {
@@ -1747,8 +1748,8 @@ private:
         add(addSpace, "space.new", "Choose a space name and review its startup before creation.");
         add(move, "tab.move", "Choose a destination and review moving this tab on the same machine.");
         add(park, "tab.close", "Review the whole tab and choose a hold. This does not end the jobs.", true);
-        if (hasHolds && !readOnly)
-            add(parked, "parked", "Inspect parked tabs and recovery options.");
+        if (hasHolds)
+            add(parked, "parked", "Inspect parked tabs and review deadlines across local spaces.");
         add(last, "task.last", "Return to the preceding task in this window.", true);
         add(back, "navigation.back", "Return to the previous location in this window.", true);
         add(forward, "navigation.forward", "Revisit the next location in this window.");
@@ -2113,7 +2114,7 @@ private:
         park->setEnabled(canEdit && active() && !pinned);
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
                                   "Review all terminals before parking this tab");
-        parked->setEnabled(canEdit);
+        parked->setEnabled(ready && !busy && hasHolds);
         const auto eligible = std::count_if(byId.cbegin(), byId.cend(), [](Page *page) {
             return page->button && !page->button->pinned;
         });
@@ -2655,6 +2656,7 @@ private:
         const bool interrupted = reconcileMembership(layout);
         const auto preferred = lastTab.value(currentSpace);
         int held = 0, localHolds = 0;
+        QList<quint64> deadlines;
         QSet<QString> activeIds, retainedIds;
         QHash<QString, QString> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
@@ -2669,6 +2671,9 @@ private:
             const bool here = tab["space"].toString(layout["space"].toString()) == currentSpace;
             if (tab["hold"].isObject()) {
                 ++held;
+                const auto deadline = tab["hold"].toObject()["deadlineMs"];
+                if (deadline.isString())
+                    deadlines.append(deadline.toString().toULongLong());
                 if (here)
                     ++localHolds;
                 retainedIds.insert(id);
@@ -2755,9 +2760,13 @@ private:
             page->updateTree(tab, bindings, detailed, claimAll, select, plan);
             if (id == recovered) {
                 page->requestWriters();
-                // Recovery selects the tab, not a Search result. Keep its
-                // current focus proxy, including an all-minimized tray.
-                page->button->click();
+                // Inserting the page into an empty stack can transiently
+                // focus its root. Restore the split chosen before insertion;
+                // an all-minimized tab must instead keep its tray.
+                if (page->collapsed())
+                    page->button->click();
+                else
+                    page->select(select);
             } else if (id == restored.tab) {
                 page->select(restored.pane());
             } else if (!select.isEmpty()) {
@@ -2784,9 +2793,18 @@ private:
         if (active())
             lastTab[currentSpace] = active()->id;
         updateRail();
-        parked->setText(localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held));
         hasHolds = held > 0;
-        actions->shelf(parked, hasHolds);
+        shelfClock.watch(std::move(deadlines), [this, held, localHolds](std::optional<int> due) {
+            QString text = localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held);
+            if (!due)
+                text += " · Check time";
+            else if (*due)
+                text = QString("All parked · %1 · %2 due").arg(held).arg(*due);
+            parked->setText(text);
+            parked->setAccessibleName(text);
+            parked->setToolTip("Review holds across local spaces. A deadline never ends a program.");
+            actions->shelf(parked, hasHolds);
+        });
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         const auto count = data["temporaryCount"];
@@ -2817,6 +2835,7 @@ private:
     QLabel *compactPlace;
     WorkspaceActions *actions;
     ShelfMotion *motion;
+    ShelfClock shelfClock;
     bool folded = false, compact = false, narrow = false;
     QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
     QStringList recentCommands;

@@ -2,10 +2,28 @@
 
 #include <QIcon>
 #include <QJsonObject>
+#include <QSocketNotifier>
+#include <optional>
 #include <functional>
 
 class QWidget;
 
-void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space,
+// One suspend-aware wakeup for the next review, independent of the renderer
+// and keeper connections. Missing time evidence never means zero due holds.
+class ShelfClock final : public QObject {
+public:
+    ~ShelfClock() override;
+    void watch(QList<quint64> deadlines, std::function<void(std::optional<int>)> report);
+
+private:
+    void update();
+    void stop();
+    QList<quint64> deadlines;
+    std::function<void(std::optional<int>)> report;
+    QSocketNotifier *alarm = nullptr;
+};
+
+enum class ShelfAccess { Observe, StorageBlocked, Edit };
+void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
                const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end);

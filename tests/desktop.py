@@ -1767,6 +1767,43 @@ with open("release") as gate:
         self.assertIn('draft 日本', self.cli('capture', active))
         self.assertIn('external-local', self.cli('capture', current['splits'][0]['target']['pane']))
 
+    def test_park_deadline_is_review_only_even_in_observer_and_blocked_storage(self):
+        local = self.cli('open', '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('address', local))['tab'], '1', 'unlimited')
+        studio = self.cli('space-new', 'Studio')
+        pane = self.cli('open', '--space', studio, '--', '/bin/sh', '-i')
+        self.cli('send', pane, data=b'echo $$ re-')
+        self.cli('wait-output', pane, '3', '--screen', 'echo $$ re-')
+        address = json.loads(self.cli('address', pane))
+        self.cli('park', address['tab'], '1', '2s')
+        before = self.status(pane)
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+
+        def view(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--due', mode, pane], cwd=self.root, env=env, timeout=20, check=True)
+            self.assertEqual(self.status(local)['grants']['writer']['generation'], '0')
+            if mode != 'Recover':
+                self.assertEqual(self.status(pane), before)
+                self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+                self.assertEqual(json.loads(self.cli('parked'))['needsReview'], [address['tab']])
+                self.assertFalse((self.root / 'recovered').exists())
+
+        view('Read-only')
+        layouts = self.root / 'state/gentrix/layouts'
+        layouts.chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        view('Storage blocked')
+        runtime.stop(self.node)
+        layouts.chmod(0o700)
+        self.node = self.service('gentrix-node')
+        view('Recover')
+        self.assertEqual((self.root / 'recovered').read_text(), f"{before['pid']} re-continued\n")
+        self.assertEqual(self.status(pane)['target'], before['target'])
+        self.assertEqual(json.loads(self.cli('parked'))['needsReview'], [])
+
     def test_search_parked_across_spaces_and_recover_by_task(self):
         local = self.cli('open', '--', '/bin/cat')
         home = json.loads(self.cli('address', local))['tab']

@@ -5543,6 +5543,9 @@ private slots:
     void parkAndRecover()
     {
         auto desk = makeDesk({}, false);
+        // Both drafts must be entered in visible tiles, not by sending
+        // synthetic keys to a hidden sibling in the compact pager.
+        desk->resize(1320, 780);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *park = desk->findChild<QPushButton *>("parkTab");
@@ -5555,13 +5558,16 @@ private slots:
         auto *split = desk->findChild<QSplitter *>();
         QVERIFY(split);
         split->setSizes({420, 580});
+        QTRY_VERIFY(left->isVisible() && right->isVisible());
         left->setFocus();
+        QTRY_VERIFY(left->hasFocus());
         QTest::keyClicks(left, "echo $$ le");
         QTRY_VERIFY(left->toPlainText().contains("$$ le"));
         QTest::keyClick(left, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QTest::keyClick(left, Qt::Key_Left, Qt::ShiftModifier);
         QCOMPARE(left->textCursor().selectedText(), "e");
         right->setFocus();
+        QTRY_VERIFY(right->hasFocus());
         QTest::keyClicks(right, "echo $$ ri");
         QTest::mouseClick(park, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -5652,6 +5658,11 @@ private slots:
         QTRY_VERIFY(right->hasFocus());
         QCOMPARE(split->sizes(), sizes);
         QCOMPARE(left->textCursor().selectedText(), "e");
+        desk->resize(600, 620);
+        QTRY_VERIFY(!left->isVisible() && right->isVisible() && right->hasFocus());
+        desk->resize(1320, 780);
+        QTRY_VERIFY(left->isVisible() && right->isVisible() && right->hasFocus());
+        QCOMPARE(split->sizes(), sizes);
         QTest::keyClicks(right, "t >> right");
         QTest::keyClick(right, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("right"));
@@ -5709,6 +5720,64 @@ private slots:
         QTRY_VERIFY(QFile::exists("after"));
         QTRY_VERIFY(desk->findChild<QWidget *>(child));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void reviewThreshold()
+    {
+        auto desk = makeDesk({}, panes[1] == "Read-only");
+        desk->resize(1260, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+        shelf->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *scope = dialog->findChild<QComboBox *>("shelfScope");
+        auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("shelfResults");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        auto *untimed = rows->topLevelItem(0);
+        auto *timed = rows->topLevelItem(1);
+        QCOMPARE(untimed->text(4), QString("No deadline"));
+        scope->setCurrentIndex(2);
+        QVERIFY(untimed->isHidden());
+        const bool waiting = timed->isHidden();
+        QTRY_VERIFY(shelf->text().contains("1 due"));
+        QTRY_VERIFY(!timed->isHidden() && timed->text(4) == "Needs review");
+        if (waiting) {
+            QVERIFY(!rows->currentItem());
+            QVERIFY(!recover->isEnabled());
+        }
+        query->setText("Studio");
+        QTRY_VERIFY(preview->toPlainText().contains(panes[2]) && preview->toPlainText().contains("No exit reported"));
+        if (panes[1] != "Recover") {
+            QVERIFY(!recover->isEnabled() && recover->isHidden() && end->isHidden());
+            QVERIFY(dialog->findChild<QLabel *>("shelfAccess")->text().contains(panes[1]));
+            QTest::keyClick(query, Qt::Key_Return);
+            if (QApplication::activeModalWidget())
+                QTest::keyClick(dialog, Qt::Key_Escape);
+            return;
+        }
+        QTRY_VERIFY(recover->isEnabled() && end->isEnabled());
+        dialog->resize(610, 451);
+        QTRY_VERIFY(recover->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".due.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && !shelf->text().contains("due"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *terminal = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "continued > recovered");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
     }
 
     void shelfRecovery()
@@ -9122,6 +9191,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "logicalSelection"});
     if (test.panes.size() == 2 && test.panes.first() == "--find")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
+    if (test.panes.size() == 3 && test.panes.first() == "--due")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});

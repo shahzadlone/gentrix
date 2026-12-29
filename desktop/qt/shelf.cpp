@@ -21,11 +21,22 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <sys/timerfd.h>
+#include <unistd.h>
 #include <climits>
 #include <ctime>
 #include <utility>
 
 namespace {
+
+std::optional<quint64> bootMillis()
+{
+    timespec time{};
+    if (clock_gettime(CLOCK_BOOTTIME, &time) != 0)
+        return {};
+    return quint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+}
 
 struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
@@ -33,7 +44,7 @@ struct Parked final : QTreeWidgetItem {
     QString path, terms;
     QStringList panes, programs;
     quint64 deadline = 0;
-    bool here = false, verified = true;
+    bool here = false, verified = true, due = false;
     int pending = 0, exited = 0;
 };
 
@@ -45,10 +56,10 @@ struct Lookup {
 
 class Shelf final : public QDialog {
 public:
-    Shelf(QWidget *parent, const QJsonObject &layout, const QString &space,
+    Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
           const std::function<QIcon(const QJsonObject &)> &map,
           std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
-        : QDialog(parent), map(map)
+        : QDialog(parent), map(map), editable(access == ShelfAccess::Edit)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("shelfDialog");
@@ -74,7 +85,7 @@ public:
         search->addWidget(query, 1);
         scope->setObjectName("shelfScope");
         scope->setAccessibleName("Parked tab scope");
-        scope->addItems({"This space", "All parked"});
+        scope->addItems({"This space", "All parked", "Needs review · all spaces"});
         search->addWidget(scope);
         box->addLayout(search);
         rows->setObjectName("shelfResults");
@@ -98,21 +109,27 @@ public:
         panel->addWidget(preview, 1);
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
-        actions->addWidget(new QLabel("Deadlines call for review. They never end a job."));
-        actions->addStretch();
+        auto *hint = new QLabel(access == ShelfAccess::Observe ? "Read-only · No recovery or ending." :
+            access == ShelfAccess::StorageBlocked ? "Storage blocked · Inspect only." :
+            "Unsaved work unknown. Deadlines never end a job.");
+        hint->setObjectName("shelfAccess");
+        hint->setWordWrap(true);
+        actions->addWidget(hint, 1);
         review->setObjectName("shelfEnd");
         review->setAccessibleName("Review End now for selected tab");
         review->setAccessibleDescription("Review ending the selected tab. A separate confirmation is required.");
         review->setAutoDefault(false);
         actions->addWidget(review);
-        auto *cancel = new QPushButton("Cancel");
+        auto *cancel = new QPushButton(editable ? "Cancel" : "Close");
         cancel->setObjectName("shelfCancel");
         cancel->setAutoDefault(false);
         actions->addWidget(cancel);
         restore->setObjectName("shelfRecover");
         restore->setAccessibleName("Recover selected tab");
         restore->setAccessibleDescription("Recover the selected tab and its entire split layout");
-        restore->setDefault(true);
+        restore->setDefault(editable);
+        restore->setVisible(editable);
+        review->setVisible(editable);
         actions->addWidget(restore);
         box->addLayout(actions);
 
@@ -121,13 +138,15 @@ public:
         connect(query, &QLineEdit::textChanged, this, &Shelf::filter);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Shelf::describe);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(restore, &QPushButton::clicked, this, [this, recover = std::move(recover)] { choose(recover); });
-        connect(review, &QPushButton::clicked, this, [this, end = std::move(end)] { choose(end); });
-        // Views can consume Return before the dialog's default button sees it.
-        for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
-            auto *shortcut = new QShortcut(QKeySequence(key), this);
-            shortcut->setAutoRepeat(false);
-            connect(shortcut, &QShortcut::activated, restore, &QPushButton::click);
+        if (editable) {
+            connect(restore, &QPushButton::clicked, this, [this, recover = std::move(recover)] { choose(recover); });
+            connect(review, &QPushButton::clicked, this, [this, end = std::move(end)] { choose(end); });
+            // Views can consume Return before the dialog's default button sees it.
+            for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+                auto *shortcut = new QShortcut(QKeySequence(key), this);
+                shortcut->setAutoRepeat(false);
+                connect(shortcut, &QShortcut::activated, restore, &QPushButton::click);
+            }
         }
         filter();
         query->setFocus();
@@ -190,29 +209,39 @@ private:
             for (const auto &branch : tab["splits"].toArray())
                 add(branch.toObject()["target"].toObject());
         }
-        scope->setCurrentIndex(hasLocal ? 0 : 1);
         if (!timed.isEmpty()) {
-            auto *timer = new QTimer(this);
-            connect(timer, &QTimer::timeout, this, &Shelf::deadlines);
+            countdown = new QTimer(this);
+            connect(countdown, &QTimer::timeout, this, &Shelf::deadlines);
+            countdown->start(1000);
             deadlines();
-            timer->start(1000);
         }
+        scope->setCurrentIndex(hasLocal && !due ? 0 : 1);
     }
 
     void deadlines()
     {
-        timespec time{};
-        const bool known = clock_gettime(CLOCK_BOOTTIME, &time) == 0;
-        const quint64 now = quint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+        const auto now = bootMillis();
+        const int previous = due;
         for (auto *row : std::as_const(timed)) {
-            if (!known)
+            if (row->due)
+                continue;
+            if (!now) {
                 row->setText(4, "Time unavailable");
-            else if (row->deadline <= now)
+            } else if (row->deadline <= *now) {
                 row->setText(4, "Needs review");
-            else {
-                const auto seconds = (row->deadline - now + 999) / 1000;
+                row->due = true;
+                ++due;
+            } else {
+                const auto seconds = (row->deadline - *now + 999) / 1000;
                 row->setText(4, QString("%1:%2 left").arg(seconds / 60).arg(seconds % 60, 2, 10, QChar('0')));
             }
+        }
+        if (due == timed.size())
+            countdown->stop();
+        if (previous != due) {
+            scope->setItemText(2, QString("Needs review · all spaces (%1)").arg(due));
+            if (scope->currentIndex() == 2)
+                applyFilter(false);
         }
     }
 
@@ -246,7 +275,8 @@ private:
                 ? QJsonDocument::fromJson(proc->readAllStandardOutput()).object() : QJsonObject());
         });
         QTimer::singleShot(8000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"jobs", job.target["pane"].toString()});
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"jobs", job.target["pane"].toString(),
+            "--target", QString::fromUtf8(QJsonDocument(job.target).toJson(QJsonDocument::Compact))});
     }
 
     void observed(const Lookup &job, const QJsonObject &data)
@@ -311,16 +341,26 @@ private:
         next();
     }
 
-    void filter()
+    void filter() { applyFilter(true); }
+
+    void applyFilter(bool selectFirst)
     {
         const QSignalBlocker block(rows);
         const auto text = query->text().trimmed();
         Parked *first = nullptr;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Parked *>(rows->topLevelItem(i));
-            row->setHidden((!scope->currentIndex() && !row->here) || !row->terms.contains(text, Qt::CaseInsensitive));
+            row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) ||
+                           !row->terms.contains(text, Qt::CaseInsensitive));
             if (!first && !row->isHidden())
                 first = row;
+        }
+        // A live clock may admit a new row. Never arm Return, steal a
+        // selection or reset the preview scroll position just because it did.
+        if (!selectFirst) {
+            if (!selected() && first)
+                preview->setPlainText("Select a tab to review it. No job ended.");
+            return;
         }
         if (!selected())
             rows->setCurrentItem(first, 0, QItemSelectionModel::ClearAndSelect);
@@ -336,7 +376,7 @@ private:
     void describe()
     {
         auto *row = selected();
-        const bool ready = row && !row->pending && row->verified;
+        const bool ready = editable && row && !row->pending && row->verified;
         restore->setEnabled(ready);
         review->setEnabled(ready);
         if (!row) {
@@ -373,13 +413,70 @@ private:
     QQueue<Lookup> pending;
     int checking = 0;
     QList<Parked *> timed;
+    const bool editable;
+    QTimer *countdown = nullptr;
+    int due = 0;
 };
 
 } // namespace
 
-void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space,
+ShelfClock::~ShelfClock() { stop(); }
+
+void ShelfClock::stop()
+{
+    if (alarm) {
+        alarm->setEnabled(false);
+        close(alarm->socket());
+        alarm->deleteLater();
+        alarm = nullptr;
+    }
+}
+
+void ShelfClock::watch(QList<quint64> times, std::function<void(std::optional<int>)> changed)
+{
+    deadlines = std::move(times);
+    std::sort(deadlines.begin(), deadlines.end());
+    report = std::move(changed);
+    update();
+}
+
+void ShelfClock::update()
+{
+    const auto now = deadlines.isEmpty() ? std::optional<quint64>(0) : bootMillis();
+    if (!now) {
+        stop();
+        report(std::nullopt);
+        return;
+    }
+    const auto next = std::upper_bound(deadlines.cbegin(), deadlines.cend(), *now);
+    if (next == deadlines.cend()) {
+        stop();
+    } else {
+        if (!alarm) {
+            const int fd = timerfd_create(CLOCK_BOOTTIME, TFD_NONBLOCK | TFD_CLOEXEC);
+            if (fd < 0) {
+                report(std::nullopt);
+                return;
+            }
+            alarm = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+            connect(alarm, &QSocketNotifier::activated, this, &ShelfClock::update);
+        }
+        // Rearming an absolute timer also clears any previous expiration.
+        itimerspec spec{};
+        spec.it_value.tv_sec = *next / 1000;
+        spec.it_value.tv_nsec = (*next % 1000) * 1000000;
+        if (timerfd_settime(alarm->socket(), TFD_TIMER_ABSTIME, &spec, nullptr) != 0) {
+            stop();
+            report(std::nullopt);
+            return;
+        }
+    }
+    report(int(next - deadlines.cbegin()));
+}
+
+void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
                const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
 {
-    new Shelf(parent, layout, space, map, std::move(recover), std::move(end));
+    new Shelf(parent, layout, space, access, map, std::move(recover), std::move(end));
 }
