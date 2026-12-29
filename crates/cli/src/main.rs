@@ -1,6 +1,7 @@
 mod arrange;
 mod config;
 mod events;
+mod output;
 mod projects;
 mod screen;
 mod search;
@@ -32,6 +33,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
+  gentrix output-cursor PANE | wait-output PANE SECONDS --after CURSOR\n\
+  gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION\n\
@@ -365,6 +368,10 @@ fn run() -> io::Result<()> {
                         }
                     }
                     println!("{}", serde_json::to_string(&page)?);
+                }
+                ("output-cursor", []) => output::cursor(&mut client, target)?,
+                ("wait-output", [seconds, args @ ..]) => {
+                    output::wait(&mut client, target, seconds, args)?
                 }
                 ("capture", []) => {
                     let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;

@@ -319,6 +319,21 @@ pub struct HistoryRow {
     pub spans: Option<Vec<CellSpan>>,
 }
 
+/// PTY bytes advance independently of presentation (e.g. during DEC 2026).
+/// A resize changes the frame without proving any program output arrived.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum OutputMark {
+    Parsed(Revision),
+    Frame(Revision),
+}
+record!(OutputProgress {
+    target: Target,
+    parsed: Revision,
+    frame: Revision,
+    eof: bool
+});
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
@@ -332,6 +347,11 @@ pub enum Action {
     },
     WaitExit {
         target: Target,
+        millis: u32,
+    },
+    WaitOutput {
+        target: Target,
+        after: Option<OutputMark>,
         millis: u32,
     },
     Resolve(Selector),
@@ -504,6 +524,7 @@ pub enum Outcome {
         interrupted: Option<InterruptedPaste>,
     },
     Status(Status),
+    Output(OutputProgress),
     Inventory(Vec<Status>),
     Located(Box<Location>),
     Destinations {

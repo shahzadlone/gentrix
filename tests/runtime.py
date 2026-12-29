@@ -338,6 +338,12 @@ os.write(1, b' reflowed')
         self.assertTrue(page['gap'])
         self.assertLess(page['retained'], 18000)
         self.assertEqual(len(page['rows']), 64)
+        # 18000 is followed by a blank cursor row. Rows 17913..17977
+        # straddle the last 64 retained rows and the first live row.
+        scope = json.loads(self.cli('wait-output', pane, '0', '--recent', '64', '17914', '--line'))
+        self.assertTrue(scope['historyGap'])
+        self.assertEqual(scope['historyRows'], 64)
+        self.cli('wait-output', pane, '0', '--recent', '64', '17913', '--line', failure='timed out')
         first = int(page['rows'][0]['text'])
         frame = page['frame']
         next_page = json.loads(self.cli('history', pane, frame, '64', '1'))['history']

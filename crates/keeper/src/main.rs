@@ -271,6 +271,7 @@ impl Keeper {
             }
             Action::Wait { target, .. }
             | Action::WaitExit { target, .. }
+            | Action::WaitOutput { target, .. }
             | Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }

@@ -130,6 +130,19 @@ Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentr
 - The keeper retains the latest 256 events across tabs. `Gap` means a requested interval cannot be supplied; `Stale` means a different keeper. Get a fresh snapshot instead of treating either as completion.
 - `gentrix wait PANE SECONDS --exit` waits only for the leader. Without `--exit`, it also waits for the PTY to drain. Negative exit values identify signals. `gentrix wait-close TAB SECONDS` waits for a reviewed tab end, not an exit, park or window close. Zero seconds checks the current state.
 
+**Wait for output** without taking a writer or changing the view:
+
+```sh
+gentrix output-cursor PANE
+gentrix wait-output PANE 10 --after CURSOR
+gentrix wait-output PANE 10 --screen 'building'
+gentrix wait-output PANE 0 --recent 32 'build complete' --line
+```
+
+Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed PTY bytes, including invisible controls and local echo, not resizes or previously displayed text. Cursors belong to one exact occupant and survive a node restart, not keeper replacement. End of output without a match, timeout, a gap and connection failure are not success. None stops the job.
+
+`--screen` checks the current grid and subsequent observed frames. `--recent N` also includes up to N preceding history rows (1–64), pinned to the same frame. `historyGap` reports earlier loss; it is null when history was not searched, including on an alternate screen. Matches are case-sensitive literal text within a line. Soft wraps join unless you add `--physical`; `--line` requires the whole line within the selected scope. `existing` means the first observed cut matched. Fast redraws can skip transient text. A match is not a readiness or completion receipt.
+
 ### If storage is blocked
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. New launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.

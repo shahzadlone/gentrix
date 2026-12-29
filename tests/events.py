@@ -1,9 +1,10 @@
 """Public event cursors, scope and negotiation across independent peers."""
 import json
 import socket
+import subprocess as sp
 import unittest
 
-from runtime import LocalDesk, OP, stop
+from runtime import BIN, LocalDesk, OP, stop
 
 
 class Events(LocalDesk):
@@ -56,6 +57,137 @@ class Events(LocalDesk):
         self.assertTrue(methods['run.open']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
+
+    def test_output_cursor_ignores_resize_and_survives_node_replacement(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b[31m')
+assert os.read(0, 1) == b'b'
+os.write(1, b'closed')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        status = self.status(pane)
+        target = status['target']
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        cut = json.loads(self.cli('output-cursor', task))
+        self.assertEqual(cut['parsed'], '5')
+        self.assertEqual(cut['target'], target)
+        self.assertFalse(cut['eof'])
+        self.assertNotIn('ready', str(cut))
+        rpc = self.connect(['output.wait'])
+        def wait(mark, millis=0, who=target):
+            return rpc(wait_output=dict(target=who, after=mark, millis=millis))
+        self.assertEqual(wait({'parsed': '6'}), {'refused': 'gap'})
+        self.assertEqual(wait({'frame': '999999'}), {'refused': 'gap'})
+        self.assertEqual(wait(None, 5001), {'refused': 'invalid'})
+        self.assertEqual(wait(None, who=dict(target, occupant='2')), {'refused': 'stale'})
+        self.cli('resize', pane, '99', '32')
+        advanced = wait({'frame': status['frame']}, 5000)['output']
+        self.assertGreater(int(advanced['frame']), int(status['frame']))
+        self.assertEqual(advanced['parsed'], '5')
+        self.assertEqual(wait({'parsed': '5'}, 1)['output'], advanced)
+        self.assertEqual(json.loads(self.cli('output-cursor', pane)), cut)
+        self.cli('wait-output', pane, '0', '--after', cut['resume'], failure='timed out')
+        self.cli('wait-output', pane, '0', '--after', cut['resume'][:-1] + '9', failure='Gap')
+        other = self.cli('open', '--', '/bin/cat')
+        self.cli('wait-output', other, '0', '--after', cut['resume'], failure='Stale')
+        self.assertEqual(self.status(pane)['grants']['writer'], status['grants']['writer'])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.cli('send', pane, data=b'a')
+        delta = json.loads(self.cli('wait-output', task, '3', '--after', cut['resume']))
+        self.assertEqual((delta['newBytes'], delta['parsed']), ('5', '10'))
+        self.assertEqual(self.cli('capture', pane), 'ready')
+        self.cli('send', pane, data=b'b')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        final = json.loads(self.cli('wait-output', pane, '0', '--after', delta['resume']))
+        self.assertTrue(final['eof'])
+        self.assertEqual(final['newBytes'], '6')
+        self.cli('wait-output', pane, '5', '--after', final['resume'], failure='end of output')
+        self.cli('wait-output', pane, '5', '--screen', 'absent', failure='end of output')
+        self.assertTrue(json.loads(self.cli('wait-output', pane, '0', '--screen', 'closed'))['existing'])
+
+    def test_output_scope_wraps_recent_rows_and_alternate_screen(self):
+        pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'old\r\n0123456789ABcd\r\nhard\r\nbreak')
+assert os.read(0, 1) == b'g'
+os.write(1, b'\x1b[?1049h\x1b[Halt-only')
+assert os.read(0, 1) == b'q'
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'break')
+        before = self.status(pane)['grants']
+        def match(*args):
+            return json.loads(self.cli('wait-output', pane, '0', *args))
+        def miss(*args):
+            self.cli('wait-output', pane, '0', *args, failure='timed out')
+        miss('--screen', 'ABcd')
+        miss('--screen', 'hardbreak')
+        miss('--recent', '1', 'old')
+        miss('--recent', '1', 'ABcd', '--physical')
+        miss('--recent', '1', 'ABcd', '--line')
+        joined = match('--recent', '1', '0123456789ABcd', '--line')
+        self.assertNotIn('0123456789ABcd', str(joined))
+        self.assertTrue(joined['existing'])
+        self.assertFalse(joined['historyGap'])
+        self.assertEqual(joined['historyRows'], 1)
+        self.assertEqual(match('--recent', '64', 'old')['historyRows'], 2)
+        self.assertTrue(match('--recent', '1', '0123456789AB', '--line', '--physical')['physical'])
+        self.assertEqual(self.status(pane)['grants'], before)
+        for n in ('0', '65'):
+            self.cli('wait-output', pane, '0', '--recent', n, 'x', failure='1..64')
+        for text in ('', 'a\nb', 'a' * 4097):
+            self.cli('wait-output', pane, '0', '--screen', text, failure='1..4096')
+        self.cli('send', pane, data=b'g')
+        self.cli('wait-output', pane, '3', '--screen', 'alt-only')
+        alt = match('--recent', '64', 'alt-only')
+        self.assertTrue(alt['alternate'])
+        self.assertIsNone(alt['historyGap'])
+        self.assertEqual(alt['historyRows'], 0)
+        miss('--recent', '64', 'old')
+        miss('--recent', '64', 'break')
+        self.cli('send', pane, data=b'q')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+
+    def test_waiting_observer_does_not_hold_control_or_replay_on_loss(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        initial = self.status(pane)
+        def waiting(*options):
+            proc = sp.Popen([BIN / 'gentrix', 'wait-output', pane, '5', *options],
+                            env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.PIPE)
+            self.addCleanup(stop, proc)
+            self.addCleanup(proc.stderr.close)
+            with self.assertRaises(sp.TimeoutExpired):
+                proc.wait(timeout=.25)
+            return proc
+        cursor = json.loads(self.cli('output-cursor', pane))['resume']
+        watcher = waiting('--after', cursor)
+        stop(self.node)
+        out, err = watcher.communicate(timeout=3)
+        self.assertNotEqual(watcher.returncode, 0)
+        self.assertEqual(out, b'')
+        self.assertNotIn(b'timed out', err)
+        self.node = self.service('gentrix-node')
+        watcher = waiting('--screen', 'later')
+        self.assertEqual(self.status(pane)['grants'], initial['grants'])
+        self.cli('send', pane, data=b'later\n')
+        out, err = watcher.communicate(timeout=3)
+        self.assertEqual(watcher.returncode, 0, err)
+        self.assertFalse(json.loads(out)['existing'])
+        self.cli('wait-output', pane, '1', '--screen', 'never', failure='timed out')
+        self.assertEqual(self.status(pane)['pid'], initial['pid'])
+        self.assertIsNone(self.status(pane)['exit'])
+        self.assertTrue(int(json.loads(self.cli('wait-output', pane, '0', '--after', cursor))['newBytes']))
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        replacement = self.cli('open', '--', '/bin/cat')
+        self.cli('wait-output', replacement, '0', '--after', cursor, failure='Stale')
 
     def test_negotiated_display_limits_before_launch(self):
         rpc = self.connect(['run.open', 'terminal.cell_pixels', 'describe'])

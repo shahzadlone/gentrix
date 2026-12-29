@@ -357,6 +357,7 @@ fn method(action: &Action) -> &'static str {
         Action::Describe {} => "describe",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::WaitExit { .. } => "program.exit",
+        Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",

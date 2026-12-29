@@ -19,8 +19,31 @@ use std::{
 #[derive(Default)]
 struct Progress {
     frame: Revision,
+    parsed: Revision,
     exited: bool,
-    done: bool,
+    eof: bool,
+}
+
+impl Progress {
+    fn waiting(&self, action: &Action) -> bool {
+        match action {
+            Action::WaitExit { .. } => !self.exited,
+            Action::WaitOutput { after, .. } => {
+                !self.eof
+                    && match after {
+                        Some(OutputMark::Parsed(n)) => self.parsed == *n,
+                        Some(OutputMark::Frame(n)) => self.frame == *n,
+                        None => false,
+                    }
+            }
+            Action::Wait { .. } => !(self.eof && self.exited),
+            Action::Watch { after, .. }
+            | Action::Viewport {
+                after: Some(after), ..
+            } => !(self.eof && self.exited) && self.frame == *after,
+            _ => false,
+        }
+    }
 }
 type Watch = (Mutex<Progress>, Condvar);
 pub struct Job {
@@ -116,7 +139,9 @@ impl Job {
             None
         };
         let (millis, after) = match action {
-            Action::Wait { millis, .. } | Action::WaitExit { millis, .. } => (millis, None),
+            Action::Wait { millis, .. }
+            | Action::WaitExit { millis, .. }
+            | Action::WaitOutput { millis, .. } => (millis, None),
             Action::Watch { after, .. }
             | Action::Viewport {
                 after: Some(after), ..
@@ -131,11 +156,7 @@ impl Job {
             let progress = lock.lock().unwrap();
             let (progress, wait) = changed
                 .wait_timeout_while(progress, Duration::from_millis(millis.into()), |p| {
-                    if matches!(action, Action::WaitExit { .. }) {
-                        !p.exited
-                    } else {
-                        !p.done && after.is_none_or(|frame| frame == p.frame)
-                    }
+                    p.waiting(&action)
                 })
                 .unwrap();
             if let Some(frame) = after {
@@ -367,11 +388,13 @@ impl Owner {
             let mut progress = done.0.lock().unwrap();
             if progress.frame != self.frame
                 || progress.exited != self.exit.is_some()
-                || progress.done != (self.eof && self.exit.is_some())
+                || progress.eof != self.eof
+                || progress.parsed != self.projection.parsed
             {
                 progress.frame = self.frame;
                 progress.exited = self.exit.is_some();
-                progress.done = self.eof && progress.exited;
+                progress.eof = self.eof;
+                progress.parsed = self.projection.parsed;
                 done.1.notify_all();
             }
         }
@@ -538,6 +561,22 @@ impl Owner {
                 Ok(Outcome::Accepted {})
             }
             Action::Wait { .. } | Action::WaitExit { .. } => Ok(Outcome::Status(self.status())),
+            Action::WaitOutput { after, .. } => {
+                let parsed = self.projection.parsed;
+                if match after {
+                    Some(OutputMark::Parsed(n)) => n > parsed,
+                    Some(OutputMark::Frame(n)) => n > self.frame,
+                    None => false,
+                } {
+                    return Err(Refusal::Gap);
+                }
+                Ok(Outcome::Output(OutputProgress {
+                    target: self.target,
+                    parsed,
+                    frame: self.frame,
+                    eof: self.eof,
+                }))
+            }
             Action::PasteStatus { .. } => Ok(self.paste.status()),
             Action::AcknowledgePaste { generation, .. } => {
                 if self.control.grants().writer.owner.is_some() {
