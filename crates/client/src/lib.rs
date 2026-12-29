@@ -11,6 +11,12 @@ fn unexpected() -> io::Error {
     io::Error::other("unexpected reply from local service")
 }
 impl Client {
+    /// Start missing local services, never a replacement for an unverified peer.
+    pub fn start() -> io::Result<Self> {
+        Ok(Self {
+            peer: gentrix_local::start()?,
+        })
+    }
     pub fn connect() -> io::Result<Self> {
         Ok(Self {
             peer: Peer::connect(Service::Node)?,

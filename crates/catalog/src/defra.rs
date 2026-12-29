@@ -81,12 +81,19 @@ struct Api {
 
 impl Api {
     fn load() -> io::Result<Self> {
-        const KIT: &str = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/native/defra/libdefra_ffi.so"
-        );
+        // Both target/{debug,release} and the installed bin directory sit
+        // beside native/. Cargo test harnesses can be several levels deeper.
+        let exe = std::env::current_exe()?;
+        let bin = exe.parent().ok_or(ErrorKind::InvalidInput)?;
+        let root = if exe.file_name().is_some_and(|s| s == "gentrix-node") {
+            bin.parent()
+        } else {
+            bin.ancestors().find(|dir| dir.ends_with("target"))
+        }
+        .ok_or(ErrorKind::InvalidInput)?;
+        let kit = root.join("native/defra/libdefra_ffi.so");
         const SHA256: &str = "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934";
-        let mut file = File::open(KIT).map_err(|e| {
+        let mut file = File::open(kit).map_err(|e| {
             Error::new(
                 e.kind(),
                 "DefraDB unavailable; run tools/bootstrap-defra.sh",

@@ -11,9 +11,11 @@ use std::{
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
+            process::CommandExt,
         },
     },
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -97,6 +99,95 @@ impl Service {
             Self::Keeper => Role::Node,
         }
     }
+}
+
+/// Serialize competing launchers separately from the lifetime locks used
+/// by the services themselves. An incompatible live peer is never replaced.
+pub fn start() -> io::Result<Peer> {
+    let absent = |e: &io::Error| {
+        matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+        )
+    };
+    match Peer::connect(Service::Node) {
+        Err(e) if absent(&e) => (),
+        result => return result,
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(Service::Node.socket()?.with_extension("startup"))?;
+    lock.lock()?;
+    match Peer::connect(Service::Node) {
+        Err(e) if absent(&e) => (),
+        result => return result,
+    }
+    let keeper = Service::Keeper;
+    match UnixStream::connect(keeper.socket()?) {
+        Ok(stream) => verify(&stream, Some(keeper))?,
+        Err(e) if absent(&e) => launch(keeper)?,
+        Err(e) => return Err(e),
+    }
+    launch(Service::Node)?;
+    Peer::connect(Service::Node)
+}
+
+fn launch(service: Service) -> io::Result<()> {
+    let mut command = Command::new(service.exe()?);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .current_dir("/");
+    // SAFETY: neither fork hook performs heap allocation or takes locks.
+    // Mark inherited descriptors close-on-exec, including the launch lock.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0
+                || libc::syscall(
+                    libc::SYS_close_range,
+                    3u32,
+                    u32::MAX,
+                    libc::CLOSE_RANGE_CLOEXEC,
+                ) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    let mut stdout = child.stdout.take().unwrap();
+    let mut ready = libc::pollfd {
+        fd: stdout.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one live descriptor; don't wait indefinitely for a damaged store.
+    let n = unsafe { libc::poll(&mut ready, 1, 10_000) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if n == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "service startup unresolved; inspect before retrying",
+        ));
+    }
+    let mut line = [0; 64];
+    let n = stdout.read(&mut line)?;
+    if line[..n] != *format!("{} ready\n", service.name()).as_bytes() {
+        let _ = child.try_wait();
+        return Err(io::Error::other(format!(
+            "{} did not start; run it in the foreground for diagnostics",
+            service.name()
+        )));
+    }
+    Ok(())
 }
 
 fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
