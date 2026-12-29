@@ -30,6 +30,15 @@ impl Client {
             peer: Peer::connect(Service::Node)?,
         })
     }
+    pub fn text_view() -> io::Result<Self> {
+        let peer = Peer::text_view()?;
+        if !peer.supports("viewport.v1") || !peer.supports("viewport.cells") {
+            return Err(io::Error::other(
+                "host cannot supply a mapped text viewport",
+            ));
+        }
+        Ok(Self { peer })
+    }
     pub fn supports(&self, name: &str) -> bool {
         self.peer.supports(name)
     }

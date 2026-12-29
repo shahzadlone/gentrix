@@ -780,12 +780,25 @@ pub struct Peer {
 }
 impl Peer {
     pub fn connect(service: Service) -> io::Result<Self> {
+        Self::negotiate(service, METHODS)
+    }
+
+    /// An outer terminal needs text and column boundaries, not guest titles,
+    /// raster bodies, mouse routing or authority to issue mutations.
+    pub fn text_view() -> io::Result<Self> {
+        Self::negotiate(
+            Service::Node,
+            &["run.inspect", "viewport.v1", "viewport.cells"],
+        )
+    }
+
+    fn negotiate(service: Service, methods: &[&str]) -> io::Result<Self> {
         let stream = UnixStream::connect(service.socket()?)?;
         verify(&stream, Some(service))?;
         let mut channel = Channel::new(stream)?;
         // Only independent, additive commands can be absent on a draining
         // keeper. In particular, never relax layout, witness or grant checks.
-        let (required, optional) = METHODS
+        let (required, optional) = methods
             .iter()
             .filter(|s| matches!(service, Service::Node) || !node_only(s))
             .map(|s| s.to_string())

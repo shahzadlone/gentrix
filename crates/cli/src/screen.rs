@@ -1,10 +1,12 @@
 //! Rescue view. Never replay a guest's escape stream on the outer terminal.
-use gentrix_client::{Client, Snapshot};
+mod paint;
+mod resize;
+use gentrix_client::{Client, Grid};
 use gentrix_protocol::{INPUT_MAX, Right, Target};
 use std::{
     io::{self, IsTerminal, Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
 };
 
@@ -30,19 +32,9 @@ impl Screen {
         io::stdout().write_all(b"\x1b[?1049h\x1b[?7l")?;
         Ok(screen)
     }
-    fn paint(&self, frame: &Snapshot) -> io::Result<()> {
-        let mut body = String::from("\x1b[?25l\x1b[H\x1b[2J");
-        for (y, line) in frame.text.split('\n').enumerate() {
-            if y != 0 {
-                body.push_str("\r\n");
-            }
-            body.extend(line.chars().filter(|ch| !ch.is_control()));
-        }
-        if let Some((x, y)) = frame.cursor {
-            body.push_str(&format!("\x1b[{};{}H\x1b[?25h", y + 1, x + 1));
-        }
+    fn paint(&self, body: &[u8]) -> io::Result<()> {
         let mut out = io::stdout().lock();
-        out.write_all(body.as_bytes())?;
+        out.write_all(body)?;
         out.flush()
     }
 }
@@ -53,7 +45,7 @@ impl Drop for Screen {
             libc::tcsetattr(0, libc::TCSAFLUSH, &self.0);
         }
         let mut out = io::stdout().lock();
-        let _ = out.write_all(b"\x1b[?7h\x1b[?25h\x1b[?1049l");
+        let _ = out.write_all(b"\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l");
         let _ = out.flush();
     }
 }
@@ -62,14 +54,15 @@ fn observe(
     mut reader: Client,
     target: Target,
     mut signal: UnixStream,
-    tx: mpsc::SyncSender<io::Result<Snapshot>>,
+    tx: mpsc::SyncSender<io::Result<Arc<Grid>>>,
 ) {
     let mut frame = None;
     loop {
-        let result = match reader.snapshot(target, frame) {
+        let result = match reader.viewport(target, frame.as_deref()) {
             Ok(Some(s)) => {
-                frame = Some(s.frame);
-                Ok(s)
+                let grid = Arc::new(s);
+                frame = Some(Arc::clone(&grid));
+                Ok(grid)
             }
             Ok(None) => continue,
             Err(e) => Err(e),
@@ -81,14 +74,21 @@ fn observe(
     }
 }
 pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> {
+    let reader = Client::text_view()?;
+    if reader.instance() != target.instance {
+        return Err(io::Error::other("original keeper changed"));
+    }
     let mut view = client.attach(target)?;
     if !readonly {
         view.grant(Right::Write)?;
     }
-    let reader = Client::connect()?;
     let (mut wake, signal) = UnixStream::pair()?;
     let (tx, rx) = mpsc::sync_channel(1);
     let screen = Screen::enter()?;
+    let mut resize = resize::Resize::watch()?;
+    let mut size = resize::dimensions()?;
+    let mut painter = paint::Painter::new();
+    let mut current = None;
     thread::Builder::new()
         .name("projection".into())
         .spawn(move || observe(reader, target, signal, tx))?;
@@ -105,20 +105,34 @@ pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> 
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: resize.fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
-        // SAFETY: both descriptors are alive for the blocking call.
-        if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 {
+        // SAFETY: all descriptors are alive for the blocking call.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             return Err(e);
         }
+        let resized = fds[2].revents != 0;
+        if resized {
+            resize.changed()?;
+            size = resize::dimensions()?;
+        }
         if fds[1].revents != 0 {
             wake.read_exact(&mut [0])?;
-            let s = rx.recv().map_err(|_| io::ErrorKind::UnexpectedEof)??;
-            screen.paint(&s)?;
-            if s.finished {
+            current = Some(rx.recv().map_err(|_| io::ErrorKind::UnexpectedEof)??);
+        }
+        if (resized || fds[1].revents != 0)
+            && let Some(grid) = current.as_deref()
+        {
+            screen.paint(painter.draw(grid, size, resized))?;
+            if grid.finished {
                 break;
             }
         }
