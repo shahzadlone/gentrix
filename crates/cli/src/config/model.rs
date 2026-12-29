@@ -465,7 +465,7 @@ fn readiness(intent: &Value) -> Vec<String> {
         "Presentation settings unavailable; terminal colors remain Source.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),
         "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
-        "Bindings are declarative only, not installed. Review OS and input method conflicts before use.".into(),
+        "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
     ];
     let workspace = &intent["workspace"];
     if workspace["environment"] == "Bay" {

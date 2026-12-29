@@ -1,13 +1,17 @@
 #pragma once
 
+#include <QPointer>
 #include <QWidget>
 #include <functional>
+
+class KeyTable;
 
 // A platform commit can arrive at the new focus object after reset. Once an
 // unfinished composition is cancelled, require a fresh start in this window.
 struct InputFence {
     bool cancelledPreedit = false;
     bool composing = false;
+    QPointer<KeyTable> keys;
 };
 
 enum class Access { Observe, Request, Write };

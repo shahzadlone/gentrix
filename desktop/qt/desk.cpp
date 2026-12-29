@@ -102,6 +102,20 @@ public:
         }
     }
 
+    bool navigate(const QString &which)
+    {
+        if (!active || row->count() == 0)
+            return false;
+        const auto index = row->indexOf(active);
+        const auto count = row->count();
+        const int target = which == "next" ? (index + 1) % count :
+                           which == "previous" ? (index + count - 1) % count : which.toInt() - 1;
+        if (target < 0 || target >= count)
+            return false;
+        static_cast<QPushButton *>(row->itemAt(target)->widget())->click();
+        return true;
+    }
+
     void toggleFocus()
     {
         if (!active)
@@ -258,7 +272,7 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
         QWidget { background: #141414; color: #ebebeb; }
         QLabel#brand { font-size: 21px; font-weight: 500; padding-right: 14px; }
         QWidget#drop { background: #39e265; }
-        QLabel#hint { color: #b5b5b5; }
+        QLabel#hint, QLabel#keyboardHelp { color: #b5b5b5; }
         QLabel#status { font-weight: 600; }
         QPushButton { background: #1c1c1c; border: 1px solid #393939;
                       border-radius: 8px; padding: 0 14px; min-height: 38px; }
@@ -288,13 +302,14 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
     body->addWidget(pages, 1);
     layout->addLayout(body, 1);
     auto *hint = new QLabel("F6  Tabs    ·    ← →  Explore    ·    Ctrl + ← →  Move    ·    Enter  Open    ·    Esc  Return    ·    Ctrl + Shift + W  Close window");
-    hint->setObjectName("hint");
+    hint->setObjectName("keyboardHelp");
     hint->setWordWrap(true);
     layout->addWidget(hint);
     if (panes.isEmpty()) {
         openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
-            [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); }
+            [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
+            [tabs](const QString &which) { return tabs->navigate(which); }
         });
     } else {
         for (const auto &id : panes)

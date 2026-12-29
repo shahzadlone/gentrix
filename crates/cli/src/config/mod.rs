@@ -73,12 +73,15 @@ pub(super) fn check_host(startup: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn tab_style() -> Option<&'static str> {
-    match active().ok()?.value.intent["navigation"]["tabs"].as_str()? {
-        "detailed_maps" => Some("detailed_maps"),
-        "mini_maps" => Some("mini_maps"),
-        _ => None,
-    }
+pub(super) fn presentation() -> (Value, Value) {
+    let Ok(mut profile) = active() else {
+        return (Value::Null, Value::Null);
+    };
+    let intent = &mut profile.value.intent;
+    (
+        intent["navigation"]["tabs"].take(),
+        intent["bindings"].take(),
+    )
 }
 
 pub(super) fn park_seconds() -> io::Result<Option<u32>> {

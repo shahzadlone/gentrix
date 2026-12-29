@@ -85,9 +85,10 @@ fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> i
         .filter(|t| t.hold.is_some_and(|h| h.needs_review(now)))
         .map(|t| t.id)
         .collect();
+    let (style, bindings) = config::presentation();
     println!(
         "{}",
-        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,"tabStyle":config::tab_style()})
+        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,"tabStyle":style,"bindings":bindings})
     );
     Ok(())
 }

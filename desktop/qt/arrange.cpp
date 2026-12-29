@@ -1,4 +1,5 @@
 #include "arrange.h"
+#include "keys.h"
 
 #include <QAction>
 #include <QButtonGroup>
@@ -69,7 +70,9 @@ private:
         }
     }
     void center() { place(extent() / 2); }
+public:
     void step(int percent) { place(coordinate(pos()) + qRound(extent() * percent / 100.0)); }
+private:
     void cancel()
     {
         if (!dragging)
@@ -177,9 +180,14 @@ QSplitter *makeDivider(Qt::Orientation axis, QWidget *page)
     return new Divider(axis, page);
 }
 
+void moveDivider(QSplitter *branch, int percent)
+{
+    static_cast<Seam *>(branch->handle(1))->step(percent);
+}
+
 void chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
                  const QString &project, const std::function<QIcon(const QString &)> &preview,
-                 std::function<void(QString)> launch)
+                 std::function<void(QString)> launch, const QString &selected, const KeyTable &keys)
 {
     auto *dialog = new QDialog(parent->window());
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
@@ -224,7 +232,9 @@ void chooseSplit(QWidget *parent, const QString &space, const QString &tab, cons
         item->setObjectName(side);
         item->setCheckable(true);
         item->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        item->setText(side.left(1).toUpper() + side.mid(1));
+        const auto action = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
+        const auto mapping = keys.shortcut(action);
+        item->setText(side.left(1).toUpper() + side.mid(1) + "  ·  " + (mapping.isEmpty() ? "Unbound" : mapping));
         item->setIconSize(QSize(192, 104));
         item->setIcon(preview(side));
         item->setStyleSheet(R"(
@@ -243,6 +253,8 @@ void chooseSplit(QWidget *parent, const QString &space, const QString &tab, cons
                 open->setEnabled(true);
             }
         });
+        if (selected == side)
+            item->setChecked(true);
     }
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     QObject::connect(open, &QPushButton::clicked, dialog, [dialog, group, launch = std::move(launch)] {

@@ -10,6 +10,53 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('''schema = 1
+[bindings]
+"ctrl+b" = "leader"
+"leader %" = "split.right"
+"leader l" = "pane.right"
+"leader j" = "pane.down"
+"leader k" = "pane.up"
+"leader h" = "pane.left"
+"leader +" = "resize.down"
+"ctrl+shift+right" = "resize.right"
+"primary+k" = "palette"
+"alt+shift+left" = "pane.zoom"
+"leader 2" = "tab.2"
+"leader 9" = "tab.9"
+"leader `" = "tab.previous"
+"leader f" = "files.open"
+''')
+        origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'READY')
+with open('typed', 'wb', buffering=0) as record:
+    while True:
+        data = os.read(0, 512)
+        if not data: break
+        record.write(data)
+        os.write(1, data.hex().encode())
+''')
+        right = self.cli('split', origin, 'right', '1', '--', '/bin/cat')
+        below = self.cli('split', right, 'below', '2', '--', '/bin/cat')
+        second = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--bindings', origin, right, below, second],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(),
+                         bytes.fromhex('02 03 04 0b') + '日€pastezzz'.encode() + bytes.fromhex('02 00 21'))
+        self.assertEqual(self.cli('capture', right), 'r')
+        self.assertEqual(self.cli('capture', below), 'b')
+        self.assertEqual(self.cli('capture', second), 't')
+        self.assertEqual(len(json.loads(self.cli('list'))), 4)
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

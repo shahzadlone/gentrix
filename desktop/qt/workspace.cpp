@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include "arrange.h"
 #include "gentrix.h"
+#include "keys.h"
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
@@ -168,6 +169,90 @@ public:
             savedSizes.clear();
         }
         updateMap();
+    }
+
+    bool arrange(const QString &command)
+    {
+        if (dividers.isEmpty())
+            return false;
+        if (command == "pane.zoom") {
+            setZoom(!zoomed());
+            return true;
+        }
+        if (command == "pane.equalize" && !zoomed()) {
+            balance->trigger();
+            return true;
+        }
+        const auto direction = command.section('.', 1);
+        const bool horizontal = direction == "left" || direction == "right";
+        const bool reverse = direction == "left" || direction == "up";
+        auto *origin = leaves.value(current);
+        if (command.startsWith("resize.")) {
+            if (zoomed())
+                return false;
+            for (auto *node = origin->parentWidget(); node != this; node = node->parentWidget()) {
+                auto *branch = qobject_cast<QSplitter *>(node);
+                if (branch && branch->orientation() == (horizontal ? Qt::Horizontal : Qt::Vertical)) {
+                    moveDivider(branch, reverse ? -5 : 5);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (!command.startsWith("pane."))
+            return false;
+        if (direction == "next" || direction == "previous") {
+            // Tree order, not creation order or hash order.
+            QList<QWidget *> ordered;
+            auto visit = [&ordered](auto &&self, QWidget *node) -> void {
+                if (auto *split = qobject_cast<QSplitter *>(node)) {
+                    self(self, split->widget(0));
+                    self(self, split->widget(1));
+                } else {
+                    ordered.append(node);
+                }
+            };
+            visit(visit, layout()->itemAt(0)->widget());
+            const auto count = ordered.size();
+            const auto next = (ordered.indexOf(origin) + (direction == "next" ? 1 : -1) + count) % count;
+            const bool single = zoomed();
+            setZoom(false);
+            ordered[next]->setFocus();
+            if (single)
+                setZoom(true);
+            return true;
+        }
+        if (!horizontal && direction != "up" && direction != "down")
+            return false;
+        // Restore the logical rectangles synchronously before choosing a
+        // neighbor, then reapply zoom before the next paint.
+        const bool single = zoomed();
+        setZoom(false);
+        const auto bounds = [this, horizontal](QWidget *leaf) {
+            const auto p = leaf->mapTo(this, QPoint());
+            return horizontal ? QRect(p, leaf->size()) : QRect(p.y(), p.x(), leaf->height(), leaf->width());
+        };
+        const auto from = bounds(origin);
+        QWidget *winner = nullptr;
+        std::pair<int, int> best;
+        for (auto *other : std::as_const(leaves)) {
+            if (other == origin)
+                continue;
+            const auto to = bounds(other);
+            const int distance = reverse ? from.left() - to.right() : to.left() - from.right();
+            if (distance <= 0 || from.top() > to.bottom() || to.top() > from.bottom())
+                continue;
+            const auto rank = std::pair(distance, qAbs(from.center().y() - to.center().y()));
+            if (!winner || rank < best || (rank == best && to.top() < bounds(winner).top())) {
+                best = rank;
+                winner = other;
+            }
+        }
+        if (winner)
+            winner->setFocus();
+        if (single)
+            setZoom(true);
+        return winner != nullptr;
     }
 
     bool canDrain() const
@@ -437,6 +522,8 @@ public:
         : QObject(pages), pages(pages), fence(fence), readOnly(readOnly), strip(std::move(strip))
     {
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
+        fence.keys = new KeyTable(this, pages->window()->findChild<QLabel *>("keyboardHelp"),
+                                  [this](const QString &command) { return dispatch(command); });
         notice = new QLabel;
         notice->setTextFormat(Qt::PlainText);
         notice->setWordWrap(true);
@@ -552,19 +639,21 @@ public:
         });
         connect(parked->menu(), &QMenu::aboutToHide, clock, &QTimer::stop);
         reload = button("Refresh");
+        reload->setObjectName("refreshDesk");
         if (!readOnly) {
-            auto *settings = button("Settings");
+            settings = button("Settings");
             settings->setObjectName("profileSettings");
             settings->setToolTip("Review or import a Gentrix profile · Ctrl+,");
             auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), settings, settings, &QPushButton::click);
             shortcut->setAutoRepeat(false);
-            connect(settings, &QPushButton::clicked, this, [this, settings] {
+            connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
-                openProfile(settings->window(), [this](bool enabled) {
+                openProfile(settings->window(), [this](const QJsonObject &intent) {
                     ++styleRevision;
-                    detailed = enabled;
+                    detailed = intent["navigation"].toObject()["tabs"].toString() == "detailed_maps";
+                    this->fence.keys->install(intent["bindings"].toObject());
                     for (auto *page : std::as_const(byId))
-                        page->setDetailed(enabled);
+                        page->setDetailed(detailed);
                     updateRail();
                 });
             });
@@ -573,26 +662,7 @@ public:
             run({"open", "--space", currentSpace});
         });
         connect(reload, &QPushButton::clicked, this, [this] { run({"tabs"}); });
-        connect(split, &QPushButton::clicked, this, [this] {
-            auto *page = active();
-            if (!page || this->fence.composing)
-                return;
-            const auto layout = snapshot["layout"].toObject();
-            const auto target = locate(layout, page->current);
-            QString project;
-            for (const auto &v : layout["tasks"].toArray()) {
-                const auto binding = v.toObject();
-                if (binding["task"].toString() == target.task) {
-                    project = binding["project"].toString();
-                    break;
-                }
-            }
-            chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                        page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
-                        [this, pane = page->current, revision = page->revision](const QString &side) {
-                run({"split", pane, side, revision});
-            });
-        });
+        connect(split, &QPushButton::clicked, this, [this] { placement({}); });
         connect(pages, &QStackedWidget::currentChanged, this, [this] { controls(); });
         qApp->installEventFilter(this);
         create->setVisible(!readOnly);
@@ -610,6 +680,49 @@ public:
     }
 
 private:
+    void placement(const QString &selected)
+    {
+        auto *page = active();
+        if (!page || fence.composing)
+            return;
+        const auto layout = snapshot["layout"].toObject();
+        const auto target = locate(layout, page->current);
+        QString project;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto binding = v.toObject();
+            if (binding["task"].toString() == target.task) {
+                project = binding["project"].toString();
+                break;
+            }
+        }
+        chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
+                    page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
+                    [this, pane = page->current, revision = page->revision](const QString &side) {
+            run({"split", pane, side, revision});
+        }, selected, *fence.keys);
+    }
+
+    bool dispatch(const QString &command)
+    {
+        if (!active() || !active()->isAncestorOf(QApplication::focusWidget()) || interacting())
+            return false;
+        if (command.startsWith("split.") && command != "split.window" && split->isEnabled()) {
+            const auto side = command.mid(6);
+            placement(side == "up" ? "above" : side == "down" ? "below" : side);
+            return true;
+        }
+        if (command.startsWith("tab."))
+            return strip.navigate(command.mid(4));
+        auto *button = command == "palette" ? search : command == "settings.open" ? settings :
+                       command == "navigation.back" ? back : nullptr;
+        if (!button)
+            return active()->arrange(command);
+        if (!button->isEnabled())
+            return false;
+        button->click();
+        return true;
+    }
+
     bool interacting() const
     {
         return fence.composing || QApplication::activeModalWidget() ||
@@ -666,6 +779,12 @@ private:
     }
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin ||
+            event->type() == QEvent::WindowDeactivate) {
+            auto *widget = qobject_cast<QWidget *>(object);
+            if (widget && widget->window() == pages->window())
+                fence.keys->cancel();
+        }
         // Menu dismissal and reparenting the anchor both emit focus changes.
         // Fence a late selection by a newer gesture, not by those callbacks.
         if (busy && (event->type() == QEvent::MouseButtonPress ||
@@ -920,8 +1039,10 @@ private:
             }
             keeper = peer;
             revision = next;
-            if (style == styleRevision && data["tabStyle"].isString())
+            if (style == styleRevision && data["tabStyle"].isString()) {
                 detailed = data["tabStyle"].toString() == "detailed_maps";
+                fence.keys->install(data["bindings"].toObject());
+            }
             if (releasing) {
                 releasing->setEnabled(true);
                 releasing = nullptr;
@@ -1060,7 +1181,7 @@ private:
     QHash<QString, Page *> byId, cached;
     Page *releasing = nullptr;
     QLabel *notice;
-    QPushButton *projects, *create, *split, *park, *parked, *reload;
+    QPushButton *projects, *create, *split, *park, *parked, *reload, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;
     quint64 revision = 0;

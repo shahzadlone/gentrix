@@ -85,6 +85,24 @@ Read the changes and replace `PLAN` with the returned `plan` value. This replace
 
 The fingerprint covers the resolved portable intent, not machine availability. Read `readiness` before relying on a setting. Saving does not install dependencies, bind routes, run a tool or change an active hold. Set `navigation.tabs` to `"mini_maps"` (default) or `"detailed_maps"` for larger live diagrams with pane counts. The desktop updates the maps in place when you apply; use Refresh after an external edit. Unavailable tools and Bay defaults never authorize a host substitute. A broken external edit blocks new launches. After an approved save, `config show` can still display the last approved revision with a warning. Repair the original before writing again.
 
+### Use terminal shortcuts
+
+In the desktop workspace, press and release `Ctrl+Space` for the leader. The key table appears above the footer without taking focus. Press the leader again to send it literally to the focused writer. `Z` toggles zoom, `[` and `]` cycle panes, `=` balances the tab, `P` opens Search and `B` goes Back. Escape, a click, a focus change, composition or a 2.2-second timeout cancels the sequence. An unknown second key is not sent to the terminal.
+
+`Alt+Shift` plus an arrow previews a split without launching. Override chords under `[bindings]` in Settings. On Linux `primary` means `Ctrl+Shift` in a terminal, so `primary+k` leaves `Ctrl+K` to the program. For example:
+
+```toml
+[bindings]
+"ctrl+b" = "leader"
+"leader %" = "split.right"
+"leader h" = "pane.left"
+"leader l" = "pane.right"
+"ctrl+shift+right" = "resize.right"
+"primary+k" = "palette"
+```
+
+The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output. Use Refresh after an external edit.
+
 ### Watch without attaching
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.

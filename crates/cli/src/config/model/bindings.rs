@@ -133,7 +133,7 @@ impl Chord {
                 (CTRL, "c" | "d" | "z" | "v" | "[" | "\\" | "insert")
                     | (SHIFT, "insert")
                     | (META, "c" | "v")
-            ) || (m == (CTRL | SHIFT) && matches!(self.key.as_str(), "v" | "c"))
+            ) || (m == (CTRL | SHIFT) && matches!(self.key.as_str(), "v" | "c" | "s"))
         })
     }
 }

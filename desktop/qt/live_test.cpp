@@ -440,7 +440,10 @@ private slots:
         QTest::keyClicks(search, "park_seconds");
         QTRY_VERIFY(keys->findItems("park_seconds", Qt::MatchContains | Qt::MatchRecursive).size() > 0);
         search->clear();
-        const QString text = "schema = 1\n[navigation]\ntabs = \"detailed_maps\"\npark_seconds = 173\n";
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QTRY_VERIFY(hint && hint->toolTip().contains("Ctrl+Space"));
+        const QString text = "schema = 1\n[navigation]\ntabs = \"detailed_maps\"\npark_seconds = 173\n"
+                             "[bindings]\n\"ctrl+b\" = \"leader\"\n";
         source->setFocus();
         QApplication::clipboard()->setText(text);
         QTest::keyClick(source, Qt::Key_A, Qt::ControlModifier);
@@ -449,6 +452,7 @@ private slots:
         QTest::mouseClick(plan, Qt::LeftButton);
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(changes->topLevelItemCount() > 0);
+        QVERIFY(hint->toolTip().contains("Ctrl+Space"));
         const auto file = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix/gentrix.toml";
         QVERIFY(!QFile::exists(file));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -460,6 +464,7 @@ private slots:
         QTRY_VERIFY(apply->isEnabled());
         QTest::mouseClick(apply, Qt::LeftButton);
         QTRY_VERIFY(rollback->isEnabled() && QFile::exists(file));
+        QVERIFY(hint->toolTip().contains("Ctrl+B"));
         auto contents = [file] {
             QFile saved(file);
             return saved.open(QIODevice::ReadOnly) ? QString::fromUtf8(saved.readAll()) : QString();
@@ -481,6 +486,7 @@ private slots:
         QTest::mouseClick(apply, Qt::LeftButton);
         QTRY_COMPARE(contents(), original);
         QTRY_VERIFY(!source->isReadOnly() && source->toPlainText() == original);
+        QVERIFY(hint->toolTip().contains("Ctrl+Space"));
         QCOMPARE(tab->iconSize(), QSize(36, 24));
         QVERIFY(!apply->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -629,6 +635,209 @@ private slots:
         QTRY_VERIFY(QFile::exists("after"));
         QTRY_VERIFY(desk->findChild<QWidget *>(child));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void terminalBindings()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1380, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto terminal = [&](int i) { return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>(); };
+        auto *a = terminal(0), *right = terminal(1), *below = terminal(2), *second = terminal(3);
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QVERIFY(a && right && below && second && hint);
+        QTRY_VERIFY(a->hasFocus() && a->testAttribute(Qt::WA_InputMethodEnabled) && a->toPlainText().contains("READY"));
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled) && below->testAttribute(Qt::WA_InputMethodEnabled));
+        auto leader = [](QWidget *target) { QTest::keyClick(target, Qt::Key_B, Qt::ControlModifier); };
+        auto chord = [leader](QWidget *target, Qt::Key key) {
+            leader(target);
+            QTest::keyClick(target, key);
+        };
+        const auto normal = hint->text();
+        auto *guide = desk->findChild<QLabel *>("leaderGuide");
+        QVERIFY(guide && !guide->isVisible());
+        QTest::keyPress(a, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_Z);
+        QVERIFY(guide->isVisible() && right->isVisible());
+        QTest::keyRelease(a, Qt::Key_B, Qt::ControlModifier);
+        QVERIFY(guide->text().contains("pane.next") && guide->text().contains("split.right"));
+        QVERIFY(hint->text().contains("Leader Ctrl+B"));
+        QVERIFY(hint->accessibleDescription().contains("split.right"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".keys.png", "PNG"));
+        leader(a);
+        QTRY_VERIFY(a->toPlainText().contains("READY02"));
+        QVERIFY(!guide->isVisible());
+        QKeyEvent held(QEvent::KeyPress, Qt::Key_B, Qt::ControlModifier, {}, true);
+        QApplication::sendEvent(a, &held);
+        QVERIFY(!guide->isVisible());
+        QCOMPARE(hint->text(), normal);
+        chord(a, Qt::Key_Q);
+        QVERIFY(hint->text().contains("Unbound"));
+        chord(a, Qt::Key_F);
+        QVERIFY(hint->text().contains("files.open"));
+        chord(a, Qt::Key_9);
+        QVERIFY(hint->text().contains("tab.9") && a->hasFocus());
+        chord(a, Qt::Key_Escape);
+        QCOMPARE(hint->text(), normal);
+        leader(a);
+        QTest::keyClick(a, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_D, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(a->toPlainText().contains("0203040b"));
+        leader(a);
+        QInputMethodEvent preedit("に", {});
+        QApplication::sendEvent(a, &preedit);
+        QCOMPARE(hint->text(), normal);
+        QTest::keyClick(a, Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!QApplication::activeModalWidget());
+        QInputMethodEvent commit;
+        commit.setCommitString("日");
+        QApplication::sendEvent(a, &commit);
+        QKeyEvent altGr(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier, "€");
+        QApplication::sendEvent(a, &altGr);
+        QApplication::clipboard()->setText("paste");
+        leader(a);
+        QTest::keyClick(a, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(a->toPlainText().contains("7061737465"));
+        QTest::keyClick(a, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        leader(a);
+        QCOMPARE(hint->text(), normal);
+        QTest::keyClick(a, Qt::Key_Escape);
+
+        leader(a);
+        {
+            auto observer = makeDesk({}, true);
+            observer->show();
+            observer->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+            QTRY_COMPARE(hint->text(), normal);
+            QTRY_VERIFY(observer->findChild<QWidget *>(panes[0]));
+            auto *view = observer->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(view->toPlainText().contains("READY"));
+            view->setFocus();
+            leader(view);
+            QVERIFY(observer->findChild<QLabel *>("leaderGuide")->isVisible());
+            QVERIFY(!guide->isVisible());
+            leader(view);
+            QVERIFY(view->parentWidget()->findChild<QLabel *>("hint")->text().contains("Literal leader unavailable"));
+            QTest::keyClick(view, Qt::Key_Up, Qt::AltModifier | Qt::ShiftModifier);
+            QVERIFY(!QApplication::activeModalWidget());
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        a->setFocus();
+        leader(a);
+        QTest::mouseClick(a->viewport(), Qt::LeftButton);
+        QCOMPARE(hint->text(), normal);
+        QTest::keyClicks(a, "z");
+        leader(a);
+        right->setFocus();
+        a->setFocus();
+        QCOMPARE(hint->text(), normal);
+        QTest::keyClicks(a, "z");
+        leader(a);
+        QTRY_COMPARE_WITH_TIMEOUT(hint->text(), normal, 3200);
+        QTest::keyClicks(a, "z");
+        QTRY_VERIFY(a->toPlainText().contains("7a7a7a"));
+        QTest::keyClick(a, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+        QVERIFY(!right->isVisible() && a->hasFocus());
+        chord(a, Qt::Key_Escape);
+        QVERIFY(!right->isVisible());
+        chord(a, Qt::Key_L);
+        QVERIFY(right->hasFocus() && !a->isVisible());
+        chord(right, Qt::Key_H);
+        QVERIFY(a->hasFocus() && !right->isVisible());
+        chord(a, Qt::Key_Z);
+        QTRY_VERIFY(right->isVisible());
+
+        auto *columns = qobject_cast<QSplitter *>(a->parentWidget()->parentWidget());
+        auto *rows = qobject_cast<QSplitter *>(right->parentWidget()->parentWidget());
+        QVERIFY(columns && rows);
+        const auto initial = columns->sizes();
+        const auto mods = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyPress(a, Qt::Key_Right, mods);
+        const auto moved = columns->sizes();
+        QVERIFY(moved[0] > initial[0]);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Right, mods, {}, true);
+        QApplication::sendEvent(a, &repeat);
+        QVERIFY(columns->sizes()[0] > moved[0]);
+        const auto stopped = columns->sizes();
+        QTest::mouseClick(a->viewport(), Qt::LeftButton);
+        QApplication::sendEvent(a, &repeat);
+        QCOMPARE(columns->sizes(), stopped);
+        QTest::keyRelease(a, Qt::Key_Right, mods);
+        chord(a, Qt::Key_L);
+        QTRY_VERIFY(right->hasFocus());
+        QTest::keyClicks(right, "r");
+        const auto old = rows->sizes();
+        leader(right);
+        QTest::keyClick(right, Qt::Key_Equal, Qt::ShiftModifier);
+        QVERIFY(rows->sizes()[0] > old[0]);
+        chord(right, Qt::Key_J);
+        QVERIFY(below->hasFocus());
+        QTest::keyClicks(below, "b");
+        chord(below, Qt::Key_K);
+        QVERIFY(right->hasFocus());
+        chord(right, Qt::Key_H);
+        QVERIFY(a->hasFocus());
+        chord(a, Qt::Key_BracketRight);
+        QVERIFY(right->hasFocus());
+        chord(right, Qt::Key_BracketLeft);
+        QVERIFY(a->hasFocus());
+        chord(a, Qt::Key_2);
+        QTRY_VERIFY(second->hasFocus() && second->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(second, "t");
+        chord(second, Qt::Key_QuoteLeft);
+        QVERIFY(a->hasFocus());
+
+        leader(a);
+        QTest::keyClick(a, Qt::Key_5, Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *placement = dialog->findChild<QToolButton *>("right");
+        QVERIFY(placement && placement->isChecked() && placement->text().contains("Ctrl+B"));
+        QVERIFY(dialog->findChild<QToolButton *>("left")->text().contains("Unbound"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(a->hasFocus());
+        QTest::keyClick(a, Qt::Key_Up, Qt::AltModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog->findChild<QToolButton *>("above")->isChecked());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(a->hasFocus());
+        QTest::keyClick(a, Qt::Key_K, mods);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), QString("taskSearch"));
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        QTest::keyClicks(query, "zk");
+        QCOMPARE(query->text(), QString("zk"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+
+        QFile profile(".config/gentrix/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        profile.write("schema=1\n");
+        profile.close();
+        auto *reload = desk->findChild<QPushButton *>("refreshDesk");
+        QVERIFY(reload && reload->isEnabled());
+        QTest::mouseClick(reload, Qt::LeftButton);
+        QTRY_VERIFY(reload->isEnabled() && hint->toolTip().contains("Ctrl+Space"));
+        a->setFocus();
+        leader(a);
+        QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClicks(a, "!");
+        QTRY_VERIFY(a->toPlainText().contains("020021"));
     }
 
     void taskNavigation()
@@ -1023,6 +1232,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 5 && test.panes.first() == "--bindings") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "terminalBindings"});
+    }
     if (test.panes.size() == 5 && test.panes.first() == "--search") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});

@@ -12,6 +12,7 @@ struct InputFence;
 struct Strip {
     std::function<QPushButton *(const QString &, QWidget *)> add;
     std::function<void(QPushButton *, QWidget *)> remove;
+    std::function<bool(const QString &)> navigate;
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,

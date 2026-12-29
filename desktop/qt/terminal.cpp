@@ -1,5 +1,6 @@
 #include "terminal.h"
 #include "gentrix.h"
+#include "keys.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -342,6 +343,9 @@ private:
     {
         ++epoch;
         down.clear();
+        if (fence.keys)
+            fence.keys->cancel(this);
+        literal.clear();
         // Posted input addressed to this widget belongs to the old focus or
         // grant, even if the same pane becomes active again before dispatch.
         QCoreApplication::removePostedEvents(this, QEvent::InputMethod);
@@ -439,10 +443,18 @@ private:
 
     bool event(QEvent *event) override
     {
-        // QWidget normally takes Tab for focus traversal before keyPressEvent.
-        if (event->type() == QEvent::KeyPress && acceptsInput()) {
+        if (event->type() == QEvent::ShortcutOverride && fence.keys && hasFocus()) {
             auto *key = static_cast<QKeyEvent *>(event);
-            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
+            if (!preedit.isEmpty() || (!review->isChecked() && fence.keys->claims(*key))) {
+                event->accept();
+                return true;
+            }
+        }
+        // QWidget normally takes Tab for focus traversal before keyPressEvent.
+        if (event->type() == QEvent::KeyPress) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if ((key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) &&
+                (acceptsInput() || (fence.keys && !review->isChecked() && fence.keys->claims(*key)))) {
                 keyPressEvent(key);
                 return true;
             }
@@ -452,6 +464,8 @@ private:
 
     void keyReleaseEvent(QKeyEvent *event) override
     {
+        if (fence.keys)
+            fence.keys->release(this, *event);
         if (!event->isAutoRepeat())
             down.remove(event->key());
     }
@@ -459,9 +473,34 @@ private:
     void keyPressEvent(QKeyEvent *event) override
     {
         const int key = event->key();
-        if (!hasFocus() || (event->isAutoRepeat() && !down.contains(key)))
+        if (!hasFocus())
             return;
+        // A repeat can continue its original gesture, never start a new one.
+        // In particular a cancelled resize must not become a guest arrow.
+        if (event->isAutoRepeat() && !down.contains(key)) {
+            if (fence.keys)
+                fence.keys->repeatPress(this, *event);
+            return;
+        }
         down.insert(key);
+        if (fence.keys && !review->isChecked() && preedit.isEmpty() && isVisible() && !resetting) {
+            if (event->isAutoRepeat() && fence.keys->claims(*event))
+                return;
+            const auto result = event->isAutoRepeat() ? KeyTable::Pass : fence.keys->press(this, *event);
+            if (result != KeyTable::Pass) {
+                down.remove(key);
+                if (result == KeyTable::Leader)
+                    literal = terminalKey(*event, frame.application_cursor);
+                else if (result == KeyTable::Literal) {
+                    if (literal.isEmpty() || !acceptsInput())
+                        reason->setText("Literal leader unavailable · Nothing sent");
+                    else
+                        send(literal);
+                    literal.clear();
+                }
+                return;
+            }
+        }
         const auto mods = event->modifiers();
         const bool chord = mods == (Qt::ControlModifier | Qt::ShiftModifier);
         if (chord && key == Qt::Key_C) {
@@ -490,6 +529,8 @@ private:
 
     void inputMethodEvent(QInputMethodEvent *event) override
     {
+        if (fence.keys)
+            fence.keys->cancel(this);
         if (!acceptsInput()) {
             event->ignore();
             return;
@@ -569,6 +610,7 @@ private:
 
     InputFence &fence;
     std::function<bool()> dismiss;
+    QByteArray literal;
     const bool observer;
     QLabel *status;
     QLabel *reason;

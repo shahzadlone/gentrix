@@ -126,6 +126,10 @@ class Config(unittest.TestCase):
                      b'[bay]\nmode="local"', b'[bay]\nsuggestions="true"',
                      b'[workspace]\nstartup="/bin/touch hidden"',
                      b'[bindings]\n"ctrl+k"="palette"\n"primary+k"="pane.zoom"',
+                     b'[bindings]\n"ctrl+shift+s"="pane.zoom"',
+                     b'[bindings]\n"leader ctrl+c"="pane.next"',
+                     b'[bindings]\n"ctrl+b"="leader"\n"leader ctrl+b"="pane.zoom"',
+                     b'[bindings]\n"leader %"="pane.zoom"\n"leader shift+5"="pane.left"',
                      b'[layout.build]\naxis="rows"\nweights=[1.5,2]\npanes=["work","terminal"]\ncompact="tabs"',
                      b'[navigation]\npinned=["missing"]', b'\xff']:
             with self.subTest(body=body):

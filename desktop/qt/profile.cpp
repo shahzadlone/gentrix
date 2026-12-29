@@ -121,7 +121,7 @@ private:
 
 class Profile final : public QDialog {
 public:
-    Profile(QWidget *parent, std::function<void(bool)> applied)
+    Profile(QWidget *parent, std::function<void(const QJsonObject &)> applied)
         : QDialog(parent), applied(std::move(applied))
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -451,10 +451,8 @@ private:
                     : "Review the changes and local readiness. Nothing applied yet.");
             } else {
                 status->setText(saving ? "Profile applied · Running terminals unchanged." : "Current profile · No changes staged.");
-                if (saving) {
-                    const auto navigation = data["intent"].toObject()["navigation"].toObject();
-                    applied(navigation["tabs"].toString() == "detailed_maps");
-                }
+                if (saving)
+                    applied(data["intent"].toObject());
                 saving = false;
                 current = data;
                 token.clear();
@@ -469,7 +467,7 @@ private:
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
 
-    std::function<void(bool)> applied;
+    std::function<void(const QJsonObject &)> applied;
     QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
     QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
     QPushButton *importFile = button("profileImport", "Import file…"), *plan = button("profilePlan", "Review changes");
@@ -491,7 +489,7 @@ private:
 
 } // namespace
 
-void openProfile(QWidget *parent, std::function<void(bool)> applied)
+void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied)
 {
     (new Profile(parent, std::move(applied)))->open();
 }
