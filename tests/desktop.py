@@ -831,6 +831,80 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '7')
 
+    def test_scoped_list_navigation_palette_and_reviewed_profile(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'schema=1\r\n# retain this draft\r\n[bindings]\r\n"ctrl+g"="split.right"\r\n')
+        origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'list-ready')
+with open('typed', 'wb', buffering=0) as record:
+    while True:
+        data = os.read(0, 512)
+        record.write(data)
+        if b'!' in data:
+            os.write(1, b'keys-returned')
+            break
+''')
+        for name in ('North zone', 'South zone', 'Other'):
+            self.cli('space-new', name)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--lists', origin], cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'orig\n\x0b!')
+        self.assertIn(b'# retain this draft\r\n', path.read_bytes())
+        self.assertEqual(json.loads(self.cli('config', 'show'))['intent']['list_keys'],
+                         dict(search_next='ctrl+j', search_previous='ctrl+k', search_last='off',
+                              palette_next='alt+down', palette_previous='alt+up', activity_next='ctrl+k'))
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_activity_uses_program_evidence_and_refresh_fences_the_selection(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[list_keys]\nactivity_next="ctrl+k"\nactivity_previous="ctrl+j"\n')
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Other')
+        watched = self.cli('open', '--space', space, '--', '/bin/cat')
+        self.cli('send', watched, data=b'private-screen\n')
+        self.cli('wait-output', watched, '3', '--screen', 'private-screen')
+        os.mkfifo(self.root / 'release')
+        release = os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, release)
+        left = self.cli('open', '--space', space, '--', '/usr/bin/python3', '-c', '''
+import os, select, signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+with open("release") as gate:
+    if os.fork():
+        os._exit(17)
+    select.select([gate], [], [], 40)
+    print("late-output")
+''')
+        receipt = json.loads(self.cli('wait', left, '3', '--exit'))
+        self.assertEqual((receipt['exit'], receipt['eof']), (17, False))
+        held = self.cli('open', '--space', space, '--', '/bin/cat')
+        held_tab = json.loads(self.cli('address', held))['tab']
+        self.cli('park', held_tab, '1', 'unlimited')
+        done = self.cli('open', '--space', space, '--', '/bin/sh', '-c', 'kill -TERM $$')
+        self.assertEqual(json.loads(self.cli('wait', done, '3'))['exit'], -15)
+        guests = [watched, left, held, done]
+        addresses = [self.cli('address', pane) for pane in guests]
+        grants = [self.status(pane)['grants'] for pane in guests]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        try:
+            sp.run([self.bin / 'gentrix-qt-test', '--activity', origin, *addresses],
+                   cwd=self.root, env=env, timeout=35, check=True)
+        finally:
+            os.write(release, b'leave\n')
+        self.cli('wait', left, '3')
+        self.assertIn('late-output', self.cli('capture', left))
+        self.assertEqual((self.root / 'proof').read_text(), 'activity-draft\n')
+        self.assertEqual([self.status(pane)['grants'] for pane in guests], grants)
+        self.assertEqual(len(json.loads(self.cli('list'))), 5)
+
     def test_process_observer_survives_origin_and_rejects_stale_selection(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Watch')

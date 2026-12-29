@@ -4,7 +4,9 @@ mod edit;
 mod literal;
 mod structured;
 
+use super::edit::{Section, document};
 use super::model::bindings::{ACTIONS, canonical};
+use super::model::parse;
 use super::{Active, Source, error, invalid, keyboard, report, resolve, store};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
@@ -81,15 +83,15 @@ fn read(format: &str, source: &str) -> io::Result<()> {
         "orca" => structured::orca(source, &mut rows)?,
         "herdr" => structured::herdr(source, &mut rows)?,
         "gentrix" => {
-            resolve(source)?;
-            for entry in edit::document(source)?.entries {
-                rows.add(
-                    format!("Line {}", entry.line),
-                    &entry.chord,
-                    &entry.action,
-                    "",
-                    false,
-                )?;
+            let (_, root) = parse(source)?;
+            let (mut offset, mut line) = (0, 1);
+            for entry in document(source, root.get_ref(), Section::Bindings)?.entries {
+                line += source[offset..entry.start]
+                    .bytes()
+                    .filter(|&b| b == b'\n')
+                    .count();
+                offset = entry.start;
+                rows.add(format!("Line {line}"), &entry.key, entry.value, "", false)?;
             }
         }
         _ => return Err(invalid()),

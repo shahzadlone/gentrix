@@ -1,6 +1,6 @@
 //! Linux terminal presentation, separate from portable intent and its digest.
 //! Settings and the focused terminal consume the same ordered winners.
-use super::Resolved;
+use super::{Resolved, model::lists};
 use serde::Serialize;
 use std::collections::btree_map::{BTreeMap, Entry};
 
@@ -35,6 +35,7 @@ pub(super) struct Keyboard<'a> {
     leader: String,
     timeout_ms: u16,
     rules: Vec<Rule<'a>>,
+    lists: lists::Lists<'a>,
 }
 
 #[derive(Serialize)]
@@ -178,5 +179,6 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
         leader,
         timeout_ms: 2200,
         rules,
+        lists: lists::desktop(&profile.intent),
     }
 }

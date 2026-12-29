@@ -2,6 +2,7 @@
 
 #include "desk.h"
 #include "fetch.h"
+#include "keys.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -282,7 +283,7 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
-           PreviewMap map,
+           const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map,
            std::function<void(Ticket, SearchFilter)> jump) : QDialog(parent), map(std::move(map))
     {
         setObjectName("taskSearch");
@@ -301,7 +302,16 @@ public:
         query->setAccessibleName("Search local tasks and spaces");
         query->setText(filter.query);
         query->selectAll();
-        box->addWidget(query);
+        auto *top = new QHBoxLayout;
+        top->addWidget(query, 1);
+        palette->setObjectName("searchActions");
+        palette->setAutoDefault(false);
+        top->addWidget(palette);
+        box->addLayout(top);
+        connect(palette, &QPushButton::clicked, this, [this, commands = std::move(commands)] {
+            if (!composing)
+                commands(this);
+        });
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
@@ -409,6 +419,7 @@ public:
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         query->installEventFilter(this);
         rows->installEventFilter(this);
+        installListKeys(query, rows, keys);
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
         connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
@@ -463,6 +474,13 @@ private:
         const auto *key = static_cast<QKeyEvent *>(event);
         if (composing)
             return false;
+        if (object == query && key->text() == ">" && !(key->modifiers() & ~Qt::ShiftModifier)
+            && (query->text().isEmpty() || query->selectedText() == query->text())
+            && kind->currentIndex() == SearchFilter::All) {
+            if (!key->isAutoRepeat())
+                palette->click();
+            return true;
+        }
         if (object == rows && key->matches(QKeySequence::Copy)) {
             if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled())
                 taskAddress->trigger();
@@ -473,14 +491,6 @@ private:
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
             if (!key->isAutoRepeat() && go->isEnabled())
                 go->click();
-            return true;
-        }
-        if (object == query && key->key() == Qt::Key_Down && rows->currentItem()) {
-            rows->setFocus();
-            return true;
-        }
-        if (object == rows && key->key() == Qt::Key_Up && rows->currentItem() == rows->topLevelItem(0)) {
-            query->setFocus();
             return true;
         }
         return false;
@@ -610,6 +620,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
+    QPushButton *palette = new QPushButton("> Actions and settings");
     QPushButton *observer = new QPushButton("View in new window");
     QPushButton *go = new QPushButton("Jump");
     QPushButton *copy = new QPushButton("Copy address");
@@ -624,9 +635,10 @@ private:
 } // namespace
 
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
-                 WindowNames names, PreviewMap map, std::function<void(Ticket, SearchFilter)> jump)
+                 WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
+                 PreviewMap map, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, keeper, filter, recent, std::move(names), std::move(map), std::move(jump));
+    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(jump));
 }
 
 void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason)

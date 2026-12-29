@@ -1,9 +1,12 @@
 #include "keys.h"
 
+#include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
+#include <QTreeWidget>
 #include <QStringList>
 #include <utility>
 
@@ -98,7 +101,76 @@ QString legend(int key)
 {
     return QKeySequence(QKeyCombination::fromCombined(key)).toString(QKeySequence::NativeText);
 }
+
+class ListKeys final : public QObject {
+public:
+    ListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys)
+        : QObject(query), query(query), rows(rows)
+    {
+        for (auto it = keys.begin(); it != keys.end(); ++it) {
+            if (const int code = physical(it.value().toString()))
+                commands.insert(code, it.key());
+        }
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == query && event->type() == QEvent::InputMethod)
+            preedit = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (object == query && event->type() == QEvent::FocusOut)
+            preedit = false;
+        if (preedit || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
+            return false;
+        const auto &stroke = *static_cast<QKeyEvent *>(event);
+        if (composing(stroke))
+            return false;
+        const auto code = physical(stroke);
+        auto *current = rows->currentItem();
+        const bool enter = object == query && code == Qt::Key_Down && current;
+        const bool leave = object == rows && code == Qt::Key_Up && current && !rows->itemAbove(current);
+        const auto action = commands.value(code);
+        if (!enter && !leave && action.isEmpty())
+            return false;
+        event->accept();
+        if (event->type() == QEvent::ShortcutOverride)
+            return true;
+        if (enter)
+            rows->setFocus();
+        else if (leave)
+            query->setFocus();
+        else if (current && !current->isHidden()) {
+            const bool down = action == "next" || action == "last" || action == "page_down";
+            const auto height = qMax(1, rows->visualItemRect(current).height());
+            int distance = action == "first" || action == "last" ? rows->topLevelItemCount() :
+                           action.startsWith("page_") ? qMax(1, rows->viewport()->height() / height - 1) : 1;
+            // Qt's visual order skips filtered-out matches. Do not switch
+            // focus or emit an intermediate preview for every skipped row.
+            while (distance-- > 0) {
+                auto *next = down ? rows->itemBelow(current) : rows->itemAbove(current);
+                if (!next)
+                    break;
+                current = next;
+            }
+            rows->setCurrentItem(current);
+            rows->scrollToItem(current);
+        }
+        return true;
+    }
+
+    QLineEdit *query;
+    QTreeWidget *rows;
+    QHash<int, QString> commands;
+    bool preedit = false;
+};
 } // namespace
+
+void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys)
+{
+    new ListKeys(query, rows, keys);
+}
 
 KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke)
     : QObject(parent), hint(hint), normal(hint->text()), invoke(std::move(invoke))
@@ -134,10 +206,13 @@ void KeyTable::install(const QJsonObject &keyboard)
     for (const auto &value : keyboard["rules"].toArray()) {
         const auto rule = value.toObject();
         const auto origin = rule["origin"].toString();
-        if (origin == "window")
-            continue;
         const auto key = physical(rule["chord"].toString());
         const auto command = rule["action"].toString();
+        if (origin == "window") {
+            if (!preferred.contains(command))
+                preferred.insert(command, legend(key));
+            continue;
+        }
         const bool leaf = rule["afterLeader"].toBool();
         (leaf ? leaves : direct).insert(key, command);
         const bool enabled = rule["available"].toBool();

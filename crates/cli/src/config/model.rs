@@ -1,6 +1,7 @@
 //! Resolve only portable data here. Machine capabilities never participate in identity.
 
 pub(super) mod bindings;
+pub(super) mod lists;
 mod routes;
 
 use serde_json::{Map, Value};
@@ -39,6 +40,7 @@ enum Rule {
     Pins,
     QuietHours,
     Bindings,
+    ListKeys,
     Layouts,
     Routes,
 }
@@ -188,6 +190,7 @@ const DAILY_1: Fields = &[
     ("navigation", Group(NAVIGATION)),
     ("attention", Group(ATTENTION)),
     ("bindings", Bindings),
+    ("list_keys", ListKeys),
     ("layout", Layouts),
     ("route", Routes),
 ];
@@ -224,6 +227,10 @@ impl Problem {
 }
 
 pub(super) fn resolve(source: &str) -> io::Result<Resolved> {
+    parse(source).map(|(profile, _)| profile)
+}
+
+pub(super) fn parse(source: &str) -> io::Result<(Resolved, Spanned<Table<'_>>)> {
     let document = Table::parse(source).map_err(|err| {
         let reason = if err.message().contains("duplicate") {
             "duplicate TOML key or table"
@@ -242,11 +249,12 @@ pub(super) fn resolve(source: &str) -> io::Result<Resolved> {
     let mut origins = Origins::new();
     let intent = group("", root, DAILY_1, &mut origins).map_err(|err| err.report(source))?;
     let readiness = readiness(&intent);
-    Ok(Resolved {
+    let profile = Resolved {
         intent,
         origins,
         readiness,
-    })
+    };
+    Ok((profile, document))
 }
 
 fn distance(key: &str, candidate: &str) -> usize {
@@ -338,6 +346,13 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
                 group(&path, child, children, origins)?
             }
             (Bindings, _) => bindings::resolve(node, origins)?,
+            (ListKeys, Some(n)) => {
+                let overrides = lists::resolve(n, origins)?;
+                if overrides.is_empty() {
+                    continue;
+                }
+                Value::Object(overrides)
+            }
             (Layouts, Some(n)) => routes::layouts(n, origins)?,
             (Routes, _) => {
                 let Some(routes) = routes::routes(input)? else {
@@ -345,7 +360,7 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
                 };
                 routes
             }
-            (Pins | QuietHours | Layouts | OptionalChoice(_), None) => continue,
+            (Pins | QuietHours | Layouts | ListKeys | OptionalChoice(_), None) => continue,
             (Schema, None) => {
                 return Err(Problem {
                     offset: 0,
@@ -363,7 +378,7 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
             }
             (_, Some(n)) => setting(&path, rule, n)?,
         };
-        if !matches!(rule, Group(_) | Bindings) {
+        if !matches!(rule, Group(_) | Bindings | ListKeys) {
             origins.insert(
                 path,
                 if node.is_some() { "profile" } else { "daily-1" }.into(),
@@ -427,7 +442,7 @@ fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
             .ok_or_else(|| expected("a time range HH:MM-HH:MM")),
         Ordered(items) => list(node, path, items.len(), |s| items.contains(&s)),
         Pins => list(node, path, routes::MAX_ROUTES, routes::id),
-        Group(_) | Bindings | Layouts | Routes => unreachable!(),
+        Group(_) | Bindings | ListKeys | Layouts | Routes => unreachable!(),
     }
 }
 

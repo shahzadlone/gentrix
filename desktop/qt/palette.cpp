@@ -1,0 +1,237 @@
+#include "palette.h"
+#include "fetch.h"
+#include "keys.h"
+
+#include <QDialog>
+#include <QHeaderView>
+#include <QInputMethodEvent>
+#include <QJsonArray>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <tuple>
+#include <utility>
+
+namespace {
+QString words(QString text)
+{
+    return text.toLower().replace('.', ' ').replace('_', ' ').simplified();
+}
+
+class Choice final : public QTreeWidgetItem {
+public:
+    Choice(QTreeWidget *rows, DeskCommand command, bool setting, const QStringList &recent)
+        : QTreeWidgetItem(rows, {command.title, setting ? "Setting" : "Action", command.shortcut}),
+          command(std::move(command)), setting(setting), order(rows->topLevelItemCount() - 1)
+    {
+        title = words(this->command.title);
+        id = words(this->command.id);
+        int at = recent.indexOf(this->command.id);
+        recency = at < 0 ? recent.size() : at;
+        if (!this->command.available)
+            setForeground(0, QColor("#ababab"));
+    }
+
+    void match(const QString &query, const QStringList &terms)
+    {
+        if (query.isEmpty() || title == query || id == query)
+            rank = 0;
+        else if (title.startsWith(query) || id.startsWith(query))
+            rank = 1;
+        else if (title.contains(' ' + query) || id.contains(' ' + query))
+            rank = 2;
+        else if (title.contains(query) || id.contains(query))
+            rank = 3;
+        else {
+            rank = 4;
+            for (const auto &term : terms) {
+                if (!title.startsWith(term) && !id.startsWith(term) && !title.contains(' ' + term) && !id.contains(' ' + term)) {
+                    rank = 5;
+                    break;
+                }
+            }
+        }
+        setHidden(rank == 5);
+    }
+
+    bool operator<(const QTreeWidgetItem &other) const override
+    {
+        const auto &item = static_cast<const Choice &>(other);
+        return std::tie(rank, recency, order) < std::tie(item.rank, item.recency, item.order);
+    }
+
+    const DeskCommand command;
+    const bool setting;
+private:
+    QString title, id;
+    int rank = 0, recency, order;
+};
+
+class Palette final : public QDialog {
+public:
+    Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+            QStringList &recent, SettingsRoute settings)
+        : QDialog(search), recent(recent), settings(std::move(settings))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("commandPalette");
+        setWindowTitle("Actions and settings");
+        resize(760, 520);
+        auto *box = new QVBoxLayout(this);
+        query->setObjectName("paletteQuery");
+        query->setPlaceholderText("Find an action or setting by name");
+        query->setAccessibleName(query->placeholderText());
+        query->setClearButtonEnabled(true);
+        box->addWidget(query);
+        rows->setObjectName("paletteRows");
+        rows->setAccessibleName("Available commands and settings");
+        rows->setHeaderLabels({"Name", "Type", "Shortcut at opening"});
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        rows->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        box->addWidget(rows, 1);
+        for (auto &entry : commands)
+            new Choice(rows, std::move(entry), false, recent);
+        auto *scope = new QLabel(context);
+        scope->setTextFormat(Qt::PlainText);
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        detail->setObjectName("palettePreview");
+        detail->setTextFormat(Qt::PlainText);
+        detail->setWordWrap(true);
+        box->addWidget(detail);
+        auto *footer = new QHBoxLayout;
+        auto *note = new QLabel;
+        note->setWordWrap(true);
+        note->setObjectName("paletteStatus");
+        footer->addWidget(note, 1);
+        auto *back = new QPushButton("Back to Search");
+        edit->setObjectName("paletteEdit");
+        go->setObjectName("paletteOpen");
+        for (auto *button : {edit, back, go}) {
+            button->setAutoDefault(false);
+            footer->addWidget(button);
+        }
+        box->addLayout(footer);
+        connect(back, &QPushButton::clicked, this, &QDialog::reject);
+        connect(query, &QLineEdit::textChanged, this, [this] { filter(nullptr); });
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Palette::describe);
+        connect(edit, &QPushButton::clicked, this, [this] {
+            if (auto *row = current(); row && row->command.bindable && this->settings)
+                this->settings(this, {}, row->command.id);
+        });
+        connect(go, &QPushButton::clicked, this, [this, search] {
+            auto *row = current();
+            if (!row || !row->command.available)
+                return;
+            const auto &command = row->command;
+            this->recent.removeAll(command.id);
+            this->recent.prepend(command.id);
+            if (this->recent.size() > 12)
+                this->recent.removeLast();
+            if (row->setting || command.id == "settings.open") {
+                this->settings(this, row->setting ? command.id : QString(), {});
+                return;
+            }
+            // Only the host supplies callable actions. Even a setting with a
+            // matching name can never dispatch a workspace operation.
+            const auto run = command.open;
+            accept();
+            search->accept();
+            run();
+        });
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
+        installListKeys(query, rows, keys);
+        filter(nullptr);
+        query->setFocus();
+        open();
+        if (!this->settings) {
+            note->setText("Read-only desk · Settings unavailable");
+            return;
+        }
+        note->setText("Reading setting names…");
+        fetch(this, {"config", "keys"}, [this, note](const QJsonObject &data) {
+            if (!data["keys"].isArray()) {
+                note->setText("Setting names unavailable · Open Settings to check the profile");
+                return;
+            }
+            auto *selected = current();
+            for (const auto &value : data["keys"].toArray()) {
+                const auto key = value.toString();
+                new Choice(rows, {key, key, "Inspect this setting and its origin. Nothing is applied.", {}, true, false, {}}, true, this->recent);
+            }
+            // A late catalog lookup must not redirect an existing choice.
+            filter(selected);
+            note->setText(data["warning"].toBool() ? "Last approved profile · Check Settings" : "Enter opens · Esc returns to Search");
+        });
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == query && event->type() == QEvent::InputMethod)
+            preedit = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (object == query && event->type() == QEvent::FocusOut)
+            preedit = false;
+        if (event->type() != QEvent::KeyPress || preedit)
+            return false;
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        if ((key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter) || (key.modifiers() & ~Qt::KeypadModifier))
+            return false;
+        if (!key.isAutoRepeat())
+            go->click();
+        return true;
+    }
+
+    Choice *current() const
+    {
+        auto *item = rows->currentItem();
+        return item && !item->isHidden() ? static_cast<Choice *>(item) : nullptr;
+    }
+
+    void filter(Choice *keep)
+    {
+        const auto text = words(query->text());
+        const auto terms = text.split(' ', Qt::SkipEmptyParts);
+        const QSignalBlocker blocked(rows);
+        for (int i = 0; i < rows->topLevelItemCount(); ++i)
+            static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms);
+        rows->sortItems(0, Qt::AscendingOrder);
+        auto *first = rows->topLevelItem(0);
+        rows->setCurrentItem(keep ? keep : first && !first->isHidden() ? first : nullptr);
+        if (current())
+            rows->scrollToItem(current());
+        describe();
+    }
+
+    void describe()
+    {
+        const auto *row = current();
+        go->setEnabled(row && row->command.available);
+        edit->setEnabled(settings && row && row->command.bindable);
+        detail->setText(!row ? "No matching action or setting" :
+            (row->command.available ? QString() : QString("Unavailable here · ")) + row->command.detail);
+    }
+
+    QStringList &recent;
+    SettingsRoute settings;
+    QLineEdit *query = new QLineEdit;
+    QTreeWidget *rows = new QTreeWidget;
+    QLabel *detail = new QLabel;
+    QPushButton *edit = new QPushButton("Edit shortcut…"), *go = new QPushButton("Open");
+    bool preedit = false;
+};
+} // namespace
+
+void openPalette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+                 QStringList &recent, SettingsRoute settings)
+{
+    new Palette(search, keys, context, std::move(commands), recent, std::move(settings));
+}

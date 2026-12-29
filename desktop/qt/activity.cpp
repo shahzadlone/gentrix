@@ -1,0 +1,305 @@
+#include "activity.h"
+
+#include "desk.h"
+#include "fetch.h"
+#include "keys.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSysInfo>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace {
+
+// Keep layout order within each group. Exit and PTY EOF are independent;
+// neither the tab's placement nor its leader tells us what a child is doing.
+enum Group { ExitedOpen, Nonzero, Zero, NoExitDrained, NoExitOpen, GroupCount };
+
+class Program final : public QTreeWidgetItem {
+public:
+    Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
+            const QJsonObject &program)
+        : ticket(std::move(route)), active(!tab["end"].isString() && !tab["hold"].isObject())
+    {
+        const QString placement = active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
+        const auto code = program["exit"].toInteger();
+        const bool exited = !program["exit"].isNull(), eof = program["eof"].toBool();
+        group = !exited ? (eof ? NoExitDrained : NoExitOpen) : !eof ? ExitedOpen : code ? Nonzero : Zero;
+        groups[group].addChild(this);
+        const QString leader = !exited ? QString("No exit observed") : code < 0
+            ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+        const QString output = eof ? "Drained" : exited ? "Still open" : "Open";
+        setText(0, leader);
+        setText(1, output);
+        setText(2, placement);
+        setText(3, space);
+        setText(4, ticket.task.left(10));
+        setText(5, ticket.tab.left(10));
+        setData(0, Qt::UserRole, ticket.task);
+        const auto size = program["size"].toObject();
+        details = "Leader: " + leader + " · Output " + output.toLower() + " · Tab: " + placement +
+            QString(" · Grid: %1 × %2").arg(size["cols"].toInt()).arg(size["rows"].toInt()) +
+            "\nLocal · " + space + " · Space: " + ticket.space +
+            "\ntask:" + ticket.task + "\nTab: " + ticket.tab + " · Revision: " + ticket.revision +
+            "\nPane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString();
+        if (!active)
+            details += tab["end"].isString() ? "\nThis tab ended. No program will be restarted."
+                                             : "\nRecover this tab from Parked in its space before jumping.";
+    }
+
+    const Ticket ticket;
+    const bool active;
+    Group group;
+    QString details;
+};
+
+class Activity final : public QDialog {
+public:
+    Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump)
+        : QDialog(parent), instance(instance)
+    {
+        setObjectName("taskActivity");
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Activity · Local · " + QSysInfo::machineHostName());
+        resize(880, 550);
+        setStyleSheet(R"(
+            QLineEdit, QTreeWidget { background: #0b0b0b; border: 1px solid #393939; padding: 6px; }
+            QLineEdit:focus, QTreeWidget:focus { border-color: #39e265; }
+            QTreeWidget::item { padding: 5px; }
+            QTreeWidget::item:selected { background: #216539; color: white; }
+            QHeaderView::section { border: none; background: #1c1c1c; padding: 5px; }
+        )");
+        auto *box = new QVBoxLayout(this);
+        query->setObjectName("activityQuery");
+        query->setAccessibleName("Filter local program activity");
+        query->setPlaceholderText("Filter by exit, output, placement, space or ID");
+        query->setClearButtonEnabled(true);
+        box->addWidget(query);
+        counts->setObjectName("activityCounts");
+        counts->setWordWrap(true);
+        box->addWidget(counts);
+        rows->setObjectName("activityRows");
+        rows->setAccessibleName("Local programs grouped by leader exit and output");
+        rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab"});
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+        box->addWidget(rows, 1);
+        preview->setObjectName("activityPreview");
+        preview->setAccessibleName("Program activity and local address");
+        preview->setReadOnly(true);
+        preview->setTabChangesFocus(true);
+        preview->setMaximumHeight(165);
+        box->addWidget(preview);
+        auto *note = new QLabel("Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *actions = new QHBoxLayout;
+        refresh->setObjectName("activityRefresh");
+        copy->setObjectName("activityCopy");
+        observer->setObjectName("activityObserver");
+        observer->setToolTip("View the selected task in a separate read-only window");
+        go->setObjectName("activityJump");
+        auto *close = new QPushButton("Close");
+        close->setObjectName("activityClose");
+        for (auto *button : {refresh, copy, close, observer, go}) {
+            button->setAutoDefault(false);
+            actions->addWidget(button);
+        }
+        actions->insertStretch(2);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Activity::read);
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText("task:" + current()->ticket.task);
+        });
+        connect(observer, &QPushButton::clicked, this, [this] {
+            const auto ticket = current()->ticket;
+            accept();
+            openObserver(ticket);
+        });
+        connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
+            const auto ticket = current()->ticket;
+            accept();
+            jump(ticket);
+        });
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            if (loaded)
+                filter(nullptr);
+        });
+        connect(query, &QLineEdit::returnPressed, go, &QPushButton::click);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Activity::describe);
+        connect(rows, &QTreeWidget::itemDoubleClicked, go, &QPushButton::click);
+        rows->installEventFilter(this);
+        installListKeys(query, rows, keys);
+        query->setFocus();
+        open();
+        read();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != rows || event->type() != QEvent::KeyPress)
+            return QDialog::eventFilter(object, event);
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->matches(QKeySequence::Copy)) {
+            if (!key->isAutoRepeat())
+                copy->click();
+            return true;
+        }
+        if (!(key->modifiers() & ~Qt::KeypadModifier) &&
+            (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
+            if (!key->isAutoRepeat())
+                go->click();
+            return true;
+        }
+        return false;
+    }
+
+    Program *current() const { return static_cast<Program *>(rows->currentItem()); }
+
+    void read()
+    {
+        if (const auto *item = current())
+            selected = item->ticket;
+        loaded = false;
+        refresh->setEnabled(false);
+        rows->clear();
+        describe();
+        counts->setText("Reading local program activity…");
+        fetch(this, {"events"}, [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            loaded = populate(data["snapshot"].toObject());
+            if (!loaded) {
+                counts->setText("Local activity unavailable");
+                preview->setPlainText("Could not verify a snapshot of this local desk. It may be offline or replaced.");
+                return;
+            }
+            filter(selected.task.isEmpty() ? nullptr : &selected);
+        });
+    }
+
+    bool populate(const QJsonObject &snapshot)
+    {
+        const auto layout = snapshot["layout"].toObject();
+        if (instance["boot"].toString().isEmpty() || instance["keeper"].toString().isEmpty() ||
+            layout["instance"] != instance || !layout["tabs"].isArray() || !snapshot["programs"].isArray())
+            return false;
+
+        QHash<QString, QString> spaces, tasks;
+        const auto home = layout["space"].toString();
+        spaces.insert(home, "Home");
+        for (const auto &value : layout["spaces"].toArray()) {
+            const auto space = value.toObject();
+            spaces.insert(space["id"].toString(), space["name"].toString());
+        }
+        for (const auto &value : layout["tasks"].toArray()) {
+            const auto binding = value.toObject();
+            tasks.insert(binding["run"].toString(), binding["task"].toString());
+        }
+        QHash<QString, QJsonObject> programs;
+        for (const auto &value : snapshot["programs"].toArray()) {
+            const auto program = value.toObject();
+            programs.insert(program["target"].toObject()["pane"].toString(), program);
+        }
+
+        // Stage detached groups until every layout target has exactly its own
+        // program and task. Never join a status to a pane by position alone.
+        QTreeWidgetItem groups[GroupCount];
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            const auto space = tab["space"].toString(home);
+            auto add = [&](const QJsonObject &target) {
+                Ticket ticket{space, tab["id"].toString(), tasks.take(target["run"].toString()), target,
+                              tab["revision"].toString()};
+                const auto program = programs.take(ticket.pane());
+                if (program["target"] != target || target["instance"] != instance || ticket.task.isEmpty() ||
+                    ticket.pane().isEmpty() || ticket.tab.isEmpty() || ticket.revision.isEmpty() || !spaces.contains(space))
+                    return false;
+                new Program(groups, std::move(ticket), spaces.value(space), tab, program);
+                return true;
+            };
+            if (!add(tab["root"].toObject()))
+                return false;
+            for (const auto &split : tab["splits"].toArray())
+                if (!add(split.toObject()["target"].toObject()))
+                    return false;
+        }
+        if (!programs.isEmpty() || !tasks.isEmpty())
+            return false;
+        for (auto &group : groups)
+            rows->addTopLevelItems(group.takeChildren());
+        return true;
+    }
+
+    void filter(const Ticket *pin)
+    {
+        const QSignalBlocker blocker(rows);
+        const auto text = query->text().trimmed();
+        Program *match = nullptr;
+        int shown = 0, exits = 0, draining = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *item = static_cast<Program *>(rows->topLevelItem(i));
+            item->setHidden(!item->details.contains(text, Qt::CaseInsensitive));
+            if (item->isHidden())
+                continue;
+            if (!match && (!pin || item->ticket == *pin))
+                match = item;
+            ++shown;
+            exits += item->group == ExitedOpen || item->group == Zero || item->group == Nonzero;
+            draining += item->group == ExitedOpen;
+        }
+        counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
+                            .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
+        rows->setCurrentItem(match);
+        describe();
+        if (pin && !match && shown)
+            preview->setPlainText("The previous selection changed or is no longer visible. Select a program to continue.");
+    }
+
+    void describe()
+    {
+        const auto *item = current();
+        copy->setEnabled(item);
+        go->setEnabled(item && item->active);
+        observer->setEnabled(go->isEnabled());
+        if (!loaded)
+            preview->clear();
+        else if (item)
+            preview->setPlainText(item->details);
+        else
+            preview->setPlainText(rows->topLevelItemCount() ? "No matching local programs." : "No local programs in this snapshot.");
+    }
+
+    const QJsonObject instance;
+    Ticket selected;
+    bool loaded = false;
+    QLineEdit *query = new QLineEdit;
+    QLabel *counts = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Refresh");
+    QPushButton *copy = new QPushButton("Copy task address");
+    QPushButton *observer = new QPushButton("View in new window");
+    QPushButton *go = new QPushButton("Jump");
+};
+} // namespace
+
+void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
+                  std::function<void(Ticket)> jump)
+{
+    new Activity(parent, instance, keys, std::move(jump));
+}

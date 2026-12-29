@@ -1,0 +1,18 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QStringList>
+#include <functional>
+
+class QWidget;
+class QDialog;
+
+struct DeskCommand {
+    QString id, title, detail, shortcut;
+    bool available, bindable;
+    std::function<void()> open;
+};
+
+using SettingsRoute = std::function<void(QWidget *, const QString &setting, const QString &action)>;
+void openPalette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+                 QStringList &recent, SettingsRoute settings);

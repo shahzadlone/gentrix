@@ -11,6 +11,11 @@
 
 class QKeyEvent;
 class QLabel;
+class QLineEdit;
+class QTreeWidget;
+
+// Borrow keys only inside this filter and its results, never window-wide.
+void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys);
 
 // Pair a release with its original physical stroke even when changing Shift
 // changes the Qt key symbol. Never expose platform scan codes to the keeper.
@@ -31,6 +36,7 @@ public:
     void cancel(QWidget *widget = nullptr);
     bool pending() const { return owner && repeat.isEmpty(); }
     QString shortcut(const QString &command) const { return preferred.value(command); }
+    QJsonObject listKeys(const QString &scope) const { return installed["lists"].toObject()[scope].toObject(); }
 
 private:
     void message(const QString &text);

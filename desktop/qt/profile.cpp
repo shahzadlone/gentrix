@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "list_editor.h"
 #include "shortcuts.h"
 
 #include <QApplication>
@@ -175,8 +176,10 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 
 class Profile final : public QDialog {
 public:
-    Profile(QWidget *parent, std::function<void(const QJsonObject &)> applied)
-        : QDialog(parent), applied(std::move(applied))
+    Profile(QWidget *parent, std::function<void(const QJsonObject &)> applied,
+            const QString &setting, const QString &action)
+        : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
+          targetShortcut(!action.isEmpty())
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("profileDialog");
@@ -255,10 +258,11 @@ public:
         auto *tools = new QHBoxLayout;
         tools->addWidget(shortcutSearch, 1);
         tools->addWidget(editKeys);
+        tools->addWidget(editLists);
         keyBox->addLayout(tools);
-        connect(editKeys, &QPushButton::clicked, this, [this] {
+        const auto edit = [this](auto editor) {
             if (const auto bytes = draftBytes()) {
-                editShortcuts(this, *bytes, [this, base = source->revision()](const QByteArray &updated) {
+                editor(this, *bytes, [this, base = source->revision()](const QByteArray &updated) {
                     if (base != source->revision()) {
                         status->setText("Draft changed · Reopen shortcuts to review the current draft.");
                         return;
@@ -268,7 +272,9 @@ public:
                     review();
                 });
             }
-        });
+        };
+        connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
+        connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
         keyBox->addWidget(shortcuts, 1);
         keyBox->addWidget(shortcutInfo);
         tabs->addTab(keyboard, "Shortcuts");
@@ -341,6 +347,7 @@ private:
         source->setReadOnly(!ready || isRollback());
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
+        editLists->setEnabled(ready && !isRollback());
         plan->setEnabled(ready && !isRollback());
         rollback->setEnabled(ready && current["canRollback"].toBool());
         rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
@@ -383,7 +390,29 @@ private:
             shortcutInfo->setText("No matching shortcuts");
     }
 
-    void presentShortcuts(const QJsonObject &keyboard, bool preview)
+    void focusTarget()
+    {
+        auto *filter = targetShortcut ? shortcutSearch : search;
+        auto *table = targetShortcut ? shortcuts : keys;
+        tabs->setCurrentIndex(targetShortcut ? 2 : 0);
+        filter->setText(target);
+        const auto rows = table->findItems(target, Qt::MatchExactly | Qt::MatchCaseSensitive, targetShortcut ? 1 : 0);
+        if (!rows.isEmpty()) {
+            table->setCurrentItem(rows.first());
+            table->scrollToItem(rows.first());
+            table->setFocus();
+        } else {
+            if (targetShortcut) {
+                shortcuts->setCurrentItem(nullptr);
+                shortcutInfo->setText("No shortcut assigned to " + target + ". Choose Edit or import… to add one.");
+            }
+            filter->setFocus();
+            filter->selectAll();
+        }
+        target.clear();
+    }
+
+    void presentShortcuts(const QJsonObject &keyboard, const QJsonObject &origins, bool preview)
     {
         shortcuts->clear();
         const auto leader = keyboard["leader"].toString();
@@ -421,6 +450,24 @@ private:
             row->setData(0, Qt::UserRole, detail.trimmed());
             row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
         }
+        const auto lists = keyboard["lists"].toObject();
+        for (auto scope = lists.begin(); scope != lists.end(); ++scope) {
+            auto name = scope.key();
+            name[0] = name.at(0).toUpper();
+            const auto motions = scope.value().toObject();
+            for (auto motion = motions.begin(); motion != motions.end(); ++motion) {
+                const auto key = "list_keys." + scope.key() + '_' + motion.key();
+                const auto chord = motion.value().toString();
+                const auto origin = origins.value(key).toString("desktop");
+                const QStringList columns{chord, key, name + " list", origin};
+                const auto detail = "List navigation · " + name + ' ' + motion.key().replace('_', ' ') +
+                    (origin == "desktop" ? " · Default" : "") +
+                    (chord == "off" ? " · Off leaves the key to query editing." : " · Does not bind terminal input.");
+                auto *row = new QTreeWidgetItem(shortcuts, columns);
+                row->setData(0, Qt::UserRole, detail);
+                row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+            }
+        }
         tabs->setTabText(2, (preview ? QString("Proposed shortcuts") : QString("Shortcuts")) +
                          (issues ? QString(" · %1 to check").arg(issues) : QString()));
         filterShortcuts();
@@ -438,9 +485,10 @@ private:
         for (const auto &item : data["readiness"].toArray())
             report.append(item.toString());
         readiness->setPlainText(report.join('\n'));
-        presentShortcuts(data["keyboard"].toObject(), preview);
+        const auto origins = data["origins"].toObject();
+        presentShortcuts(data["keyboard"].toObject(), origins, preview);
         keys->clear();
-        addKeys(keys, data["intent"].toObject(), data["origins"].toObject());
+        addKeys(keys, data["intent"].toObject(), origins);
         filterKeys();
         tabs->setTabText(0, preview ? "Proposed settings" : "Current settings");
         tabs->setTabVisible(1, preview);
@@ -569,12 +617,16 @@ private:
                 setDraft(text, bytes);
             }
             present(data);
+            if (!target.isEmpty())
+                focusTarget();
         });
         args.prepend("config");
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
 
     std::function<void(const QJsonObject &)> applied;
+    QString target;
+    bool targetShortcut;
     QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
     QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
     QPushButton *importFile = button("profileImport", "Import file…"), *plan = button("profilePlan", "Review changes");
@@ -588,6 +640,7 @@ private:
     QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
+    QPushButton *editLists = button("editListKeys", "List navigation…");
     QLabel *shortcutInfo = label("shortcutInfo");
     QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
@@ -600,7 +653,8 @@ private:
 
 } // namespace
 
-void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied)
+void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied,
+                 const QString &setting, const QString &action)
 {
-    (new Profile(parent, std::move(applied)))->open();
+    (new Profile(parent, std::move(applied), setting, action))->open();
 }

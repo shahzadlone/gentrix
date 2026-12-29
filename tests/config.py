@@ -328,6 +328,166 @@ focus_pane_left = ["prefix+h","alt+h"]
         self.config('shortcuts', 'read', 'tmux', '-', data=b'\xff', failure='UTF-8')
         self.assertFalse(self.path.exists())
 
+    def test_list_keys_project_independent_winners_and_preserve_absence(self):
+        source = FIRST + b'[bindings]\r\n"ctrl+j"="pane.next" # terminal only\r\n'
+        base = self.config('check', '-', data=source)
+        self.assertNotIn('list_keys', base['intent'])
+        default = dict(first='ctrl+home', last='ctrl+end', page_up='pageup', page_down='pagedown',
+                       previous='off', next='off')
+        defaults = dict(search=default, palette=default, activity=default)
+        draft = self.config('list-keys', data=source)
+        self.assertEqual(draft['source'].encode(), source)
+        self.assertEqual(draft['overrides'], {})
+        self.assertEqual(draft['lists'], defaults)
+        self.assertEqual(draft['lists'], base['keyboard']['lists'])
+        self.assertEqual(self.config('explain', 'list_keys')['keyboard']['lists'], defaults)
+        self.assertCountEqual(draft['choices'], [
+            'off', 'pageup', 'pagedown', 'home', 'end', 'ctrl+home', 'ctrl+end', 'ctrl+j', 'ctrl+k',
+            'alt+up', 'alt+down', 'alt+home', 'alt+end', 'ctrl+pageup', 'ctrl+pagedown',
+        ])
+        overrides = dict(search_next='ctrl+j', search_first='off', palette_previous='ctrl+j',
+                         activity_page_down='ctrl+j', activity_last='ctrl+end')
+        staged = self.config('list-keys', *(f'{k}={v}' for k, v in overrides.items()), data=source)
+        updated = staged['source'].encode()
+        self.assertTrue(updated.startswith(source))
+        self.assertNotIn(b'\n', updated.replace(b'\r\n', b''))
+        expected = dict(search=dict(default, first='off', next='ctrl+j'),
+                        palette=dict(default, previous='ctrl+j'),
+                        activity=dict(default, page_down='ctrl+j'))
+        self.assertEqual(staged['lists'], expected)
+        self.assertEqual(staged['overrides'], overrides)
+        plan = self.config('plan', '-', data=updated)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(plan['keyboard']['rules'], base['keyboard']['rules'])
+        self.assertNotEqual(plan['fingerprint'], base['fingerprint'])
+        self.assertEqual(plan['intent']['list_keys'], overrides)
+        self.assertEqual(plan['keyboard']['lists'], expected)
+        saved = self.config('apply', '-', plan['plan'], data=updated)
+        explanation = self.config('explain', 'list_keys')
+        self.assertEqual(explanation['value'], overrides)
+        self.assertEqual(explanation['origins'], {f'list_keys.{k}': 'profile' for k in overrides})
+        self.assertEqual(self.config('explain', 'list_keys.search_first')['value'], 'off')
+        for report in [saved, explanation, self.config('explain', 'bindings'), self.config('desktop')]:
+            self.assertEqual(report['keyboard'], plan['keyboard'])
+        export = self.invoke('export', '--exact')
+        self.assertEqual(export.returncode, 0, export.stderr)
+        self.assertEqual(self.config('check', '-', data=export.stdout)['intent'], saved['intent'])
+        reset = self.config('list-keys', *(f'{k}=default' for k in overrides), data=updated)
+        self.assertEqual(reset['overrides'], {})
+        self.assertEqual(reset['lists'], defaults)
+        self.assertEqual(self.path.read_bytes(), updated)
+        self.path.write_bytes(updated + b'activity_first="ctrl+j"\r\n')
+        self.config('desktop', failure='conflict')
+        self.assertEqual(self.config('show')['keyboard']['lists'], expected)
+        self.path.write_text(reset['source'])
+        self.assertEqual(self.config('desktop')['keyboard']['lists'], defaults)
+        self.assertEqual(self.config('show')['fingerprint'], base['fingerprint'])
+
+    def test_list_key_splices_preserve_comments_and_other_draft_edits(self):
+        header = 'schema=1 # [list_keys]\r\n'
+        tail = '\r\n[appearance]\r\nfont = "Draft Mono" # pending\r\n[bindings]\r\n"alt+up"="pane.up"'
+        for before, after in [
+            ('[list_keys] # scoped\r\n"search_next"  = \'alt+up\' # next\r\npalette_last="off" # last',
+             '[list_keys] # scoped\r\nactivity_first = "home"\r\n"search_next"  = "ctrl+j" # next\r\n # last'),
+            ('  "list_keys" . search_next="alt+up" # next\r\nlist_keys.palette_last="off" # last',
+             'list_keys.activity_first = "home"\r\n  "list_keys" . search_next="ctrl+j" # next\r\n # last'),
+            ('list_keys = { search_next = "alt+up", palette_last="off" } # inline',
+             'list_keys = {activity_first = "home",  search_next = "ctrl+j"  } # inline'),
+        ]:
+            with self.subTest(before=before):
+                source = (header + before + tail).encode()
+                stage = self.config('list-keys', 'search_next=ctrl+j', 'palette_last=default',
+                                    'activity_first=home', data=source)
+                self.assertEqual(stage['source'], header + after + tail)
+                self.assertEqual(stage['overrides'], dict(activity_first='home', search_next='ctrl+j'))
+                same = self.config('list-keys', 'search_next=ctrl+j', data=stage['source'].encode())
+                self.assertEqual(same, stage)
+                shortcut = dict(source=stage['source'], rows=[dict(chord='ctrl+j', action='palette')])
+                merged = self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(shortcut).encode())
+                self.assertEqual(merged['keyboard']['lists'], stage['lists'])
+                self.assertIn(header + after, merged['source'])
+                reset = self.config('list-keys', 'activity_first=default', 'search_next=default',
+                                    data=merged['source'].encode())
+                self.assertEqual(reset['overrides'], {})
+                self.assertIn('# pending\r\n', reset['source'])
+                self.assertIn('"ctrl+j" = "palette"', reset['source'])
+        for source in [b'schema=1 # [list_keys]', b'schema=1\n[list_keys] # no newline',
+                       b'schema=1\nlist_keys={}', b'schema=1\nlist_keys.search_last="off"']:
+            with self.subTest(source=source):
+                staged = self.config('list-keys', 'search_page_down=ctrl+pagedown', data=source)
+                self.assertEqual(staged['lists']['search']['page_down'], 'ctrl+pagedown')
+        self.assertFalse(self.path.exists())
+
+    def test_list_key_validation_and_atomic_reassignment(self):
+        header = b'schema=1\n[list_keys]\n'
+        for body, reason in [
+            (b'search_nex="home"', 'did you mean search_next'),
+            (b'activity_next="default"', 'one of'),
+            (b'palette_previous=false', 'one of'),
+            (b'search_first="Ctrl+Home"', 'one of'),
+            (b'search_first="ctrl+end"', 'search_last (default)'),
+            (b'activity_previous="pageup"', 'activity_page_up (default)'),
+            (b'palette_page_up="ctrl+j"\npalette_last="ctrl+j"', 'line 4'),
+            (b'palette_next="off"\npalette_next="home"', 'duplicate'),
+        ]:
+            with self.subTest(body=body):
+                error = self.config('check', '--strict', '-', data=header + body, failure=reason)
+                self.assertRegex(error, r'line [34], column \d+')
+                self.config('list-keys', 'search_next=off', data=header + body, failure=reason)
+        self.config('list-keys', data=b'schema=1\nlist_keys="bad"', failure='must be a table')
+        for args, reason in [
+            (['search_next'], 'KEY=VALUE'),
+            (['unknown=home'], 'unknown'),
+            (['search_next=home', 'search_next=default'], 'duplicate'),
+            (['search_next=Ctrl+J'], 'one of'),
+            (['search_next=ctrl+c'], 'one of'),
+            (['search_next=home" # sensitive-token'], 'one of'),
+            (['palette_first=pageup'], 'conflict'),
+        ]:
+            with self.subTest(args=args):
+                error = self.config('list-keys', *args, data=header, failure=reason)
+                self.assertNotIn('sensitive-token', error)
+        swapped = self.config('list-keys', 'search_first=ctrl+end', 'search_last=ctrl+home', data=header)
+        self.assertEqual(swapped['lists']['search']['first'], 'ctrl+end')
+        self.config('list-keys', 'search_first=default', data=swapped['source'].encode(), failure='conflict')
+        full = (header + b'#').ljust(256 * 1024, b'x')
+        self.assertEqual(self.config('list-keys', data=full)['source'].encode(), full)
+        self.config('list-keys', 'search_next=home', data=full, failure='256 KiB')
+        self.config('list-keys', data=full + b'x', failure='256 KiB')
+        self.config('list-keys', data=b'\xff', failure='UTF-8')
+        self.assertFalse(self.path.exists())
+
+    def test_settings_catalog_omits_values_and_private_names(self):
+        source = b'''schema=1 # sensitive comment
+[appearance]
+font="Private Font"
+[bindings]
+"ctrl+k"="palette"
+[list_keys]
+search_first="alt+home"
+[layout.PrivateLayout]
+axis="rows"
+weights=[50,50]
+panes=["terminal","work"]
+[[route]]
+id="PrivateRoute"
+label="Private label"
+place="PrivatePlace"
+workspace="PrivateSpace"
+entry="PrivateEntry"
+layout="PrivateLayout"
+'''
+        saved = self.apply(source)
+        catalog = self.config('keys')
+        self.assertIn('appearance.font', catalog['keys'])
+        self.assertIn('navigation.tabs', catalog['keys'])
+        names = [k for k in saved['origins'] if k.split('.')[0] not in ('bindings', 'list_keys', 'layout', 'route')]
+        self.assertEqual(catalog, dict(keys=sorted(names), warning=False))
+        for private in ('Private', 'sensitive', 'ctrl+k', 'alt+home', self.home.name):
+            self.assertNotIn(private, str(catalog))
+        self.path.write_bytes(b'schema=2\n')
+        self.assertEqual(self.config('keys'), dict(keys=catalog['keys'], warning=True))
+
     def test_desktop_reload_reports_only_current_presentation(self):
         self.assertFalse(self.config('desktop')['present'])
         self.assertFalse(self.path.exists())

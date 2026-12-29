@@ -3860,6 +3860,295 @@ private slots:
         QVERIFY(origin->isVisible());
     }
 
+    void scopedListNavigation()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled) && screen->toPlainText().contains("list-ready"));
+        screen->setFocus();
+        QTest::keyClicks(screen, "orig");
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile);
+        auto *edit = profile->findChild<QPushButton *>("editListKeys");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *source = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *tabs = profile->findChild<QTabWidget *>();
+        QTRY_VERIFY(edit->isEnabled() && source->toPlainText().contains("split.right"));
+        tabs->setCurrentIndex(2);
+        QWidget *editor = nullptr;
+        QPushButton *stage = nullptr;
+        auto openEditor = [&] {
+            edit->click();
+            editor = QApplication::activeModalWidget();
+            QVERIFY(editor && editor->objectName() == "listEditor");
+            stage = editor->findChild<QPushButton *>("stageListKeys");
+            QVERIFY(stage);
+        };
+        auto set = [&](const char *name, const char *value) {
+            auto *combo = editor->findChild<QComboBox *>(name);
+            QVERIFY(combo);
+            QTRY_VERIFY(combo->isEnabled() && combo->findData(value) >= 0);
+            combo->setCurrentIndex(combo->findData(value));
+        };
+        openEditor();
+        set("search_next", "pageup");
+        stage->click();
+        QTRY_VERIFY(stage->isEnabled() && editor->findChild<QLabel *>("listEditorStatus")->text().contains("conflict"));
+        QVERIFY(!apply->isEnabled() && !source->toPlainText().contains("search_next"));
+        set("search_next", "ctrl+j");
+        set("search_previous", "ctrl+k");
+        set("search_last", "off");
+        set("palette_next", "alt+down");
+        set("palette_previous", "alt+up");
+        set("activity_next", "ctrl+k");
+        if (!capture.isEmpty())
+            QVERIFY(editor->grab().save(capture + ".list-editor.png", "PNG"));
+        stage->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() == profile && apply->isEnabled());
+        QVERIFY(source->toPlainText().contains("search_next"));
+        tabs->setCurrentIndex(2);
+        auto *shortcutFilter = profile->findChild<QLineEdit *>("shortcutSearch");
+        shortcutFilter->setText("list navigation");
+        auto *shortcuts = profile->findChild<QTreeWidget *>("profileShortcuts");
+        QVERIFY(shortcuts->currentItem() && shortcuts->currentItem()->text(1).startsWith("list_keys."));
+        apply->click();
+        QTRY_VERIFY(edit->isEnabled() && !apply->isEnabled());
+        tabs->setCurrentIndex(2);
+        openEditor();
+        set("search_next", "off");
+        source->appendPlainText("# newer draft");
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QTRY_VERIFY(profile->findChild<QLabel *>("profileStatus")->text().contains("Draft changed"));
+        QVERIFY(!apply->isEnabled() && source->toPlainText().endsWith("# newer draft"));
+        source->setPlainText("schema = [");
+        openEditor();
+        QTRY_VERIFY(editor->findChild<QLabel *>("listEditorStatus")->text().contains("line"));
+        QVERIFY(!stage->isEnabled());
+        editor->findChild<QPushButton *>("cancelListKeys")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QCOMPARE(source->toPlainText(), "schema = [");
+        profile->findChild<QPushButton *>("profileClose")->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *results = dialog->findChild<QTreeWidget *>("searchResults");
+        QTRY_COMPARE(results->topLevelItemCount(), 4);
+        QTest::keyClicks(query, "zone");
+        auto *first = results->currentItem();
+        QVERIFY(first);
+        // Ctrl+End is unbound here. Match the platform's single-line
+        // editor, which need not implement document-level navigation.
+        QLineEdit native(query->text());
+        for (auto *field : {query, &native}) {
+            QTest::keyClick(field, Qt::Key_Home);
+            QTest::keyClick(field, Qt::Key_End, Qt::ControlModifier);
+        }
+        QCOMPARE(query->cursorPosition(), native.cursorPosition());
+        QCOMPARE(results->currentItem(), first);
+        QTest::keyClick(query, Qt::Key_End);
+        QCOMPARE(query->cursorPosition(), 4);
+        QTest::keyClick(query, Qt::Key_PageDown);
+        QCOMPARE(results->currentItem(), results->topLevelItem(1));
+        QVERIFY(query->hasFocus());
+        QTest::keyClick(query, Qt::Key_PageUp);
+        QCOMPARE(results->currentItem(), first);
+        QInputMethodEvent start("に", {});
+        QApplication::sendEvent(query, &start);
+        QTest::keyClick(query, Qt::Key_J, Qt::ControlModifier);
+        QCOMPARE(results->currentItem(), first);
+        QInputMethodEvent stop;
+        QApplication::sendEvent(query, &stop);
+        QTest::keyClick(query, Qt::Key_J, Qt::ControlModifier);
+        QCOMPARE(results->currentItem(), results->topLevelItem(1));
+        QTest::keyClick(query, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(results->currentItem(), first);
+        QVERIFY(query->hasFocus() && query->text() == "zone");
+        query->clear();
+        QTest::keyClick(query, Qt::Key_Greater);
+        auto *palette = QApplication::activeModalWidget();
+        QVERIFY(palette && palette->objectName() == "commandPalette");
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        auto *rows = palette->findChild<QTreeWidget *>("paletteRows");
+        QTRY_VERIFY(rows->topLevelItemCount() > 20 && field->hasFocus());
+        auto *initial = rows->currentItem();
+        QTest::keyClick(field, Qt::Key_Down, Qt::AltModifier);
+        QVERIFY(rows->currentItem() != initial && field->hasFocus());
+        QTest::keyClick(field, Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(rows->currentItem(), initial);
+        QTest::keyClick(field, Qt::Key_End, Qt::ControlModifier);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(rows->topLevelItemCount() - 1));
+        QTest::keyClick(field, Qt::Key_Home, Qt::ControlModifier);
+        QCOMPARE(rows->currentItem(), initial);
+        QTest::keyClicks(field, "no such action");
+        QVERIFY(!rows->currentItem() && !palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
+        field->setText("nav park sec");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+        QTest::keyClick(field, Qt::Key_Return);
+        profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        QTRY_COMPARE(profile->findChild<QLineEdit *>("profileSearch")->text(), "navigation.park_seconds");
+        QVERIFY(!profile->findChild<QPushButton *>("profileApply")->isEnabled());
+        profile->findChild<QPushButton *>("profileClose")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), palette);
+        QCOMPARE(field->text(), "nav park sec");
+        QCOMPARE(rows->currentItem()->text(0), "navigation.park_seconds");
+        field->setText("split ri");
+        auto *right = rows->currentItem();
+        QVERIFY(right && right->text(0) == "Split right");
+        QCOMPARE(right->text(2), "Ctrl+G");
+        palette->findChild<QPushButton *>("paletteEdit")->click();
+        profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        QTRY_COMPARE(profile->findChild<QLineEdit *>("shortcutSearch")->text(), "split.right");
+        profile->findChild<QPushButton *>("profileClose")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), palette);
+        QCOMPARE(rows->currentItem(), right);
+        palette->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(palette));
+        field->setFocus();
+        if (!capture.isEmpty())
+            QVERIFY(palette->grab().save(capture + ".palette.png", "PNG"));
+        QTest::keyClick(field, Qt::Key_Return);
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "splitPlacement");
+        QVERIFY(review->findChild<QLabel *>("splitTarget")->text().contains(panes[1]));
+        QVERIFY(review->findChild<QToolButton *>("right")->isChecked());
+        QTest::keyClick(review, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        dialog->findChild<QPushButton *>("searchActions")->click();
+        palette = QApplication::activeModalWidget();
+        QVERIFY(palette && palette->objectName() == "commandPalette");
+        rows = palette->findChild<QTreeWidget *>("paletteRows");
+        QTRY_VERIFY(rows->topLevelItemCount() > 20);
+        QCOMPARE(rows->currentItem()->text(0), "Split right");
+        QTest::keyClick(palette, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClick(screen, Qt::Key_J, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_K, Qt::ControlModifier);
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("keys-returned"));
+    }
+
+    void programActivity()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity->isEnabled() && activity->isVisible());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo activity");
+        QTRY_VERIFY(origin->toPlainText().contains("echo activity"));
+        QTest::mouseClick(activity, Qt::LeftButton);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskActivity");
+        auto *field = dialog->findChild<QLineEdit *>("activityQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("activityRows");
+        auto *jump = dialog->findChild<QPushButton *>("activityJump");
+        auto *observer = dialog->findChild<QPushButton *>("activityObserver");
+        auto *refresh = dialog->findChild<QPushButton *>("activityRefresh");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("activityPreview");
+        QTRY_VERIFY(field->hasFocus() && rows->topLevelItemCount() == 5);
+        const auto address = [&](int i) { return QJsonDocument::fromJson(panes[i].toUtf8()).object(); };
+        const auto task = [&](int i) { return address(i)["task"].toString(); };
+        const auto watched = address(2);
+        const auto pane = watched["target"].toObject()["pane"].toString();
+        auto *first = rows->currentItem();
+        QTest::keyClick(field, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(rows->currentItem() != first && field->hasFocus());
+        QTest::keyClick(field, Qt::Key_J, Qt::ControlModifier);
+        QCOMPARE(rows->currentItem(), first);
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".activity.png", "PNG"));
+        auto select = [&](int i) {
+            field->setText(task(i));
+            QTRY_VERIFY(rows->currentItem() && rows->currentItem()->data(0, Qt::UserRole).toString() == task(i));
+        };
+        select(3);
+        QCOMPARE(rows->currentItem()->text(0), "Exited (17)");
+        QCOMPARE(rows->currentItem()->text(1), "Still open");
+        select(5);
+        QCOMPARE(rows->currentItem()->text(0), "Signal 15");
+        QCOMPARE(rows->currentItem()->text(1), "Drained");
+        select(4);
+        QCOMPARE(rows->currentItem()->text(2), "Parked");
+        QVERIFY(!jump->isEnabled() && !observer->isEnabled());
+        select(2);
+        QVERIFY(jump->isEnabled() && observer->isEnabled());
+        QVERIFY(preview->toPlainText().contains(pane) && !preview->toPlainText().contains("private-screen"));
+        dialog->findChild<QPushButton *>("activityCopy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + task(2));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && jump->isEnabled());
+        QCOMPARE(field->text(), task(2));
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                  {"park", watched["tab"].toString(), watched["tabRevision"].toString(), "unlimited"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        const auto parked = QJsonDocument::fromJson(cli.readAllStandardOutput()).object()["changed"].toObject();
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && !jump->isEnabled() && !rows->currentItem());
+        QCOMPARE(field->text(), task(2));
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                  {"recover", watched["tab"].toString(), parked["revision"].toString(),
+                   parked["hold"].toObject()["operation"].toString()});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        QTest::keyClick(field, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QVERIFY(!desk->findChild<QWidget *>(pane));
+        QTRY_VERIFY(activity->isEnabled());
+        activity->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskActivity");
+        field = dialog->findChild<QLineEdit *>("activityQuery");
+        rows = dialog->findChild<QTreeWidget *>("activityRows");
+        QTRY_VERIFY(field->hasFocus() && rows->topLevelItemCount() == 5);
+        select(2);
+        dialog->findChild<QPushButton *>("activityJump")->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(pane));
+        auto *view = desk->findChild<QWidget *>(pane)->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(view->hasFocus() && view->toPlainText().contains("private-screen"));
+        QVERIFY(!view->testAttribute(Qt::WA_InputMethodEnabled));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void separateObserver()
     {
         auto desk = makeDesk({}, false);
@@ -4847,6 +5136,10 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 2 && test.panes.first() == "--lists")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
+    if (test.panes.size() == 6 && test.panes.first() == "--activity")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")

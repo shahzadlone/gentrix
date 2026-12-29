@@ -1,7 +1,9 @@
 #include "workspace.h"
+#include "activity.h"
 #include "arrange.h"
 #include "gentrix.h"
 #include "keys.h"
+#include "palette.h"
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
@@ -898,6 +900,7 @@ public:
         });
         search = new QPushButton("Search");
         search->setObjectName("searchTasks");
+        search->setFocusPolicy(Qt::TabFocus);
         search->setToolTip("Preview and jump to a task · Ctrl+Shift+P");
         column->addWidget(search);
         auto *find = new QShortcut(QKeySequence("Ctrl+Shift+P"), pages->window(), search, &QPushButton::click);
@@ -939,7 +942,8 @@ public:
                 page->collectNames(names);
             for (auto *page : std::as_const(cached))
                 page->collectNames(names);
-            searchTasks(search->window(), keeper, filter, order, std::move(names), [this](const QJsonObject &tab, const QString &pane) {
+            searchTasks(search->window(), keeper, filter, order, std::move(names), this->fence.keys->listKeys("search"),
+                        [this](QDialog *dialog) { commands(dialog); }, [this](const QJsonObject &tab, const QString &pane) {
                 const auto id = tab["id"].toString();
                 return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
             }, [this](Ticket ticket, SearchFilter selection) {
@@ -1054,18 +1058,24 @@ public:
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
-                openProfile(settings->window(), [this](const QJsonObject &data) {
-                    const auto navigation = data["intent"].toObject()["navigation"].toObject();
-                    applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
-                                      data["keyboard"].toObject());
-                    reloadProfile();
-                });
+                profile(settings->window(), {}, {});
             });
         }
         operations = actions->add("Operations");
         operations->setObjectName("operations");
         operations->setToolTip("Inspect pending requests and look up lost replies without retrying");
         operations->setFocusPolicy(Qt::TabFocus);
+        activity = actions->add("Activity");
+        activity->setObjectName("openActivity");
+        activity->setFocusPolicy(Qt::TabFocus);
+        activity->setToolTip("Filter local program exits, open output and tab placement");
+        connect(activity, &QPushButton::clicked, this, [this] {
+            if (!this->fence.composing)
+                openActivity(activity->window(), snapshot["layout"].toObject()["instance"].toObject(),
+                             this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
+                    travel({std::move(ticket), filter}, Direction::Jump);
+                });
+        });
         auto *reminders = new QLabel;
         reminders->setObjectName("launchReminders");
         reminders->setWordWrap(true);
@@ -1124,6 +1134,70 @@ public:
     }
 
 private:
+    void profile(QWidget *parent, const QString &setting, const QString &action)
+    {
+        openProfile(parent, [this](const QJsonObject &data) {
+            const auto navigation = data["intent"].toObject()["navigation"].toObject();
+            applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
+                              data["keyboard"].toObject());
+            reloadProfile();
+        }, setting, action);
+    }
+
+    void commands(QDialog *dialog)
+    {
+        QList<DeskCommand> items;
+        const auto space = currentSpace;
+        const auto layout = snapshot["layout"].toObject();
+        const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+        const auto current = [this, ticket, space] {
+            if (busy || fence.composing || currentSpace != space)
+                return false;
+            return active() ? locate(snapshot["layout"].toObject(), active()->current) == ticket : ticket.tab.isEmpty();
+        };
+        const auto add = [&](QPushButton *button, const QString &id, const QString &detail,
+                             bool bindable = false) {
+            if (!button)
+                return;
+            items.append({id, button->text(), detail, fence.keys->shortcut(id), button->isEnabled(), bindable, [current, button] {
+                if (current())
+                    button->click();
+            }});
+        };
+        add(activity, "activity", "Filter local program exits and open output. No input control is requested.");
+        add(operations, "operations", "Review pending operations and saved reminders without retrying them.");
+        add(projects, "projects", "Review local projects and their roots without starting a program.");
+        add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
+        add(addSpace, "space.new", "Choose a space name and review its startup before creation.");
+        add(move, "tab.move", "Choose a destination and review moving this tab on the same machine.");
+        add(park, "tab.park", "Review the whole tab and choose a hold. This does not end the jobs.");
+        if (hasHolds && !readOnly)
+            add(parked, "parked", "Inspect parked tabs and recovery options.");
+        add(last, "task.last", "Return to the preceding task in this window.", true);
+        add(back, "navigation.back", "Return to the previous location in this window.", true);
+        add(forward, "navigation.forward", "Revisit the next location in this window.");
+        add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
+        items.append({"tab.rename", "Rename tab", "Edit this window’s label. Clear it to use the program title.",
+                      fence.keys->shortcut("tab.rename"), bool(active()), true, [this, current] {
+            if (current() && active())
+                active()->renameTab();
+        }});
+        for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
+            const auto id = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
+            items.append({id, "Split " + side, "Preview a new terminal " + side + " of this pane. Nothing starts until confirmed.",
+                          fence.keys->shortcut(id), split->isEnabled(), true, [this, current, side] {
+                if (current() && split->isEnabled())
+                    placement(side);
+            }});
+        }
+        SettingsRoute route;
+        if (settings)
+            route = [this](QWidget *parent, const QString &key, const QString &action) { profile(parent, key, action); };
+        const auto context = "Local · " + rows.value(space)->data(Qt::UserRole + 1).toString() +
+            (ticket.tab.isEmpty() ? QString(" · No active pane") : "\nTab " + ticket.tab + " · Pane " + ticket.pane());
+        openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands, std::move(route));
+    }
+
     void applyPresentation(const QString &style, const QString &wheel, const QJsonObject &keyboard)
     {
         ++styleRevision;
@@ -1347,6 +1421,7 @@ private:
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
         operations->setEnabled(ready && !busy);
+        activity->setEnabled(ready && !busy);
         create->setEnabled(canEdit);
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
@@ -1787,7 +1862,8 @@ private:
             lastTab[currentSpace] = active()->id;
         updateRail();
         parked->setText(localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held));
-        actions->shelf(parked, held > 0);
+        hasHolds = held > 0;
+        actions->shelf(parked, hasHolds);
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         notice->setVisible(storageBlocked || byId.isEmpty());
@@ -1806,7 +1882,8 @@ private:
     QLabel *compactPlace;
     WorkspaceActions *actions;
     bool folded = false, compact = false, narrow = false;
-    QPushButton *search, *back, *forward, *last, *recovery;
+    QPushButton *search, *back, *forward, *last, *recovery, *activity;
+    QStringList recentCommands;
     QList<Ticket> recent;
     bool presenting = false;
     QJsonObject prior;
@@ -1834,7 +1911,7 @@ private:
     quint64 revision = 0;
     QSocketNotifier *watcher = nullptr;
     QTimer refresh;
-    bool detailed = false;
+    bool detailed = false, hasHolds = false;
 };
 } // namespace
 

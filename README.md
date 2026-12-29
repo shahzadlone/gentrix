@@ -118,6 +118,18 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 
+**Shortcuts → List navigation** edits Search, the action palette and Activity separately. Page Up/Down move by a page; Ctrl+Home/End select the first or last visible result. The query keeps focus. Assign Ctrl+J/K for stepping if you want them, or choose **Off** to leave a key to the text editor. Down enters the results; Up from the first row returns to the filter. These bindings never apply to terminal input. Review the draft before applying it.
+
+```toml
+[list_keys]
+search_next = "ctrl+j"
+search_previous = "ctrl+k"
+palette_last = "off"
+activity_first = "alt+home"
+```
+
+Use the `search_`, `palette_` or `activity_` prefix with `first`, `last`, `page_up`, `page_down`, `previous` or `next`. Each active key must be unique in its list, including inherited defaults. `gentrix config list-keys < gentrix.toml` shows the available chords and resolved lists. Add `search_next=ctrl+j` to stage a change, or `search_next=default` to remove the override. The command returns a draft without writing the file.
+
 ### Bring your shortcuts
 
 Open **Settings → Shortcuts → Edit or import…**. Edit the current draft or choose a format, paste a small excerpt, open a UTF-8 file or load a starter, then **Read mappings**. Supported subsets: tmux prefix and bind/unbind directives, literal Rex `rex.bind` / `rex.unbind`, T3 key rules, Orca v1, Herdr `[keys]` or desktop JSON, and Gentrix TOML. No shell, Lua, includes or program arguments are executed. A dynamic Lua expression can make the rest of the file ambiguous; supply isolated literal calls instead. Limit: 256 KiB per source, 512 review rows and 512 effective profile bindings including the leader and literal leader.
@@ -206,6 +218,10 @@ Filter by type, space or tab state. **Processes** explicitly reads local executa
 Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
 **View in new window** opens a separate read-only terminal for the selected task or process result. It checks the original task, occupant and tab revision before showing output. A parked, ended or changed destination cannot be opened from an old preview. Neither input nor size control is requested. Closing either window leaves the other window and the job running.
+
+In Search, choose **Actions and settings** or type `>` in an empty All destinations query. Search by action name or setting path. Check the target and shortcut before opening a review. **Edit shortcut…** opens the shortcut table filtered to that action. Opening a setting selects it without applying anything. Escape returns to the previous list with its selection intact. Recent choices stay in this window. `gentrix config keys` lists setting names without values or profile source.
+
+**Activity** opens ready to filter local programs. It shows the leader result and output separately: a child can keep the PTY open after the leader exits. Search by task, tab, space or status. Refresh to check again. A changed location must be selected again. Copying an address or reading a row does not attach a writer or infer readiness from the screen.
 
 In Search, press Down to browse results and Up from the first row to return to the query. Enter opens the selected available result. `Ctrl+C` on a task row copies its `task:ID`; in the query it still copies selected text. **Copy address** also offers the pane, tab and space IDs and the exact target as JSON, including the original keeper, run and attempt. Copying does not open the destination or grant access.
 

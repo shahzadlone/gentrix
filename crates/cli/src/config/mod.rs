@@ -1,5 +1,7 @@
 //! All profile operations run locally, before connecting to any service.
+mod edit;
 mod keyboard;
+mod list_keys;
 mod model;
 mod shortcuts;
 mod store;
@@ -227,11 +229,18 @@ fn review(
 
 pub fn run(args: &[String]) -> io::Result<()> {
     let (path, args) = match args {
-        [flag, path, rest @ ..] if flag == "--file" => (std::path::absolute(path)?, rest),
-        _ => (store::default_path()?, args),
+        [flag, path, rest @ ..] if flag == "--file" => (Some(path), rest),
+        _ => (None, args),
     };
     let [command, args @ ..] = args else {
         return Err(invalid());
+    };
+    if command == "list-keys" {
+        return list_keys::run(args);
+    }
+    let path = match path {
+        Some(path) => std::path::absolute(path)?,
+        None => store::default_path()?,
     };
     if command == "shortcuts" {
         return shortcuts::run(&path, args);
@@ -239,6 +248,25 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let mut file = Source::load(&path)?;
     match (command.as_str(), args) {
         ("show", []) => report(&file, &Active::read(&file)?, None),
+        ("keys", []) => {
+            let active = Active::read(&file)?;
+            let keys: Vec<_> = active
+                .value
+                .origins
+                .keys()
+                .filter(|key| {
+                    !matches!(
+                        key.split('.').next(),
+                        Some("bindings" | "list_keys" | "route" | "layout")
+                    )
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({"keys":keys,"warning":active.warning.is_some()})
+            );
+            Ok(())
+        }
         ("desktop", []) => {
             // Reload never substitutes the approved backup for a rejected
             // edit. Each open window keeps its own last working presentation.
@@ -294,9 +322,11 @@ pub fn run(args: &[String]) -> io::Result<()> {
         }
         ("explain", [key]) => {
             let active = Active::read(&file)?;
+            let empty = Value::Object(Default::default());
             let value = key
                 .split('.')
                 .try_fold(&active.value.intent, |object, part| object.get(part))
+                .or_else(|| (key == "list_keys").then_some(&empty))
                 .ok_or_else(|| error("unknown setting"))?;
             let prefix = format!("{key}.");
             let origins: std::collections::BTreeMap<_, _> = active
@@ -306,7 +336,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
                 .filter(|(name, _)| *name == key || name.starts_with(&prefix))
                 .collect();
             let mut explanation = serde_json::json!({"key":key,"value":value,"origins":origins,"warning":active.warning});
-            if key == "bindings" {
+            if key == "bindings" || key == "list_keys" || key.starts_with("list_keys.") {
                 explanation["keyboard"] = serde_json::json!(keyboard::desktop(&active.value));
             }
             println!("{explanation}");

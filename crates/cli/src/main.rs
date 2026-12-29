@@ -23,6 +23,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config shortcuts read tmux|rex|t3|orca|herdr|gentrix SOURCE\n\
   gentrix config [--file PATH] shortcuts plan merge|replace ROWS.json|reset\n\
   gentrix config shortcuts stage merge|replace|reset -\n\
+  gentrix config keys | config list-keys [KEY=VALUE ...]    (list-keys reads a profile draft on stdin)\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--remember]        (initialize a clean local desk and show tabs)\n\
