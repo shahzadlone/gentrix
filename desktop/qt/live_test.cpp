@@ -1244,6 +1244,30 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("completed"));
     }
 
+    void olderKeeper()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("echo preserved"));
+        auto *view = screen->viewport();
+        const auto point = view->rect().center();
+        QContextMenuEvent menuEvent(QContextMenuEvent::Keyboard, point, view->mapToGlobal(point));
+        QApplication::sendEvent(view, &menuEvent);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && menu->findChild<QAction *>("followMouse"));
+        for (const auto *name : {"clearView", "purgeHistory", "resetTerminal"})
+            QVERIFY(!menu->findChild<QAction *>(name));
+        menu->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClicks(screen, "-live");
+        QTRY_VERIFY(screen->toPlainText().contains("echo preserved-live"));
+    }
+
     void terminalMaintenance()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -3590,6 +3614,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalMaintenance"});
     if (test.panes.size() == 2 && test.panes.first() == "--mouse")

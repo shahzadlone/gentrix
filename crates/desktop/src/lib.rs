@@ -336,6 +336,14 @@ pub unsafe extern "C" fn gx_paste(
     .unwrap_or(false)
 }
 
+/// # Safety
+/// `view` must be null or live on the caller thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_supports_maintenance(view: *const GxView) -> bool {
+    // SAFETY: the view owns the reader's capability snapshot for this connection.
+    unsafe { view.as_ref() }.is_some_and(|v| v.mailbox.maintenance_supported.get() == Some(&true))
+}
+
 /// Only a reviewed effect on an idle writer. The keeper checks this cut
 /// again on the writer's original connection, not the observing connection.
 ///

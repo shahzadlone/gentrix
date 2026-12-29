@@ -6,7 +6,7 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex, OnceLock},
 };
 
 const PENDING_BYTES: usize = gentrix_protocol::PASTE_MAX;
@@ -67,6 +67,7 @@ impl State {
 pub(super) struct Mailbox {
     state: Mutex<State>,
     ready: Condvar,
+    pub maintenance_supported: OnceLock<bool>,
 }
 
 impl Mailbox {
@@ -90,6 +91,7 @@ impl Mailbox {
                 bytes: 0,
             }),
             ready: Condvar::new(),
+            maintenance_supported: OnceLock::new(),
         })
     }
 

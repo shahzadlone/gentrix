@@ -333,6 +333,8 @@ private:
                 pointer.setEnabled(enabled);
                 updateMode();
             });
+        }
+        if (!observer && gx_supports_maintenance(view)) {
             menu->addSeparator();
             auto add = [this, menu](const QString &label, const QString &name, uint8_t operation) {
                 auto *action = menu->addAction(label + "…", this, [this, operation, label, cut = *shown] {

@@ -56,16 +56,14 @@ impl Hello {
     pub fn negotiate(
         self,
         role: Role,
-        allowed: &[&str],
+        allowed: impl Fn(&str) -> bool,
         instance: Instance,
         connection: ConnectionId,
     ) -> Result<Welcome, Refusal> {
         if self.role != role {
             return Err(Refusal::Denied);
         }
-        if !(self.min..=self.max).contains(&VERSION)
-            || self.required.iter().any(|c| !allowed.contains(&c.as_str()))
-        {
+        if !(self.min..=self.max).contains(&VERSION) || self.required.iter().any(|c| !allowed(c)) {
             return Err(Refusal::Unsupported);
         }
         if self.platform.is_empty()
@@ -76,11 +74,7 @@ impl Hello {
             return Err(Refusal::Invalid);
         }
         let mut capabilities = self.required;
-        capabilities.extend(
-            self.optional
-                .into_iter()
-                .filter(|c| allowed.contains(&c.as_str())),
-        );
+        capabilities.extend(self.optional.into_iter().filter(|c| allowed(c)));
         capabilities.sort_unstable();
         capabilities.dedup();
         let limits = Limits {

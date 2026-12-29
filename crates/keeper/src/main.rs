@@ -154,7 +154,7 @@ impl Keeper {
         Ok(job.clone())
     }
     fn run(&self, mut channel: Channel) -> io::Result<()> {
-        channel.accept(Role::Node, self.instance)?;
+        channel.accept_node(self.instance)?;
         let mut attached = ConnectionView(None);
         let mut review = None;
         loop {

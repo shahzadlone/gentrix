@@ -476,11 +476,26 @@ impl Channel {
         self.stream.read_exact(&mut data)?;
         decode(&data).map_err(invalid)
     }
-    pub fn accept(&mut self, role: Role, instance: Instance) -> io::Result<()> {
+    pub fn accept_node(&mut self, instance: Instance) -> io::Result<()> {
+        self.accept(Role::Node, instance, |name| METHODS.contains(&name))
+    }
+
+    /// Only advertise methods that survived the handshake on the exact
+    /// keeper stream that will serve this client, not a startup snapshot.
+    pub fn accept_client(&mut self, keeper: &Peer) -> io::Result<()> {
+        self.accept(Role::Client, keeper.instance, |name| keeper.supports(name))
+    }
+
+    fn accept(
+        &mut self,
+        role: Role,
+        instance: Instance,
+        allowed: impl Fn(&str) -> bool,
+    ) -> io::Result<()> {
         let hello: Hello = self.receive()?;
         let welcome = match hello.negotiate(
             role,
-            METHODS,
+            allowed,
             instance,
             ConnectionId::new(nonce()?).unwrap(),
         ) {
@@ -682,12 +697,16 @@ impl Peer {
         let stream = UnixStream::connect(service.socket()?)?;
         verify(&stream, Some(service))?;
         let mut channel = Channel::new(stream)?;
-        // Keep peer-to-keeper control strict. A client can still use the
-        // supported intersection on an older node, never emulate a method.
-        let (required, optional) = METHODS
-            .iter()
-            .map(|s| s.to_string())
-            .partition(|s| matches!(service, Service::Keeper) || s == "run.inspect");
+        // Only independent, additive commands can be absent on a draining
+        // keeper. In particular, never relax layout, witness or grant checks.
+        let (required, optional) =
+            METHODS
+                .iter()
+                .map(|s| s.to_string())
+                .partition(|s| match service {
+                    Service::Keeper => s != "terminal.maintain",
+                    Service::Node => s == "run.inspect",
+                });
         let hello = Hello {
             min: VERSION,
             max: VERSION,
@@ -717,8 +736,8 @@ impl Peer {
             call: Revision(0),
         })
     }
-    pub fn supports_keys(&self) -> bool {
-        self.channel.methods.iter().any(|m| m == "terminal.key")
+    pub fn supports(&self, name: &str) -> bool {
+        self.channel.methods.iter().any(|m| m == name)
     }
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
         if !self.channel.supports(&action) {

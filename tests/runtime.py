@@ -37,6 +37,8 @@ def until(fd, expected):
 
 
 class LocalDesk(unittest.TestCase):
+    bin = BIN
+
     def setUp(self):
         home = tempfile.TemporaryDirectory(prefix='gx-', dir='/tmp')
         self.addCleanup(home.cleanup)
@@ -47,14 +49,14 @@ class LocalDesk(unittest.TestCase):
         self.node = self.service('gentrix-node')
 
     def service(self, name):
-        service = sp.Popen([BIN / name], stdin=sp.DEVNULL, stdout=sp.PIPE, env=self.env,
+        service = sp.Popen([self.bin / name], stdin=sp.DEVNULL, stdout=sp.PIPE, env=self.env,
                            cwd=self.root, start_new_session=True)
         self.addCleanup(stop, service)
         until(service.stdout.fileno(), f'{Path(name).name} ready'.encode())
         return service
 
     def cli(self, *args, data=b'', failure=None):
-        result = sp.run([BIN / 'gentrix', *args], input=data, capture_output=True, env=self.env,
+        result = sp.run([self.bin / 'gentrix', *args], input=data, capture_output=True, env=self.env,
                         cwd=self.root, timeout=10)
         if failure:
             self.assertNotEqual(result.returncode, 0, args)
@@ -69,7 +71,7 @@ class LocalDesk(unittest.TestCase):
     def attach(self, pane, *flags):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        process = sp.Popen([BIN / 'gentrix', 'attach', pane, *flags], cwd=self.root, env=self.env,
+        process = sp.Popen([self.bin / 'gentrix', 'attach', pane, *flags], cwd=self.root, env=self.env,
                            stdin=slave, stdout=slave, stderr=slave)
         os.close(slave)
         self.addCleanup(stop, process)

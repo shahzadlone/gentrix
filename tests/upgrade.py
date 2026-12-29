@@ -1,0 +1,91 @@
+"""Real previous host binaries and the current clients, never a simulated keeper."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess as sp
+import tempfile
+import unittest
+
+import runtime
+from package import offline
+
+
+class Upgrade(runtime.LocalDesk):
+    current = runtime.BIN
+    previous = runtime.BIN.parent / 'previous/target/debug'
+
+    def install(self, source, name, alias=None):
+        # Activate already-built, immutable siblings in a disposable slot.
+        # Never overwrite an executable or relax the service inode checks.
+        staged = self.bin / 'staged'
+        os.link(source / name, staged)
+        staged.replace(self.bin / (alias or name))
+
+    def setUp(self):
+        slot = tempfile.TemporaryDirectory(dir=self.current.parent)
+        self.addCleanup(slot.cleanup)
+        self.bin = Path(slot.name) / 'bin'
+        self.bin.mkdir()
+        (self.bin.parent / 'native').symlink_to(self.current.parent / 'native')
+        for program in ('gentrix', 'gentrix-node', 'gentrix-keeper'):
+            self.install(self.previous, program)
+        self.install(self.previous, 'gentrix', 'previous-client')
+        self.install(self.current, 'gentrix-qt-test')
+        super().setUp()
+
+    def test_old_keeper_across_node_upgrade_and_rollback(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        self.cli('send', pane, data=b'echo preserved')
+        self.cli('wait-output', pane, '3', '--screen', 'echo preserved')
+        initial = self.status(pane)
+        self.install(self.current, 'gentrix')
+        self.assertEqual(self.status(pane), initial)
+        original = initial['target']['instance']
+        self.cli('terminal', pane, 'reset', failure='unavailable on this host')
+        runtime.stop(self.node)
+        self.install(self.current, 'gentrix-node')
+        self.node = self.service('gentrix-node')
+        self.assertIsNone(self.keeper.poll())
+        self.assertEqual(self.status(pane), initial)
+        description = json.loads(self.cli('describe'))
+        self.assertEqual(description['instance'], original)
+        names = {item['capability'] for item in description['methods']}
+        self.assertIn('terminal.key', names)
+        self.assertNotIn('terminal.maintain', names)
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(3)
+            sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+            hello = dict(min=1, max=1, platform='linux', role='client', required=['terminal.maintain'],
+                         optional=[], limits=dict(control=4096, input=128, outstanding=1))
+            body = json.dumps(hello).encode()
+            sock.sendall(len(body).to_bytes(4, 'big') + body)
+            with sock.makefile('rb') as reader:
+                size = int.from_bytes(reader.read(4), 'big')
+                self.assertEqual(json.loads(reader.read(size)), {'refused': 'unsupported'})
+        for operation in ('clear', 'purge', 'reset'):
+            self.cli('terminal', pane, operation, failure='unavailable on this host')
+        self.assertEqual(self.status(pane), initial)
+        old = sp.check_output([self.bin / 'previous-client', 'capture', pane], cwd=self.root,
+                              env=self.env, timeout=5, text=True)
+        self.assertIn('echo preserved', old)
+        sp.run([self.bin / 'gentrix-qt-test', '--older-keeper', pane], cwd=self.root,
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '2')
+        self.assertIn('echo preserved-live', self.cli('capture', pane))
+        runtime.stop(self.node)
+        self.install(self.previous, 'gentrix-node')
+        self.node = self.service('gentrix-node')
+        current = self.status(pane)
+        for key in ('pid', 'target', 'size'):
+            self.assertEqual(current[key], initial[key])
+        self.assertIsNone(json.loads(self.cli('storage'))['storage']['fault'])
+        self.cli('send', pane, data=b'-once >> proof\nexit 19\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 19)
+        self.assertEqual((self.root / 'proof').read_bytes(), b'preserved-live-once\n')
+
+
+if __name__ == '__main__':
+    offline()
+    unittest.main(verbosity=2)

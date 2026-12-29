@@ -82,6 +82,7 @@ bool gx_key(GxView *view, const uint8_t *data, size_t len);
 // Epoch:u64be, action/button/modifiers, col/row:u16be, x/y in 1/256ths.
 bool gx_mouse(GxView *view, const uint8_t *data, size_t len);
 bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
+bool gx_supports_maintenance(const GxView *view);
 // Accepted only with an idle writer. Wait for maintenance or loss of writer;
 // observing a newer screen alone does not prove that the change applied.
 bool gx_maintain(GxView *view, uint64_t frame, uint8_t action);

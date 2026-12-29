@@ -20,6 +20,11 @@ pub fn review(mut client: Client, target: Target, name: &str) -> io::Result<()> 
         ),
         _ => return Err(invalid()),
     };
+    if !client.supports("terminal.maintain") || !client.supports("terminal.input") {
+        return Err(io::Error::other(
+            "Terminal maintenance is unavailable on this host; nothing changed",
+        ));
+    }
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(io::Error::other(
             "Terminal changes require interactive review; cancelled",

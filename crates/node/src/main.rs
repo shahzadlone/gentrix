@@ -479,7 +479,7 @@ fn main() -> io::Result<()> {
         if peer.instance != instance {
             return Err(io::Error::other("keeper changed; restart the coordinator"));
         }
-        client.accept(Role::Client, instance)?;
+        client.accept_client(&peer)?;
         loop {
             let (request, bytes) = client.next_request()?;
             if matches!(request.action, Action::Describe {}) {

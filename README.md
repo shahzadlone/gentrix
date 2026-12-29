@@ -280,6 +280,8 @@ Right-click a live writer outside Review for three **shared** terminal actions. 
 
 None sends input, signals or restarts the job. These actions cannot erase copies, other clients' held output or the shell's command history.
 
+`gentrix describe` lists `terminal.maintain` only when the connected node and keeper both support it. With a compatible older keeper the commands stay unavailable, while existing shells can still be viewed and used. Never restart the keeper to enable a menu action: that would interrupt its jobs.
+
 Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics are not yet supported.
 
 ### Relocatable developer packages

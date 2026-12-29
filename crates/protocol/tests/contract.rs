@@ -201,7 +201,7 @@ fn refuse_required_extensions_and_ignore_optional_ones() {
     let negotiate = |methods: &[&str]| {
         decode::<Hello>(msg).unwrap().negotiate(
             Role::Client,
-            methods,
+            |name| methods.contains(&name),
             instance,
             ConnectionId::new(3).unwrap(),
         )

@@ -76,6 +76,9 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
             },
         ),
     };
+    let _ = mailbox
+        .maintenance_supported
+        .set(reader.supports("terminal.maintain"));
     let mut prior = None;
     // A quiet watch expires in five seconds. Only this reader can outlive an
     // idle view for that interval; it holds no grant or borrowed UI data.
@@ -124,7 +127,7 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
 
 fn acquire(mailbox: &Mailbox, target: Target) -> io::Result<View> {
     let client = Client::connect()?;
-    if !client.supports_keys() {
+    if !client.supports("terminal.key") {
         return Err(io::Error::other(
             "This host does not support native key delivery",
         ));

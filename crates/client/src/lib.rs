@@ -30,8 +30,8 @@ impl Client {
             peer: Peer::connect(Service::Node)?,
         })
     }
-    pub fn supports_keys(&self) -> bool {
-        self.peer.supports_keys()
+    pub fn supports(&self, name: &str) -> bool {
+        self.peer.supports(name)
     }
     pub fn instance(&self) -> Instance {
         self.peer.instance
