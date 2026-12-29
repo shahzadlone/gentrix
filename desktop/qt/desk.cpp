@@ -61,7 +61,9 @@ public:
         });
         if (!active) {
             setFixedHeight(tab->sizeHint().height() + 6 + horizontalScrollBar()->sizeHint().height());
-            tab->click();
+            active = tab;
+            tab->setChecked(true);
+            window()->setWindowTitle("Gentrix · " + id);
         }
         return tab;
     }
@@ -272,7 +274,7 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
         });
     } else {
         for (const auto &id : panes)
-            tabs->add(id, makePane(pages, id, readOnly, desk->fence));
+            tabs->add(id, makePane(pages, id, readOnly ? Access::Observe : Access::Write, desk->fence));
     }
     auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
     focus->setAutoRepeat(false);

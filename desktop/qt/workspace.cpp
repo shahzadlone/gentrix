@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "gentrix.h"
 #include "park.h"
 #include "profile.h"
 #include "terminal.h"
@@ -17,12 +18,14 @@
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
+#include <QSocketNotifier>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <ctime>
 #include <utility>
+#include <unistd.h>
 
 namespace {
 
@@ -59,13 +62,13 @@ void updateDeadlines(QMenu *menu)
 // grants, selection and private scroll positions while another pane is added.
 class Page final : public QWidget {
 public:
-    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab)
+    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot)
         : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly)
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
         current = paneId(tab["root"]);
-        box->addWidget(add(current));
+        box->addWidget(add(current, claimRoot));
         setFocusProxy(leaves[current]);
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *next) {
             if (!next || !isAncestorOf(next))
@@ -135,7 +138,8 @@ public:
         }
     }
 
-    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps)
+    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
+                    bool claimAll, const QString &claimPane)
     {
         detailed = detailedMaps;
         revision = tab["revision"].toString();
@@ -164,7 +168,7 @@ public:
                 delete layout()->replaceWidget(leaf, split);
             }
             split->addWidget(leaf);
-            auto *added = add(child);
+            auto *added = add(child, claimAll || child == claimPane);
             split->insertWidget(side == "left" || side == "above" ? 0 : 1, added);
             added->show();
             split->setSizes({1, 1});
@@ -189,9 +193,10 @@ public:
     QPushButton *button = nullptr;
 
 private:
-    QWidget *add(const QString &pane)
+    QWidget *add(const QString &pane, bool claim)
     {
-        auto *leaf = makePane(this, pane, readOnly, fence);
+        const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
+        auto *leaf = makePane(this, pane, access, fence);
         leaf->setObjectName(pane);
         leaves.insert(pane, leaf);
         return leaf;
@@ -342,10 +347,71 @@ public:
         split->setVisible(!readOnly);
         parked->hide();
         notice->setText("Connecting to the local desk…");
+        refresh.setSingleShot(true);
+        connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
         run({readOnly ? "tabs" : "desk"});
     }
 
+    ~Workspace() override
+    {
+        stopWatching();
+    }
+
 private:
+    bool interacting() const
+    {
+        return fence.composing || QApplication::activeModalWidget() ||
+               QApplication::activePopupWidget() || QApplication::mouseButtons();
+    }
+
+    void reconcile()
+    {
+        if (busy || interacting()) {
+            refresh.start(100);
+            return;
+        }
+        run({"tabs"}, {}, 0, {}, true);
+    }
+
+    void stopWatching()
+    {
+        if (!watcher)
+            return;
+        watcher->setEnabled(false);
+        ::close(int(watcher->socket()));
+        watcher->deleteLater();
+        watcher = nullptr;
+    }
+
+    void pauseUpdates()
+    {
+        notice->setText("Live layout updates paused. Refresh to reconnect. No jobs were restarted.");
+        notice->show();
+    }
+
+    void watch()
+    {
+        if (watcher)
+            return;
+        const auto id = keeper.toLatin1();
+        const int fd = gx_watch_layout(reinterpret_cast<const uint8_t *>(id.constData()), id.size(), revision);
+        if (fd < 0) {
+            pauseUpdates();
+            return;
+        }
+        watcher = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        connect(watcher, &QSocketNotifier::activated, this, [this, fd, armed = revision] {
+            char token;
+            const bool changed = ::read(fd, &token, 1) == 1 && token == 1;
+            stopWatching();
+            if (!changed)
+                pauseUpdates();
+            else if (armed != revision)
+                watch(); // An explicit refresh already advanced; compare the new cut.
+            else
+                refresh.start(20);
+        });
+    }
     bool eventFilter(QObject *object, QEvent *event) override
     {
         // Menu dismissal and reparenting the anchor both emit focus changes.
@@ -405,7 +471,7 @@ private:
         controls();
     }
     void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
-             const QString &recovered = {})
+             const QString &recovered = {}, bool automatic = false)
     {
         if (busy)
             return;
@@ -419,7 +485,7 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered,
+        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic,
                 issued = visit, style = styleRevision](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = false;
@@ -442,13 +508,30 @@ private:
                 error("Could not read the live tab layout. No job was retried.");
                 return;
             }
+            const auto layout = data["layout"].toObject();
+            const auto peer = layout["instance"].toObject()["keeper"].toString();
+            bool ok = false;
+            const auto next = layout["revision"].toString().toULongLong(&ok);
+            if (!ok || peer.isEmpty() || (ready && (peer != keeper || next < revision))) {
+                error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
+                return;
+            }
+            if (automatic && interacting()) {
+                controls();
+                refresh.start(100);
+                return;
+            }
+            keeper = peer;
+            revision = next;
             if (style == styleRevision && data["tabStyle"].isString())
                 detailed = data["tabStyle"].toString() == "detailed_maps";
             if (releasing) {
                 releasing->setEnabled(true);
                 releasing = nullptr;
             }
+            refresh.stop();
             present(data, intent == visit ? select : QString(), recovered);
+            watch();
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
@@ -484,15 +567,16 @@ private:
             if (tab.contains("end"))
                 continue;
             activeIds.insert(id);
+            const bool claimAll = first || id == recovered;
             auto *page = byId.value(id);
             if (!page) {
                 page = cached.take(id);
                 if (!page)
-                    page = new Page(pages, fence, readOnly, tab);
+                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select);
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
             }
-            page->updateTree(tab, bindings, detailed);
+            page->updateTree(tab, bindings, detailed, claimAll, select);
             if (id == recovered)
                 page->requestWriters();
             if (!select.isEmpty())
@@ -538,6 +622,10 @@ private:
     QLabel *notice;
     QPushButton *create, *split, *park, *parked, *reload;
     quint64 visit = 0, styleRevision = 0;
+    QString keeper;
+    quint64 revision = 0;
+    QSocketNotifier *watcher = nullptr;
+    QTimer refresh;
     bool detailed = false;
 };
 } // namespace

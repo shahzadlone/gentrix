@@ -1,4 +1,4 @@
-use super::{GX_ERROR, GX_FINISHED, GX_RELEASED, GX_VIEW, GX_WRITER};
+use super::{GX_ERROR, GX_FINISHED, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER};
 use gentrix_client::Grid;
 use std::{
     collections::VecDeque,
@@ -28,7 +28,7 @@ struct State {
     wake: Option<File>,
     pending: Option<Update>,
     mode: u32,
-    switching: bool, // draining GX_WRITER or requesting a grant from GX_RELEASED
+    switching: bool, // draining the writer or requesting a new grant
     input: VecDeque<Gesture>,
     bytes: usize, // includes the in-flight write
 }
@@ -132,7 +132,7 @@ impl Mailbox {
         let mut s = self.state.lock().unwrap();
         let mut update = s.pending.take()?;
         s.wake.as_mut()?.read_exact(&mut [0; 8]).unwrap();
-        if s.mode == GX_RELEASED && s.switching {
+        if matches!(s.mode, GX_RELEASED | GX_IDLE) && s.switching {
             // An intervening screen must not repeat the previous denial.
             update.reason = Some(String::new());
         }

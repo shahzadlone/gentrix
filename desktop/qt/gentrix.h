@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 2, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5 };
+enum { GX_ABI = 3, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
 // frame changes only on display updates; reason may change independently.
@@ -34,10 +34,13 @@ typedef struct {
     bool application_cursor, bracketed_paste, alternate;
 } GxFrame;
 
-// Called on one client thread. One handle per pane; no callbacks to the UI.
-// open is asynchronous. Caller must keep this handle until close. Read mode
-// never acquires the input or size grant. An unavailable writer stays read-only.
-GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len, bool writer);
+// Owned one-shot socket: one byte invalidates the displayed layout. EOF means
+// subscription lost. Close after reading or to cancel without blocking the UI.
+int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
+
+// Called on one client thread. GX_VIEW cannot request grants; GX_IDLE observes
+// until an explicit request. Only GX_WRITER requests a grant on initial attach.
+GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 bool gx_take(GxView *view, GxFrame *out); // nonblocking, consumes the latest state
 bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for delivery, not a receipt
@@ -45,8 +48,8 @@ bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
 // Accepted drain fences input immediately. Only GX_RELEASED confirms all writes
 // and detach. Screen updates may still report GX_WRITER while draining.
 bool gx_drain(GxView *view);
-// Only from GX_RELEASED. While pending, screens stay released with no reason.
-// GX_WRITER confirms a fresh grant; GX_RELEASED with a reason allows retry.
+// From GX_RELEASED or GX_IDLE. While pending, the mode persists with no reason.
+// GX_WRITER confirms a fresh grant; the prior mode with a reason allows retry.
 bool gx_resume(GxView *view);
 void gx_close(GxView *view); // disable notifier first; closes the view, never the job
 #ifdef __cplusplus

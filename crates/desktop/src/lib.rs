@@ -1,4 +1,5 @@
 //! Private, single-caller Qt boundary. Only the mailbox is shared with workers.
+mod layout;
 mod mailbox;
 mod session;
 
@@ -7,12 +8,13 @@ use gentrix_protocol::{INPUT_MAX, Paint, PaneId};
 use mailbox::Mailbox;
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 2;
+const GX_ABI: u32 = 3;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
 const GX_ERROR: u32 = 4;
 const GX_RELEASED: u32 = 5;
+const GX_IDLE: u32 = 6;
 
 #[repr(C)]
 pub struct GxRow {
@@ -113,10 +115,15 @@ pub unsafe extern "C" fn gx_open(
     frame_size: usize,
     pane: *const u8,
     len: usize,
-    writer: bool,
+    access: u32,
 ) -> *mut GxView {
     panic::catch_unwind(|| {
-        if abi != GX_ABI || frame_size != size_of::<GxFrame>() || pane.is_null() || len != 32 {
+        if abi != GX_ABI
+            || frame_size != size_of::<GxFrame>()
+            || pane.is_null()
+            || len != 32
+            || !matches!(access, GX_VIEW | GX_WRITER | GX_IDLE)
+        {
             return ptr::null_mut();
         }
         // SAFETY: the caller supplied the checked fixed-length ID for this call.
@@ -130,7 +137,7 @@ pub unsafe extern "C" fn gx_open(
         let Ok(view) = GxView::new() else {
             return ptr::null_mut();
         };
-        if session::start(Arc::clone(&view.mailbox), pane, writer).is_err() {
+        if session::start(Arc::clone(&view.mailbox), pane, access).is_err() {
             return ptr::null_mut();
         }
         Box::into_raw(Box::new(view))
@@ -235,7 +242,8 @@ pub unsafe extern "C" fn gx_drain(view: *mut GxView) -> bool {
     .unwrap_or(false)
 }
 
-/// Ask the released writer's worker for one new grant on the original target.
+/// Ask for one grant on the original target. Explicit observers and views
+/// with uncertain delivery never qualify.
 ///
 /// # Safety
 /// `view` must be null or live on the caller thread.
@@ -243,8 +251,20 @@ pub unsafe extern "C" fn gx_drain(view: *mut GxView) -> bool {
 pub unsafe extern "C" fn gx_resume(view: *mut GxView) -> bool {
     panic::catch_unwind(|| {
         // SAFETY: the live handle and any borrowed frame remain on this thread.
-        unsafe { view.as_ref() }
-            .is_some_and(|v| v.mode == GX_RELEASED && v.mailbox.request(GX_RELEASED))
+        let Some(v) = (unsafe { view.as_ref() }) else {
+            return false;
+        };
+        match v.mode {
+            GX_RELEASED => v.mailbox.request(GX_RELEASED),
+            GX_IDLE => v.screen.as_ref().is_some_and(|screen| {
+                if !v.mailbox.request(GX_IDLE) {
+                    return false;
+                }
+                session::claim(&v.mailbox, screen.target);
+                true
+            }),
+            _ => false,
+        }
     })
     .unwrap_or(false)
 }

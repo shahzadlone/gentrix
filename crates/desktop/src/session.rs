@@ -1,14 +1,14 @@
 //! Each worker owns its connection. The target is resolved once, never on a retry.
-use super::{GX_ERROR, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
+use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
 use gentrix_protocol::{PaneId, Right, Selector, Target};
 use std::{io, panic, sync::Arc, thread};
 
-pub(super) fn start(mailbox: Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()> {
+pub(super) fn start(mailbox: Arc<Mailbox>, pane: PaneId, access: u32) -> io::Result<()> {
     thread::Builder::new()
         .name("gx-view".into())
         .spawn(move || {
-            let result = panic::catch_unwind(|| observe(&mailbox, pane, writer));
+            let result = panic::catch_unwind(|| observe(&mailbox, pane, access));
             let reason = match result {
                 Ok(Ok(())) => return,
                 Ok(Err(e)) => format!("View unavailable: {e}"),
@@ -19,7 +19,7 @@ pub(super) fn start(mailbox: Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Re
     Ok(())
 }
 
-fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()> {
+fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, access: u32) -> io::Result<()> {
     if !mailbox.active() {
         return Ok(());
     }
@@ -38,11 +38,15 @@ fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()>
         if !mailbox.active() {
             break;
         }
-        let status = if writer && prior.is_none() && !screen.finished {
-            Some(match start_writer(mailbox, target) {
-                Ok(()) => (GX_WRITER, String::new()),
-                Err(e) => (GX_VIEW, format!("Input unavailable: {e}")),
-            })
+        let status = if prior.is_none() && !screen.finished {
+            match access {
+                GX_IDLE => Some((GX_IDLE, String::new())),
+                GX_WRITER => Some(match start_writer(mailbox, target) {
+                    Ok(()) => (GX_WRITER, String::new()),
+                    Err(e) => (GX_IDLE, format!("Input unavailable: {e}")),
+                }),
+                _ => None,
+            }
         } else {
             None
         };
@@ -65,18 +69,46 @@ fn acquire(mailbox: &Mailbox, target: Target) -> io::Result<View> {
     Ok(view)
 }
 
+// An imported terminal has no idle writer connection or worker. Only an
+// explicit Request input starts the acquire, against the displayed target.
+pub(super) fn claim(mailbox: &Arc<Mailbox>, target: Target) {
+    let worker = Arc::clone(mailbox);
+    let request = thread::Builder::new()
+        .name("gx-input".into())
+        .spawn(
+            move || match panic::catch_unwind(|| acquire(&worker, target)) {
+                Ok(Ok(view)) => {
+                    worker.publish(None, Some((GX_WRITER, String::new())));
+                    serve_writer(&worker, target, view);
+                }
+                Ok(Err(e)) => {
+                    worker.publish(None, Some((GX_IDLE, format!("Input unavailable: {e}"))))
+                }
+                Err(_) => worker.publish(
+                    None,
+                    Some((GX_VIEW, "Input request stopped unexpectedly".into())),
+                ),
+            },
+        );
+    if let Err(e) = request {
+        mailbox.publish(None, Some((GX_IDLE, format!("Input unavailable: {e}"))));
+    }
+}
+
 fn start_writer(mailbox: &Arc<Mailbox>, target: Target) -> io::Result<()> {
     let view = acquire(mailbox, target)?;
     let mailbox = Arc::clone(mailbox);
     thread::Builder::new()
         .name("gx-input".into())
-        .spawn(move || {
-            if panic::catch_unwind(|| write_loop(&mailbox, target, view)).is_err() {
-                let reason = "Input worker stopped; delivery uncertain".into();
-                mailbox.publish(None, Some((GX_VIEW, reason)));
-            }
-        })?;
+        .spawn(move || serve_writer(&mailbox, target, view))?;
     Ok(())
+}
+
+fn serve_writer(mailbox: &Mailbox, target: Target, view: View) {
+    if panic::catch_unwind(|| write_loop(mailbox, target, view)).is_err() {
+        let reason = "Input worker stopped; delivery uncertain".into();
+        mailbox.publish(None, Some((GX_VIEW, reason)));
+    }
 }
 
 fn write_loop(mailbox: &Mailbox, target: Target, mut view: View) {

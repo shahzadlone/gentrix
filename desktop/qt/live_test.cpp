@@ -470,11 +470,69 @@ private slots:
         QTest::keyClicks(left, "echo intact > after");
         QTest::keyClick(left, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("after"));
-        for (auto *button : desk->findChildren<QPushButton *>())
-            if (button->accessibleName() == "Refresh")
-                QTest::mouseClick(button, Qt::LeftButton);
         QTRY_VERIFY(desk->findChild<QWidget *>(child));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void liveMembership()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto original = panes.last();
+        QTRY_VERIFY(desk->findChild<QWidget *>(original));
+        auto *left = desk->findChild<QWidget *>(original)->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(left->hasFocus());
+        QTest::keyClicks(left, "draft ");
+        QInputMethodEvent compose("にほん", {});
+        QApplication::sendEvent(left, &compose);
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        client.setArguments({"split", original, "right", "1", "--", "/bin/cat"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        const auto split = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        // The incoming branch must not reparent the active IME target.
+        QTest::qWait(150);
+        QVERIFY(!desk->findChild<QWidget *>(split));
+        QVERIFY(left->hasFocus());
+        QInputMethodEvent commit;
+        commit.setCommitString("日本");
+        QApplication::sendEvent(left, &commit);
+        QTRY_VERIFY(desk->findChild<QWidget *>(split));
+        QTRY_VERIFY(left->toPlainText().contains("draft 日本"));
+        QVERIFY(left->hasFocus());
+        auto *right = desk->findChild<QWidget *>(split)->findChild<QPlainTextEdit *>();
+        auto *request = right->parentWidget()->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(request->isVisible());
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+        client.setArguments({"send", split});
+        client.start();
+        client.write("external");
+        client.closeWriteChannel();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        QTRY_VERIFY(right->toPlainText().contains("external"));
+
+        client.setArguments({"open", "--", "/bin/cat"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        const auto added = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        QTRY_VERIFY(desk->findChild<QWidget *>(added));
+        QVERIFY(!desk->findChild<QWidget *>(added)->isVisible());
+        QVERIFY(left->hasFocus());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".events.png", "PNG"));
+        QTest::mouseClick(request, Qt::LeftButton);
+        QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(right->hasFocus());
+        QTest::keyClicks(right, "-local");
+        QTRY_VERIFY(right->toPlainText().contains("external-local"));
+        QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 
     void blockedStorage()
@@ -509,6 +567,8 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 2 && test.panes.first() == "--watch")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "liveMembership"});
     if (test.panes.size() == 3 && test.panes.first() == "--park") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});

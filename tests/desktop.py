@@ -1,4 +1,5 @@
 """Drive the native Qt integration against disposable local PTYs, never the user desk."""
+import json
 import os
 from pathlib import Path
 import subprocess as sp
@@ -8,6 +9,18 @@ import runtime
 
 
 class Desktop(runtime.LocalDesk):
+
+    def test_live_membership_preserves_focus_and_does_not_claim_imports(self):
+        active = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--watch', active],
+               cwd=self.root, env=env, timeout=25, check=True)
+        current, background = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(self.status(background['root']['pane'])['grants']['writer']['generation'], '0')
+        self.assertIn('draft 日本', self.cli('capture', active))
+        self.assertIn('external-local', self.cli('capture', current['splits'][0]['target']['pane']))
 
     def test_park_and_recover_split_drafts(self):
         left = self.cli('open', '--', '/bin/sh', '-i')

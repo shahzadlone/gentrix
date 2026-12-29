@@ -84,10 +84,10 @@ QByteArray terminalKey(const QKeyEvent &event, bool applicationCursor)
 
 class Terminal final : public QPlainTextEdit {
 public:
-    Terminal(QWidget *parent, const QString &id, bool readOnly, InputFence &fence,
+    Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume)
-        : QPlainTextEdit(parent), fence(fence), observer(readOnly), status(status),
+        : QPlainTextEdit(parent), fence(fence), observer(access == Access::Observe), status(status),
           reason(reason), review(review), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -99,7 +99,7 @@ public:
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         setCursorWidth(0);
         connect(resume, &QPushButton::clicked, this, [this] {
-            requestWriter();
+            requestWriter(true);
             setFocus();
         });
         connect(copyButton, &QPushButton::clicked, this, [this] {
@@ -122,7 +122,7 @@ public:
         });
         const auto bytes = id.toUtf8();
         view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()),
-                       bytes.size(), !observer);
+                       bytes.size(), observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE);
         const int fd = view ? gx_notify_fd(view) : -1;
         if (fd < 0) {
             frame.state = GX_ERROR;
@@ -144,7 +144,7 @@ public:
 
     bool canDrain() const
     {
-        return writable() || (frame.state == GX_RELEASED && !requesting) ||
+        return writable() || (canRequest() && !requesting) ||
                (frame.state == GX_FINISHED && explanation.isEmpty());
     }
 
@@ -159,9 +159,9 @@ public:
         updateMode();
     }
 
-    void requestWriter()
+    void requestWriter(bool manual)
     {
-        if (!requesting && frame.state == GX_RELEASED && gx_resume(view)) {
+        if (!requesting && canRequest() && (manual || frame.state == GX_RELEASED) && gx_resume(view)) {
             requesting = true;
             resetInput();
             updateMode();
@@ -170,6 +170,7 @@ public:
 
 private:
     bool writable() const { return !observer && !draining && frame.state == GX_WRITER; }
+    bool canRequest() const { return !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
     bool acceptsInput() const
     {
         return writable() && !resetting && !review->isChecked() && hasFocus() && isVisible();
@@ -181,8 +182,9 @@ private:
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
-        resume->setVisible(frame.state == GX_RELEASED);
-        resume->setEnabled(frame.state == GX_RELEASED && !requesting);
+        resume->setText(frame.state == GX_IDLE ? "Request input" : "Resume input");
+        resume->setVisible(canRequest());
+        resume->setEnabled(canRequest() && !requesting);
         const auto label = draining ? "Releasing" :
                            frame.state == GX_ERROR ? "Unavailable" :
                            frame.state == GX_FINISHED ? "Finished" :
@@ -193,6 +195,8 @@ private:
         if (detail.isEmpty()) {
             if (draining)
                 detail = "Confirming queued input and writer release…";
+            else if (frame.state == GX_IDLE)
+                detail = "Viewing only · Input not requested";
             else if (frame.state == GX_RELEASED)
                 detail = "Input control released";
             else if (frame.state == GX_FINISHED)
@@ -223,7 +227,7 @@ private:
         std::function<void(bool)> released;
         if (draining && frame.state != GX_WRITER)
             released = std::exchange(draining, {});
-        const bool answered = requesting && (frame.state != GX_RELEASED || !message.isEmpty());
+        const bool answered = requesting && (!canRequest() || !message.isEmpty());
         if (answered)
             requesting = false;
         if (answered || state != frame.state || message != explanation) {
@@ -346,6 +350,7 @@ private:
             return;
         resetting = true;
         fence.cancelledPreedit = true;
+        fence.composing = false;
         preedit.clear();
         QGuiApplication::inputMethod()->reset();
         resetting = false;
@@ -499,6 +504,7 @@ private:
                 send(event->commitString().toUtf8());
         }
         preedit = event->preeditString();
+        fence.composing = !preedit.isEmpty();
         if (!preedit.isEmpty() && fence.cancelledPreedit) {
             fence.cancelledPreedit = false;
             updateMode();
@@ -579,7 +585,7 @@ private:
 
 } // namespace
 
-QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence &fence)
+QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -599,7 +605,7 @@ QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence 
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");
     resume->setToolTip("Request a new writer for this terminal · Nothing will be resent");
-    auto *terminal = new Terminal(page, id, readOnly, fence, status, reason, review, copy, resume);
+    auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume);
     layout->addWidget(terminal, 1);
     auto *bar = new QHBoxLayout;
     bar->addWidget(status);
@@ -625,5 +631,5 @@ void drainPane(QWidget *pane, std::function<void(bool)> done)
 
 void resumePane(QWidget *pane)
 {
-    static_cast<Terminal *>(pane->focusProxy())->requestWriter();
+    static_cast<Terminal *>(pane->focusProxy())->requestWriter(false);
 }

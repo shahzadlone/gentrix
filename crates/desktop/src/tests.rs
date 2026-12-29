@@ -91,11 +91,12 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
     let size = size_of::<GxFrame>();
     // SAFETY: valid slice lengths or explicitly supported null inputs.
     unsafe {
-        assert!(gx_open(GX_ABI + 1, size, pane.as_ptr(), pane.len(), false).is_null());
-        assert!(gx_open(GX_ABI, size - 1, pane.as_ptr(), pane.len(), true).is_null());
-        assert!(gx_open(GX_ABI, size, ptr::null(), pane.len(), false).is_null());
-        assert!(gx_open(GX_ABI, size, [0xff; 32].as_ptr(), 32, false).is_null());
-        assert!(gx_open(GX_ABI, size, [b'0'; 32].as_ptr(), 32, false).is_null());
+        assert!(gx_open(GX_ABI + 1, size, pane.as_ptr(), pane.len(), GX_VIEW).is_null());
+        assert!(gx_open(GX_ABI, size - 1, pane.as_ptr(), pane.len(), GX_WRITER).is_null());
+        assert!(gx_open(GX_ABI, size, pane.as_ptr(), pane.len(), GX_RELEASED).is_null());
+        assert!(gx_open(GX_ABI, size, ptr::null(), pane.len(), GX_VIEW).is_null());
+        assert!(gx_open(GX_ABI, size, [0xff; 32].as_ptr(), 32, GX_IDLE).is_null());
+        assert!(gx_open(GX_ABI, size, [b'0'; 32].as_ptr(), 32, GX_VIEW).is_null());
         assert_eq!(gx_notify_fd(ptr::null()), -1);
         assert!(!gx_take(
             ptr::null_mut(),

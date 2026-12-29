@@ -138,7 +138,9 @@ python3 -B tests/desktop.py
 target/debug/gentrix-qt
 ```
 
-Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** adds one next to the focused pane. The miniatures show the actual split tree; dragging a divider changes only this view. **Refresh** picks up changes made in the CLI. **Parked** recovers a held layout. These controls currently support host shells only.
+Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** adds one next to the focused pane. The miniatures show the actual split tree; dragging a divider changes only this view. **Parked** recovers a held layout. These controls currently support host shells only.
+
+Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If updates pause, use **Refresh** to reconnect to the same keeper. A replacement keeper needs a new window.
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 

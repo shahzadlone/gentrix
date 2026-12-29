@@ -7,9 +7,11 @@
 // unfinished composition is cancelled, require a fresh start in this window.
 struct InputFence {
     bool cancelledPreedit = false;
+    bool composing = false;
 };
 
-QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence &fence);
+enum class Access { Observe, Request, Write };
+QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence);
 
 // Only for widgets returned by makePane. Completion means the keeper
 // acknowledged every queued gesture and the writer's detach, not guest exit.
