@@ -27,6 +27,7 @@ methods! {
     "space.create" => ("space-new [--operation ID] NAME", "Create an empty local space without launching a job", "CreatedSpace; space_created event", true),
     "space.open" => ("open [--operation ID] --space ID [-- /program args...]", "Launch a new tab in an exact local space", "Opened; opened event", true),
     "tab.move" => ("move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]", "Reparent the reviewed tab on this keeper without moving its processes", "Changed; moved event", true),
+    "pane.arrange" => ("arrange TAB REV [--operation ID] rotate | swap A B | place PANE SIDE ANCHOR", "Rearrange existing panes within one live tab; no launch, input or size change", "Changed; rearranged event", true),
     "pane.split" => ("split PANE left|right|above|below REV [-- /program args...]", "Launch beside an exact anchor at the tab revision", "Opened; opened event", true),
     "tab.inspect" => ("tabs | parked | park-review TAB REV", "Read live layout and holds; park-review also observes jobs and paste status", "Tabs", false),
     "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),

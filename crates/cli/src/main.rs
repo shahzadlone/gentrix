@@ -1,3 +1,4 @@
+mod arrange;
 mod config;
 mod events;
 mod projects;
@@ -29,6 +30,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
+  gentrix arrange-review TAB REV ACTION  (read-only before and after)\n\
+  gentrix arrange TAB REV [--operation ID] ACTION\n\
+  ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
   gentrix move-review TAB REV DEST\n\
   gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
   gentrix park-review TAB REV       (read-only whole-tab preview)\n\
@@ -42,7 +46,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
-Use a full pane ID or task:ID for PANE. Open starts missing services. Closing never ends a job.";
+Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
 }
@@ -185,6 +189,7 @@ fn run() -> io::Result<()> {
         ("move-review", [tab, revision, destination]) => {
             spaces::review(&mut client, tab, revision, destination)?
         }
+        ("arrange-review", args) => arrange::review(&mut client, args)?,
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("journal", []) => println!(
@@ -195,7 +200,9 @@ fn run() -> io::Result<()> {
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
         ),
-        ("park" | "recover" | "end" | "move", args) => tabs::change(&mut client, command, args)?,
+        ("park" | "recover" | "end" | "move" | "arrange", args) => {
+            tabs::change(&mut client, command, args)?
+        }
         ("open" | "split", args) => {
             let (placement, project, args) = match (command.as_str(), args) {
                 ("open", args) => (None, None, args),

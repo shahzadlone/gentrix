@@ -113,6 +113,30 @@ class Events(LocalDesk):
         self.assertEqual(self.status(left)['grants'], before)
         self.assertEqual(self.events('--after', cut['resume']), batch)
 
+    def test_rewritten_layout_never_looks_append_only(self):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        legacy = self.connect(['events.subscribe', 'tab.inspect', 'layout.saved', 'task.search',
+                               'run.inspect', 'space.list'])
+        before = legacy(tabs={})['tabs']['layout']
+        tab = before['tabs'][0]['id']
+        cursor = legacy(observe={'tab': tab})['observation']['cursor']
+        cut = self.events('--tab', tab)['resume']
+        request = ('arrange', tab, '2', '--operation', OP, 'swap', left, right)
+        receipt = self.cli(*request)
+        self.assertEqual(self.cli(*request), receipt)
+        event, = self.events('--after', cut)['events']
+        self.assertEqual(event['activity'], {'rearranged': dict(operation=OP, revision='3')})
+        self.assertEqual(event['tab'], tab)
+        for response in (legacy(tabs={}), legacy(saved={}), legacy(observe={'tab': tab}),
+                         legacy(destinations={}), legacy(events=dict(after=cursor, millis=0))):
+            self.assertEqual(response, {'refused': 'unsupported'})
+        self.assertEqual({p['target']['pane'] for p in legacy(list={})['inventory']}, {left, right})
+        projected = self.events('--tab', tab)['snapshot']
+        self.assertEqual(projected['layout']['tabs'][0]['root']['pane'], right)
+        self.assertEqual({p['target']['pane'] for p in projected['programs']}, {left, right})
+        self.cli('wait-close', tab, '0', failure='timed out')
+
     def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
         root = self.root / 'adopted'
         root.mkdir()

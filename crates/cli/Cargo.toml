@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 gentrix-client.workspace = true
+gentrix-core.workspace = true
 gentrix-local.workspace = true
 gentrix-protocol.workspace = true
 serde_json.workspace = true

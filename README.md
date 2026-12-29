@@ -106,6 +106,19 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key. If Refresh rejects an external edit, the window keeps its working shortcuts and shows a warning.
 
+### Rearrange existing panes
+
+Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.
+
+```sh
+gentrix arrange-review TAB REV rotate
+gentrix arrange-review TAB REV swap FIRST SECOND
+gentrix arrange-review TAB REV place PANE below ANCHOR
+gentrix arrange TAB REV --operation ID place PANE below ANCHOR
+```
+
+Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentrix tabs`. Use `arrange` with the reviewed arguments to commit. A concurrent change invalidates the old revision; refresh and review again. Parked tabs must first be recovered. A client without `pane.arrange` can still inspect individual jobs but cannot treat a rearranged tab as an append-only tree.
+
 ### Watch without attaching
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.

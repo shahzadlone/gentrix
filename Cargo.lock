@@ -95,6 +95,7 @@ name = "gentrix-cli"
 version = "0.1.0"
 dependencies = [
  "gentrix-client",
+ "gentrix-core",
  "gentrix-local",
  "gentrix-protocol",
  "libc",

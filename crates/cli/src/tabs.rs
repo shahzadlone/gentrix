@@ -108,20 +108,24 @@ pub fn saved(client: &mut Client) -> io::Result<()> {
     );
     Ok(())
 }
+pub(super) fn side(value: &str) -> io::Result<Side> {
+    match value {
+        "left" => Ok(Side::Left),
+        "right" => Ok(Side::Right),
+        "above" => Ok(Side::Above),
+        "below" => Ok(Side::Below),
+        _ => Err(invalid()),
+    }
+}
+
 pub fn placement(
     client: &mut Client,
     pane: &str,
-    side: &str,
+    direction: &str,
     revision: &str,
 ) -> io::Result<(Placement, Option<ProjectId>)> {
     let location = client.resolve(selector(pane, false)?)?;
-    let side = match side {
-        "left" => Side::Left,
-        "right" => Side::Right,
-        "above" => Side::Above,
-        "below" => Side::Below,
-        _ => return Err(invalid()),
-    };
+    let side = side(direction)?;
     let expected = Revision(revision.parse().map_err(|_| invalid())?);
     Ok((
         Placement {
@@ -319,6 +323,7 @@ pub fn change(client: &mut Client, cmd: &str, args: &[String]) -> io::Result<()>
     } else {
         let (operation, options) = operation(options)?;
         let change = match (cmd, options) {
+            ("arrange", args) => Change::Arrange(arrange::parse(client, args)?),
             ("park", []) => Change::Park {
                 seconds: config::park_seconds()?,
             },

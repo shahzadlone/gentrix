@@ -57,6 +57,30 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(len(json.loads(self.cli('list'))), 4)
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_rearrangement_preserves_live_panes_and_original_draft(self):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        bottom = self.cli('split', right, 'below', '2', '--', '/bin/sh', '-i')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"leader r"="pane.rotate"\n')
+        before = {p: self.status(p) for p in (left, right, bottom)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--arrange', left, right, bottom],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'moved').read_text(), f"{before[bottom]['pid']} original-draft\n")
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        for pane, original in before.items():
+            current = self.status(pane)
+            for key in ('pid', 'target', 'size'):
+                self.assertEqual(current[key], original[key])
+            self.assertEqual(current['grants']['writer']['generation'], '1')
+            self.assertEqual(current['grants']['size'], original['grants']['size'])
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['revision'], '7')
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

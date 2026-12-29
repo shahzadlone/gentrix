@@ -327,6 +327,10 @@ fn method(action: &Action) -> &'static str {
         Action::OpenIn { .. } => "space.open",
         Action::CreateSpace { .. } => "space.create",
         Action::Edit(Edit {
+            change: Change::Arrange(_),
+            ..
+        }) => "pane.arrange",
+        Action::Edit(Edit {
             change: Change::Move { .. },
             ..
         }) => "tab.move",
@@ -489,6 +493,29 @@ impl Channel {
                 for binding in bindings {
                     binding.project = None;
                 }
+            }
+        }
+        // Append-only clients cannot safely reconcile a rewritten tree. Do
+        // not hide fork IDs and let an old view display stale pane positions.
+        if !self.methods.iter().any(|m| m == "pane.arrange") {
+            let rewritten = |layout: &Layout| {
+                layout
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.splits.first().is_some_and(|b| b.fork.is_some()))
+            };
+            let incompatible = match &outcome {
+                Outcome::Tabs { layout, .. } => rewritten(layout),
+                Outcome::Destinations { layout, .. } => rewritten(layout),
+                Outcome::Saved(Some(saved)) => rewritten(&saved.layout),
+                Outcome::Observation(s) => rewritten(&s.layout),
+                Outcome::Events { events, .. } => events
+                    .iter()
+                    .any(|e| matches!(e.activity, Activity::Rearranged { .. })),
+                _ => false,
+            };
+            if incompatible {
+                outcome = Outcome::Refused(Refusal::Unsupported);
             }
         }
         // Never flatten a multi-space desk into the old single-space schema.

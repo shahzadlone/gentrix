@@ -661,6 +661,160 @@ private slots:
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void rearrangeExisting()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1440, 920);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *a = desk->findChild<QWidget *>(panes[0]);
+        auto *b = desk->findChild<QWidget *>(panes[1]);
+        auto *c = desk->findChild<QWidget *>(panes[2]);
+        auto *shell = c->findChild<QPlainTextEdit *>();
+        auto *held = a->findChild<QPlainTextEdit *>();
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *action = tab->findChild<QAction *>("arrangePanes");
+        QVERIFY(a && b && c && held && shell && rail && action);
+        QTRY_VERIFY(action->isEnabled() && held->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled) && shell->toPlainText().contains("gx-ready>"));
+        held->setFocus();
+        QTest::keyClicks(held, "keep");
+        QTRY_VERIFY(held->toPlainText().startsWith("keep"));
+        QTest::keyClick(held, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        auto selection = held->textCursor();
+        selection.setPosition(0);
+        selection.setPosition(4, QTextCursor::KeepAnchor);
+        held->setTextCursor(selection);
+        shell->setFocus();
+        QTest::keyClicks(shell, "echo $$ original-");
+        QTRY_VERIFY(shell->toPlainText().contains("original-"));
+        auto branch = [](QWidget *leaf) { return qobject_cast<QSplitter *>(leaf->parentWidget()); };
+        auto share = [](QSplitter *split) {
+            auto sizes = split->sizes();
+            return double(sizes[0]) / (sizes[0] + sizes[1]);
+        };
+        auto map = [tab] { return tab->icon().pixmap(36, 24).toImage(); };
+        auto leader = [shell](Qt::Key key) {
+            QTest::keyClick(shell, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(shell, key);
+        };
+        auto *columns = branch(a), *rows = branch(b);
+        QVERIFY(columns && rows);
+        columns->setSizes({580, 420});
+        rows->setSizes({410, 590});
+        const double left = share(columns), top = share(rows);
+        const auto original = columns->sizes();
+        QTest::keyClick(shell, Qt::Key_F6);
+        QTest::keyClick(tab, Qt::Key_A);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), QString("arrangeDialog"));
+        auto *apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QVERIFY(apply && dialog->findChild<QPushButton *>("arrangeCancel")->isDefault());
+        QTRY_VERIFY(apply->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(shell->hasFocus());
+        QCOMPARE(columns->sizes(), original);
+        QCOMPARE(branch(a), columns);
+
+        leader(Qt::Key_R);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QTRY_VERIFY(apply && apply->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".rotate.png", "PNG"));
+        QTest::mouseClick(apply, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(branch(a)->orientation() == Qt::Vertical && action->isEnabled());
+        QCOMPARE(branch(a)->widget(0), a);
+        QCOMPARE(branch(c)->widget(0), c);
+        QCOMPARE(branch(c)->widget(1), b);
+        QTRY_VERIFY(shell->hasFocus());
+        QVERIFY(qAbs(share(branch(a)) - left) < 0.015);
+        QVERIFY(qAbs(share(branch(c)) - (1.0 - top)) < 0.015);
+        QCOMPARE(map(), rail->currentItem()->icon().pixmap(36, 24).toImage());
+        const auto rotated = map();
+
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        auto *target = dialog->findChild<QComboBox *>("arrangeTarget");
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QVERIFY(choice && target && apply);
+        QCOMPARE(target->findData(panes[2]), -1);
+        choice->setCurrentIndex(choice->findData("swap"));
+        target->setCurrentIndex(target->findData(panes[0]));
+        QTRY_VERIFY(apply->isEnabled());
+        QTest::mouseClick(apply, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(branch(c)->orientation() == Qt::Vertical && action->isEnabled());
+        QCOMPARE(branch(c)->widget(0), c);
+        QCOMPARE(branch(a)->widget(0), a);
+        QCOMPARE(branch(a)->widget(1), b);
+        QVERIFY(qAbs(share(branch(c)) - left) < 0.015);
+        QVERIFY(qAbs(share(branch(a)) - (1.0 - top)) < 0.015);
+        QVERIFY(rotated != map());
+        QCOMPARE(map(), rail->currentItem()->icon().pixmap(36, 24).toImage());
+        QVERIFY(shell->hasFocus());
+
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        target = dialog->findChild<QComboBox *>("arrangeTarget");
+        auto *side = dialog->findChild<QComboBox *>("arrangeSide");
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        choice->setCurrentIndex(choice->findData("place"));
+        target->setCurrentIndex(target->findData(panes[1]));
+        side->setCurrentIndex(side->findData("below"));
+        QVERIFY(!apply->isEnabled());
+        QTRY_VERIFY(apply->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".place.png", "PNG"));
+        QTest::mouseClick(apply, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(branch(c)->widget(1) == c && action->isEnabled());
+        QCOMPARE(branch(c)->widget(0), b);
+        QCOMPARE(branch(a)->widget(0), a);
+        QVERIFY(qAbs(share(branch(a)) - (1.0 - top)) < 0.015);
+        QVERIFY(shell->hasFocus());
+        leader(Qt::Key_Z);
+        QVERIFY(!a->isVisible() && shell->isVisible());
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QTRY_VERIFY(apply->isEnabled());
+        QProcess other;
+        other.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                    {"arrange", tab->accessibleName(), "6", "rotate"});
+        QVERIFY(other.waitForFinished(3000));
+        QCOMPARE(other.exitCode(), 0);
+        QTest::mouseClick(apply, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(branch(c)->orientation() == Qt::Horizontal && action->isEnabled());
+        QVERIFY(!a->isVisible() && shell->hasFocus());
+        QTest::keyClick(shell, Qt::Key_Escape);
+        QTRY_VERIFY(a->isVisible() && b->isVisible());
+        QCOMPARE(held->textCursor().selectedText(), QString("keep"));
+        QCOMPARE(c->findChild<QPlainTextEdit *>(), shell);
+        QTest::keyClicks(shell, "draft > moved");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("moved"));
+        QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
+    }
+
     void terminalBindings()
     {
         auto desk = makeDesk({}, false);
@@ -1267,6 +1421,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 4 && test.panes.first() == "--arrange") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});
+    }
     if (test.panes.size() == 5 && test.panes.first() == "--bindings") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalBindings"});

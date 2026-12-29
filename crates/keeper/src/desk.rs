@@ -1,5 +1,7 @@
 use super::*;
-use gentrix_core::layout::{MAX_PANES, check_split, create_space, edit, has_space, move_tab};
+use gentrix_core::layout::{
+    MAX_PANES, arrange, check_split, create_space, edit, has_space, move_tab,
+};
 use std::{collections::BTreeSet, sync::RwLock};
 
 pub type Gate = Arc<RwLock<bool>>;
@@ -206,6 +208,29 @@ impl State {
         );
         gate
     }
+    fn rearrange(&mut self, request: Edit, arrangement: Arrangement) -> Result<Changed, Refusal> {
+        if self.pending.contains(&request.tab) {
+            return Err(Refusal::Conflict);
+        }
+        let revision = self.layout.revision.next()?;
+        let tab = self
+            .layout
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == request.tab)
+            .ok_or(Refusal::Stale)?;
+        arrange(tab, request.expected, arrangement)?;
+        self.layout.revision = revision;
+        Ok(Changed {
+            instance: request.instance,
+            tab: tab.id,
+            revision: tab.revision,
+            hold: None,
+            destination: None,
+            stops: Vec::new(),
+        })
+    }
+
     pub fn release(&mut self, id: TabId) {
         self.pending.remove(&id);
         self.launching -= 1;
@@ -225,6 +250,11 @@ impl State {
                 anchor: p.anchor.pane,
                 side: p.side,
                 target,
+                fork: tab
+                    .splits
+                    .first()
+                    .and_then(|b| b.fork)
+                    .map(|_| Revision(tab.revision.0 + 1)),
             });
             tab.revision.0 += 1;
         } else {
@@ -311,6 +341,22 @@ impl Keeper {
                 return result;
             }
             s.capacity()?;
+            if let Change::Arrange(arrangement) = request.change {
+                // No jobs, writer gates, input queues or size leases participate.
+                let result = s.rearrange(request, arrangement);
+                if let Ok(changed) = &result {
+                    self.feed.publish(
+                        request.tab,
+                        Activity::Rearranged {
+                            operation: op,
+                            revision: changed.revision,
+                        },
+                    );
+                }
+                s.decisions
+                    .insert(op, (fingerprint, result.clone().map(Decision::Tab)));
+                return result.map(Outcome::Changed);
+            }
             if let Change::Move {
                 source,
                 destination,

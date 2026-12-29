@@ -67,7 +67,7 @@ fn implemented(action: &str) -> bool {
         Some((
             "split" | "resize" | "pane",
             "left" | "right" | "up" | "down"
-        )) | Some(("pane", "zoom" | "equalize"))
+        )) | Some(("pane", "zoom" | "equalize" | "rotate"))
             | Some(("pane" | "tab", "next" | "previous"))
     ) || action
         .strip_prefix("tab.")

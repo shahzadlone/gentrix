@@ -5,6 +5,7 @@
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
+#include "rearrange.h"
 #include "search.h"
 #include "spaces.h"
 #include "terminal.h"
@@ -66,8 +67,19 @@ void updateDeadlines(QMenu *menu)
     }
 }
 
-// A branch only ever replaces its named leaf. Keep existing terminal widgets,
-// grants, selection and private scroll positions while another pane is added.
+QString forkId(const QJsonObject &branch, int index)
+{
+    const auto id = branch["fork"].toString();
+    return id.isEmpty() ? QString::number(index + 2) : id;
+}
+
+bool targetFirst(const QString &side)
+{
+    return side == "left" || side == "above";
+}
+
+// Terminal widgets follow occupants. Private divider shares follow logical
+// forks, even when both occupants and the physical split axis have changed.
 class Page final : public QWidget {
 public:
     Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot)
@@ -80,7 +92,7 @@ public:
         box->addWidget(add(current, claimRoot));
         setFocusProxy(leaves[current]);
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *next) {
-            if (!next || !isAncestorOf(next))
+            if (rebuilding || !next || !isAncestorOf(next))
                 return;
             for (auto it = leaves.cbegin(); it != leaves.cend(); ++it) {
                 if (it.value()->isAncestorOf(next)) {
@@ -122,6 +134,12 @@ public:
         balance = new QAction("Balance all splits", button);
         balance->setObjectName("balanceSplits");
         button->addAction(balance);
+        rearrange = new QAction("Arrange existing panes…", button);
+        rearrange->setObjectName("arrangePanes");
+        rearrange->setShortcut(QKeySequence(Qt::Key_A));
+        rearrange->setShortcutContext(Qt::WidgetShortcut);
+        rearrange->setAutoRepeat(false);
+        button->addAction(rearrange);
         connect(balance, &QAction::triggered, this, [this] {
             for (auto *split : findChildren<QSplitter *>()) {
                 const int span = split->orientation() == Qt::Horizontal ? split->width() : split->height();
@@ -137,6 +155,14 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
+    bool hasSplits() const { return !dividers.isEmpty(); }
+
+    void review(const QString &initial, std::function<void(QStringList)> apply)
+    {
+        reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane) {
+            return diagram(tab, true, this, pane, {}, QSize(216, 128));
+        }, std::move(apply));
+    }
 
     bool zoomed() const { return !savedSizes.isEmpty(); }
 
@@ -296,46 +322,73 @@ public:
                     bool claimAll, const QString &claimPane)
     {
         detailed = detailedMaps;
-        const bool extending = zoomed() && tab["splits"].toArray().size() != dividers.size();
-        if (extending)
+        const auto old = tree["splits"].toArray();
+        const auto branches = tab["splits"].toArray();
+        const auto root = tab["root"].toObject();
+        bool rewrite = !tree.isEmpty() && tree["root"] != tab["root"];
+        for (int i = 0; !rewrite && i < old.size(); ++i)
+            rewrite = old.at(i) != branches.at(i);
+        const bool restoreZoom = zoomed() && (rewrite || old.size() != branches.size());
+        if (restoreZoom)
             setZoom(false);
+
+        const auto ensure = [&](const QJsonObject &target) {
+            const auto id = paneId(target);
+            tasks.insert(id, bindings.value(target["run"].toString()));
+            auto *leaf = leaves.value(id);
+            return leaf ? leaf : add(id, claimAll || id == claimPane);
+        };
+        auto *first = ensure(root);
+        const bool focused = isAncestorOf(QApplication::focusWidget());
+        QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
+        QHash<QString, QList<int>> shares;
+        rebuilding = rewrite || old.size() != branches.size();
+        if (rewrite) {
+            for (auto it = dividers.cbegin(); it != dividers.cend(); ++it)
+                shares.insert(it.key(), logicalSizes(it.value()));
+            auto *previous = layout()->itemAt(0)->widget();
+            layout()->removeWidget(previous);
+            for (auto *leaf : std::as_const(leaves))
+                leaf->setParent(this);
+            if (!dividers.isEmpty())
+                delete previous;
+            dividers.clear();
+            layout()->addWidget(first);
+            first->show();
+        }
         tree = tab;
         revision = tab["revision"].toString();
-        const auto root = tab["root"].toObject();
-        tasks.insert(paneId(root), bindings.value(root["run"].toString()));
-        for (const auto &value : tab["splits"].toArray()) {
-            const auto branch = value.toObject();
-            const auto child = paneId(branch["target"]);
-            tasks.insert(child, bindings.value(branch["target"].toObject()["run"].toString()));
-            if (leaves.contains(child))
-                continue;
-            const auto anchor = branch["anchor"].toString();
+        for (int i = rewrite ? 0 : old.size(); i < branches.size(); ++i) {
+            const auto branch = branches.at(i).toObject();
+            const auto fork = forkId(branch, i);
             const auto side = branch["side"].toString();
-            auto *leaf = leaves.value(anchor);
-            if (!leaf)
-                continue;
+            auto *leaf = leaves.value(branch["anchor"].toString());
             const bool horizontal = side == "left" || side == "right";
             auto *split = makeDivider(horizontal ? Qt::Horizontal : Qt::Vertical, this);
-            const bool hadFocus = leaf->isAncestorOf(QApplication::focusWidget());
-            if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget())) {
+            if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
                 parent->replaceWidget(parent->indexOf(leaf), split);
-            } else {
+            else
                 delete layout()->replaceWidget(leaf, split);
-            }
             split->addWidget(leaf);
-            auto *added = add(child, claimAll || child == claimPane);
-            split->insertWidget(side == "left" || side == "above" ? 0 : 1, added);
-            added->show();
-            const int span = horizontal ? width() : height();
-            split->setSizes({span, span});
-            dividers.insert(child, split);
+            auto *added = ensure(branch["target"].toObject());
+            split->insertWidget(targetFirst(side) ? 0 : 1, added);
+            split->setProperty("targetFirst", targetFirst(side));
+            dividers.insert(fork, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
+            added->show();
             leaf->show();
             split->show();
-            if (hadFocus)
-                leaf->setFocus();
+            auto weights = shares.value(fork);
+            if (weights.isEmpty())
+                weights = {width(), width()};
+            if (targetFirst(side))
+                weights.swapItemsAt(0, 1);
+            split->setSizes(weights);
         }
-        if (extending && !leaves.contains(claimPane))
+        if (rebuilding && focused)
+            (prior ? prior.data() : leaves.value(current))->setFocus();
+        rebuilding = false;
+        if (restoreZoom && !leaves.contains(claimPane))
             setZoom(true);
         else
             updateMap();
@@ -358,9 +411,10 @@ public:
     QIcon preview(const QString &side) const { return diagram(tree, true, this, current, side); }
 
     static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page,
-                         const QString &highlight = {}, const QString &proposed = {})
+                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {})
     {
-        QPixmap map(!proposed.isEmpty() ? QSize(192, 104) : highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
+        QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
+                    highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
         map.fill(Qt::transparent);
         QPainter painter(&map);
         const auto root = paneId(tab["root"]);
@@ -381,16 +435,17 @@ public:
             cells.insert(anchor, a);
             cells.insert(id, b);
         };
-        for (const auto &value : tab["splits"].toArray()) {
-            const auto branch = value.toObject();
-            const auto id = paneId(branch["target"]);
+        const auto branches = tab["splits"].toArray();
+        for (int i = 0; i < branches.size(); ++i) {
+            const auto branch = branches.at(i).toObject();
+            const auto side = branch["side"].toString();
             double fraction = 0.5;
-            if (auto *split = page ? page->dividers.value(id) : nullptr) {
-                const auto sizes = page->zoomed() ? page->savedSizes.value(split) : split->sizes();
+            if (auto *split = page ? page->dividers.value(forkId(branch, i)) : nullptr) {
+                const auto sizes = page->logicalSizes(split);
                 if (sizes.size() == 2 && sizes[0] + sizes[1])
-                    fraction = double(sizes[0]) / (sizes[0] + sizes[1]);
+                    fraction = double(sizes[targetFirst(side) ? 1 : 0]) / (sizes[0] + sizes[1]);
             }
-            divide(branch["anchor"].toString(), id, branch["side"].toString(), fraction);
+            divide(branch["anchor"].toString(), paneId(branch["target"]), side, fraction);
         }
         // Only a drawing cell: no pane identity, reservation or PTY yet.
         if (!proposed.isEmpty())
@@ -422,8 +477,17 @@ public:
     QString id, revision, current;
     std::function<void(const QIcon &)> mapChanged;
     QPushButton *button = nullptr;
+    QPointer<QAction> rearrange;
 
 private:
+    QList<int> logicalSizes(QSplitter *split) const
+    {
+        auto sizes = zoomed() ? savedSizes.value(split) : split->sizes();
+        if (sizes.size() == 2 && split->property("targetFirst").toBool())
+            sizes.swapItemsAt(0, 1);
+        return sizes;
+    }
+
     QWidget *add(const QString &pane, bool claim)
     {
         const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
@@ -461,7 +525,7 @@ private:
         button->setToolTip("Local · Tab " + id + "\nPane " + current +
                            (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                            (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
-                            "\nZ on tab to zoom · R to resize · Right-click to balance"));
+                            "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance"));
         button->setAccessibleDescription(QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current));
     }
 
@@ -475,6 +539,7 @@ private:
     QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr, *balance = nullptr;
     qsizetype outstanding = 0;
     bool failed = false;
+    bool rebuilding = false;
     bool detailed = false;
 };
 
@@ -709,6 +774,20 @@ private:
         }, selected, *fence.keys);
     }
 
+    void reviewLayout(Page *page)
+    {
+        if (!page || !page->rearrange->isEnabled() || fence.composing)
+            return;
+        page->button->click();
+        page->review("rotate", [this](QStringList args) {
+            if (busy || storageBlocked || readOnly) {
+                error("Cannot apply this arrangement now. Refresh and review again.");
+                return;
+            }
+            run(args);
+        });
+    }
+
     bool dispatch(const QString &command)
     {
         if (!active() || !active()->isAncestorOf(QApplication::focusWidget()) || interacting())
@@ -716,6 +795,10 @@ private:
         if (command.startsWith("split.") && command != "split.window" && split->isEnabled()) {
             const auto side = command.mid(6);
             placement(side == "up" ? "above" : side == "down" ? "below" : side);
+            return true;
+        }
+        if (command == "pane.rotate" && active()->rearrange->isEnabled()) {
+            reviewLayout(active());
             return true;
         }
         if (command.startsWith("tab."))
@@ -819,6 +902,9 @@ private:
         split->setEnabled(canEdit && active());
         park->setEnabled(canEdit && active());
         parked->setEnabled(canEdit);
+        for (auto *page : std::as_const(byId))
+            if (page->rearrange)
+                page->rearrange->setEnabled(canEdit && page->hasSplits());
     }
     void updateRail()
     {
@@ -1018,6 +1104,10 @@ private:
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
                 return;
             }
+            if (args[0] == "arrange") {
+                run({"tabs"}, {}, 0, {}, true);
+                return;
+            }
             if (args[0] == "park" || args[0] == "recover") {
                 run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString());
                 return;
@@ -1124,6 +1214,7 @@ private:
                     page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select);
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
+                connect(page->rearrange, &QAction::triggered, this, [this, page] { reviewLayout(page); });
                 page->mapChanged = [this, id](const QIcon &icon) {
                     if (lastTab.value(currentSpace) == id)
                         if (auto *row = rows.value(currentSpace))

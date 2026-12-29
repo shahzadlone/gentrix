@@ -50,11 +50,32 @@ record!(Placement {
     anchor: Target,
     side: Side
 });
-record!(Branch {
-    anchor: PaneId,
-    side: Side,
-    target: Target
-});
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Branch {
+    pub anchor: PaneId,
+    pub side: Side,
+    pub target: Target,
+    /// Stable within a tab, independent of which occupant is on either side.
+    /// Original append-only trees use the implicit split ordinal plus two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<Revision>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum Arrangement {
+    Rotate,
+    Swap {
+        first: PaneId,
+        second: PaneId,
+    },
+    Place {
+        pane: PaneId,
+        anchor: PaneId,
+        side: Side,
+    },
+}
 
 // Deadlines are CLOCK_BOOTTIME milliseconds in the enclosing keeper boot.
 record!(Hold {
@@ -117,6 +138,7 @@ pub struct Layout {
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Change {
+    Arrange(Arrangement),
     Park {
         seconds: Option<u32>,
     },
