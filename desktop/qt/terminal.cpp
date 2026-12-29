@@ -428,6 +428,8 @@ private:
         menu->addAction("Capture output…", this, &Terminal::previewCopy)
             ->setEnabled(!allPending && (!motions || motions->ready()));
         menu->addAction("Find in output…", this, &Terminal::findOutput);
+        if (auto *placement = findChild<QAction *>("floatFromPane", Qt::FindDirectChildrenOnly))
+            menu->addAction(placement);
         if (minimize)
             menu->addAction(minimize);
         menu->addAction("Keyboard copy · Alt+K in Review", this, &Terminal::keyboardCopy)

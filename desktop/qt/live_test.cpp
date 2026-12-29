@@ -201,6 +201,188 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void floatingPanes()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1450, 860);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        const auto screen = [&](int i) { return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>(); };
+        auto *left = screen(0), *top = screen(1), *bottom = screen(2);
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *toggle = tab->findChild<QAction *>("toggleFloat");
+        auto *root = qobject_cast<QSplitter *>(left->parentWidget()->parentWidget());
+        auto *branch = qobject_cast<QSplitter *>(top->parentWidget()->parentWidget());
+        const auto key = [tab](Qt::Key which, Qt::KeyboardModifiers mods = {}) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_F6);
+            QTRY_VERIFY(tab->hasFocus());
+            QTest::keyClick(tab, which, mods);
+        };
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled) && top->testAttribute(Qt::WA_InputMethodEnabled)
+                    && bottom->testAttribute(Qt::WA_InputMethodEnabled));
+        root->setSizes({530, 470});
+        branch->setSizes({450, 550});
+        const auto columns = root->sizes(), rows = branch->sizes();
+        left->setFocus();
+        QTest::keyClicks(left, "untouched");
+        QTRY_COMPARE(left->document()->firstBlock().text(), "untouched");
+        QTest::keyClick(left, Qt::Key_S, chord);
+        QTest::keyClick(left, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(left->textCursor().selectedText(), "d");
+        bottom->setFocus();
+        QTest::keyClicks(bottom, "draft");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "draft");
+        key(Qt::Key_F);
+        auto *floating = bottom->parentWidget()->parentWidget();
+        QTRY_COMPARE(floating->objectName(), "paneFloat");
+        auto *handle = floating->findChild<QToolButton *>("floatMove");
+        auto *corner = floating->findChild<QToolButton *>("floatResize");
+        QVERIFY(floating->isVisible() && bottom->hasFocus() && !branch->handle(1)->isVisible());
+        QVERIFY(handle && corner && toggle->text().startsWith("Dock"));
+        auto observer = makeDesk({}, true);
+        observer->resize(1450, 860);
+        observer->show();
+        QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+        QTRY_VERIFY(observer->findChild<QWidget *>(panes[2]));
+        auto *observed = observer->findChild<QWidget *>(panes[2]);
+        QVERIFY(qobject_cast<QSplitter *>(observed->parentWidget()));
+        observed->findChild<QAction *>("floatFromPane")->trigger();
+        QTRY_COMPARE(observed->parentWidget()->objectName(), "paneFloat");
+        QVERIFY(!observed->focusProxy()->testAttribute(Qt::WA_InputMethodEnabled));
+        observer->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        bottom->setFocus();
+        auto *canvas = floating->parentWidget();
+        const auto start = floating->geometry();
+        key(Qt::Key_F, Qt::ShiftModifier);
+        QTRY_VERIFY(handle->hasFocus());
+        QTest::keyClick(handle, Qt::Key_Left);
+        QTest::keyClick(handle, Qt::Key_Down);
+        QTest::keyClick(handle, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(floating->geometry(), start.adjusted(-12, 12, 0, 12));
+        QTest::keyClick(handle, Qt::Key_Return);
+        QVERIFY(bottom->hasFocus());
+        QApplication::clipboard()->setText("-paste");
+        QTest::keyClick(bottom, Qt::Key_V, chord);
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "draft-paste");
+        QTest::keyClick(bottom, Qt::Key_F, chord);
+        auto *query = bottom->parentWidget()->findChild<QLineEdit *>("findQuery");
+        QVERIFY(query && query->hasFocus());
+        query->setText("paste");
+        QTRY_COMPARE(bottom->textCursor().selectedText(), "paste");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(bottom, Qt::Key_Escape);
+        const auto prior = floating->geometry();
+        const auto drag = [](QWidget *grip, QPoint point, QPoint delta, bool cancel) {
+            const auto destination = grip->mapToGlobal(point) + delta;
+            QTest::mousePress(grip, Qt::LeftButton, {}, point);
+            QTest::mouseMove(grip, grip->mapFromGlobal(destination));
+            if (cancel)
+                QTest::keyClick(grip, Qt::Key_Escape);
+            QTest::mouseRelease(grip, Qt::LeftButton, {}, grip->mapFromGlobal(destination));
+        };
+        drag(handle, handle->rect().center(), {50, 70}, true);
+        QCOMPARE(floating->geometry(), prior);
+        drag(handle, handle->rect().center(), {50, 70}, false);
+        QCOMPARE(floating->geometry(), prior.translated(50, 70));
+        drag(corner, corner->rect().center(), {70, 30}, false);
+        QCOMPARE(floating->size(), prior.size() + QSize(70, 30));
+        const auto expanded = floating->geometry();
+        drag(floating, {2, floating->height() / 2}, {-23, 0}, false);
+        QCOMPARE(floating->geometry(), expanded.adjusted(-23, 0, 0, 0));
+        drag(handle, handle->rect().center(), {1000, 1000}, false);
+        QCOMPARE(floating->geometry().bottomRight(), canvas->rect().bottomRight());
+        drag(handle, handle->rect().center(), {-140, -80}, false);
+        const auto saved = floating->geometry();
+        bottom->setFocus();
+        key(Qt::Key_Z);
+        QCOMPARE(floating->geometry(), canvas->rect());
+        QVERIFY(!left->isVisible() && !top->isVisible());
+        QTest::keyClick(bottom, Qt::Key_Escape);
+        QCOMPARE(floating->geometry(), saved);
+        QVERIFY(left->isVisible() && top->isVisible());
+        top->setFocus();
+        QTest::keyClicks(top, "neighbor");
+        QTRY_COMPARE(top->document()->firstBlock().text(), "neighbor");
+        key(Qt::Key_F);
+        auto *second = top->parentWidget()->parentWidget();
+        QVERIFY(second != floating && second->objectName() == "paneFloat");
+        left->setFocus();
+        QVERIFY(!toggle->isEnabled());
+        const auto overlap = second->geometry().intersected(floating->geometry()).center();
+        QVERIFY(second->isAncestorOf(canvas->childAt(overlap)));
+        bottom->setFocus();
+        QVERIFY(floating->isAncestorOf(canvas->childAt(overlap)));
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".floats.png", "PNG"));
+        key(Qt::Key_N);
+        QVERIFY(!floating->isVisible() && second->isVisible());
+        key(Qt::Key_U);
+        QTRY_VERIFY(floating->isVisible());
+        QCOMPARE(floating->geometry(), saved);
+        bottom->setFocus();
+        desk->resize(590, 630);
+        QTRY_VERIFY(bottom->isVisible() && !left->isVisible() && !top->isVisible());
+        QCOMPARE(floating->geometry(), canvas->rect());
+        auto *next = desk->findChild<QToolButton *>("pane.next");
+        next->click();
+        QTRY_VERIFY(left->isVisible() && !bottom->isVisible());
+        next->click();
+        QTRY_VERIFY(top->isVisible() && !left->isVisible());
+        desk->resize(1450, 860);
+        QTRY_VERIFY(bottom->isVisible() && top->isVisible() && left->isVisible());
+        QCOMPARE(floating->geometry(), saved);
+        key(Qt::Key_N, Qt::ShiftModifier);
+        auto *list = desk->findChild<QToolButton *>("minimizedList");
+        QTRY_VERIFY(list && list->hasFocus());
+        for (auto *action : list->menu()->actions()) {
+            if (action->text().startsWith(panes[2].left(6))) {
+                action->trigger();
+                break;
+            }
+        }
+        QTRY_VERIFY(bottom->hasFocus() && !top->isVisible() && !left->isVisible());
+        key(Qt::Key_Z);
+        QCOMPARE(floating->geometry(), canvas->rect());
+        key(Qt::Key_U);
+        QTRY_VERIFY(top->isVisible() && left->isVisible() && bottom->isVisible());
+        QCOMPARE(floating->geometry(), saved);
+        second->findChild<QToolButton *>("floatDock")->click();
+        QVERIFY(top->hasFocus() && top->parentWidget()->parentWidget() == branch);
+        bottom->setFocus();
+        key(Qt::Key_F);
+        QTRY_COMPARE(root->sizes(), columns);
+        QCOMPARE(branch->sizes(), rows);
+        QCOMPARE(left->textCursor().selectedText(), "d");
+        key(Qt::Key_F);
+        auto *lifted = bottom->parentWidget()->parentWidget();
+        desk->findChild<QPushButton *>("splitPane")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->findChild<QLabel *>("splitTarget")->text().contains(panes[2]));
+        dialog->findChild<QToolButton *>("left")->click();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(bottom->hasFocus() && lifted->isVisible());
+        QProcess cli;
+        const auto program = QCoreApplication::applicationDirPath() + "/gentrix";
+        cli.start(program, {"arrange", tab->accessibleName(), "3", "rotate"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        QTRY_COMPARE(qobject_cast<QSplitter *>(left->parentWidget()->parentWidget())->orientation(), Qt::Vertical);
+        QVERIFY(lifted->isVisible() && bottom->parentWidget()->parentWidget() == lifted);
+        cli.start(program, {"split", panes[2], "right", "4", "--", "/bin/cat"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        QTRY_VERIFY(qobject_cast<QSplitter *>(bottom->parentWidget()->parentWidget()));
+        QTRY_VERIFY(bottom->hasFocus());
+        QTest::keyClicks(bottom, "-after");
+        QTRY_COMPARE(bottom->document()->firstBlock().text(), "draft-paste-after");
+        QCOMPARE(left->textCursor().selectedText(), "d");
+    }
+
     void minimizedPanes()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -7107,6 +7289,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if (test.panes.size() == 4 && test.panes.first() == "--float") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "floatingPanes"});
     }
     if ((test.panes.size() == 2 || test.panes.size() == 4) && test.panes.first() == "--minimize") {
         test.panes.removeFirst();

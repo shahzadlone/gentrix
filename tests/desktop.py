@@ -674,6 +674,26 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(bindings, {'alt+l': 'pane.right', 'ctrl+b': 'leader', 'leader leader': 'leader.send',
                                     'leader z': 'pane.zoom', 'leader k': 'palette'})
 
+    def test_float_dock_keeps_the_original_view_and_only_the_target_gets_input(self):
+        left = self.cli('open', '--', '/bin/cat')
+        top = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')
+        before = [self.status(pane) for pane in (left, top, bottom)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--float', left, top, bottom], env=env,
+               cwd=self.root, timeout=35, check=True)
+        layout, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(layout['revision'], '5')  # only the explicit rotation and new split
+        for old, text in zip(before, ('untouched', 'neighbor', 'draft-paste-after')):
+            pane = old['target']['pane']
+            new = self.status(pane)
+            self.assertEqual((new['target'], new['pid']), (old['target'], old['pid']))
+            self.assertEqual(new['grants']['size'], old['grants']['size'])
+            self.assertEqual(new['grants']['writer']['generation'], '1')
+            self.assertEqual(self.cli('capture', pane), text)
+
     def test_minimized_panes_remain_live_and_restore_the_same_tree(self):
         os.mkfifo(self.root / 'finish')
         left = self.cli('open', '--', '/bin/cat')

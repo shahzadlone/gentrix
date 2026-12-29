@@ -329,6 +329,8 @@ Click a terminal’s **columns × rows** to inspect its actual grid. Request siz
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
+Right-click a split terminal and choose **Float this pane**, or press `F6` then `F` for the active pane. Repeat or choose **Dock** to return it to its place. One pane stays tiled. Drag the header to move, or drag an edge or corner to resize. Escape cancels a drag. For keyboard control, press `F6` then `Shift+F`, use arrows to move or Shift+arrows to resize, and Enter to return to the terminal. Selecting a float raises it. Zoom, narrow layouts and minimizing preserve its position. Splitting beside a floating pane docks it when the split is confirmed.
+
 Right-click a terminal and choose **Minimize pane in this window**, or press `F6` then `N` for the active pane. `Shift+N` on the tab minimizes all panes, including the last one. The remaining splits expand. This keeps jobs, selections and input grants in place; it does not Park the tab or change other windows.
 
 Choose a pane on the minimized strip or open its count menu to see all of them. **Updated** means the view changed while hidden. **Finished** and **Offline** are separate states. Drag **Move** to a corner, click it to cycle, or focus it and use arrow keys. **Restore all** or `F6` then `U` restores the split layout. Jumping to an exact pane from Search restores just that pane.
