@@ -71,6 +71,7 @@ pub struct StyledRow {
 
 pub struct Terminal {
     vt: native::Terminal,
+    cell_pixels: (u16, u16),
 }
 
 fn validate_size(cols: u16, rows: u16) -> io::Result<()> {
@@ -88,10 +89,22 @@ fn validate_size(cols: u16, rows: u16) -> io::Result<()> {
 
 impl Terminal {
     pub fn new(cols: u16, rows: u16) -> io::Result<Self> {
+        Self::with_cell_pixels(cols, rows, None)
+    }
+
+    /// Explicit cell metrics remain fixed when the grid reflows. With no
+    /// display metrics, report unknown pixels instead of a fictitious font.
+    pub fn with_cell_pixels(cols: u16, rows: u16, pixels: Option<(u16, u16)>) -> io::Result<Self> {
         validate_size(cols, rows)?;
-        Ok(Self {
-            vt: native::Terminal::new(cols, rows)?,
-        })
+        if matches!(pixels, Some((0, _) | (_, 0))) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut vt = native::Terminal::new(cols, rows)?;
+        let cell_pixels = pixels.unwrap_or_default();
+        if pixels.is_some() {
+            vt.resize(cols, rows, cell_pixels)?;
+        }
+        Ok(Self { vt, cell_pixels })
     }
 
     /// Process one arbitrary PTY fragment. A reply error is reported *after*
@@ -108,7 +121,7 @@ impl Terminal {
     /// Mode 2048 can emit a size reply even for an unchanged grid.
     pub fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
         validate_size(cols, rows)?;
-        self.vt.resize(cols, rows)
+        self.vt.resize(cols, rows, self.cell_pixels)
     }
 
     pub fn cursor(&self) -> io::Result<Cursor> {

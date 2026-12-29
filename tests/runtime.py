@@ -225,6 +225,79 @@ class Runtime(LocalDesk):
         pane = self.cli('open', '--purpose', longest, '--', '/bin/true')
         self.assertEqual(json.loads(self.cli('address', 'label:' + longest))['target']['pane'], pane)
 
+    def test_initial_display_precedes_exec_and_survives_reflow(self):
+        code = r'''
+import fcntl, os, struct, termios, tty
+tty.setraw(0)
+def verify(cols, rows):
+    width, height = cols*9, rows*17
+    size = struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+    assert size == (rows, cols, width, height), size
+    os.write(1, b'\x1b[14t\x1b[16t\x1b[18t')
+    expected = f'\x1b[4;{height};{width}t\x1b[6;17;9t\x1b[8;{rows};{cols}t'.encode()
+    data = b''
+    while len(data) < len(expected):
+        data += os.read(0, 128)
+    assert data == expected, data
+verify(107, 39)
+os.write(1, b'ready')
+assert os.read(0, 1) == b'!'
+verify(133, 41)
+os.write(1, b' reflowed')
+'''
+        args = ('open', '--operation', OP, '--grid', '107x39', '--cell-pixels', '9x17',
+                '--', '/usr/bin/python3', '-c', code)
+        pane = self.cli(*args)
+        initial = self.status(pane)
+        self.assertEqual(initial['size'], dict(cols=107, rows=39))
+        self.assertEqual(initial['grants'], {k: dict(owner=None, generation='0') for k in ('writer', 'size')})
+        fd, reader = self.attach(pane, '--read-only')
+        until(fd, b'ready')
+        os.write(fd, b'\x1d')
+        self.assertEqual(reader.wait(timeout=4), 0)
+        self.assertEqual(self.status(pane)['grants'], initial['grants'])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(self.cli(*args), pane)
+        self.cli(*args[:6], '8x17', *args[7:], failure='Conflict')
+        self.cli(*args[:4], '80x24', *args[5:], failure='Conflict')
+        self.cli('resize', pane, '133', '41')
+        resized = self.status(pane)
+        self.assertEqual(resized['grants']['writer'], initial['grants']['writer'])
+        self.assertEqual(resized['grants']['size'], dict(owner=None, generation='1'))
+        self.assertEqual(resized['pid'], initial['pid'])
+        self.assertEqual(self.cli(*args), pane)
+        self.assertEqual(self.status(pane)['size'], dict(cols=133, rows=41))
+        self.cli('send', pane, data=b'!')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual(self.cli('capture', pane), 'ready reflowed')
+
+    def test_display_limits_and_split_isolation(self):
+        for flag, values in (
+            ('--grid', ['0x10', '1x0', '513x1', '1x257', '240x201', '80x', '-1x9', '2x2x2']),
+            ('--cell-pixels', ['0x1', '1x0', '820x10', '10x2731', '65536x1']),
+        ):
+            for value in values:
+                self.cli('open', flag, value, '--', '/bin/touch', 'started', failure='Invalid')
+            self.cli('open', flag, '10x10', flag, '10x10', failure='DISPLAY')
+        self.assertFalse((self.root / 'started').exists())
+        self.assertEqual(json.loads(self.cli('list')), [])
+        base = self.cli('open', '--', '/bin/cat')
+        sibling = self.cli('split', base, 'below', '1', '--cell-pixels', '257x257',
+                           '--grid', '255x10', '--', '/bin/sh', '-c', 'stty size; exec cat')
+        self.assertEqual(self.status(base)['size'], dict(cols=80, rows=24))
+        state = self.status(sibling)
+        self.assertEqual(state['size'], dict(cols=255, rows=10))
+        self.cli('resize', sibling, '256', '10', failure='Invalid')
+        self.cli('resize', sibling, '1', '256', failure='Invalid')
+        self.assertEqual(self.status(sibling)['size'], state['size'])
+        self.cli('send', sibling, data=b'\x04')
+        self.assertEqual(json.loads(self.cli('wait', sibling, '3'))['exit'], 0)
+        self.assertEqual(self.cli('capture', sibling), '10 255')
+        for cols, rows in [(1, 1), (512, 1), (1, 256), (240, 200)]:
+            pane = self.cli('open', '--grid', f'{cols}x{rows}', '--', '/bin/true')
+            self.assertEqual(json.loads(self.cli('wait', pane, '3'))['size'], dict(cols=cols, rows=rows))
+
     def test_distinct_jobs_and_independent_window_size(self):
         a = self.cli('open', '--', '/bin/cat')
         b = self.cli('open', '--', '/bin/cat')

@@ -24,8 +24,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan | space-new --review TOKEN NAME  (apply new-space preferences)\n\
   gentrix projects | project-review PATH\n\
   gentrix project-add PATH REVIEW [--operation ID]\n\
-  gentrix project-open PROJECT_ID SPACE_ID [--operation ID]\n\
-  gentrix open [--operation ID] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
+  gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
   gentrix search [QUERY] | evidence task:ID\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
@@ -88,6 +89,45 @@ fn shell() -> String {
     env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
 }
 
+#[derive(Default)]
+struct Display {
+    grid: Option<Size>,
+    cell_pixels: Option<CellPixels>,
+}
+impl Display {
+    fn option(&mut self, flag: &str, value: &str) -> io::Result<()> {
+        fn dimensions(value: &str) -> io::Result<(u16, u16)> {
+            let invalid =
+                || io::Error::other("Invalid dimensions: expected two integers like 100x30");
+            let (x, y) = value.split_once('x').ok_or_else(invalid)?;
+            Ok((
+                x.parse().map_err(|_| invalid())?,
+                y.parse().map_err(|_| invalid())?,
+            ))
+        }
+        match flag {
+            "--grid" if self.grid.is_none() => {
+                let (cols, rows) = dimensions(value)?;
+                self.grid = Some(Size { cols, rows });
+            }
+            "--cell-pixels" if self.cell_pixels.is_none() => {
+                let (width, height) = dimensions(value)?;
+                self.cell_pixels = Some(CellPixels { width, height });
+            }
+            _ => return Err(invalid()),
+        }
+        Ok(())
+    }
+
+    fn size(&self) -> io::Result<Size> {
+        let grid = self.grid.unwrap_or(Size::DEFAULT);
+        grid.validate().and_then(|s| s.pixels(self.cell_pixels)).map_err(|_| {
+            io::Error::other("Invalid display: 1–512 columns, 1–256 rows, at most 48000 cells; pixel extents must fit 1–65535 per axis")
+        })?;
+        Ok(grid)
+    }
+}
+
 fn launch(
     instance: Instance,
     args: &[String],
@@ -95,6 +135,7 @@ fn launch(
 ) -> io::Result<(Launch, Option<SpaceId>)> {
     let (operation, mut args) = operation(args)?;
     let (mut purpose, mut space) = (None, None);
+    let mut display = Display::default();
     let mut cwd = project.map(|p| std::path::PathBuf::from(&p.root));
     while let [flag, value, rest @ ..] = args {
         match flag.as_str() {
@@ -106,7 +147,8 @@ fn launch(
                 ));
             }
             "--cwd" if cwd.is_none() => cwd = Some(std::path::absolute(value)?),
-            _ => break,
+            "--" => break,
+            _ => display.option(flag, value)?,
         }
         args = rest;
     }
@@ -126,7 +168,8 @@ fn launch(
         args,
         purpose,
         cwd: cwd.into_os_string().into_string().map_err(|_| invalid())?,
-        size: Size { cols: 80, rows: 24 },
+        size: display.size()?,
+        cell_pixels: display.cell_pixels,
     };
     Ok((launch, space))
 }

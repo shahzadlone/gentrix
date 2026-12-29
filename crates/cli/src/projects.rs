@@ -77,9 +77,15 @@ pub fn resolve(client: &mut Client, id: ProjectId) -> io::Result<Project> {
 }
 
 pub fn open(client: &mut Client, id: &str, space: &str, options: &[String]) -> io::Result<()> {
-    let (operation, []) = operation(options)? else {
+    let (operation, mut options) = operation(options)?;
+    let mut display = Display::default();
+    while let [flag, value, rest @ ..] = options {
+        display.option(flag, value)?;
+        options = rest;
+    }
+    if !options.is_empty() {
         return Err(invalid());
-    };
+    }
     let id: ProjectId = id.parse().map_err(io::Error::other)?;
     let space = space.parse().map_err(io::Error::other)?;
     let project = resolve(client, id)?;
@@ -90,7 +96,8 @@ pub fn open(client: &mut Client, id: &str, space: &str, options: &[String]) -> i
         args: Vec::new(),
         purpose: None,
         cwd: project.root.clone(),
-        size: Size { cols: 80, rows: 24 },
+        size: display.size()?,
+        cell_pixels: display.cell_pixels,
     };
     let action = Action::OpenProject {
         launch,

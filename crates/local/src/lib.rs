@@ -485,6 +485,26 @@ impl Channel {
         self.send(&Greeting::Welcome(welcome))?;
         self.stream.set_read_timeout(None)
     }
+    fn supports(&self, action: &Action) -> bool {
+        let required = method(action);
+        if !self.methods.iter().any(|m| m == required) {
+            return false;
+        }
+        match action {
+            Action::Open(launch)
+            | Action::Initialize(launch)
+            | Action::OpenIn { launch, .. }
+            | Action::OpenProject { launch, .. }
+            | Action::Split { launch, .. }
+            | Action::SplitProject { launch, .. }
+                if launch.cell_pixels.is_some() =>
+            {
+                self.methods.iter().any(|m| m == "terminal.cell_pixels")
+            }
+            _ => true,
+        }
+    }
+
     pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
         // No timeout while a reader is idle. Once a frame starts, bound partial reads.
         let mut byte = [0; 1];
@@ -496,7 +516,7 @@ impl Channel {
         let mut data = vec![0; length(head, self.limits.control as usize).map_err(invalid)?];
         self.stream.read_exact(&mut data)?;
         let req: Request = decode(&data).map_err(invalid)?;
-        if !self.methods.iter().any(|cap| cap == method(&req.action)) {
+        if !self.supports(&req.action) {
             return Err(invalid(Refusal::Unsupported));
         }
         let mut bytes = Vec::new();
@@ -678,7 +698,7 @@ impl Peer {
         })
     }
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
-        if !self.channel.methods.iter().any(|m| m == method(&action)) {
+        if !self.channel.supports(&action) {
             return Ok(Outcome::Refused(Refusal::Unsupported));
         }
         let expected = match action {

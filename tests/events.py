@@ -57,6 +57,17 @@ class Events(LocalDesk):
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
+    def test_negotiated_display_limits_before_launch(self):
+        rpc = self.connect(['run.open', 'terminal.cell_pixels', 'describe'])
+        description = rpc(describe={})['description']
+        launch = dict(operation=OP, instance=description['instance'], program='/bin/true', args=[],
+                      cwd=str(self.root), size=dict(cols=100, rows=40))
+        for cell in [dict(width=656, height=1), dict(width=1, height=0), dict(width=1, height=1639)]:
+            self.assertEqual(rpc(open=dict(launch, cellPixels=cell)), {'refused': 'invalid'})
+        self.assertEqual(json.loads(self.cli('list')), [])
+        target = rpc(open=dict(launch, cellPixels=dict(width=9, height=20)))['opened']
+        self.assertEqual(self.status(target['pane'])['size'], launch['size'])
+
     def test_immediate_exit_order_and_cursor_lifetime(self):
         snap = self.events()
         pane = self.cli('open', '--operation', OP, '--purpose', 'private', '--', '/bin/sh', '-c',

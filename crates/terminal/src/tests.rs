@@ -41,6 +41,21 @@ fn resize_between_query_bytes_reports_committed_geometry() -> io::Result<()> {
 }
 
 #[test]
+fn in_band_reports_use_the_launch_cell_size_after_reflow() -> io::Result<()> {
+    let mut vt = Terminal::with_cell_pixels(120, 34, Some((9, 17)))?;
+    vt.feed(b"\x1b[?2048h")?;
+    vt.resize(100, 40)?;
+    assert_eq!(
+        vt.take_replies(),
+        b"\x1b[48;34;120;578;1080t\x1b[48;40;100;680;900t"
+    );
+    let mut headless = Terminal::new(80, 24)?;
+    headless.feed(b"\x1b[?2048h")?;
+    assert_eq!(headless.take_replies(), b"\x1b[48;24;80;0;0t");
+    Ok(())
+}
+
+#[test]
 fn geometry_refusal_leaves_parser_and_grid_unchanged() -> io::Result<()> {
     let mut vt = Terminal::new(4, 2)?;
     vt.feed(b"abcd\x1b[?25l\x1b[")?;

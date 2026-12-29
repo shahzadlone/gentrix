@@ -8,11 +8,17 @@ _Static_assert(sizeof(GhosttyResult) == sizeof(int) && sizeof(bool) == 1,
 
 #define TRY(call) do { GhosttyResult r = (call); if (r != GHOSTTY_SUCCESS) return r; } while (0)
 
-// A headless keeper knows the grid but not a client's font or pixel geometry.
 static bool size_report(GhosttyTerminal vt, void *context, GhosttySizeReportSize *out) {
     (void)context;
-    return !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_COLS, &out->columns) &&
-           !ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ROWS, &out->rows);
+    uint32_t width, height;
+    if (ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_COLS, &out->columns) ||
+        ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ROWS, &out->rows) ||
+        ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_WIDTH_PX, &width) ||
+        ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_HEIGHT_PX, &height) ||
+        !out->columns || !out->rows) return false;
+    out->cell_width = width / out->columns;
+    out->cell_height = height / out->rows;
+    return true;
 }
 
 static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn reply) {
@@ -48,9 +54,10 @@ int gentrix_vt_feed(GhosttyTerminal vt, void *context, const uint8_t *bytes, siz
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_USERDATA, NULL);
 }
 
-int gentrix_vt_resize(GhosttyTerminal vt, void *context, uint16_t cols, uint16_t rows) {
+int gentrix_vt_resize(GhosttyTerminal vt, void *context, uint16_t cols, uint16_t rows,
+                      uint16_t width, uint16_t height) {
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_USERDATA, context));
-    GhosttyResult result = ghostty_terminal_resize(vt, cols, rows, 0, 0);
+    GhosttyResult result = ghostty_terminal_resize(vt, cols, rows, width, height);
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_USERDATA, NULL));
     return result;
 }

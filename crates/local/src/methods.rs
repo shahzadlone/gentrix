@@ -18,7 +18,8 @@ macro_rules! methods {
 
 methods! {
     "describe" => ("describe", "Read negotiated capabilities; grants are separate", "Description", false),
-    "run.open" => ("open [--operation ID] [-- /program args...]", "Launch a new tab; no implicit focus or undo", "Opened; opened event", true),
+    "run.open" => ("open [--operation ID] [--grid COLSxROWS] [-- /program args...]", "Launch a new tab at 80x24 by default; no implicit focus or undo", "Opened; opened event", true),
+    "terminal.cell_pixels" => ("open | split | project-open [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT]", "Set cell pixels before exec; unknown by default. Requires the launch method, grants no resize control", "PTY and terminal reports use the same metrics", true),
     "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),
     "project.inspect" => ("projects | project-review PATH", "Inspect local roots without reading setup or running commands", "Projects or ProjectReview", true),
     "project.adopt" => ("project-add PATH REVIEW [--operation ID]", "Save this exact local root without launching", "Adopted", true),

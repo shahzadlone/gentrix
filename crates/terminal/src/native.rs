@@ -22,7 +22,14 @@ unsafe extern "C" {
     fn ghostty_tracked_grid_ref_free(origin: Handle);
     fn ghostty_tracked_grid_ref_has_value(origin: Handle) -> bool;
     fn gentrix_vt_feed(vt: Handle, ctx: *mut c_void, bytes: *const u8, len: usize) -> c_int;
-    fn gentrix_vt_resize(vt: Handle, ctx: *mut c_void, cols: u16, rows: u16) -> c_int;
+    fn gentrix_vt_resize(
+        vt: Handle,
+        ctx: *mut c_void,
+        cols: u16,
+        rows: u16,
+        width: u16,
+        height: u16,
+    ) -> c_int;
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
     fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
@@ -279,11 +286,23 @@ impl Terminal {
         self.replies.status()
     }
 
-    pub(super) fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+    pub(super) fn resize(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        (width, height): (u16, u16),
+    ) -> io::Result<()> {
         self.render.get_mut().current = false;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
-            gentrix_vt_resize(self.handle.as_ptr(), self.replies.context(), cols, rows)
+            gentrix_vt_resize(
+                self.handle.as_ptr(),
+                self.replies.context(),
+                cols,
+                rows,
+                width,
+                height,
+            )
         })?;
         self.replies.status()
     }
@@ -444,7 +463,7 @@ fn unwrapped_copy_keeps_the_entire_gap() -> io::Result<()> {
 
     let mut vt = Terminal::new(120, 18)?;
     vt.feed(b"gap\x1b[85G")?;
-    vt.resize(20, 18)?;
+    vt.resize(20, 18, (0, 0))?;
     vt.feed(b"!")?;
     let mut fmt = ptr::null_mut();
     let mut buf = [0; 128];

@@ -135,6 +135,20 @@ class Projects(LocalDesk):
         self.assertFalse((self.root / 'injected').exists())
         self.assertFalse((root / 'injected').exists())
 
+    def test_project_display_is_explicit_and_does_not_change_the_root(self):
+        root = self.root / 'source'
+        root.mkdir()
+        project = self.add(root.name)
+        space = self.cli('space-new', 'Display')
+        launch = ('project-open', project, space, '--operation', OP, '--grid', '111x39', '--cell-pixels', '8x17')
+        pane = self.cli(*launch)
+        self.assertEqual(self.status(pane)['size'], dict(cols=111, rows=39))
+        self.assertEqual(self.cli(*launch), pane)
+        self.cli(*launch[:-2], failure='Conflict')
+        self.cli('send', pane, data=b'stty size > size; exit\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual((root / 'size').read_text(), '39 111\n')
+
     def test_reject_invalid_and_stale_reviews_before_adding(self):
         root = self.root / 'candidate'
         self.cli('project-review', root, failure='Missing')

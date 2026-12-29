@@ -1,4 +1,4 @@
-use gentrix_protocol::TaskId;
+use gentrix_protocol::{CellPixels, Size, TaskId};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
@@ -20,10 +20,10 @@ impl Pty {
         args: &[String],
         cwd: &Path,
         task: TaskId,
-        cols: u16,
-        rows: u16,
+        grid: Size,
+        cell: Option<CellPixels>,
     ) -> io::Result<Self> {
-        let size = winsize(cols, rows)?;
+        let size = winsize(grid, cell)?;
         // OpenOptions sets O_CLOEXEC at open time. Only the master is nonblocking.
         let master = OpenOptions::new()
             .read(true)
@@ -70,8 +70,8 @@ impl Pty {
         }
     }
 
-    pub(crate) fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
-        set_size(self.master()?, &winsize(cols, rows)?)
+    pub(crate) fn resize(&self, grid: Size, cell: Option<CellPixels>) -> io::Result<()> {
+        set_size(self.master()?, &winsize(grid, cell)?)
     }
 
     pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
@@ -163,15 +163,16 @@ fn open_slave(master: &File) -> io::Result<File> {
     }
 }
 
-fn winsize(cols: u16, rows: u16) -> io::Result<libc::winsize> {
-    if cols == 0 || rows == 0 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+fn winsize(grid: Size, cell: Option<CellPixels>) -> io::Result<libc::winsize> {
+    let (ws_xpixel, ws_ypixel) = grid
+        .validate()
+        .and_then(|s| s.pixels(cell))
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     Ok(libc::winsize {
-        ws_col: cols,
-        ws_row: rows,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
+        ws_col: grid.cols,
+        ws_row: grid.rows,
+        ws_xpixel,
+        ws_ypixel,
     })
 }
 
@@ -238,8 +239,8 @@ mod tests {
             &["-c".into(), script.into()],
             Path::new("/"),
             TaskId::new(1).unwrap(),
-            91,
-            27,
+            Size { cols: 91, rows: 27 },
+            None,
         )
         .unwrap()
     }
@@ -295,8 +296,8 @@ mod tests {
             &[],
             Path::new("/"),
             TaskId::new(1).unwrap(),
-            80,
-            24,
+            Size::DEFAULT,
+            None,
         );
         assert_eq!(failure.err().unwrap().raw_os_error(), Some(libc::ENOTDIR));
         let mut pty = shell("exit 127");
@@ -325,9 +326,18 @@ mod tests {
         assert_ne!(flags & libc::O_NONBLOCK, 0);
         let idle = pty.read(&mut [0]).unwrap_err();
         assert_eq!(idle.kind(), io::ErrorKind::WouldBlock);
-        pty.resize(123, 42).unwrap();
+        pty.resize(
+            Size {
+                cols: 123,
+                rows: 42,
+            },
+            None,
+        )
+        .unwrap();
         assert_eq!(
-            pty.resize(0, 42).unwrap_err().kind(),
+            pty.resize(Size { cols: 0, rows: 42 }, None)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidInput
         );
         pty.write_all(b"quiet input\n").unwrap();

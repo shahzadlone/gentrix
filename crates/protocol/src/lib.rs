@@ -102,6 +102,23 @@ record!(Size {
     rows: u16
 });
 impl Size {
+    pub const DEFAULT: Self = Self { cols: 80, rows: 24 };
+
+    /// Linux TIOCSWINSZ carries the total extent in two unsigned shorts.
+    /// Zero on both axes denotes an unknown cell size, never a guessed font.
+    pub fn pixels(self, cell: Option<CellPixels>) -> Result<(u16, u16), Refusal> {
+        let Some(CellPixels { width, height }) = cell else {
+            return Ok((0, 0));
+        };
+        if width == 0 || height == 0 {
+            return Err(Refusal::Invalid);
+        }
+        Ok((
+            self.cols.checked_mul(width).ok_or(Refusal::Invalid)?,
+            self.rows.checked_mul(height).ok_or(Refusal::Invalid)?,
+        ))
+    }
+
     pub fn validate(self) -> Result<Self, Refusal> {
         if self.cols == 0
             || self.rows == 0
@@ -115,6 +132,10 @@ impl Size {
         }
     }
 }
+record!(CellPixels {
+    width: u16,
+    height: u16
+});
 record!(Grant { owner: Option<ViewId>, generation: Revision });
 record!(Grants {
     writer: Grant,
@@ -225,11 +246,14 @@ pub struct Launch {
     pub cwd: String,
     pub size: Size,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_pixels: Option<CellPixels>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
 }
 impl Launch {
     pub fn validate(&self) -> Result<(), Refusal> {
         self.size.validate()?;
+        self.size.pixels(self.cell_pixels)?;
         if let Some(label) = &self.purpose {
             validate_purpose(label)?;
         }

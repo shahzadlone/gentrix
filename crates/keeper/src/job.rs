@@ -191,6 +191,7 @@ struct Owner {
     pidfd: Option<File>,
     control: Control,
     size: Size,
+    cell_pixels: Option<CellPixels>,
     frame: Revision,
     sync_until: Option<Instant>,
     exit: Option<i32>,
@@ -206,14 +207,19 @@ impl Owner {
         feed: Arc<crate::events::Feed>,
     ) -> io::Result<Self> {
         let size = launch.size;
-        let terminal = Terminal::new(size.cols, size.rows)?;
+        let cell_pixels = launch.cell_pixels;
+        let terminal = Terminal::with_cell_pixels(
+            size.cols,
+            size.rows,
+            cell_pixels.map(|cell| (cell.width, cell.height)),
+        )?;
         let pty = Pty::spawn(
             &launch.program,
             &launch.args,
             launch.cwd.as_ref(),
             task,
-            size.cols,
-            size.rows,
+            size,
+            cell_pixels,
         )?;
         // SAFETY: the owned, unreaped child cannot have its PID reused.
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pty.pid(), 0u32) } as i32;
@@ -232,6 +238,7 @@ impl Owner {
             pidfd,
             control: Control::new(target, Resource::Terminal),
             size,
+            cell_pixels,
             frame: Revision(0),
             sync_until: None,
             exit: None,
@@ -633,12 +640,16 @@ impl Owner {
                 self.control.check(view, Right::Size, generation)?;
                 size.validate()?;
                 if size != self.size {
-                    self.pty
-                        .resize(size.cols, size.rows)
-                        .map_err(|_| Refusal::Offline)?;
+                    self.pty.resize(size, self.cell_pixels).map_err(|e| {
+                        if e.kind() == io::ErrorKind::InvalidInput {
+                            Refusal::Invalid
+                        } else {
+                            Refusal::Offline
+                        }
+                    })?;
                     if self.terminal.resize(size.cols, size.rows).is_err() {
                         self.pty
-                            .resize(self.size.cols, self.size.rows)
+                            .resize(self.size, self.cell_pixels)
                             .map_err(|_| Refusal::Unknown)?;
                         return Err(Refusal::Exhausted);
                     }

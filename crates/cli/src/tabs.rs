@@ -45,7 +45,8 @@ pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
         cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
         args: Vec::new(),
         purpose: None,
-        size: Size { cols: 80, rows: 24 },
+        size: Size::DEFAULT,
+        cell_pixels: None,
     })
 }
 
