@@ -1481,9 +1481,21 @@ public:
         recovery->hide();
         place->addWidget(recovery);
         connect(recovery, &QPushButton::clicked, this, [this] {
+            RecoveryLaunch launch;
+            if (!this->readOnly && !busy && !storageBlocked && snapshot.contains("interrupted")) {
+                launch.instance = snapshot["layout"].toObject()["instance"].toObject();
+                launch.start = [this](QStringList command) {
+                    if (busy || storageBlocked || !snapshot.contains("interrupted")) {
+                        notice->setText("Desk changed. No shell requested. Refresh to inspect it.");
+                        notice->show();
+                        return;
+                    }
+                    run(std::move(command));
+                };
+            }
             inspectRecovery(recovery->window(), prior, [this](const QJsonObject &tab, const QString &pane) {
                 return Page::diagram(this->pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
-            });
+            }, std::move(launch));
         });
         connect(search, &QPushButton::clicked, this, [this] {
             if (this->fence.composing)
@@ -2429,10 +2441,11 @@ private:
                 run({"tabs"}, select, issued, accepted, false, destination);
                 return;
             }
-            if (args[0] == "allocate") {
+            if (args[0] == "allocate" || args[0] == "recovery-shell") {
                 const auto result = QJsonDocument::fromJson(out).object();
                 const auto target = result["target"].toObject();
                 if (target["instance"] != snapshot["layout"].toObject()["instance"] ||
+                    (args[0] == "recovery-shell" && result["operation"] != args[3]) ||
                     paneId(target).isEmpty() || result["operation"].toString().isEmpty())
                     return error("Allocation not confirmed. Check Operations before repeating the request.");
                 run({"tabs"}, paneId(target), issued, {}, false, {}, {}, {result, launch.split});

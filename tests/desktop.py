@@ -304,6 +304,34 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
         self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
 
+    def test_review_new_home_shell_from_fallback_never_replays_old_job(self):
+        folder = self.root / 'previous working directory'
+        folder.mkdir()
+        old = self.cli('open', '--cwd', folder, '--', '/bin/sh', '-c',
+                       'echo launch >> runs; echo private-output; exec /bin/cat')
+        self.cli('wait-output', old, '3', '--screen', 'private-output')
+        original = json.loads(self.cli('address', old))
+        self.cli('space-new', 'Not committed to the fallback')
+        serial = json.loads(self.cli('saved'))['checkpoint']['serial']
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        (self.root / 'state/gentrix/layouts' / f'v1-{serial}.seal').write_bytes(b'torn')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        args = [self.bin / 'gentrix-qt-test', '--independent', original['task'], old]
+        sp.run(args, cwd=self.root, env=env, timeout=30, check=True)
+        job, = json.loads(self.cli('list'))
+        self.assertNotEqual(job['target']['run'], original['target']['run'])
+        self.assertNotEqual(job['target']['instance'], original['target']['instance'])
+        self.assertEqual((folder / 'runs').read_text(), 'launch\n')
+        self.assertFalse((folder / 'proof').exists())
+        self.assertEqual((self.root / 'proof').read_text().strip(), str(self.root))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
+
     def test_interrupted_layout_survives_refresh_and_live_edit(self):
         self.interrupted_layout(False)
 

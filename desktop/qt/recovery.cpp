@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <utility>
@@ -139,9 +140,96 @@ struct Evidence final : QTreeWidgetItem {
     }
 };
 
+// Bind a separate, cancel-first proposal to the selected evidence. No
+// executable, path or argument comes from an interrupted terminal screen.
+class NewShell final : public QDialog {
+public:
+    NewShell(QDialog *parent, const Evidence &item, const QString &serial, const RecoveryLaunch &launch)
+        : QDialog(parent), launch(launch)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("freshShellReview");
+        setWindowTitle("Review independent shell · Local");
+        resize(690, 480);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("A new job in the live Home space · Not a resume or a rerun. The next saved layout "
+                                 "will describe the new desk. The interrupted snapshot remains visible in this window only.");
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        details->setObjectName("freshShellDetails");
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        details->setPlainText("Checking the original checkpoint, directory, startup policy and new keeper…");
+        box->addWidget(details);
+        auto *risk = new QLabel("The shell may run its own startup files and change real files. No command, draft, "
+                                "permission or external approval is restored. Check earlier results before repeating work.");
+        risk->setWordWrap(true);
+        box->addWidget(risk);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setDefault(true);
+        actions->addWidget(cancel);
+        confirm->setObjectName("confirmFreshShell");
+        confirm->setAutoDefault(false);
+        confirm->setEnabled(false);
+        actions->addWidget(confirm);
+        box->addLayout(actions);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(confirm, &QPushButton::clicked, this, [this, parent] {
+            confirm->setEnabled(false);
+            accept();
+            parent->accept();
+            this->launch.start(command);
+        });
+        open();
+        cancel->setFocus();
+        const auto instance = launch.instance;
+        const QStringList from{"task:" + item.task, serial};
+        const QStringList guard{"--target", QString::fromUtf8(QJsonDocument(item.target).toJson(QJsonDocument::Compact)),
+                                "--instance", instance["boot"].toString(), instance["keeper"].toString()};
+        fetch(this, QStringList{"recovery-review"} + from + guard,
+              [this, instance, from, guard, target = item.target, task = item.task, serial](const QJsonObject &plan) {
+            if (plan["instance"] != instance || plan["target"] != target || plan["task"] != task || plan["serial"] != serial) {
+                details->setPlainText("Proposal unavailable. The interrupted evidence, live desk or storage changed, "
+                                      "or admission could not be verified. No launch requested.");
+                return;
+            }
+            const auto folder = plan["cwd"].toString();
+            QString facts = "Source: task:" + task + " · Generation " + serial +
+                (plan["fallback"].toBool() ? " (fallback)" : "") + "\n";
+            if (plan["project"].isString())
+                facts += "Adopted project: " + plan["project"].toString() + "\nRoot identity: " + plan["rootState"].toString() + "\n";
+            else
+                facts += "Original folder not recorded. This proposes your current Home folder, not the old working directory.\n";
+            if (!folder.isEmpty())
+                facts += "Folder: " + folder + "\n";
+            const auto op = plan["operation"].toString(), token = plan["review"].toString();
+            if (plan.contains("blocked") || op.size() != 32 || token.size() != 64 || plan["environment"] != "Host" ||
+                plan["startup"] != "Plain shell" || !plan["program"].isString() || folder.isEmpty() ||
+                !plan["args"].isArray() || !plan["args"].toArray().isEmpty()) {
+                details->setPlainText(facts + "\n" + plan["blocked"].toString("Cannot verify this proposal") + ". Nothing started.");
+                return;
+            }
+            facts += "\nNew shell · Local · " + QSysInfo::machineHostName() + "\nHost / Plain shell · Home space " + plan["space"].toString()
+                + "\nProgram: " + plan["program"].toString() + "\nArguments: none"
+                  "\nEnvironment: inherited from the current keeper, not the interrupted job. New task ID, TERM=xterm-256color, "
+                  "COLORTERM=truecolor; LINES and COLUMNS removed.\nKeeper: " + instance["keeper"].toString() + "\nOperation: " + op;
+            details->setPlainText(facts);
+            command = QStringList{"recovery-shell"} + from + QStringList{op, token} + guard;
+            confirm->setEnabled(true);
+        });
+    }
+private:
+    RecoveryLaunch launch;
+    QStringList command;
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QPushButton *confirm = new QPushButton("Start independent shell");
+};
+
 class Recovery final : public QDialog {
 public:
-    Recovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map)
+    Recovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)
         : QDialog(parent), map(std::move(map))
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -198,6 +286,18 @@ public:
         copy->setObjectName("copySavedTask");
         copy->setAutoDefault(false);
         actions->addWidget(copy);
+        fresh->setObjectName("reviewFreshShell");
+        fresh->setAutoDefault(false);
+        fresh->setEnabled(false);
+        fresh->setVisible(bool(launch.start));
+        actions->addWidget(fresh);
+        if (launch.start) {
+            connect(fresh, &QPushButton::clicked, this, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
+                const auto *item = static_cast<Evidence *>(rows->currentItem());
+                if (item && !item->task.isEmpty() && !item->tab.isEmpty() && !item->tab.contains("end"))
+                    new NewShell(this, *item, serial, launch);
+            });
+        }
         auto *close = new QPushButton("Close");
         close->setDefault(true);
         actions->addWidget(close);
@@ -214,6 +314,7 @@ public:
             if (!item)
                 return;
             copy->setEnabled(!item->task.isEmpty());
+            fresh->setEnabled(!item->task.isEmpty() && !item->tab.isEmpty() && !item->tab.contains("end"));
             preview->setPlainText(item->detail);
             if (!item->boundary.isEmpty())
                 diagram->setText(item->boundary);
@@ -347,6 +448,7 @@ private:
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
     QPushButton *copy = new QPushButton("Copy task reference");
+    QPushButton *fresh = new QPushButton("Review new shell…");
 };
 } // namespace
 
@@ -355,7 +457,7 @@ void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate)
     new FocusReview(parent, candidate);
 }
 
-void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map)
+void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)
 {
-    new Recovery(parent, checkpoint, std::move(map));
+    new Recovery(parent, checkpoint, std::move(map), std::move(launch));
 }

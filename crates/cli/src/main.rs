@@ -7,6 +7,7 @@ mod health;
 mod output;
 mod private;
 mod projects;
+mod recovery;
 mod reminders;
 mod screen;
 mod search;
@@ -37,6 +38,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
+  gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
@@ -298,7 +301,8 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events",
+            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events"
+            | "recovery-review" | "recovery-shell",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -355,6 +359,9 @@ fn run() -> io::Result<()> {
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("allocate", args) => reminders::allocate(&mut client, args)?,
+        ("recovery-review" | "recovery-shell", args) if expected.is_some() => {
+            recovery::run(&mut client, args, command == "recovery-shell")?;
+        }
         ("finish-review", [op, options @ ..]) => reminders::finish(&mut client, op, None, options)?,
         ("finish", [op, token, options @ ..]) => {
             reminders::finish(&mut client, op, Some(token), options)?

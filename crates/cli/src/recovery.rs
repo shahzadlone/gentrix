@@ -1,0 +1,150 @@
+//! A new, independent host shell. An interrupted task supplies evidence and
+//! possibly an adopted root, never argv, environment, input or authority.
+use super::*;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Result<()> {
+    let [task, serial, action @ .., flag, exact] = args else {
+        return Err(invalid());
+    };
+    let Selector::Task(task) = selector(task, false)? else {
+        return Err(invalid());
+    };
+    let (operation, confirmation) = match (apply, action) {
+        (false, []) => (Client::operation_id()?, None),
+        (true, [id, token]) => (id.parse().map_err(io::Error::other)?, Some(token)),
+        _ => return Err(invalid()),
+    };
+    if flag != "--target" {
+        return Err(invalid());
+    }
+    let target: Target = serde_json::from_str(exact)?;
+    let instance = client.instance();
+    let stale = || {
+        io::Error::other("Stale recovery evidence. Inspect Operations before starting new work.")
+    };
+    let Outcome::Saved(Some(saved)) = tabs::checked(client, Action::Saved {})? else {
+        return Err(stale());
+    };
+    if saved.layout.instance == instance
+        || target.instance != saved.layout.instance
+        || saved.serial.0.to_string() != *serial
+        || !saved
+            .layout
+            .tabs
+            .iter()
+            .any(|tab| tab.end.is_none() && tab.targets().any(|t| t == target))
+    {
+        return Err(stale());
+    }
+    let binding = saved
+        .layout
+        .tasks
+        .iter()
+        .find(|b| b.task == task && b.run == target.run)
+        .ok_or_else(stale)?;
+    let (live, _) = tabs::tabs(client)?;
+    if live.instance != instance || !live.tabs.is_empty() || !live.spaces.is_empty() {
+        return Err(stale());
+    }
+    let mut report = json!({
+        "task":task, "target":target, "serial":saved.serial, "fallback":saved.fallback,
+        "instance":instance, "space":live.space, "layout":live.revision, "project":binding.project,
+    });
+    let blocked = |mut report: serde_json::Value, reason: &str| {
+        if apply {
+            return Err(io::Error::other(format!("{reason}. Nothing requested.")));
+        }
+        report["blocked"] = reason.into();
+        println!("{report}");
+        Ok(())
+    };
+    let project = if let Some(id) = binding.project {
+        let root = projects::resolve(client, id)?;
+        let state = gentrix_local::project::state(&root);
+        report["rootState"] = state.into();
+        report["cwd"] = root.root.as_str().into();
+        if state != "available" {
+            return blocked(
+                report,
+                "Original project root not verified. No Home substitution",
+            );
+        }
+        Some(root)
+    } else {
+        None
+    };
+    if !client.supports("operation.finish") {
+        return blocked(report, "This keeper cannot verify a reviewed launch");
+    }
+    let Ok(policy) = config::workspace() else {
+        return blocked(report, "Profile invalid or unavailable");
+    };
+    if policy["environment"] != "Host" || policy["startup"] != "Plain shell" {
+        return blocked(
+            report,
+            "Requires Host and Plain shell in the active profile",
+        );
+    }
+    let mut launch = tabs::home_shell(instance, operation)?;
+    let directory = if let Some(root) = &project {
+        launch.cwd.clone_from(&root.root);
+        None
+    } else {
+        if !launch.cwd.starts_with('/') {
+            return blocked(report, "No absolute Home folder");
+        }
+        let Ok(home) = folder::Folder::resolve(client, &launch.cwd) else {
+            return blocked(report, "Home folder could not be pinned");
+        };
+        home.apply(&mut launch);
+        Some(home.identity)
+    };
+    let request = Allocation {
+        launch,
+        origin: ShellOrigin::Manual,
+        space: live.space,
+        layout: live.revision,
+        placement: None,
+        project,
+        directory,
+    };
+    if request.validate().is_err()
+        || request.launch.program.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
+        return blocked(report, "Invalid host shell path");
+    }
+    let scope = (
+        "gentrix.v1.recovery-shell",
+        task,
+        target,
+        saved.serial,
+        saved.saved_unix_ms,
+        saved.fallback,
+        saved.layout.revision,
+        &policy,
+        &request,
+    );
+    let review = format!("{:x}", Sha256::digest(serde_json::to_vec(&scope)?));
+    if confirmation.is_some_and(|token| *token != review) {
+        return Err(stale());
+    }
+    // The same non-mutating admission check used by Finish verifies both
+    // owners, the available slot, directory identity and placement revision.
+    reminders::verify_absence(client, &request)?;
+    if apply {
+        return reminders::dispatch(client, request);
+    }
+    report["operation"] = json!(operation);
+    report["review"] = review.into();
+    report["program"] = request.launch.program.into();
+    report["cwd"] = request.launch.cwd.into();
+    report["args"] = json!(request.launch.args);
+    report["environment"] = "Host".into();
+    report["startup"] = "Plain shell".into();
+    println!("{report}");
+    Ok(())
+}

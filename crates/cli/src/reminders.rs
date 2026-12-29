@@ -277,20 +277,7 @@ pub(super) fn finish(
     }
     // A missing inspect reply, local file or pending-list entry is never
     // enough. Both owners must affirm this exact request is unreserved.
-    let expected = Outcome::Unreserved {
-        operation,
-        instance,
-    };
-    if tabs::checked(
-        client,
-        Action::Allocation {
-            request: request.clone(),
-            check: true,
-        },
-    )? != expected
-    {
-        return Err(stale());
-    }
+    verify_absence(client, &request)?;
     if review.is_none() {
         println!(
             "{}",
@@ -322,6 +309,26 @@ pub(super) fn finish(
         Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
         _ => Err(stale()),
     }
+}
+
+pub(super) fn verify_absence(client: &mut Client, request: &Allocation) -> io::Result<()> {
+    let expected = Outcome::Unreserved {
+        operation: request.launch.operation,
+        instance: request.launch.instance,
+    };
+    if tabs::checked(
+        client,
+        Action::Allocation {
+            request: Box::new(request.clone()),
+            check: true,
+        },
+    )? != expected
+    {
+        return Err(io::Error::other(
+            "Stale launch review. Inspect the original operation.",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
@@ -406,7 +413,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     if let Some(root) = &binding {
         launch.cwd.clone_from(&root.root);
     }
-    let action = remember(
+    dispatch(
         client,
         Allocation {
             launch,
@@ -418,7 +425,12 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             directory: folder.map(|f| f.identity),
         },
     )
-    .map_err(|e| {
+}
+
+pub(super) fn dispatch(client: &mut Client, request: Allocation) -> io::Result<()> {
+    let operation = request.launch.operation;
+    let instance = request.launch.instance;
+    let action = remember(client, request).map_err(|e| {
         io::Error::other(format!(
             "Cannot save private reminder. Nothing started. {e}"
         ))
@@ -426,7 +438,9 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     eprintln!("operation {operation} · Check Operations before repeating this request.");
     let target = opened(client, action)?;
     if target.instance != instance {
-        return Err(stale());
+        return Err(io::Error::other(
+            "Stale launch result. Inspect the original operation.",
+        ));
     }
     println!(
         "{}",

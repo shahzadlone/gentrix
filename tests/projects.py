@@ -153,6 +153,78 @@ class Projects(LocalDesk):
         self.assertEqual(self.projects(), [])
         self.assertEqual(self.layout(), layout)
 
+    def test_independent_shell_requires_the_checkpoint_project_profile_and_same_live_desk(self):
+        root = self.root / 'project with spaces'
+        root.mkdir()
+        project = self.add(root)
+        pane = self.cli('project-open', project, self.layout()['space'])
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        self.cli('send', pane, data=b'echo private-draft > never')
+        location = json.loads(self.cli('address', pane))
+        source = ('task:' + location['task'], json.loads(self.cli('saved'))['checkpoint']['serial'])
+        target = ('--target', json.dumps(location['target']))
+        def guard():
+            owner = self.layout()['instance']
+            return '--instance', owner['boot'], owner['keeper']
+        self.cli('recovery-review', *source, *target, *guard(), failure='Stale')
+        self.restart(cold=True)
+        base = self.cli('saved')
+        old = guard()
+        check = ('recovery-review', *source, *target, *old)
+        self.cli('recovery-review', source[0], '0', *target, *old, failure='Stale')
+        self.cli('recovery-review', *source, '--target', json.dumps(dict(location['target'], occupant='2')), *old, failure='Stale')
+        def launch(plan):
+            return ('recovery-shell', *source, plan['operation'], plan['review'], *target, *old)
+        plan = json.loads(self.cli(*check))
+        self.assertEqual((plan['project'], plan['rootState'], plan['cwd']), (project, 'available', str(root)))
+        self.assertEqual((plan['args'], plan['program'], plan['environment']), ([], '/bin/sh', 'Host'))
+        self.assertNotIn('private-draft', str(plan))
+        self.cli('inspect', plan['operation'], failure='Missing')
+        command = launch(plan)
+        self.env['SHELL'] = '/bin/false'
+        self.cli(*command, failure='Stale')
+        self.env['SHELL'] = '/bin/sh'
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(exist_ok=True, parents=True)
+        for source_text in ['schema = [', 'schema=1\n[workspace]\nenvironment="Bay"\n',
+                            'schema=1\n[workspace]\nstartup="Browser"\n']:
+            profile.write_text(source_text)
+            blocked = json.loads(self.cli(*check))
+            self.assertNotIn('review', blocked)
+            self.cli(*command, failure=blocked['blocked'])
+        profile.unlink()
+        original = root.rename(self.root / 'original')
+        self.assertEqual(json.loads(self.cli(*check))['rootState'], 'missing')
+        root.mkdir()
+        self.assertEqual(json.loads(self.cli(*check))['rootState'], 'changed')
+        self.cli(*command, failure='No Home substitution')
+        root.rmdir()
+        original.rename(root)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(self.cli('saved'), base)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.restart(cold=True)
+        self.cli(*command, failure='Stale')
+        old = guard()
+        plan = json.loads(self.cli('recovery-review', *source, *target, *old))
+        command = launch(plan)
+        self.cli(*launch(dict(plan, review='f' * 64)), failure='Stale')
+        with ThreadPoolExecutor(2) as pool:
+            both = list(pool.map(lambda _: self.invoke(*command), range(2)))
+        result, = [json.loads(p.stdout) for p in both if p.returncode == 0]
+        self.assertEqual(result['operation'], plan['operation'])
+        self.cli(*command, failure='Stale')
+        self.assertEqual(json.loads(self.cli('inspect', result['operation']))['opened'], result['target'])
+        new = result['target']['pane']
+        self.assertNotEqual(new, pane)
+        self.assertNotEqual(result['target']['attempt'], location['target']['attempt'])
+        self.assertEqual(json.loads(self.cli('address', new))['project'], project)
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.cli('send', new, data=b'pwd -P > proof\nexit\n')
+        self.cli('wait', new, '3')
+        self.assertEqual((root / 'proof').read_text().strip(), str(root))
+        self.assertFalse((root / 'never').exists())
+
     def test_private_allocation_never_substitutes_a_changed_root(self):
         path = self.root / 'private root'
         path.mkdir()

@@ -8393,6 +8393,62 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void independentShell()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open->isVisible());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *review = dialog->findChild<QPushButton *>("reviewFreshShell");
+        QVERIFY(review && review->isVisible() && review->isEnabled());
+        for (int pass = 0; pass < 2; ++pass) {
+            review->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+            auto *proposal = QApplication::activeModalWidget();
+            auto *confirm = proposal->findChild<QPushButton *>("confirmFreshShell");
+            auto *details = proposal->findChild<QPlainTextEdit *>("freshShellDetails");
+            QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
+            const auto text = details->toPlainText();
+            QVERIFY(text.contains(panes[1]) && text.contains("fallback") && text.contains("Host / Plain shell"));
+            QVERIFY(text.contains("Program: /bin/sh") && text.contains("Arguments: none") && text.contains(QDir::homePath()));
+            QVERIFY(!text.contains("private-output") && !text.contains("previous working directory"));
+            QVERIFY(!desk->findChild<QWidget *>(panes[2]));
+            if (!pass) {
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty())
+                    QVERIFY(proposal->grab().save(capture + ".independent.png", "PNG"));
+                QVERIFY(!confirm->isDefault());
+                QTest::keyClick(proposal, Qt::Key_Return);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                QVERIFY(dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(panes[1]));
+            } else {
+                confirm->click();
+            }
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY2(!notice->isVisible(), qPrintable(notice->text()));
+        const auto live = [&] { return qobject_cast<QPlainTextEdit *>(QApplication::focusWidget()); };
+        QTRY_VERIFY(live() && live()->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(live()->toPlainText().contains("gx-ready>"));
+        QVERIFY(!live()->toPlainText().contains("private-output"));
+        QTest::keyClicks(live(), "pwd -P > proof");
+        QTest::keyClick(live(), Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *frozen = QApplication::activeModalWidget();
+        QVERIFY(!frozen->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+        QVERIFY(frozen->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(panes[1]));
+    }
+
     void recoveryFocus()
     {
         const auto mode = panes[1], pane = panes[2], task = panes[3];
@@ -8539,6 +8595,7 @@ private slots:
             QVERIFY2(stamp.startsWith("Saved through " + panes[5]), qPrintable(stamp));
             QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
             QCOMPARE(stamp.contains("Fallback"), fallback);
+            QCOMPARE(dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible(), !fallback && !pass);
             const auto facts = dialog->findChild<QLabel *>("recoveryFacts")->text();
             QVERIFY(facts.contains(panes[3]) && facts.contains("unverified"));
             auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
@@ -8736,6 +8793,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--independent")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFocus"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
