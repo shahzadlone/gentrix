@@ -1,5 +1,6 @@
 #include "search.h"
 
+#include "desk.h"
 #include "fetch.h"
 #include <QApplication>
 #include <QClipboard>
@@ -390,6 +391,16 @@ public:
         auto *cancel = new QPushButton("Cancel");
         cancel->setAutoDefault(false);
         actions->addWidget(cancel);
+        observer->setObjectName("searchObserver");
+        observer->setToolTip("View the selected task in a separate read-only window");
+        observer->setAutoDefault(false);
+        observer->setEnabled(false);
+        actions->addWidget(observer);
+        connect(observer, &QPushButton::clicked, this, [this] {
+            const auto destination = current;
+            accept();
+            openObserver(destination);
+        });
         go->setObjectName("searchJump");
         go->setAutoDefault(false);
         go->setEnabled(false);
@@ -539,6 +550,7 @@ private:
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
+        observer->setEnabled(false);
         auto *item = rows->currentItem();
         if (!item || item->isHidden()) {
             preview->setPlainText(kind->currentIndex() == SearchFilter::Processes
@@ -580,8 +592,10 @@ private:
             text += "\nThis tab ended. No job will be restarted.";
         else if (r["parked"].toBool())
             text += "\nRecover this tab from Parked in its space before jumping.";
-        else
+        else {
             go->setEnabled(!tab.isEmpty() && !current.task.isEmpty() && !current.pane().isEmpty());
+            observer->setEnabled(go->isEnabled());
+        }
         preview->setPlainText(text);
     }
 
@@ -596,6 +610,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
+    QPushButton *observer = new QPushButton("View in new window");
     QPushButton *go = new QPushButton("Jump");
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");

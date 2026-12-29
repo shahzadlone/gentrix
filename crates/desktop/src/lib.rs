@@ -11,13 +11,14 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 10;
+const GX_ABI: u32 = 11;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
 const GX_ERROR: u32 = 4;
 const GX_RELEASED: u32 = 5;
 const GX_IDLE: u32 = 6;
+const GX_SELECTED: u32 = 7;
 
 #[repr(C)]
 pub struct GxRow {
@@ -132,43 +133,38 @@ impl Drop for GxView {
 }
 
 /// # Safety
-/// `pane` must span `len` readable bytes for this call. The caller owns the
+/// `address` must span `len` readable bytes for this call. The caller owns the
 /// returned handle and must use it on one thread until closing it once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gx_open(
     abi: u32,
     frame_size: usize,
-    pane: *const u8,
+    address: *const u8,
     len: usize,
     access: u32,
 ) -> *mut GxView {
     panic::catch_unwind(|| {
-        if abi != GX_ABI
-            || frame_size != size_of::<GxFrame>()
-            || pane.is_null()
-            || len != 32
-            || !matches!(access, GX_VIEW | GX_WRITER | GX_IDLE)
-        {
+        if abi != GX_ABI || frame_size != size_of::<GxFrame>() || address.is_null() || len > 1024 {
             return ptr::null_mut();
         }
-        // SAFETY: the caller supplied the checked fixed-length ID for this call.
-        let bytes = unsafe { slice::from_raw_parts(pane, len) };
-        let Some(pane) = str::from_utf8(bytes)
-            .ok()
-            .and_then(|s| s.parse::<PaneId>().ok())
-        else {
+        // SAFETY: the caller supplies the bounded address for this call.
+        let bytes = unsafe { slice::from_raw_parts(address, len) };
+        let source = match access {
+            GX_SELECTED => session::Selection::decode(bytes).map(session::Source::Selected),
+            GX_VIEW | GX_WRITER | GX_IDLE if len == 32 => str::from_utf8(bytes)
+                .ok()
+                .and_then(|s| s.parse::<PaneId>().ok())
+                .map(|pane| session::Source::Open(pane, access)),
+            _ => None,
+        };
+        let Some(source) = source else {
             return ptr::null_mut();
         };
         let Ok(mut view) = GxView::new() else {
             return ptr::null_mut();
         };
-        view.observer = access == GX_VIEW;
-        if session::start(
-            Arc::clone(&view.mailbox),
-            session::Source::Open(pane, access),
-        )
-        .is_err()
-        {
+        view.observer = matches!(access, GX_VIEW | GX_SELECTED);
+        if session::start(Arc::clone(&view.mailbox), source).is_err() {
             return ptr::null_mut();
         }
         Box::into_raw(Box::new(view))

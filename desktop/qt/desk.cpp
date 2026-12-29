@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "search.h"
 #include "spaces.h"
 #include "tab_list.h"
 #include "terminal.h"
@@ -8,6 +9,8 @@
 #include <QElapsedTimer>
 #include <QFocusEvent>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
@@ -478,9 +481,7 @@ public:
     InputFence fence;
 };
 
-} // namespace
-
-std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
+std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection)
 {
     auto desk = std::make_unique<Desk>();
     desk->setWindowIcon(QIcon(":/weave.png"));
@@ -533,7 +534,8 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
         });
     } else {
         for (const auto &id : panes)
-            tabs->add(id, makePane(pages, id, readOnly ? Access::Observe : Access::Write, desk->fence));
+            tabs->add(id, makePane(pages, id, readOnly ? Access::Observe : Access::Write, desk->fence,
+                                   {}, nullptr, selection));
     }
     auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
     focus->setAutoRepeat(false);
@@ -542,4 +544,26 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
     if (pages->currentWidget())
         pages->currentWidget()->setFocus();
     return desk;
+}
+} // namespace
+
+std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
+{
+    return buildDesk(panes, readOnly, {});
+}
+
+void showDesk(std::unique_ptr<QWidget> desk)
+{
+    // Each top-level owns its own lifetime, including the first window.
+    // Closing one drops its streams even if another keeps the app alive.
+    desk->setAttribute(Qt::WA_DeleteOnClose);
+    desk.release()->show();
+}
+
+void openObserver(const Ticket &selection)
+{
+    const QJsonArray address{selection.task, selection.target, selection.space, selection.tab, selection.revision};
+    auto desk = buildDesk({selection.pane()}, true, QJsonDocument(address).toJson(QJsonDocument::Compact));
+    desk->setObjectName("taskObserver");
+    showDesk(std::move(desk));
 }

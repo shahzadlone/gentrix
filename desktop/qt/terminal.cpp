@@ -129,7 +129,7 @@ class Terminal final : public QPlainTextEdit {
 public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
-             QPushButton *resume, std::function<bool()> dismiss)
+             QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
         : QPlainTextEdit(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
           reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
@@ -184,9 +184,9 @@ public:
                 present();
             viewport()->update();
         });
-        const auto bytes = id.toUtf8();
-        view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()),
-                       bytes.size(), observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE);
+        const auto bytes = selection.isEmpty() ? id.toUtf8() : selection;
+        const auto mode = !selection.isEmpty() ? GX_SELECTED : observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE;
+        view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), mode);
         const int fd = view ? gx_notify_fd(view) : -1;
         if (fd < 0) {
             frame.state = GX_ERROR;
@@ -1378,7 +1378,7 @@ private:
 } // namespace
 
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
-                  std::function<bool()> dismiss, QWidget *grip)
+                  std::function<bool()> dismiss, QWidget *grip, const QByteArray &selection)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -1398,7 +1398,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     copy->setEnabled(false);
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");
-    auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss));
+    auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss), selection);
     layout->addWidget(terminal, 1);
     auto *find = new QToolButton;
     find->setObjectName("findOutput");

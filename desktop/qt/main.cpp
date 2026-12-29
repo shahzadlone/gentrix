@@ -24,7 +24,6 @@ int main(int argc, char **argv)
         }
         unique.insert(id);
     }
-    auto desk = makeDesk(panes, parser.isSet("read-only"));
-    desk->show();
+    showDesk(makeDesk(panes, parser.isSet("read-only")));
     return app.exec();
 }

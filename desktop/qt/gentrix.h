@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 10, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 11, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6, GX_SELECTED = 7 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
@@ -62,7 +62,9 @@ int gx_review_end(const uint8_t *tab, size_t len);
 
 // Called on one client thread. GX_VIEW cannot request grants; GX_IDLE observes
 // until an explicit request. Only GX_WRITER requests a grant on initial attach.
-GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len, uint32_t access);
+// Address is a pane ID, except GX_SELECTED: a read-only Search ticket encoded
+// as [task, target, space, tab, tabRevision] JSON (at most 1024 bytes).
+GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *address, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 // GX_ERROR with a prior screen only. Disable the old notifier first. Returns
 // the replacement borrowed fd or -1. Never requests input or replaces a job.

@@ -100,6 +100,10 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
         assert!(gx_open(GX_ABI, size, ptr::null(), pane.len(), GX_VIEW).is_null());
         assert!(gx_open(GX_ABI, size, [0xff; 32].as_ptr(), 32, GX_IDLE).is_null());
         assert!(gx_open(GX_ABI, size, [b'0'; 32].as_ptr(), 32, GX_VIEW).is_null());
+        assert!(gx_open(GX_ABI, size, pane.as_ptr(), pane.len(), GX_SELECTED).is_null());
+        let target = serde_json::to_vec(&screen(1).target).unwrap();
+        assert!(gx_open(GX_ABI, size, target.as_ptr(), target.len(), GX_SELECTED).is_null());
+        assert!(gx_open(GX_ABI, size, target.as_ptr(), target.len(), GX_WRITER).is_null());
         assert_eq!(gx_notify_fd(ptr::null()), -1);
         assert_eq!(gx_reconnect(ptr::null_mut()), -1);
         assert_eq!(sizing::gx_size_control(ptr::null()), -1);

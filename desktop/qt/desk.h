@@ -5,3 +5,6 @@
 #include <memory>
 
 std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly);
+void showDesk(std::unique_ptr<QWidget> desk);
+struct Ticket;
+void openObserver(const Ticket &selection);

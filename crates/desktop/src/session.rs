@@ -2,12 +2,58 @@
 use super::mailbox::Delivery;
 use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
-use gentrix_protocol::{PaneId, Refusal, Revision, Right, Selector, Target};
+use gentrix_protocol::{
+    PaneId, Refusal, Revision, Right, Selector, SpaceId, TabId, Target, TaskId,
+};
 use std::{io, panic, sync::Arc, thread};
+
+#[derive(Clone, Copy)]
+pub(super) struct Selection {
+    task: TaskId,
+    target: Target,
+    space: SpaceId,
+    tab: TabId,
+    revision: Revision,
+}
+
+impl Selection {
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        // Local ABI tuple, not an object-framed protocol message.
+        let (task, target, space, tab, revision) = serde_json::from_slice(bytes).ok()?;
+        Some(Self {
+            task,
+            target,
+            space,
+            tab,
+            revision,
+        })
+    }
+
+    fn verify(self, reader: &mut Client) -> io::Result<()> {
+        if self.target.instance != reader.instance() {
+            return Err(io::Error::other("Original keeper unavailable"));
+        }
+        let current = reader.resolve(Selector::Task(self.task))?;
+        if current.task != self.task
+            || current.target != self.target
+            || current.space != self.space
+            || current.tab != self.tab
+            || current.tab_revision != self.revision
+            || current.parked
+            || current.ended
+        {
+            return Err(io::Error::other(
+                "Destination changed. Search again in the original desk.",
+            ));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Source {
     Open(PaneId, u32),
+    Selected(Selection),
     Reconnect {
         target: Target,
         frame: Revision,
@@ -61,6 +107,11 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
             let target = reader.resolve(Selector::Pane(pane))?.target;
             (reader, target, access)
         }
+        Source::Selected(selection) => {
+            let mut reader = Client::connect()?;
+            selection.verify(&mut reader)?;
+            (reader, selection.target, GX_VIEW)
+        }
         Source::Reconnect {
             target,
             observer,
@@ -92,6 +143,13 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
         };
         if !mailbox.active() {
             break;
+        }
+        // Do not expose a first frame if the tab changed or was parked
+        // while the initial viewport request was in flight.
+        if prior.is_none()
+            && let Source::Selected(selection) = source
+        {
+            selection.verify(&mut reader)?;
         }
         // A reconnect asks for a full cut, not a potentially idle long poll.
         // Client::viewport checks the full target even on that first cut.

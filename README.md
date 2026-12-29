@@ -205,6 +205,8 @@ Filter by type, space or tab state. **Processes** explicitly reads local executa
 
 Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
+**View in new window** opens a separate read-only terminal for the selected task or process result. It checks the original task, occupant and tab revision before showing output. A parked, ended or changed destination cannot be opened from an old preview. Neither input nor size control is requested. Closing either window leaves the other window and the job running.
+
 In Search, press Down to browse results and Up from the first row to return to the query. Enter opens the selected available result. `Ctrl+C` on a task row copies its `task:ID`; in the query it still copies selected text. **Copy address** also offers the pane, tab and space IDs and the exact target as JSON, including the original keeper, run and attempt. Copying does not open the destination or grant access.
 
 **Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked or ended destination shows the original task’s read-only terminal snapshot when available, never a new run.

@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "search.h"
 #include "terminal.h"
 
 #include <QAccessible>
@@ -3717,6 +3718,7 @@ private slots:
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Recover this tab"));
         sample();
+        QVERIFY(!dialog->findChild<QPushButton *>("searchObserver")->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible() && !dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         copyField(dialog->findChild<QPushButton *>("searchCopy"), "Task address");
@@ -3734,6 +3736,7 @@ private slots:
             preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
             QVERIFY(preview->toPlainText().contains("No open or parked tabs"));
             QVERIFY(!dialog->findChild<QPushButton *>("searchResources")->isEnabled());
+            QVERIFY(!dialog->findChild<QPushButton *>("searchObserver")->isEnabled());
             QVERIFY(!preview->toPlainText().contains("task:"));
             auto *addresses = dialog->findChild<QPushButton *>("searchCopy");
             for (auto *action : addresses->menu()->actions())
@@ -3759,6 +3762,115 @@ private slots:
         QTRY_VERIFY(notice->isVisible() && notice->text().contains("no longer empty"));
         QCOMPARE(rail->currentRow(), 0);
         QVERIFY(origin->isVisible());
+    }
+
+    void separateObserver()
+    {
+        auto desk = makeDesk({}, false);
+        QPointer<QWidget> source = desk.get();
+        showDesk(std::move(desk));
+        QVERIFY(QTest::qWaitForWindowActive(source));
+        auto *search = source->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = source->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        auto reader = []() -> QWidget * {
+            for (auto *window : QApplication::topLevelWidgets())
+                if (window->objectName() == "taskObserver" && window->isVisible())
+                    return window;
+            return nullptr;
+        };
+        auto checkRefusal = [&] {
+            QPointer<QWidget> view = reader();
+            QVERIFY(view);
+            QTRY_COMPARE(view->findChild<QLabel *>("status")->text(), "Unavailable");
+            QVERIFY(view->findChild<QLabel *>("hint")->text().startsWith("View unavailable:"));
+            QVERIFY(view->findChild<QPlainTextEdit *>()->toPlainText().isEmpty());
+            QVERIFY(!view->findChild<QPushButton *>("resumeInput")->isVisible());
+            view->close();
+            QTRY_VERIFY(!view);
+            source->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(source));
+        };
+        const auto location = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        Ticket pin{location["space"].toString(), location["tab"].toString(), location["task"].toString(),
+                   location["target"].toObject(), location["tabRevision"].toString()};
+        for (const auto &key : {"run", "attempt", "occupant"}) {
+            auto stale = pin;
+            stale.target[key] = QString(key) == "occupant" ? QString("2") : QString(32, '1');
+            openObserver(stale);
+            checkRefusal();
+        }
+        auto missing = pin;
+        missing.task = QString(32, '1');
+        openObserver(missing);
+        checkRefusal();
+
+        search->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *button = dialog->findChild<QPushButton *>("searchObserver");
+        QVERIFY(button && !button->isEnabled());
+        dialog->findChild<QLineEdit *>("searchQuery")->setText("task:" + pin.task);
+        QTRY_VERIFY(button->isEnabled());
+        QProcess cli;
+        cli.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        cli.setArguments({"park", pin.tab, pin.revision, "unlimited"});
+        cli.start();
+        QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
+        const auto parked = QJsonDocument::fromJson(cli.readAllStandardOutput()).object()["changed"].toObject();
+        button->click();
+        checkRefusal();
+        cli.setArguments({"recover", pin.tab, parked["revision"].toString(), parked["hold"].toObject()["operation"].toString()});
+        cli.start();
+        QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
+        openObserver(pin); // Same original job, changed tab revision.
+        checkRefusal();
+
+        QTRY_VERIFY(search->isEnabled());
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        QTRY_VERIFY(kind->isEnabled());
+        kind->setCurrentText("Processes");
+        dialog->findChild<QLineEdit *>("searchQuery")->setText(panes[3]);
+        button = dialog->findChild<QPushButton *>("searchObserver");
+        QTRY_VERIFY(button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QPointer<QWidget> window = reader();
+        QVERIFY(window && window->windowTitle().contains(pin.pane()));
+        auto *text = window->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(text->toPlainText().contains("observer-ready") ||
+                    window->findChild<QLabel *>("status")->text() == "Unavailable");
+        QVERIFY2(text->toPlainText().contains("observer-ready"), qPrintable(window->findChild<QLabel *>("hint")->text()));
+        QVERIFY(!text->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(window->findChild<QLabel *>("status")->text(), "Read-only");
+        QVERIFY(!window->findChild<QPushButton *>("resumeInput")->isVisible());
+        QTest::keyClicks(text, "must-not-send");
+        QVERIFY(origin->isVisible() && !source->findChild<QWidget *>(pin.pane()));
+        QVERIFY(!source->findChild<QPushButton *>("navigateBack")->isEnabled());
+        source->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(source));
+        origin->setFocus();
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+        source->close();
+        QTRY_VERIFY(!source);
+        QVERIFY(window->isVisible());
+        puts("source-closed");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(text->toPlainText().contains("still-watching"), 10000);
+        QVERIFY(!text->toPlainText().contains("must-not-send"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(window->grab().save(capture + ".observer.png", "PNG"));
+        window->close();
+        QTRY_VERIFY(!window);
     }
 
     void processSearch()
@@ -4639,6 +4751,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 4 && test.panes.first() == "--observer")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")

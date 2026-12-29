@@ -813,6 +813,39 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '7')
 
+    def test_process_observer_survives_origin_and_rejects_stale_selection(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Watch')
+        os.mkfifo(self.root / 'pulse')
+        gate = os.open(self.root / 'pulse', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, gate)
+        pane = self.cli('open', '--space', space, '--', '/bin/sh', '-c',
+                        'echo observer-ready; read line < pulse; echo "$line"; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'observer-ready')
+        original = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--observer', origin, self.cli('address', pane),
+                       str(original['pid'])], cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'source-closed')
+        end = time.monotonic() + 3
+        while self.status(origin)['grants']['writer']['owner'] is not None:
+            self.assertLess(time.monotonic(), end)
+        self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
+        self.assertEqual(self.status(pane)['grants'], original['grants'])
+        os.write(gate, b'still-watching\n')
+        out, _ = ui.communicate(timeout=15)
+        self.assertEqual(ui.returncode, 0, out.decode())
+        after = self.status(pane)
+        self.assertEqual(after['target'], original['target'])
+        self.assertEqual(after['pid'], original['pid'])
+        self.assertEqual(after['grants'], original['grants'])
+        self.assertIsNone(after['exit'])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        self.assertNotIn('must-not-send', self.cli('capture', pane))
+
     def test_process_filters_do_not_use_titles_or_take_input(self):
         origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')
