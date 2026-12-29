@@ -141,7 +141,10 @@ impl Keeper {
                     now_ms: desk::clock()?,
                 });
             }
-            Action::Saved {} => return Err(Refusal::Unsupported),
+            Action::KeeperWitness {} => {
+                return Ok(Outcome::KeeperWitness(self.state.lock().unwrap().witness()));
+            }
+            Action::Storage {} | Action::Saved {} => return Err(Refusal::Unsupported),
             Action::Inspect { operation } => {
                 return self
                     .state

@@ -184,6 +184,9 @@ impl Reservation {
             phase: Phase::Reserved,
         }
     }
+    pub fn fingerprint(&self) -> [u8; 32] {
+        self.digest
+    }
     pub fn inspect(&self) -> Phase {
         self.phase
     }

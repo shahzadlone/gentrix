@@ -50,12 +50,24 @@ impl Catalog {
 
     /// Open a dedicated private directory. Never initialize over partial state.
     pub fn open(dir: &Path) -> io::Result<Self> {
+        Self::open_checked(dir, |_| Ok(()))
+    }
+
+    /// Validate application-level records in the same bounded snapshot used
+    /// to reconstruct the index, before admitting the first reservation.
+    pub fn open_checked(
+        dir: &Path,
+        mut check: impl FnMut(Record) -> io::Result<()>,
+    ) -> io::Result<Self> {
         let directory = directory::Directory::lock(dir)?;
         let mut node = Node::open(&directory.database()?)?;
         if directory.fresh {
             node.schema(SCHEMA)?;
         }
-        let (_, keys) = scan(&mut node)?;
+        let (rows, keys) = scan(&mut node)?;
+        for row in rows {
+            check(row.record())?;
+        }
         if directory.fresh {
             directory.seal()?;
         }

@@ -28,7 +28,7 @@ pub struct State {
     pending: BTreeSet<TabId>,
     launching: usize,
     decisions: BTreeMap<OperationId, ([u8; 32], Result<Changed, Refusal>)>,
-    editing: BTreeSet<OperationId>,
+    editing: BTreeMap<OperationId, [u8; 32]>,
 }
 impl State {
     pub fn new(instance: Instance, space: SpaceId) -> Self {
@@ -45,8 +45,20 @@ impl State {
             pending: BTreeSet::new(),
             launching: 0,
             decisions: BTreeMap::new(),
-            editing: BTreeSet::new(),
+            editing: BTreeMap::new(),
         }
+    }
+    pub fn witness(&self) -> Vec<(OperationId, [u8; 32])> {
+        self.operations
+            .iter()
+            .map(|(&op, reservation)| (op, reservation.fingerprint()))
+            .chain(
+                self.decisions
+                    .iter()
+                    .map(|(&op, &(digest, _))| (op, digest)),
+            )
+            .chain(self.editing.iter().map(|(&op, &digest)| (op, digest)))
+            .collect()
     }
     pub fn previous(
         &self,
@@ -59,7 +71,7 @@ impl State {
             }
             return Some(receipt.clone().map(Outcome::Changed));
         }
-        if self.editing.contains(&op) {
+        if self.editing.contains_key(&op) {
             return Some(Err(Refusal::Busy));
         }
         self.operations.get(&op).map(|r| match fingerprint {
@@ -236,7 +248,7 @@ impl Keeper {
                     .insert(op, (fingerprint, Err(Refusal::Conflict)));
                 return Err(Refusal::Conflict);
             }
-            s.editing.insert(op);
+            s.editing.insert(op, fingerprint);
             s.tab(request.tab)?
                 .targets()
                 .map(|t| s.jobs[&t.pane].clone())

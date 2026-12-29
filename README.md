@@ -68,6 +68,12 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### If storage is blocked
+
+`gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. New launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.
+
+Keep the keeper running. Preserve the state directory, fix the underlying storage problem, then restart **only `gentrix-node`**. The node checks the live keeper's operation IDs and intent fingerprints against the private catalog before admitting new work. Do not remove the catalog or restore one half by itself. A cold checkpoint is dated evidence, not proof that the newest generation survived or that any process is running.
+
 ### Paste without sending Return
 
 `Ctrl+Shift+V` and `Shift+Insert` use the program's paste mode. Plain paste accepts one UTF-8 line without control characters (up to 16 KiB). If the program enables bracketed paste, you can insert up to 64 KiB, including tabs and newlines. Review multiline text before inserting; Cancel is the default. Gentrix adds no Return key, but the receiving program decides what to do with the text.

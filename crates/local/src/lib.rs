@@ -59,8 +59,14 @@ pub fn private_dir(path: &Path) -> io::Result<()> {
     if !path.is_absolute() {
         return Err(io::Error::other("expected absolute path"));
     }
-    DirBuilder::new().recursive(true).mode(0o700).create(path)?;
-    let meta = path.symlink_metadata()?;
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+            path.symlink_metadata()?
+        }
+        Err(e) => return Err(e),
+    };
     if !meta.is_dir() || meta.uid() != uid() || meta.mode() & 0o077 != 0 {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -314,6 +320,7 @@ pub const METHODS: &[&str] = &[
     "tab.edit",
     "tab.end",
     "layout.saved",
+    "storage.status",
     "run.inspect",
     "task.resolve",
     "run.processes",
@@ -340,6 +347,7 @@ fn method(action: &Action) -> &'static str {
         }) => "tab.end",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
+        Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
         Action::Processes { .. } => "run.processes",

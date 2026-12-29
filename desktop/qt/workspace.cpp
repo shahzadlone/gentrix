@@ -244,9 +244,10 @@ private:
     void controls()
     {
         reload->setEnabled(!busy);
-        create->setEnabled(!busy && ready);
-        split->setEnabled(!busy && active());
-        parked->setEnabled(!busy && !readOnly);
+        const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
+        create->setEnabled(canEdit);
+        split->setEnabled(canEdit && active());
+        parked->setEnabled(canEdit);
     }
     void error(const QString &message)
     {
@@ -338,8 +339,12 @@ private:
             active()->setFocus();
         parked->setVisible(!menu->isEmpty());
         parked->setText(QString("Parked · %1").arg(menu->actions().size()));
-        notice->setVisible(byId.isEmpty());
-        if (data.contains("interrupted")) {
+        const auto fault = data["storageFault"].toString();
+        storageBlocked = !fault.isEmpty();
+        notice->setVisible(storageBlocked || byId.isEmpty());
+        if (storageBlocked) {
+            notice->setText(QString("Private storage blocked (%1) · Live terminals only. Repair storage and restart the node, not the keeper.").arg(fault));
+        } else if (data.contains("interrupted")) {
             const auto prior = data["interrupted"].toObject();
             notice->setText(QString("Interrupted · %1 saved tabs · read-only layout, no processes restored. Use gentrix saved to inspect.")
                 .arg(prior["layout"].toObject()["tabs"].toArray().size()));
@@ -350,7 +355,7 @@ private:
     }
     QStackedWidget *pages;
     InputFence &fence;
-    bool readOnly, busy = false, ready = false;
+    bool readOnly, busy = false, ready = false, storageBlocked = false;
     Strip strip;
     QHash<QString, Page *> byId;
     QLabel *notice;

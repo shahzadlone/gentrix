@@ -1,0 +1,132 @@
+//! Durable admission fails closed. A verified keeper remains independently
+//! available for inspection and already-running terminals in recovery mode.
+use super::*;
+use std::{collections::HashMap, fs, io::ErrorKind, os::unix::fs::MetadataExt};
+
+pub(super) fn fault(error: &io::Error) -> StorageFault {
+    match error.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => StorageFault::Full,
+        ErrorKind::WouldBlock => StorageFault::Locked,
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => StorageFault::Access,
+        ErrorKind::InvalidData | ErrorKind::NotADirectory => StorageFault::Damaged,
+        _ => StorageFault::Unavailable,
+    }
+}
+
+pub(super) struct Storage {
+    pub db: Catalog,
+    pub store: Store,
+    root: PathBuf,
+    identity: [(u64, u64); 3],
+    pub head: Option<Revision>,
+}
+
+fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
+    let mut result = [(0, 0); 3];
+    for (slot, path) in
+        result
+            .iter_mut()
+            .zip([dir.to_owned(), dir.join("catalog"), dir.join("layouts")])
+    {
+        let meta = path.symlink_metadata()?;
+        if !meta.is_dir() || meta.mode() & 0o777 != 0o700 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        *slot = (meta.dev(), meta.ino());
+    }
+    Ok(result)
+}
+
+impl Storage {
+    pub fn check(&self) -> io::Result<()> {
+        if identity(&self.root)? != self.identity {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+    pub fn snapshot(&self) -> io::Result<Option<Box<SavedLayout>>> {
+        let current = saved(&self.store)?;
+        if current.as_ref().map(|s| s.serial) != self.head {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(current)
+    }
+}
+
+pub(super) fn open(
+    instance: Instance,
+    operations: Vec<(OperationId, [u8; 32])>,
+) -> io::Result<Storage> {
+    let dir = env::var_os("XDG_STATE_HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
+        .join("gentrix");
+    let damaged = || {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            "incomplete or divergent private state",
+        )
+    };
+    if !dir.is_absolute() {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    if !operations.is_empty() && !dir.try_exists()? {
+        return Err(damaged());
+    }
+    private_dir(&dir)?;
+    let catalog = dir.join("catalog");
+    let layouts = dir.join("layouts");
+    // Only absence of all evidence permits initialization. Never create an
+    // empty half beside a surviving generation or an unfamiliar schema.
+    if !operations.is_empty() || fs::read_dir(&dir)?.next().transpose()?.is_some() {
+        identity(&dir).map_err(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                damaged()
+            } else {
+                e
+            }
+        })?;
+        if !catalog.join("format").try_exists()? {
+            return Err(damaged());
+        }
+    }
+    let store = Store::open(&layouts)?;
+    let checkpoint = saved(&store)?;
+    let mut missing: HashMap<_, _> = operations.into_iter().collect();
+    let mut needs_checkpoint = false;
+    let db = Catalog::open_checked(&catalog, |record| {
+        let intent: Intent = decode(record.intent.as_bytes()).map_err(|_| damaged())?;
+        if intent.version != VERSION {
+            return Err(damaged());
+        }
+        if let Some(digest) = missing.remove(
+            &record
+                .operation
+                .parse::<OperationId>()
+                .map_err(|_| damaged())?,
+        ) && (intent.instance != instance || intent.digest != digest)
+        {
+            return Err(damaged());
+        }
+        if let Some(body) = record.receipt {
+            needs_checkpoint |=
+                !matches!(decode_receipt(&body, intent.instance)?, Outcome::Refused(_));
+        }
+        Ok(())
+    })?;
+    if !missing.is_empty()
+        || (needs_checkpoint && checkpoint.is_none())
+        || (checkpoint.is_some() && !db.has_operations())
+    {
+        return Err(damaged());
+    }
+    Ok(Storage {
+        db,
+        store,
+        identity: identity(&dir)?,
+        root: dir,
+        head: checkpoint.map(|c| c.serial),
+    })
+}

@@ -37,6 +37,12 @@ os.write(1, b'\r\nmodes confirmed')
         self.assertIn('modes confirmed', self.cli('capture', probe))
         self.assertIn('right-side', self.cli('capture', sibling))
         self.assertNotIn('right-side', self.cli('capture', panes[0]))
+        layouts = self.root / 'state/gentrix/layouts'
+        layouts.chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        layouts.chmod(0o700)
+        sp.run([binary, '--storage', sibling], cwd=self.root, env=env, timeout=15, check=True)
+        self.assertIn('right-side-live', self.cli('capture', sibling))
         # Closing the desktop only releases its views. Both children still own
         # their PTYs, and the CLI can explicitly acquire each writer.
         for pane in panes:

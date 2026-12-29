@@ -4,7 +4,14 @@ use gentrix_catalog::{Catalog, checkpoint::Store};
 use gentrix_local::{Channel, Listener, Peer, Service, digest, private_dir};
 use gentrix_protocol::*;
 use serde::{Deserialize, Serialize};
-use std::{env, io, path::PathBuf, sync::mpsc, thread};
+use std::{
+    env, io,
+    path::PathBuf,
+    sync::{Arc, OnceLock, mpsc},
+    thread,
+    time::Duration,
+};
+mod admission;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -48,18 +55,20 @@ fn lookup(
         return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
     }
     if let Some(receipt) = record.receipt {
-        let result =
-            decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
-        match &result {
-            Outcome::Opened(t) if t.instance == instance => (),
-            Outcome::Changed(c) if c.instance == instance => (),
-            Outcome::Refused(e) if definitive(*e) => (),
-            _ => return Err(io::ErrorKind::InvalidData.into()),
-        }
-        Ok(Decision::Known(result))
+        Ok(Decision::Known(decode_receipt(&receipt, instance)?))
     } else {
         Ok(Decision::Reconcile(operation, record.intent))
     }
+}
+fn decode_receipt(receipt: &str, instance: Instance) -> io::Result<Outcome> {
+    let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+    match &result {
+        Outcome::Opened(t) if t.instance == instance => (),
+        Outcome::Changed(c) if c.instance == instance => (),
+        Outcome::Refused(e) if definitive(*e) => (),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
+    Ok(result)
 }
 fn definitive(reason: Refusal) -> bool {
     matches!(
@@ -93,19 +102,23 @@ fn saved(store: &Store) -> io::Result<Option<Box<SavedLayout>>> {
 }
 
 fn transact(
-    db: &mut Catalog,
-    store: &mut Store,
+    storage: &mut admission::Storage,
     instance: Instance,
     tx: Transaction,
 ) -> io::Result<Decision> {
+    storage.check()?;
     match tx {
-        Transaction::Saved => Ok(Decision::Known(Outcome::Saved(saved(store)?))),
+        Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
         Transaction::Reserve {
             operation,
             digest,
             initial,
         } => {
-            if initial && (db.has_operations() || store.load()?.is_some()) {
+            // A failure here is known to precede dispatch. Recheck the
+            // checkpoint inventory even for explicit opens and tab changes.
+            let checkpoint = storage.snapshot()?;
+            let db = &mut storage.db;
+            if initial && (db.has_operations() || checkpoint.is_some()) {
                 return Ok(Decision::Known(Outcome::Unchanged {}));
             }
             let intent = Intent {
@@ -123,13 +136,13 @@ fn transact(
                 Err(e) => Err(e),
             }
         }
-        Transaction::Inspect(op) => lookup(db, instance, op, None),
+        Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             if let Some(layout) = layout {
                 gentrix_core::layout::validate(&layout).map_err(|_| io::ErrorKind::InvalidData)?;
                 // Concurrent launches may reach this queue out of order. Never
                 // let a late reply roll a newer layout back to an earlier cut.
-                match saved(store)? {
+                match storage.snapshot()? {
                     Some(old)
                         if old.layout.instance == instance
                             && old.layout.revision >= layout.revision =>
@@ -139,11 +152,12 @@ fn transact(
                         }
                     }
                     _ => {
-                        store.publish(&serde_json::to_string(&layout)?)?;
+                        let head = storage.store.publish(&serde_json::to_string(&layout)?)?;
+                        storage.head = Some(Revision(head.serial));
                     }
                 }
             }
-            db.publish(
+            storage.db.publish(
                 &operation.to_string(),
                 &intent,
                 &serde_json::to_string(&outcome)?,
@@ -156,63 +170,93 @@ struct Work {
     txn: Transaction,
     reply: mpsc::Sender<io::Result<Decision>>,
 }
-struct Writer(mpsc::SyncSender<Work>);
+struct Writer {
+    queue: mpsc::SyncSender<Work>,
+    fault: Arc<OnceLock<StorageFault>>,
+}
 impl Writer {
-    fn start(instance: Instance) -> io::Result<Self> {
-        let dir = env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-            .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
-            .join("gentrix");
-        private_dir(&dir)?;
-        let (sender, receiver) = mpsc::sync_channel::<Work>(64);
+    fn start(peer: &mut Peer) -> io::Result<Self> {
+        let instance = peer.instance;
+        let Outcome::KeeperWitness(operations) = peer.call(Action::KeeperWitness {}, &[])? else {
+            return Err(io::Error::other("keeper cannot attest live operations"));
+        };
+        let (queue, receiver) = mpsc::sync_channel::<Work>(64);
         let (ready, started) = mpsc::channel();
+        let writer = Self {
+            queue,
+            fault: Arc::default(),
+        };
+        let fault = writer.fault.clone();
         thread::Builder::new()
             .name("catalog".into())
             .spawn(move || {
-                let open = || -> io::Result<_> {
-                    let store = Store::open(&dir.join("layouts"))?;
-                    let prior = saved(&store)?;
-                    let catalog = dir.join("catalog");
-                    if prior.is_some() && !catalog.try_exists()? {
-                        return Err(io::Error::other("layout exists but catalog is missing"));
-                    }
-                    Ok((Catalog::open(&catalog)?, store))
-                };
-                let (mut db, mut store) = match open() {
-                    Ok(pair) => pair,
-                    Err(e) => {
-                        let _ = ready.send(Err(e));
+                let mut storage = match admission::open(instance, operations) {
+                    Ok(storage) => storage,
+                    Err(error) => {
+                        let _ = fault.set(admission::fault(&error));
                         return;
                     }
                 };
-                let _ = ready.send(Ok(()));
+                if ready.send(()).is_err() {
+                    return;
+                }
                 for work in receiver {
-                    let _ = work
-                        .reply
-                        .send(transact(&mut db, &mut store, instance, work.txn));
+                    if fault.get().is_some() {
+                        break;
+                    }
+                    let result = transact(&mut storage, instance, work.txn);
+                    if let Err(error) = &result {
+                        let _ = fault.set(admission::fault(error));
+                    }
+                    let _ = work.reply.send(result);
                 }
             })?;
-        started
-            .recv()
-            .map_err(|_| io::Error::other("catalog owner stopped"))??;
-        Ok(Self(sender))
+        // A stalled volume must not indefinitely prevent a rescue attachment.
+        if started.recv_timeout(Duration::from_secs(3)).is_err() {
+            let _ = writer.fault.set(StorageFault::Unavailable);
+        }
+        if let Some(reason) = writer.fault.get() {
+            eprintln!("Private storage blocked ({reason:?}); serving live terminals only");
+        }
+        Ok(writer)
     }
     fn apply(&self, txn: Transaction) -> Result<Decision, Refusal> {
+        if self.fault.get().is_some() {
+            return Err(Refusal::StorageBlocked);
+        }
         let (reply, rx) = mpsc::channel();
-        self.0.try_send(Work { txn, reply }).map_err(|e| match e {
-            mpsc::TrySendError::Full(_) => Refusal::Busy,
-            _ => Refusal::Offline,
-        })?;
-        rx.recv()
-            .map_err(|_| Refusal::Unknown)?
-            .map_err(|_| Refusal::Unknown)
+        self.queue
+            .try_send(Work { txn, reply })
+            .map_err(|e| match e {
+                mpsc::TrySendError::Full(_) => Refusal::Busy,
+                _ => {
+                    let _ = self.fault.set(StorageFault::Unavailable);
+                    Refusal::StorageBlocked
+                }
+            })?;
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(_)) => Err(Refusal::StorageBlocked),
+            Err(_) => {
+                let _ = self.fault.set(StorageFault::Unavailable);
+                Err(Refusal::Unknown)
+            }
+        }
     }
     fn execute(&self, peer: &mut Peer, action: Action, bytes: &[u8]) -> Result<Outcome, Refusal> {
         let call = |peer: &mut Peer, action, bytes: &[u8]| {
             peer.call(action, bytes).map_err(|_| Refusal::Unknown)
         };
         let (op, txn) = match &action {
+            Action::Storage {} => {
+                return Ok(Outcome::Storage {
+                    fault: self.fault.get().copied(),
+                });
+            }
+            Action::KeeperWitness {} => return Err(Refusal::Denied),
+            Action::ReviewEnd { .. } | Action::Cancel { .. } if self.fault.get().is_some() => {
+                return Err(Refusal::StorageBlocked);
+            }
             Action::Open(launch) | Action::Initialize(launch) | Action::Split { launch, .. } => {
                 launch.validate()?;
                 if launch.instance != peer.instance {
@@ -285,8 +329,10 @@ impl Writer {
 }
 fn main() -> io::Result<()> {
     let listener = Listener::bind(Service::Node)?;
-    let instance = Peer::connect(Service::Keeper)?.instance;
-    let writer = Writer::start(instance)?;
+    let mut keeper = Peer::connect(Service::Keeper)?;
+    let instance = keeper.instance;
+    let writer = Writer::start(&mut keeper)?;
+    drop(keeper);
     println!("gentrix-node ready");
     listener.serve(move |mut client: Channel| {
         let mut peer = Peer::connect(Service::Keeper)?;

@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QMenu>
@@ -251,6 +252,32 @@ private slots:
         QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
         QVERIFY(!desk->isVisible());
     }
+
+    void blockedStorage()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(sibling));
+        QStringList disabled;
+        for (auto *button : desk->findChildren<QPushButton *>())
+            if (!button->isEnabled())
+                disabled.append(button->accessibleName());
+        QVERIFY(disabled.contains("New tab") && disabled.contains("Split"));
+        bool warning = false;
+        for (auto *label : desk->findChildren<QLabel *>())
+            warning |= label->isVisible() && label->text().contains("Private storage blocked (access)");
+        QVERIFY(warning);
+        auto *terminal = desk->findChild<QWidget *>(sibling)->findChild<QPlainTextEdit *>();
+        QVERIFY(terminal);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "-live");
+        QTRY_VERIFY(terminal->toPlainText().contains("right-side-live"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".storage.png", "PNG"));
+    }
 };
 
 int main(int argc, char **argv)
@@ -258,6 +285,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 2 && test.panes.first() == "--storage") {
+        test.sibling = test.panes.last();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "blockedStorage"});
+    }
     if (test.panes.size() != 5 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 5) {
         qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A MODE_PROBE BASH");
         return 2;
@@ -265,7 +296,7 @@ int main(int argc, char **argv)
     test.shell = test.panes.takeLast();
     test.probe = test.panes.takeLast();
     test.sibling = test.panes.takeLast();
-    return QTest::qExec(&test, 1, argv);
+    return QTest::qExec(&test, QStringList{app.applicationName(), "nativePath", "styleAndModePath", "readlinePaste", "workspacePath"});
 }
 
 #include "live_test.moc"

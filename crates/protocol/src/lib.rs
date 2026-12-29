@@ -137,11 +137,22 @@ pub enum Refusal {
     Conflict,
     Gap,
     Offline,
+    StorageBlocked,
     Unknown,
     Exhausted,
     Cancelled,
     LaunchFailed,
     Exited,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageFault {
+    Access,
+    Damaged,
+    Full,
+    Locked,
+    Unavailable,
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -253,6 +264,8 @@ pub enum Action {
         placement: Placement,
     },
     Tabs {},
+    Storage {},
+    KeeperWitness {},
     Saved {},
     Edit(Edit),
     ReviewEnd {
@@ -335,6 +348,10 @@ pub enum Outcome {
         layout: Layout,
         now_ms: Revision,
     },
+    Storage {
+        fault: Option<StorageFault>,
+    },
+    KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
     Review {

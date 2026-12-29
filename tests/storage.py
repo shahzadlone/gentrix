@@ -1,0 +1,170 @@
+"""Loss of storage must not mean loss of a live terminal or a fresh install."""
+import ctypes as c
+import errno
+import fcntl
+import json
+import os
+import shutil
+import subprocess as sp
+import unittest
+
+from runtime import BIN, LocalDesk, OP, stop, until
+
+
+def no_space_for_directories():
+    # Kernel ENOSPC on directory creation in this disposable node only. Do
+    # not fill a host volume or alter the keeper, clients or parent runner.
+    sec = c.CDLL('libseccomp.so.2')
+    sec.seccomp_init.restype = c.c_void_p
+    ctx = c.c_void_p(sec.seccomp_init(0x7fff0000))
+    if not ctx.value:
+        raise RuntimeError('cannot create filter')
+    for name in (b'mkdir', b'mkdirat'):
+        number = sec.seccomp_syscall_resolve_name(name)
+        if sec.seccomp_rule_add(ctx, 0x50000 | errno.ENOSPC, number, 0):
+            raise RuntimeError('cannot restrict directory creation')
+    if sec.seccomp_load(ctx):
+        raise RuntimeError('cannot load filter')
+    sec.seccomp_release(ctx)
+
+
+class Storage(LocalDesk):
+    def setUp(self):
+        super().setUp()
+        self.state = self.root / 'state/gentrix'
+        self.layouts = self.state / 'layouts'
+        self.catalog = self.state / 'catalog'
+
+    def restart(self, cold=False):
+        stop(self.node)
+        if cold:
+            stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+
+    def blocked(self, reason, *panes):
+        self.assertEqual(json.loads(self.cli('storage')), {'storage': {'fault': reason}})
+        desk = json.loads(self.cli('desk'))
+        self.assertEqual(desk['storageFault'], reason)
+        self.assertEqual([t['root']['pane'] for t in desk['layout']['tabs']], list(panes))
+        self.cli('open', '--', '/usr/bin/touch', 'unwanted', failure='StorageBlocked')
+        self.cli('saved', failure='StorageBlocked')
+        self.cli('inspect', OP, failure='StorageBlocked')
+        self.assertFalse((self.root / 'unwanted').exists())
+        self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
+
+    def test_missing_live_state_does_not_seed_a_second_catalog(self):
+        pane = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')
+        original = self.status(pane)
+        self.cli('send', pane, data=b'echo $$ par')
+        stop(self.node)
+        backup = self.state.rename(self.root / 'held')
+        self.restart()
+        self.blocked('damaged', pane)
+        self.assertFalse(self.state.exists())
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.cli('park', tab['id'], tab['revision'], failure='StorageBlocked')
+        observer, _ = self.attach(pane, '--read-only')
+        until(observer, b'echo $$ par')
+        self.cli('resize', pane, '109', '29')
+        self.cli('send', pane, data=b'tial >> record; stty size\n')
+        until(observer, b'29 109')
+        self.assertEqual((self.root / 'record').read_text(), f"{original['pid']} partial\n")
+        backup.rename(self.state)
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'damaged')
+        self.restart()
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], original['target'])
+        self.assertEqual(self.status(pane)['pid'], original['pid'])
+        self.cli('open', '--', '/bin/true')
+
+    def test_exclusive_writer_and_unsafe_permissions(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        stop(self.node)
+        fd = os.open(self.catalog, os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.restart()
+            self.blocked('locked', pane)
+        finally:
+            os.close(fd)
+        self.restart()
+        self.layouts.chmod(0o750)
+        self.cli('open', '--', '/bin/true', failure='StorageBlocked')
+        self.blocked('access', pane)
+        self.assertEqual(self.layouts.stat().st_mode & 0o777, 0o750)
+        self.cli('send', pane, data=b'still-live\n')
+        watcher, _ = self.attach(pane, '--read-only')
+        until(watcher, b'still-live\r\nstill-live')
+
+    def test_replaced_directory_while_node_is_live(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        self.layouts.rename(self.root / 'displaced')
+        self.layouts.mkdir(mode=0o700)
+        self.cli('open', '--', '/bin/true', failure='StorageBlocked')
+        self.blocked('damaged', pane)
+        self.assertFalse(list(self.layouts.iterdir()))
+
+    def test_rolled_back_catalog_and_checkpoints_with_live_witness(self):
+        first = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        stop(self.node)
+        older = shutil.copytree(self.state, self.root / 'older')
+        self.restart()
+        second = self.cli('open', '--', '/bin/cat')
+        stop(self.node)
+        self.state.rename(self.root / 'newer')
+        older.rename(self.state)
+        self.restart()
+        self.blocked('damaged', first, second)
+        # Without the independent witness the earlier generation is evidence
+        # only. Neither launch is replayed, nor is the old receipt a live job.
+        self.restart(cold=True)
+        desk = json.loads(self.cli('desk'))
+        self.assertEqual(desk['layout']['tabs'], [])
+        old, = desk['interrupted']['layout']['tabs']
+        self.assertEqual(old['root']['pane'], first)
+        self.cli('inspect', OP, failure='Stale')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_torn_generation_then_no_good_generation(self):
+        first = self.cli('open', '--', '/bin/cat')
+        self.cli('open', '--', '/bin/cat')
+        stop(self.node)
+        (self.layouts / 'v1-2.seal').write_bytes(b'torn')
+        self.restart(cold=True)
+        prior = json.loads(self.cli('desk'))['interrupted']
+        self.assertTrue(prior['fallback'])
+        tab, = prior['layout']['tabs']
+        self.assertEqual(tab['root']['pane'], first)
+        stop(self.node)
+        (self.layouts / 'v1-1.seal').write_bytes(b'torn')
+        self.restart()
+        self.blocked('damaged')
+        self.assertEqual((self.layouts / 'v1-2.seal').read_bytes(), b'torn')
+
+    def test_missing_or_newer_half_on_cold_start(self):
+        self.cli('open', '--', '/bin/cat')
+        stop(self.node)
+        backup = self.catalog.rename(self.root / 'catalog')
+        self.restart(cold=True)
+        self.blocked('damaged')
+        self.assertFalse(self.catalog.exists())
+        stop(self.node)
+        backup.rename(self.catalog)
+        (self.catalog / 'format').write_text('gentrix-catalog-v99\n')
+        self.restart()
+        self.blocked('damaged')
+        self.assertEqual((self.catalog / 'format').read_text(), 'gentrix-catalog-v99\n')
+
+    def test_no_space_on_first_open(self):
+        stop(self.node)
+        self.state.rename(self.root / 'held')
+        self.node = sp.Popen([BIN / 'gentrix-node'], stdin=sp.DEVNULL, stdout=sp.PIPE,
+                             cwd=self.root, env=self.env, preexec_fn=no_space_for_directories)
+        self.addCleanup(stop, self.node)
+        until(self.node.stdout.fileno(), b'gentrix-node ready')
+        self.blocked('full')
+        self.assertFalse(self.state.exists())
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -86,10 +86,17 @@ pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
         outcome => Ok(outcome),
     }
 }
+fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
+    let Outcome::Storage { fault } = checked(client, Action::Storage {})? else {
+        return Err(invalid());
+    };
+    Ok(fault)
+}
 pub fn desk(client: &mut Client) -> io::Result<()> {
     let (layout, now) = tabs(client)?;
-    if !layout.tabs.is_empty() {
-        return print_layout(layout, now);
+    let fault = storage(client)?;
+    if !layout.tabs.is_empty() || fault.is_some() {
+        return print_layout(layout, now, fault);
     }
     let Outcome::Saved(saved) = checked(client, Action::Saved {})? else {
         return Err(invalid());
@@ -131,9 +138,9 @@ pub fn list(client: &mut Client, parked: bool) -> io::Result<()> {
     if parked {
         layout.tabs.retain(|t| t.hold.is_some());
     }
-    print_layout(layout, now)
+    print_layout(layout, now, storage(client)?)
 }
-fn print_layout(layout: Layout, now: Revision) -> io::Result<()> {
+fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> io::Result<()> {
     let review: Vec<_> = layout
         .tabs
         .iter()
@@ -146,7 +153,7 @@ fn print_layout(layout: Layout, now: Revision) -> io::Result<()> {
         .collect();
     println!(
         "{}",
-        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review})
+        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault})
     );
     Ok(())
 }

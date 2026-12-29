@@ -13,7 +13,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix open [--operation ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
-  gentrix tabs | parked | saved\n\
+  gentrix tabs | parked | saved | storage\n\
   gentrix split PANE left|right|above|below REV [same options as open]\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
@@ -117,6 +117,10 @@ fn run() -> io::Result<()> {
         ("desk", []) => tabs::desk(&mut client)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("saved", []) => tabs::saved(&mut client)?,
+        ("storage", []) => println!(
+            "{}",
+            serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
+        ),
         ("park" | "recover" | "end", args) => tabs::change(&mut client, command, args)?,
         ("open" | "split", args) => {
             let (placement, args) = match (command.as_str(), args) {
