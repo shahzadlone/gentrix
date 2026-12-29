@@ -188,6 +188,35 @@ pub(in crate::config) fn canonical(raw: &str) -> Result<String, &'static str> {
     Ok(name(leaf, chord.as_ref()))
 }
 
+/// A removal still claims a physical key during shortcut review. Check
+/// against every selected removal and every custom rule that would remain.
+/// Never guess which portable spelling to remove, or remove a built-in.
+pub(in crate::config) fn check_removals<'a>(
+    leader: &str,
+    chords: impl Iterator<Item = &'a str>,
+) -> Result<(), &'static str> {
+    let (false, Some(prefix)) = parse(leader)? else {
+        return Err("use only one direct chord as the leader");
+    };
+    let mut claims = std::collections::BTreeMap::new();
+    for raw in chords {
+        let (leaf, chord) = parse(raw)?;
+        let key = chord.as_ref().unwrap_or(&prefix);
+        // A modifier combination uses at most five bits. Collect all
+        // supported platform expansions, not just the current desktop's.
+        let mask = key.physical().fold(0u32, |mask, m| mask | (1 << m));
+        let key = chord.map_or_else(|| prefix.key.clone(), |c| c.key);
+        let prior = claims.entry((leaf, key)).or_insert(0u32);
+        if *prior & mask != 0 {
+            return Err(
+                "shortcut conflict: select one physical chord and use its exact profile spelling for removal",
+            );
+        }
+        *prior |= mask;
+    }
+    Ok(())
+}
+
 pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<Value> {
     let mut rules = Vec::new();
     let mut leader = None;

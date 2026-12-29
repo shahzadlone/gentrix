@@ -254,6 +254,31 @@ focus_pane_left = ["prefix+h","alt+h"]
         self.assertFalse(any(r['origin'] == 'profile' for r in reset['keyboard']['rules']))
         self.assertEqual(managed.read_bytes(), text)
 
+    def test_shortcut_removals_cannot_hide_physical_conflicts(self):
+        source = b'schema=1\n[bindings]\n"primary+k"="palette"\n"ctrl+b"="leader"\n'
+        self.apply(source)
+        for left, right in [
+            ('primary+k', 'ctrl+shift+k'), ('primary+alt+k', 'meta+alt+k'),
+            ('primary+shift+k', 'ctrl+shift+k'), ('leader primary+k', 'leader ctrl+k'),
+            ('leader leader', 'leader ctrl+b'),
+        ]:
+            for action in ('remove', 'pane.zoom'):
+                for order in (False, True):
+                    rows = [dict(chord=left, action='remove'), dict(chord=right, action=action)]
+                    if order:
+                        rows.reverse()
+                    rows.append(dict(chord='ctrl+b', action='leader'))
+                    with self.subTest(left=left, right=right, action=action, reverse=order):
+                        self.config('shortcuts', 'plan', 'replace', '-', data=json.dumps(rows).encode(),
+                                    failure='conflict')
+        self.config('shortcuts', 'plan', 'merge', '-',
+                    data=b'[{"chord":"ctrl+shift+k","action":"remove"}]', failure='conflict')
+        plan = self.config('shortcuts', 'plan', 'merge', '-',
+                           data=b'[{"chord":"Mod-K","action":"remove"},{"chord":"leader k","action":"palette"}]')
+        self.assertEqual(plan['intent']['bindings'], {'ctrl+b': 'leader', 'leader leader': 'leader.send',
+                                                      'leader k': 'palette'})
+        self.assertEqual(self.path.read_bytes(), source)
+
     def test_shortcut_staging_forms_and_boundaries(self):
         def stage(source, mode, pairs, failure=None):
             request = dict(source=source, rows=[dict(chord=k, action=a) for k, a in pairs])

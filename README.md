@@ -119,6 +119,8 @@ Open **Settings → Shortcuts → Edit or import…**. Edit the current draft or
 
 Check the leader and each split direction. Scoped rules start unchecked: selecting one makes it global in the focused-terminal key table. Choose a safe replacement for unsupported lines or leave them unchecked. **Merge** updates selected chords and retains other custom keys; selecting a new leader replaces the previous one. `remove` releases a custom chord. **Replace** keeps only selected custom keys; **Reset shortcuts** clears all custom keys. Built-ins remain underneath. **Review changes** stages the draft, including other unsaved edits. Check the proposed shortcuts, warnings and source before **Apply replacement**. External changes require a fresh review.
 
+Select only one action per physical shortcut, including removals. For example, `primary+k` can resolve to `ctrl+shift+k` on Linux. To remove a portable shortcut, use its profile chord rather than the platform expansion. Review rejects overlapping aliases instead of guessing which one you meant.
+
 For offline review, `gentrix config shortcuts read tmux FILE` returns suggestions, source locations and supported actions. Other formats: `rex`, `t3`, `orca`, `herdr`, `gentrix`. Supply only the selected `chord` and `action` values as a JSON array:
 
 ```sh

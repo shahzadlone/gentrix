@@ -2236,7 +2236,20 @@ private slots:
         QCOMPARE(source->toPlainText(), original);
         chord->setFocus();
         chord->selectAll();
+        QTest::keyClicks(chord, "leader ctrl+b");
+        action->setCurrentText("remove");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutAdd"), Qt::LeftButton);
+        QTest::keyClicks(chord, "leader leader");
+        action->setCurrentText("leader.send");
+        QTest::mouseClick(stage, Qt::LeftButton);
+        QTRY_VERIFY(stage->isEnabled() && status->text().contains("conflict"));
+        QCOMPARE(source->toPlainText(), original);
+        rules->topLevelItem(4)->setCheckState(0, Qt::Unchecked);
+        rules->setCurrentItem(rules->topLevelItem(3));
+        chord->setFocus();
+        chord->selectAll();
         QTest::keyClicks(chord, "leader k");
+        action->setCurrentText("palette");
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".migration.png", "PNG"));

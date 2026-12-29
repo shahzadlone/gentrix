@@ -1,4 +1,5 @@
 use super::{ACTIONS, Active, Selection, canonical, error, resolve, store};
+use crate::config::model::bindings::check_removals;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::ops::Range;
@@ -212,6 +213,7 @@ pub(super) fn stage(source: &str, mode: &str, rows: Vec<Selection>) -> io::Resul
         }
     }
     let mut selected = BTreeSet::new();
+    let mut removals = Vec::new();
     for (i, row) in rows.into_iter().enumerate() {
         let number = i + 1;
         let chord =
@@ -223,6 +225,7 @@ pub(super) fn stage(source: &str, mode: &str, rows: Vec<Selection>) -> io::Resul
         }
         if row.action == "remove" {
             desired.remove(&chord);
+            removals.push(chord);
         } else if ACTIONS.contains(&row.action.as_str()) {
             desired.insert(chord, row.action);
         } else {
@@ -230,6 +233,14 @@ pub(super) fn stage(source: &str, mode: &str, rows: Vec<Selection>) -> io::Resul
                 "selection {number}: choose a supported action"
             )));
         }
+    }
+    if !removals.is_empty() {
+        let leader = desired
+            .iter()
+            .find(|(_, action)| action.as_str() == "leader")
+            .map_or("ctrl+space", |(key, _)| key.as_str());
+        check_removals(leader, desired.keys().chain(&removals).map(String::as_str))
+            .map_err(error)?;
     }
     let updated = rewrite(source, &doc, desired)?;
     if updated.len() > store::LIMIT as usize {
