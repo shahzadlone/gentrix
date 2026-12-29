@@ -343,7 +343,7 @@ fn run() -> io::Result<()> {
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "cache"
             | "events" | "recovery-review" | "recovery-shell" | "route" | "describe" | "gents"
-            | "park-review" | "move-pane-review" | "map" | "directory-review",
+            | "park-review" | "move-pane-review" | "map" | "directory-review" | "search",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,

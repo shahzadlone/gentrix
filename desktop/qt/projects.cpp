@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "projects.h"
+#include "project_originals.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -72,13 +73,13 @@ struct Reply {
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &instance, bool writable, std::function<void(QString)> openShell)
+                   const QJsonObject &instance, ProjectVisit visit, bool writable, std::function<void(QString)> openShell)
         : QDialog(parent), space(space), writable(writable),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("projectsDialog");
-        resize(840, 440);
+        resize(960, 680);
         deskStyle(this, R"(
             QTreeWidget, QLineEdit, QPlainTextEdit { background: palette(base); border: 1px solid palette(mid);
                 padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
@@ -98,13 +99,19 @@ public:
         items->setContentsMargins(0, 0, 0, 0);
         list->setObjectName("projectList");
         list->setAccessibleName("Local projects");
-        list->setHeaderLabels({"Name", "Root", "Status", "Project ID"});
         list->setRootIsDecorated(false);
         list->setUniformRowHeights(true);
         list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         list->header()->setStretchLastSection(false);
         list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        items->addWidget(list, 1);
+        visit.jump = [this, jump = std::move(visit.jump)](Ticket target) {
+            accept();
+            jump(std::move(target));
+        };
+        originals = new ProjectOriginals(list, std::move(visit), instance, [this] {
+            if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
+        });
+        items->addWidget(originals, 1);
         auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
                                  + spaceName + " · Space ID: " + space);
         destination->setObjectName("projectsSpace");
@@ -134,7 +141,7 @@ public:
         row->addWidget(add);
         row->addWidget(refresh);
         row->addStretch();
-        cancel->setDefault(true);
+        cancel->setAutoDefault(false);
         row->addWidget(cancel);
         row->addWidget(launch);
         row->addWidget(save);
@@ -176,6 +183,15 @@ public:
     }
 
 private:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Slash && event->modifiers() == Qt::NoModifier && pages->currentWidget() != form) {
+            originals->focusSearch();
+            return;
+        }
+        QDialog::keyPressEvent(event);
+    }
+
     void setAdding(bool adding)
     {
         setWindowTitle(adding ? "Add project" : "Projects");
@@ -191,7 +207,7 @@ private:
 
     void reject() override
     {
-        if (pending)
+        if (pending || (pages->currentWidget() != form && originals->clearQuery()))
             return;
         if (pages->currentWidget() == form && pages->isEnabled()) {
             invalidateReview();
@@ -251,6 +267,8 @@ private:
 
     void load(const QString &selection, const QString &receipt = {})
     {
+        catalogAvailable = false;
+        originals->reset();
         list->clear();
         launch->setEnabled(false);
         add->setEnabled(writable);
@@ -261,9 +279,12 @@ private:
             if (!reply.success || !present(QJsonDocument::fromJson(reply.output), selection)) {
                 list->clear();
                 status->setText(receipt + "Project catalog unavailable. Refresh to try again.\n" + reply.detail);
+                originals->load({});
                 return;
             }
+            catalogAvailable = true;
             list->setEnabled(true);
+            originals->load(selection);
             selectionChanged();
             if (!receipt.isEmpty())
                 status->setText(receipt + status->text());
@@ -409,6 +430,7 @@ private:
     QStackedWidget *pages = new QStackedWidget;
     QWidget *form = new QWidget;
     QTreeWidget *list = new QTreeWidget;
+    ProjectOriginals *originals;
     QLineEdit *path = new QLineEdit;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *status = note({});
@@ -422,13 +444,13 @@ private:
     QProcess *active = nullptr;
     QByteArray output, errors;
     bool incomplete = false;
-    bool pending = false;
+    bool pending = false, catalogAvailable = false;
 };
 
 } // namespace
 
-void openProjects(QWidget *parent, const QString &space, const QString &spaceName,
-                  const QJsonObject &instance, bool writable, std::function<void(QString)> openShell)
+void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,
+                  ProjectVisit visit, bool writable, std::function<void(QString)> openShell)
 {
-    new ProjectsDialog(parent, space, spaceName, instance, writable, std::move(openShell));
+    new ProjectsDialog(parent, space, spaceName, instance, std::move(visit), writable, std::move(openShell));
 }

@@ -356,6 +356,9 @@ class Projects(LocalDesk):
             return json.loads(self.cli('search', text))
         def ordered(text):
             return [r['target']['pane'] for r in search(text)['results']]
+        owner = self.layout()['instance']
+        self.assertEqual(json.loads(self.cli('search', 'build', '--instance', owner['boot'], owner['keeper'])), search('build'))
+        self.cli('search', '--instance', owner['boot'], 'f' * 32, failure='Stale')
         self.assertEqual(ordered(' build '), [exact, tied, prefix, member, inside])
         self.assertEqual(ordered(ref), [exact, disguised])
         self.assertEqual(search('build')['emptySpaces'], [

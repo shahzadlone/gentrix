@@ -1,0 +1,292 @@
+#pragma once
+
+#include "projects.h"
+#include "fetch.h"
+
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSysInfo>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+// Each task occurs once. All projects and No project are filters, not
+// catalog rows, so neither can become the destination of an Open shell.
+class ProjectOriginals final : public QWidget {
+public:
+    ProjectOriginals(QTreeWidget *catalog, ProjectVisit visit, const QJsonObject &instance, std::function<void()> changed)
+        : catalog(catalog), visit(std::move(visit)), instance(instance), changed(std::move(changed))
+    {
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(0, 0, 0, 0);
+        auto *filters = new QHBoxLayout;
+        search->setObjectName("projectFilter");
+        search->setAccessibleName("Find projects and their original panes");
+        search->setPlaceholderText("Filter by folder, space, purpose, tab name, state or ID");
+        search->setClearButtonEnabled(true);
+        filters->addWidget(search, 1);
+        all->setObjectName("projectAll");
+        unbound->setObjectName("projectUnbound");
+        for (auto *button : {all, unbound}) {
+            button->setCheckable(true);
+            button->setAutoDefault(false);
+            filters->addWidget(button);
+        }
+        box->addLayout(filters);
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes"});
+        catalog->header()->moveSection(4, 1);
+        catalog->header()->moveSection(5, 2);
+        box->addWidget(catalog, 2);
+        coverage->setObjectName("projectCoverage");
+        coverage->setWordWrap(true);
+        coverage->setTextFormat(Qt::PlainText);
+        box->addWidget(coverage);
+        panes->setObjectName("projectPanes");
+        panes->setAccessibleName("Original terminal panes. Enter to visit the selected pane.");
+        panes->setHeaderLabels({"Purpose", "Project", "Space", "Tab", "Pane", "Layout"});
+        panes->setRootIsDecorated(false);
+        panes->setUniformRowHeights(true);
+        panes->header()->setStretchLastSection(false);
+        panes->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        panes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        box->addWidget(panes, 3);
+        auto *bottom = new QHBoxLayout;
+        diagram->setObjectName("projectMap");
+        diagram->setFixedSize(144, 88);
+        diagram->setAccessibleName("Position of this pane in its original tab");
+        bottom->addWidget(diagram);
+        detail->setReadOnly(true);
+        detail->setObjectName("projectOriginal");
+        detail->setAccessibleName("Original pane identity and location");
+        detail->setTabChangesFocus(true);
+        detail->setFixedHeight(106);
+        bottom->addWidget(detail, 1);
+        go->setObjectName("projectVisit");
+        go->setAutoDefault(false);
+        go->setEnabled(false);
+        bottom->addWidget(go);
+        box->addLayout(bottom);
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail})
+            control->installEventFilter(this);
+        connect(all, &QPushButton::clicked, this, [this] { group({}); });
+        connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
+        connect(search, &QLineEdit::textChanged, this, &ProjectOriginals::filter);
+        connect(catalog, &QTreeWidget::itemSelectionChanged, this, [this] {
+            auto *row = this->catalog->currentItem();
+            if (row && row->isSelected()) group(row->text(3));
+        });
+        connect(panes, &QTreeWidget::currentItemChanged, this, &ProjectOriginals::preview);
+        connect(panes, &QTreeWidget::itemActivated, go, &QPushButton::click);
+        connect(go, &QPushButton::clicked, this, [this] {
+            if (go->isEnabled()) this->visit.jump(current);
+        });
+    }
+
+    void focusSearch() { search->setFocus(); }
+
+    bool clearQuery()
+    {
+        if (search->text().isEmpty()) return false;
+        search->clear();
+        search->setFocus();
+        return true;
+    }
+
+    void reset()
+    {
+        ++generation;
+        loaded = false;
+        panes->clear();
+        tabs.clear();
+        go->setEnabled(false);
+        detail->clear();
+        diagram->clear();
+        coverage->setText("Reading original panes…");
+        for (auto *button : {all, unbound}) button->setEnabled(false);
+        search->setEnabled(false);
+    }
+
+    void load(const QString &selected)
+    {
+        if (!selected.isEmpty()) {
+            scope = selected;
+            search->clear();
+        }
+        const auto issued = generation;
+        fetch(this, {"search", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this, issued](const QJsonObject &data) {
+            if (issued != generation) return;
+            const auto layout = data["layout"].toObject();
+            if (layout["instance"] != instance || !data["results"].isArray()) {
+                coverage->setText("Original pane inventory unavailable. Refresh to check the same desk again.");
+                return;
+            }
+            for (const auto &value : layout["tabs"].toArray()) {
+                const auto tab = value.toObject();
+                tabs.insert(tab["id"].toString(), tab);
+            }
+            for (const auto &v : data["results"].toArray()) {
+                const auto r = v.toObject();
+                const auto project = r["project"].toString(None);
+                const auto root = r["root"].toString();
+                const auto tab = r["tab"].toString();
+                const auto pane = r["target"].toObject()["pane"].toString();
+                const auto state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
+                const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
+                auto *row = new QTreeWidgetItem(panes, {r["purpose"].toString("Terminal"), name, r["spaceName"].toString(),
+                    this->visit.names.value(tab, tab.left(10)), pane.left(10), state});
+                row->setData(0, Qt::UserRole, r);
+                if (r["task"] == this->visit.origin.task && r["target"] == this->visit.origin.target) {
+                    if (!initialized && scope.isEmpty()) scope = project;
+                    panes->setCurrentItem(row);
+                }
+            }
+            initialized = loaded = true;
+            search->setEnabled(true);
+            filter();
+        });
+    }
+
+private:
+    static inline const QString None = QStringLiteral("unbound");
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == search && event->type() == QEvent::InputMethod)
+            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (event->type() != QEvent::KeyPress) return false;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() != Qt::NoModifier) return false;
+        if (key->key() == Qt::Key_Slash && object != search && search->isEnabled()) {
+            search->setFocus();
+            return true;
+        }
+        if (object == search && (key->key() == Qt::Key_Down || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
+            if (!composing && !key->isAutoRepeat() && panes->currentItem()) panes->setFocus();
+            return true;
+        }
+        if (object == panes && key->isAutoRepeat() && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter))
+            return true;
+        return false;
+    }
+
+    void group(const QString &id)
+    {
+        scope = id;
+        if (loaded) filter();
+    }
+
+    void filter()
+    {
+        if (!loaded) return;
+        const auto words = search->text().simplified().split(' ', Qt::SkipEmptyParts);
+        const auto matches = [&words](const QString &text) {
+            for (const auto &term : words)
+                if (!text.contains(term, Qt::CaseInsensitive)) return false;
+            return true;
+        };
+        const QString host = "Local " + QSysInfo::machineHostName() + " ";
+        QHash<QString, QSet<QString>> layouts;
+        QHash<QString, int> counts;
+        int total = 0;
+        for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+            auto *row = panes->topLevelItem(i);
+            const auto r = row->data(0, Qt::UserRole).toJsonObject();
+            const auto id = r["project"].toString(None);
+            const auto target = r["target"].toObject();
+            const bool keep = words.isEmpty() || matches(host + QStringList{row->text(0), row->text(1), row->text(2), row->text(3),
+                row->text(5), r["root"].toString(), r["task"].toString(), r["tab"].toString(), r["space"].toString(),
+                target["pane"].toString(), target["run"].toString(), id}.join(' '));
+            row->setData(0, Qt::UserRole + 1, keep);
+            if (!keep) continue;
+            layouts[id].insert(r["tab"].toString());
+            ++counts[id];
+            ++total;
+        }
+        const QSignalBlocker guard(catalog);
+        QTreeWidgetItem *chosen = nullptr;
+        int groups = counts.value(None) > 0;
+        for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
+            auto *row = catalog->topLevelItem(i);
+            const auto id = row->text(3);
+            row->setText(4, QString::number(layouts.value(id).size()));
+            row->setText(5, QString::number(counts.value(id)));
+            row->setHidden(!counts.contains(id) && !matches(host + row->text(1) + ' ' + row->text(2) + ' ' + id));
+            if (row->isHidden()) continue;
+            ++groups;
+            if (id == scope) chosen = row;
+        }
+        if (!chosen && (scope != None || !counts.contains(None))) scope.clear();
+        catalog->setCurrentItem(chosen);
+        unbound->setText(QString("No project · %1").arg(counts.value(None)));
+        unbound->setEnabled(counts.contains(None));
+        unbound->setChecked(scope == None);
+        all->setText(QString("All projects · %1").arg(total));
+        all->setVisible(groups > 1);
+        all->setEnabled(groups > 1);
+        all->setChecked(scope.isEmpty());
+        const QSignalBlocker block(panes);
+        QTreeWidgetItem *first = nullptr;
+        QSet<QString> visibleTabs;
+        int visible = 0;
+        for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+            auto *row = panes->topLevelItem(i);
+            const auto r = row->data(0, Qt::UserRole).toJsonObject();
+            row->setHidden(!row->data(0, Qt::UserRole + 1).toBool() || (!scope.isEmpty() && r["project"].toString(None) != scope));
+            if (row->isHidden()) continue;
+            if (!first || row == panes->currentItem()) first = row;
+            ++visible;
+            visibleTabs.insert(r["tab"].toString());
+        }
+        panes->setCurrentItem(first);
+        coverage->setText(QString("Originals · %1 tabs · %2 panes · Layout snapshot, not agent or request counts").arg(visibleTabs.size()).arg(visible));
+        preview();
+        changed();
+    }
+
+    void preview()
+    {
+        go->setEnabled(false);
+        diagram->clear();
+        const auto *row = panes->currentItem();
+        if (!row || row->isHidden()) {
+            detail->setPlainText("No matching original panes. Clear the filter or choose another project.");
+            return;
+        }
+        const auto r = row->data(0, Qt::UserRole).toJsonObject();
+        const auto tab = tabs.value(r["tab"].toString());
+        current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), tab["revision"].toString()};
+        if (current.pane().isEmpty() || current.task.isEmpty() || current.target["instance"] != instance || current.revision.isEmpty()) {
+            detail->setPlainText("Original placement unavailable. Refresh Projects.");
+            return;
+        }
+        diagram->setPixmap(visit.map(tab, current.pane()).pixmap(144, 88));
+        const auto project = r["project"].isString() ? r["root"].toString("Root unavailable") + " · " + r["project"].toString() : QString("No project");
+        QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
+        else if (r["ended"].toBool()) text.prepend("Ended tab. No program will be restarted.\n");
+        else go->setEnabled(true);
+        detail->setPlainText(text);
+    }
+
+    QTreeWidget *catalog;
+    ProjectVisit visit;
+    const QJsonObject instance;
+    std::function<void()> changed;
+    QString scope;
+    QHash<QString, QJsonObject> tabs;
+    Ticket current;
+    quint64 generation = 0;
+    bool loaded = false, initialized = false, composing = false;
+    QLineEdit *search = new QLineEdit;
+    QTreeWidget *panes = new QTreeWidget;
+    QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    QLabel *diagram = new QLabel, *coverage = new QLabel;
+};

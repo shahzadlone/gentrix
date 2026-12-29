@@ -367,6 +367,10 @@ Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with t
 
 Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
 
+**Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.
+
+Press `/` to filter, Down or Enter to focus the pane list, then Enter to **Go to original**. The map highlights the selected split. Escape clears the filter before closing. A jump rechecks the placement without starting a shell or taking input; **Back** returns to the previous pane. A parked tab must be recovered separately. **Open shell** remains a separate action on an available registered root.
+
 ### Start a new tab in a working directory
 
 **Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply. Ordinary **New tab** still starts at Home.

@@ -1765,6 +1765,44 @@ with open("release") as gate:
             self.assertEqual(self.status(pane)['grants'], original['grants'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def explore_originals(self, move):
+        home = json.loads(self.cli('tabs'))['layout']['space']
+        studio = self.cli('space-new', 'Studio')
+        third = self.cli('space-new', 'Receiving')
+        def add(label):
+            folder = self.root / ('Tree ' + label) / 'work'
+            folder.mkdir(parents=True)
+            return self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
+        a, b = add('A'), add('B')
+        one = self.cli('project-open', a, home)
+        two = self.cli('project-open', b, studio)
+        split = self.cli('split', two, 'right', '1', '--purpose', 'Linux checks', '--', '/bin/cat')
+        held = self.cli('project-open', b, studio)
+        self.cli('park', json.loads(self.cli('address', held))['tab'], '1', 'unlimited')
+        self.cli('open', '--space', third, '--purpose', 'Linux checks', '--', '/bin/cat')
+        before = {s['target']['pane']: s['pid'] for s in json.loads(self.cli('list'))}
+        tab = json.loads(self.cli('address', two))['tab']
+        review = json.loads(self.cli('move-review', tab, '2', third))
+        args = ['move', 'move', tab, '2', studio, third, review['layout']] if move else ['visit']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--originals', one, split, a, b, *args],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual({s['target']['pane']: s['pid'] for s in json.loads(self.cli('list'))}, before)
+        self.assertEqual(self.status(one)['grants']['writer']['generation'], '1')
+        for pane in [two, split, held]:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+            self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('address', split))['space'], third if move else studio)
+        self.assertIn('echo source-draft', self.cli('capture', one))
+
+    def test_project_originals_filter_and_return_to_draft(self):
+        self.explore_originals(False)
+
+    def test_project_originals_refuse_a_new_placement(self):
+        self.explore_originals(True)
+
     def test_adopt_only_launches_the_selected_project_on_request(self):
         active = self.cli('open', '--', '/bin/cat')
         first, second = (self.root / f'Tree {label}/work' for label in 'AB')

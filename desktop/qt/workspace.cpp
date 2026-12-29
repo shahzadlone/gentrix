@@ -310,10 +310,12 @@ public:
         dialog->open();
     }
 
-    void collectNames(WindowNames &names) const
+    void collectNames(WindowNames &names, bool includeReported) const
     {
         if (!fixedName.isEmpty())
             names.tabs.insert(id, fixedName);
+        if (!includeReported)
+            return;
         auto collect = [&](const QJsonValue &target) {
             const auto pane = paneId(target);
             if (auto *leaf = leaves.value(pane)) {
@@ -1520,16 +1522,8 @@ public:
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
-            WindowNames names;
-            for (auto *page : std::as_const(byId))
-                page->collectNames(names);
-            for (auto *page : std::as_const(cached))
-                page->collectNames(names);
-            searchTasks(search->window(), keeper, filter, order, std::move(names), this->fence.keys->listKeys("search"),
-                        [this](QDialog *dialog) { commands(dialog); }, [this](const QJsonObject &tab, const QString &pane) {
-                const auto id = tab["id"].toString();
-                return Page::diagram(this->pages->window()->palette(), tab, true, byId.value(id, cached.value(id)), pane);
-            }, [this](Ticket ticket, SearchFilter selection) {
+            searchTasks(search->window(), keeper, filter, order, windowNames(true), this->fence.keys->listKeys("search"),
+                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         });
@@ -1585,7 +1579,14 @@ public:
         connect(projects, &QPushButton::clicked, this, [this] {
             const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
             const auto layout = snapshot["layout"].toObject();
-            openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(),
+            ProjectVisit route;
+            if (active()) route.origin = locate(layout, active()->current);
+            route.names = windowNames(false).tabs;
+            route.map = previewMap();
+            route.jump = [this](Ticket ticket) {
+                travel({std::move(ticket), filter}, Direction::Jump);
+            };
+            openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
                 !this->readOnly && !storageBlocked, [this](const QString &project) {
                     allocate({"--project", project});
                 });
@@ -1744,6 +1745,22 @@ private:
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
         }, setting, action, std::move(keys));
+    }
+
+    WindowNames windowNames(bool includeReported) const
+    {
+        WindowNames names;
+        for (auto *page : std::as_const(byId)) page->collectNames(names, includeReported);
+        for (auto *page : std::as_const(cached)) page->collectNames(names, includeReported);
+        return names;
+    }
+
+    PreviewMap previewMap() const
+    {
+        return [this](const QJsonObject &tab, const QString &pane) {
+            const auto id = tab["id"].toString();
+            return Page::diagram(pages->window()->palette(), tab, true, byId.value(id, cached.value(id)), pane);
+        };
     }
 
     void commands(QDialog *dialog)
