@@ -13,12 +13,20 @@ from storage import ReceiptDesk
 
 class OperationDesk(ReceiptDesk):
     def test_desktop_split_lost_reply_reminder_outlives_window(self):
-        self.lose_reply(False)
+        self.lose_reply('interrupt')
 
     def test_desktop_project_lost_reply_remembers_only_the_adopted_id(self):
-        self.lose_reply(True)
+        self.lose_reply('project')
 
-    def lose_reply(self, project):
+    def test_reviewed_space_startup_lost_reply_survives_window_and_node(self):
+        self.lose_reply('startup')
+
+    def lose_reply(self, mode):
+        project, startup = mode == 'project', mode == 'startup'
+        if startup:
+            profile = self.root / '.config/gentrix/gentrix.toml'
+            profile.parent.mkdir(parents=True)
+            profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
         anchor = self.cli('open', '--purpose', 'private purpose', '--', '/bin/sh', '-i')
         project_id = None
         if project:
@@ -39,7 +47,7 @@ class OperationDesk(ReceiptDesk):
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         cmd = [self.bin / 'gentrix-qt-test', '--reminder']
-        ui = sp.Popen([*cmd, 'project' if project else 'interrupt', anchor, project_id or tab['id'], '', ''],
+        ui = sp.Popen([*cmd, mode, anchor, project_id or tab['id'], '', ''],
                       env=env, cwd=self.root,
                       stdin=sp.PIPE, stdout=sp.PIPE)
         self.addCleanup(ui.stdin.close)
@@ -50,19 +58,30 @@ class OperationDesk(ReceiptDesk):
         ticket, = json.loads(self.cli('reminders'))['reminders']
         self.assertEqual(ticket['project'], project_id)
         self.assertNotIn('private project', str(ticket))
-        self.assertEqual(ticket['placement'], None if project else
+        self.assertEqual(ticket['placement'], None if project or startup else
                          dict(anchor=initial['target'], tab=tab['id'], side='below', expected='1'))
-        self.assertEqual(ticket['space'], layout['space'])
-        self.assertEqual(ticket['layout'], layout['revision'])
-        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
-        issued = tabs[1]['root'] if project else tabs[0]['splits'][0]['target']
+        after = json.loads(self.cli('tabs'))['layout']
+        if startup:
+            created, = after['spaces']
+            self.assertEqual(created['name'], 'Private studio')
+            self.assertNotIn(created['name'], str(ticket))
+            self.assertNotIn(str(shell), str(ticket))
+            self.assertEqual(ticket['space'], created['id'])
+            self.assertEqual(after['tabs'][1]['space'], created['id'])
+            self.assertEqual(int(ticket['layout']), int(layout['revision']) + 1)
+        else:
+            self.assertEqual(ticket['space'], layout['space'])
+            self.assertEqual(ticket['layout'], layout['revision'])
+        tabs = after['tabs']
+        issued = tabs[1]['root'] if project or startup else tabs[0]['splits'][0]['target']
         if project:
             self.assertEqual(json.loads(self.cli('address', issued['pane']))['project'], project_id)
         child = self.status(issued['pane'])
         self.assertEqual(child['grants']['writer']['generation'], '0')
         runtime.stop(self.node)
         self.node = self.service('gentrix-node')
-        sp.run([*cmd, 'review-project' if project else 'review', anchor, project_id or tab['id'],
+        review = 'review-' + mode if project or startup else 'review'
+        sp.run([*cmd, review, anchor, ticket['space'] if startup else project_id or tab['id'],
                 issued['pane'], issued['attempt']],
                env=env, cwd=self.root, timeout=20, check=True)
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
@@ -820,6 +839,7 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(json.loads(self.cli('address', shell['target']['pane']))['tab'], tab)
         self.assertEqual(shell['grants']['writer']['generation'], '1')
         self.assertEqual((self.root / 'new-space').read_text(), f"{shell['pid']} preserved\n")
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
 
     def test_drag_reviews_inactive_tab_and_exact_space(self):
         pane = self.cli('open', '--', '/bin/cat')

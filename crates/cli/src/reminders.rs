@@ -180,6 +180,19 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+// The startup shell is a new tab in the just-created space. Pin the
+// creation receipt, not a later layout fetch or the mutable space name.
+pub(super) fn save_startup(operation: OperationId, created: CreatedSpace) -> io::Result<()> {
+    Store::save(Reminder {
+        operation,
+        instance: created.instance,
+        space: created.space,
+        layout: created.revision,
+        placement: None,
+        project: None,
+    })
+}
+
 pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [boot, keeper, space, revision, rest @ ..] = args else {
         return Err(invalid());

@@ -6,11 +6,15 @@ pub fn create(client: &mut Client, args: &[String]) -> io::Result<()> {
     let (operation, [name]) = operation(args)? else {
         return Err(invalid());
     };
-    println!("{}", create_empty(client, operation, name)?);
+    println!("{}", create_empty(client, operation, name)?.space);
     Ok(())
 }
 
-fn create_empty(client: &mut Client, operation: OperationId, name: &str) -> io::Result<SpaceId> {
+fn create_empty(
+    client: &mut Client,
+    operation: OperationId,
+    name: &str,
+) -> io::Result<CreatedSpace> {
     let action = Action::CreateSpace {
         operation,
         instance: client.instance(),
@@ -20,7 +24,10 @@ fn create_empty(client: &mut Client, operation: OperationId, name: &str) -> io::
     let Outcome::CreatedSpace(created) = tabs::checked(client, action)? else {
         return Err(invalid());
     };
-    Ok(created.space)
+    if created.instance != client.instance() {
+        return Err(invalid());
+    }
+    Ok(created)
 }
 
 // Bind the displayed startup policy to the executing keeper and the actual
@@ -54,7 +61,12 @@ pub(super) fn plan(client: &Client) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn reviewed_create(client: &mut Client, review: &str, name: &str) -> io::Result<()> {
+pub(super) fn reviewed_create(
+    client: &mut Client,
+    review: &str,
+    name: &str,
+    remember: bool,
+) -> io::Result<()> {
     let (plan, launch) = startup(client.instance())?;
     if plan["review"] != review {
         return Err(io::Error::other("New space settings changed; review again"));
@@ -62,14 +74,25 @@ pub(super) fn reviewed_create(client: &mut Client, review: &str, name: &str) -> 
     // Only a fresh creation can start a tool. Never follow an explicitly
     // replayed creation receipt, an inspection, or a visit with another open.
     let operation = Client::operation_id()?;
-    let space = create_empty(client, operation, name)?;
+    let created = create_empty(client, operation, name)?;
+    let space = created.space;
     let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
     if let Some(launch) = launch {
         let id = launch.operation;
+        if remember {
+            reminders::save_startup(id, created).map_err(|reason| io::Error::other(format!(
+                "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
+            )))?;
+        }
         eprintln!("startup operation {id}");
         receipt["startupOperation"] = json!(id);
         match opened(client, Action::OpenIn { launch, space }) {
-            Ok(target) => receipt["pane"] = json!(target.pane),
+            Ok(target) => {
+                receipt["pane"] = json!(target.pane);
+                if remember {
+                    receipt["allocation"] = json!({"operation":id, "target":target});
+                }
+            }
             Err(reason) => {
                 return Err(io::Error::other(format!(
                     "Space {space} created. Shell not confirmed ({reason}). Inspect operation {id}; no retry."

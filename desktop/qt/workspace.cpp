@@ -974,8 +974,9 @@ public:
         shortcut->setAutoRepeat(false);
         shortcut->setEnabled(!readOnly);
         connect(addSpace, &QPushButton::clicked, this, [this] {
-            newSpace(list->window(), keeper, [this](const QString &space, const QString &pane) {
-                run({"tabs"}, pane, visit, {}, false, space);
+            const auto owner = snapshot["layout"].toObject()["instance"].toObject();
+            newSpace(list->window(), owner, [this](const QString &space, const QJsonObject &allocation) {
+                run({"tabs"}, paneId(allocation["target"]), visit, {}, false, space, {}, allocation);
             });
         });
         const auto reviewMove = [this](const QString &tab, const QString &initial) {
@@ -1642,11 +1643,13 @@ private:
                 watch();
                 return;
             }
-            const bool entering = !destination.isEmpty() && intent == visit;
+            const auto placement = allocation.isEmpty() ? Ticket{} : locate(layout, select);
+            const bool reflect = !allocation.isEmpty() && intent == visit && !interacting() &&
+                placement.target == allocation["target"] &&
+                placement.space == (destination.isEmpty() ? currentSpace : destination);
+            const bool entering = !destination.isEmpty() && intent == visit && (allocation.isEmpty() || reflect);
             if (entering)
                 currentSpace = destination;
-            const bool reflect = !allocation.isEmpty() && intent == visit && !interacting() &&
-                locate(layout, select).target == allocation["target"];
             const auto chosen = (allocation.isEmpty() ? intent == visit : reflect) ? select : QString();
             present(snapshot, chosen, intent == visit ? recovered : QString(), entering);
             // A reply alone is not delivery. A newer gesture, another space

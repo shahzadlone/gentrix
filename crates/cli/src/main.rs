@@ -27,7 +27,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
-  gentrix space-plan | space-new --review TOKEN NAME  (apply new-space preferences)\n\
+  gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
@@ -242,8 +242,10 @@ fn run() -> io::Result<()> {
     };
     let start = matches!(
         command.as_str(),
-        "open" | "space-new" | "project-review" | "project-add" | "project-open"
-    ) || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty());
+        "open" | "project-review" | "project-add" | "project-open"
+    ) || (command == "space-new"
+        && !matches!(rest, [flag, _, ..] if flag == "--review"))
+        || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty());
     let mut client = if start && expected.is_none() {
         Client::start()
     } else {
@@ -275,7 +277,10 @@ fn run() -> io::Result<()> {
         ("spaces", []) => spaces::list(&mut client)?,
         ("space-plan", []) => spaces::plan(&client)?,
         ("space-new", [flag, review, name]) if flag == "--review" => {
-            spaces::reviewed_create(&mut client, review, name)?
+            spaces::reviewed_create(&mut client, review, name, false)?
+        }
+        ("space-new", [flag, review, save, name]) if flag == "--review" && save == "--remember" => {
+            spaces::reviewed_create(&mut client, review, name, true)?
         }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,

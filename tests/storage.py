@@ -114,6 +114,29 @@ class Reminders(LocalDesk):
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
 
+    def test_reviewed_space_keeps_creation_when_private_startup_fails(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        token = json.loads(self.cli('space-plan'))['review']
+        cmd = ('space-new', '--review', token, '--remember', 'Private space')
+        result = sp.run([BIN / 'gentrix', *cmd], env=self.env, cwd=self.root, capture_output=True,
+                        timeout=10, preexec_fn=lambda: no_space(b'rename'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'created. Shell not started. Cannot save private reminder', result.stderr)
+        self.assertNotIn(b'startup operation', result.stderr)
+        self.assertFalse(self.path.exists())
+        self.cli(*cmd, failure='Conflict')
+        created, = json.loads(self.cli('spaces'))['spaces'][1:]
+        self.assertEqual(created['name'], 'Private space')
+        self.assertEqual(created['tabs'], [])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        stop(self.node)
+        self.cli(*cmd[:-1], 'Offline', failure='cannot connect')
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('spaces'))['spaces'][1:], [created])
+
     def test_full_private_book_never_evicts_or_replays(self):
         self.path.parent.mkdir(mode=0o700)
         entries = [dict(operation=f'{n:032x}', instance=self.owner, space=self.layout['space'],

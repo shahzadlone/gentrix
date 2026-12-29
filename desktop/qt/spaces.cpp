@@ -160,10 +160,12 @@ protected:
             } else {
                 if (reason == "gentrix: New space settings changed; review again")
                     status->setText("Startup settings changed. Close and review New space again. Nothing was created.");
-                else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not confirmed"))
+                else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not started"))
                     status->setText(reason);
+                else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not confirmed"))
+                    status->setText(reason + "\nCheck Operations before requesting another shell.");
                 else
-                    status->setText("Result unknown. Check the local spaces before trying again.\n" + reply.error);
+                    status->setText("Result unknown. Check local spaces and Operations before trying again.\n" + reply.error);
             }
             cancel->setText("Close");
             cancel->setFocus();
@@ -191,9 +193,9 @@ private:
 
 class NewSpaceDialog final : public SpaceDialog {
 public:
-    NewSpaceDialog(QWidget *parent, const QString &keeper, std::function<void(QString, QString)> submit)
+    NewSpaceDialog(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
         : SpaceDialog(parent, "newSpace", "Create space",
-                      [this, submit = std::move(submit)](const QString &id) { submit(id, pane); })
+                      [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
         auto *name = new QLineEdit;
         name->setObjectName("spaceName");
@@ -213,25 +215,33 @@ public:
                 : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
         };
         connect(name, &QLineEdit::textChanged, this, validate);
-        connect(confirm, &QPushButton::clicked, this, [this, name] {
-            mutate({"space-new", "--review", review, name->text()}, name, [this](const QByteArray &out) {
+        connect(confirm, &QPushButton::clicked, this, [this, name, instance] {
+            mutate({"space-new", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
                 static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\z");
                 const auto data = QJsonDocument::fromJson(out).object();
                 const auto space = data["space"].toString();
-                pane = data["pane"].toString();
-                if (data["mode"].toString() != mode || !id.match(space).hasMatch() ||
-                    (mode == "shell" ? !id.match(pane).hasMatch() : data.contains("pane")))
+                if (data["mode"].toString() != mode || !id.match(space).hasMatch())
                     return QString();
+                if (mode == "shell") {
+                    allocation = data["allocation"].toObject();
+                    const auto target = allocation["target"].toObject();
+                    if (target["instance"] != instance || !id.match(target["pane"].toString()).hasMatch() ||
+                        target["pane"] != data["pane"] || !id.match(allocation["operation"].toString()).hasMatch() ||
+                        allocation["operation"] != data["startupOperation"])
+                        return QString();
+                } else if (data.contains("pane") || data.contains("allocation") || data.contains("startupOperation")) {
+                    return QString();
+                }
                 return space;
             });
         });
         name->setFocus();
         open();
-        run({"space-plan"}, [this, keeper, policy, validate](const Reply &reply) {
+        run({"space-plan"}, [this, instance, policy, validate](const Reply &reply) {
             const auto data = QJsonDocument::fromJson(reply.output).object();
             mode = data["mode"].toString();
             policy->setText("Cannot verify startup on this machine. Refresh the desk and try again.");
-            if (!reply.success || keeper.isEmpty() || data["instance"].toObject()["keeper"].toString() != keeper)
+            if (!reply.success || instance.isEmpty() || data["instance"] != instance)
                 return;
             if (mode == "shell")
                 policy->setText("Opens one Plain shell on Host.\nProgram: " + data["program"].toString()
@@ -251,7 +261,8 @@ public:
     }
 
 private:
-    QString mode, review, pane;
+    QString mode, review;
+    QJsonObject allocation;
 };
 
 class MoveDialog final : public SpaceDialog {
@@ -445,9 +456,9 @@ void SpaceDrop::release(const QString &tab, QPoint global)
     review(tab, id);
 }
 
-void newSpace(QWidget *parent, const QString &keeper, std::function<void(QString, QString)> submit)
+void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
 {
-    new NewSpaceDialog(parent, keeper, std::move(submit));
+    new NewSpaceDialog(parent, instance, std::move(submit));
 }
 
 void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,

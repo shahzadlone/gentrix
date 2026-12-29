@@ -4126,6 +4126,7 @@ private slots:
     {
         const bool review = panes[0].startsWith("review");
         const bool project = panes[0].endsWith("project");
+        const bool startup = panes[0].endsWith("startup");
         auto desk = makeDesk({}, review);
         desk->resize(1560, 790);
         desk->show();
@@ -4146,9 +4147,10 @@ private slots:
             auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
             auto *dismiss = dialog->findChild<QPushButton *>("dismissReminder");
             auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
-            const auto original = project ? "Project: " + panes[2] : "Anchor: " + panes[1];
-            QVERIFY(rows->item(0)->text().contains(project ? "New tab reminder" : "Split reminder"));
-            QVERIFY(details->toPlainText().contains(project ? "New tab" : "Split below"));
+            const auto original = project ? "Project: " + panes[2] :
+                                  startup ? "Original space: " + panes[2] : "Anchor: " + panes[1];
+            QVERIFY(rows->item(0)->text().contains(project || startup ? "New tab reminder" : "Split reminder"));
+            QVERIFY(details->toPlainText().contains(project || startup ? "New tab" : "Split below"));
             QVERIFY(details->toPlainText().contains(original));
             QVERIFY(details->toPlainText().contains(panes[2]));
             QVERIFY(!details->toPlainText().contains("private project"));
@@ -4158,7 +4160,8 @@ private slots:
             QVERIFY(details->toPlainText().contains(panes[4]));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty())
-                QVERIFY(dialog->grab().save(capture + (project ? ".project-reminder.png" : ".reminder.png"), "PNG"));
+                QVERIFY(dialog->grab().save(capture + (project ? ".project-reminder.png" :
+                                                       startup ? ".startup-reminder.png" : ".reminder.png"), "PNG"));
             QTest::mouseClick(dismiss, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
             QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
@@ -4193,10 +4196,17 @@ private slots:
             QTRY_VERIFY(QFile::exists("proof"));
             return;
         }
-        QTest::mouseClick(desk->findChild<QPushButton *>(project ? "projects" : "splitPane"), Qt::LeftButton);
+        const auto action = startup ? "newSpace" : project ? "projects" : "splitPane";
+        QTest::mouseClick(desk->findChild<QPushButton *>(action), Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
-        if (project) {
+        if (startup) {
+            QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), "Private studio");
+            auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
+            QTRY_VERIFY(confirm->isEnabled());
+            QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("Plain shell on Host"));
+            QTest::mouseClick(confirm, Qt::LeftButton);
+        } else if (project) {
             auto *list = dialog->findChild<QTreeWidget *>("projectList");
             QTRY_COMPARE(list->topLevelItemCount(), 1);
             list->setCurrentItem(list->topLevelItem(0));

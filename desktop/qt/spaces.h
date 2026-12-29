@@ -25,6 +25,7 @@ private:
     QString source, target, name;
 };
 
-void newSpace(QWidget *parent, const QString &keeper, std::function<void(QString, QString)> submit);
+using SpaceCreated = std::function<void(const QString &, const QJsonObject &)>;
+void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit);
 void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,
              const QString &initial, std::function<void(QString)> moved);
