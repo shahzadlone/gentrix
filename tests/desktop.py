@@ -1397,6 +1397,20 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '7')
 
+    def test_show_operation_copies_only_scoped_observations_and_fences_changed_tab(self):
+        pane = self.cli('open', '--purpose', 'my-private-purpose', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        expected = json.loads(self.cli('describe', '--examples', 'task:' + address['task'], '--target', json.dumps(address['target'])))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--methods', pane, expected['examples']['run.resources']['command']],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', pane), 'untouched')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
     def test_scoped_list_navigation_palette_and_reviewed_profile(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)

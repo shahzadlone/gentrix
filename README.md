@@ -223,6 +223,10 @@ Select a row for its target, limits and undo boundary. Right-click → **Explain
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.
 
+**Search → Actions → Show operation** filters the negotiated methods by capability or syntax. Inspect the protocol, limits, storage status, effect, result and exact selected pane. **Copy scope JSON** copies context only, not a request. **Copy example** is available for pinned reads and previews, never an input, launch or layout change. Running a read can still disclose sensitive output. Refresh rejects a moved or changed tab instead of switching the example to a different pane.
+
+`gentrix describe --examples` returns host examples. Add `task:ID --target JSON` for a specific occupant and `--instance BOOT KEEPER` to require that keeper. Use `address` to get the target. `address`, `jobs`, `output-cursor` and `wait` also accept a trailing `--target JSON`. `park-review` and `move-pane-review` accept `--instance BOOT KEEPER` after their normal arguments.
+
 - Each page carries up to 64 opens, tab changes, resizes, leader exits or PTY drains. These are keeper observations, not durable receipts. Use `inspect OPERATION` for a receipt.
 - The keeper retains the latest 256 events across tabs. `Gap` means a requested interval cannot be supplied; `Stale` means a different keeper. Get a fresh snapshot instead of treating either as completion.
 - `gentrix wait PANE SECONDS --exit` waits only for the leader. Without `--exit`, it also waits for the PTY to drain. Negative exit values identify signals. `gentrix wait-close TAB SECONDS` waits for a reviewed tab end, not an exit, park or window close. Zero seconds checks the current state.

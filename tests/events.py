@@ -1,5 +1,6 @@
 """Public event cursors, scope and negotiation across independent peers."""
 import json
+import shlex
 import socket
 import subprocess as sp
 import unittest
@@ -83,6 +84,64 @@ class Events(LocalDesk):
         self.assertFalse(methods['run.emergency']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
+
+    def test_live_examples_are_pinned_observations_never_grants_or_action_replays(self):
+        desk = json.loads(self.cli('describe', '--examples'))
+        self.assertIsNone(desk['scope'])
+        self.assertNotIn('pane.history', desk['examples'])
+        pane = self.cli('open', '--purpose', "private ' ; echo unexpected", '--', '/bin/cat')
+        other = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        task = 'task:' + address['task']
+        owner = target['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        args = ('describe', '--examples', task, '--target', json.dumps(target), *guard)
+        before = self.status(pane)
+        layout = json.loads(self.cli('tabs'))['layout']
+        journal = self.cli('journal')
+        sample = json.loads(self.cli(*args))
+        self.assertEqual(sample['description'], json.loads(self.cli('describe', *guard)))
+        self.assertEqual(sample['scope'], dict(task=address['task'], target=target, space=address['space'],
+                         tab=address['tab'], tabRevision='2', layoutRevision=layout['revision'], active=True, split=True))
+        for secret in ('unexpected', str(self.root), 'grants', '"writer"', other):
+            self.assertNotIn(secret, json.dumps([sample['scope'], sample['examples']]))
+        examples = sample['examples']
+        self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
+                         'pane.history','pane.retention','events.subscribe','output.wait'} <= examples.keys())
+        self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop'}.isdisjoint(examples))
+        for name, example in examples.items():
+            program, *command = shlex.split(example['command'])
+            self.assertEqual(program, 'gentrix')
+            self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'pending', 'projects', 'temporary',
+                                       'events', 'jobs', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
+                                       'park-review', 'move-pane-review'])
+            if '--target' in command:
+                self.assertEqual(json.loads(command[-1]), target)
+                self.cli(*command[:-1], json.dumps(dict(target, occupant='2')), failure='Stale')
+            else:
+                self.assertEqual(tuple(command[-3:]), guard)
+                self.cli(*command[:-1], '7'*32, failure='Stale')
+            result = self.cli(*command, failure='timed out' if command[0] == 'wait' else None)
+            if name == 'events.subscribe':
+                self.assertTrue(json.loads(result)['resume'].endswith(':' + address['tab']))
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.cli('journal'), journal)
+        self.cli('describe', '--examples', task, '--target', json.dumps(dict(target, occupant='2')), failure='Stale')
+        self.cli('describe', '--examples', 'task:' + json.loads(self.cli('address', other))['task'],
+                 '--target', json.dumps(target), failure='Stale')
+        self.cli('park', address['tab'], '2', 'unlimited')
+        held = json.loads(self.cli(*args))
+        self.assertFalse(held['scope']['active'])
+        self.assertNotIn('pane.transfer', held['examples'])
+        self.cli(*shlex.split(examples['tab.inspect']['command'])[1:], failure='Stale')
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('open', failure='StorageBlocked')
+        blocked = json.loads(self.cli(*args))
+        self.assertNotIn('project.inspect', blocked['examples'])
+        self.assertIn('events.subscribe', blocked['examples'])
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
 
     def test_output_cursor_ignores_resize_and_survives_node_replacement(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

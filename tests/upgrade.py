@@ -98,6 +98,11 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('viewport.echo', names)
         self.assertNotIn('run.resources', names)
         self.assertNotIn('pane.retention', names)
+        task = json.loads(self.cli('address', pane))['task']
+        examples = json.loads(self.cli('describe', '--examples', 'task:' + task, '--target', json.dumps(initial['target'])))
+        self.assertEqual(examples['description'], description)
+        self.assertIn('run.processes', examples['examples'])
+        self.assertTrue({'pane.transfer', 'pane.retention', 'run.resources', 'storage.temporary'}.isdisjoint(examples['examples']))
         self.cli('retention', pane, failure='Unsupported')
         self.cli('jobs', pane, '--resources', failure='Unsupported')
         legacy = json.loads(self.cli('jobs', pane))

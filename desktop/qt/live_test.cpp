@@ -3105,6 +3105,67 @@ private slots:
         plainRetained(screen, true);
     }
 
+    void showMethods()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "untouched");
+        QTRY_VERIFY(screen->toPlainText().contains("untouched"));
+        QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = QApplication::activeModalWidget();
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        field->setText("show op");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "methodDialog");
+        auto *dialog = QApplication::activeModalWidget();
+        auto *query = dialog->findChild<QLineEdit *>("methodQuery");
+        auto *copy = dialog->findChild<QPushButton *>("methodCopy");
+        auto *scope = dialog->findChild<QPushButton *>("methodScope");
+        auto *details = dialog->findChild<QPlainTextEdit *>("methodDetails");
+        auto *authority = dialog->findChild<QLabel *>("methodAuthority");
+        QTRY_VERIFY2(query->isEnabled(), qPrintable(authority->text()));
+        QVERIFY(authority->text().contains("Protocol v1"));
+        query->setText("terminal.input");
+        QVERIFY(!copy->isEnabled() && scope->isEnabled());
+        QVERIFY(details->toPlainText().contains("no undo"));
+        query->setText("run.resources");
+        QVERIFY(copy->isEnabled());
+        QVERIFY(details->toPlainText().contains(panes[2]));
+        QVERIFY(!details->toPlainText().contains("my-private-purpose"));
+        scope->click();
+        const auto json = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+        QCOMPARE(json["scope"].toObject()["target"].toObject()["pane"].toString(), panes[1]);
+        QCOMPARE(json["capability"].toString(), QString("run.resources"));
+        dialog->resize(555, 505);
+        QTRY_VERIFY(copy->isVisibleTo(dialog));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".methods.png", "PNG"));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        query->setText("missing.method");
+        QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
+        query->setText("tab.inspect");
+        QVERIFY(copy->isEnabled());
+        QProcess split;
+        split.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[1], "right", "1", "--", "/bin/cat"});
+        QTRY_COMPARE(split.state(), QProcess::NotRunning);
+        QCOMPARE(split.exitCode(), 0);
+        dialog->findChild<QPushButton *>("methodRefresh")->click();
+        QTRY_VERIFY(authority->text().contains("unavailable"));
+        QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
+        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void olderKeeper()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -9041,6 +9102,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
+    if (test.panes.size() == 3 && test.panes.first() == "--methods")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")

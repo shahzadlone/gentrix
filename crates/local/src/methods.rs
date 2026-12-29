@@ -17,7 +17,7 @@ macro_rules! methods {
 }
 
 methods! {
-    "describe" => ("describe", "Read negotiated capabilities; grants are separate", "Description", false),
+    "describe" => ("describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
     "run.open" => ("open [--operation ID] [--grid COLSxROWS] [-- /program args...]", "Launch a new tab at 80x24 by default; no implicit focus or undo", "Opened; opened event", true),
     "terminal.cell_pixels" => ("open | split | project-open [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT]", "Set cell pixels before exec; unknown by default. Requires the launch method, grants no resize control", "PTY and terminal reports use the same metrics", true),
     "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),
@@ -46,9 +46,9 @@ methods! {
     "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),
     "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),
-    "task.resolve" => ("address PANE|task:ID|label:TEXT", "Resolve an exact identity without a grant", "Located", false),
+    "task.resolve" => ("address PANE|task:ID|label:TEXT [--target JSON]", "Resolve an exact identity without a grant", "Located", false),
     "task.search" => ("search [QUERY]", "Preview live task locations and labels without attaching", "Destinations", false),
-    "run.processes" => ("jobs PANE", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
+    "run.processes" => ("jobs PANE [--target JSON]", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
     "run.resources" => ("jobs PANE --resources [--target JSON]", "Sample Linux process ancestry, cumulative CPU ticks and approximate RSS without attaching", "Processes with sample interval, units and completeness flag", false),
     "pane.retention" => ("retention PANE [--target JSON]", "Read scrollback counts, gaps and viewport cache use without reading text or renewing the cache", "Retention for one keeper frame; encoded bytes are not total memory", false),
     "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),
@@ -67,9 +67,9 @@ methods! {
     "viewport.echo" => ("viewport", "Report observed canonical PTY echo for cursor decoration", "Live cut only; requires viewport.v1; not a grant or a guarantee about future input", false),
     "pane.history" => ("history PANE [FRAME START COUNT] [--target JSON]", "Read retained rows pinned to one frame", "History or Gap", false),
     "pane.styled" => ("Capture output → Styled HTML", "Request resolved cell styles with pane.history or pane.marked at a held frame", "UTF-16 paints or explicitly unstyled rows when over budget", false),
-    "program.wait" => ("wait PANE SECONDS", "Wait for both leader exit and output drain", "Status", false),
-    "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),
-    "output.wait" => ("output-cursor PANE | wait-output PANE SECONDS --after CURSOR | --screen TEXT | --recent ROWS TEXT [--physical] [--line]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),
+    "program.wait" => ("wait PANE SECONDS [--target JSON]", "Wait for both leader exit and output drain", "Status", false),
+    "program.exit" => ("wait PANE SECONDS --exit [--target JSON]", "Wait for leader exit only; output may remain open", "Status", false),
+    "output.wait" => ("output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR | --screen TEXT | --recent ROWS TEXT [--physical] [--line]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),
     "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] [--explain] [--instance BOOT KEEPER] | wait-close TAB SECONDS | wait-close --pane PANE SECONDS (needs pane.close)", "Observe layout and program changes without attaching; explain scope and undo limits", "Observation or Events; Gap requires a new snapshot", false),
     "operation.finish" => ("finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
     "shell.directory" => ("desk [--remember] --cwd PATH | allocate BOOT KEEPER SPACE LAYOUT_REV --cwd PATH --review TOKEN", "Pin a starting directory for the first or a reviewed additional host shell without adopting it. Requires operation.finish and the launch method", "Opened or original desk with directory review", true),

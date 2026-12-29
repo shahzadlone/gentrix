@@ -1,5 +1,6 @@
 mod arrange;
 mod config;
+mod describe;
 mod events;
 mod focus;
 mod folder;
@@ -51,10 +52,11 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
-  gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
+  gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
   gentrix retention PANE [--target JSON]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
-  gentrix tabs | parked | saved | storage | journal | describe\n\
+  gentrix tabs | parked | saved | storage | journal\n\
+  gentrix describe [--examples [task:ID --target JSON]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
@@ -62,14 +64,14 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS] [--explain] [--instance BOOT KEEPER]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix wait-close --pane PANE SECONDS\n\
-  gentrix output-cursor PANE | wait-output PANE SECONDS --after CURSOR\n\
+  gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR\n\
   gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
-  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new\n\
-  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE\n\
+  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new [--instance BOOT KEEPER]\n\
+  gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE [--instance BOOT KEEPER]\n\
   gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire new NEW_TAB --operation ID\n\
   gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire beside DEST_TAB DEST_REV ANCHOR SIDE --operation ID\n\
       move-pane requires the reviewed pane IDs; SIDE: left|right|above|below\n\
@@ -77,7 +79,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
   gentrix move-tabs-review DEST TAB REV TAB REV ...\n\
   gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
-  gentrix park-review TAB REV       (read-only whole-tab preview)\n\
+  gentrix park-review TAB REV [--instance BOOT KEEPER]   (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix park-tabs-review TAB REV TAB REV ...\n\
   gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
@@ -98,7 +100,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
+  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS | wait PANE SECONDS [--exit] [--target JSON]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
@@ -313,7 +315,8 @@ fn run() -> io::Result<()> {
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events"
-            | "recovery-review" | "recovery-shell" | "route",
+            | "recovery-review" | "recovery-shell" | "route" | "describe" | "park-review"
+            | "move-pane-review",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -382,13 +385,7 @@ fn run() -> io::Result<()> {
         ("finish", [op, token, options @ ..]) => {
             reminders::finish(&mut client, op, Some(token), options)?
         }
-        ("describe", []) => {
-            let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
-            else {
-                return Err(invalid());
-            };
-            println!("{}", serde_json::to_string(&info)?);
-        }
+        ("describe", args) => describe::run(&mut client, args)?,
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", args) => events::wait_close(&mut client, args)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, local_font)?,
@@ -535,8 +532,11 @@ fn run() -> io::Result<()> {
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
-        ("address", [value]) => {
+        ("address", [value, args @ ..]) => {
             let location = client.resolve(selector(value, true)?)?;
+            if !pinned(location.target, args)?.is_empty() {
+                return Err(invalid());
+            }
             println!("{}", serde_json::to_string(&location)?);
         }
         (_, [pane, options @ ..]) => {
@@ -564,15 +564,10 @@ fn run() -> io::Result<()> {
                     println!("{}", serde_json::to_string(&outcome)?);
                 }
                 ("jobs", args) => {
+                    let args = pinned(target, args)?;
                     let action = match args {
                         [] => Action::Processes { target },
                         [flag] if flag == "--resources" => Action::Resources { target },
-                        [flag, pin, json] if flag == "--resources" && pin == "--target" => {
-                            if serde_json::from_str::<Target>(json)? != target {
-                                return Err(io::Error::other("Stale resource target"));
-                            }
-                            Action::Resources { target }
-                        }
                         _ => return Err(invalid()),
                     };
                     let Outcome::Processes(tree) = tabs::checked(&mut client, action)? else {
@@ -629,7 +624,9 @@ fn run() -> io::Result<()> {
                     println!("{}", serde_json::to_string(&page)?);
                 }
                 ("terminal", [operation]) => terminal::review(client, target, operation)?,
-                ("output-cursor", []) => output::cursor(&mut client, target)?,
+                ("output-cursor", args) if pinned(target, args)?.is_empty() => {
+                    output::cursor(&mut client, target)?
+                }
                 ("wait-output", [seconds, args @ ..]) => {
                     output::wait(&mut client, target, seconds, args)?
                 }
@@ -661,7 +658,7 @@ fn run() -> io::Result<()> {
                     println!("{}", snapshot.text);
                 }
                 ("wait", [secs, options @ ..]) => {
-                    let exit_only = match options {
+                    let exit_only = match pinned(target, options)? {
                         [] => false,
                         [flag] if flag == "--exit" => true,
                         _ => return Err(invalid()),

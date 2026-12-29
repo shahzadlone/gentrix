@@ -1737,6 +1737,11 @@ private:
         };
         add(activity, "activity", "Filter local program exits and open output. No input control is requested.");
         add(operations, "operations", "Review pending operations and saved reminders without retrying them.");
+        items.append({"describe", "Show operation", "Inspect live capabilities and copy scoped read-only examples. No operation runs.",
+                      {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
+            if (current())
+                showOperation(pages->window(), owner, ticket);
+        }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         add(addSpace, "space.new", "Choose a space name and review its startup before creation.");

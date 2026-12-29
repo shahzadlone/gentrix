@@ -6,6 +6,9 @@
 
 class QWidget;
 class QDialog;
+struct Ticket;
+
+void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket);
 
 struct DeskCommand {
     QString id, title, detail, shortcut;

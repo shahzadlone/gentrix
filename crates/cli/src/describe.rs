@@ -1,0 +1,200 @@
+use super::*;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Scope {
+    task: TaskId,
+    target: Target,
+    space: SpaceId,
+    tab: TabId,
+    tab_revision: Revision,
+    layout_revision: Revision,
+    active: bool,
+    split: bool,
+}
+
+fn scope(client: &mut Client, args: &[String]) -> io::Result<Option<Scope>> {
+    let [task, flag, pin] = args else {
+        return if args.is_empty() {
+            Ok(None)
+        } else {
+            Err(invalid())
+        };
+    };
+    let Selector::Task(task) = selector(task, false)? else {
+        return Err(invalid());
+    };
+    if flag != "--target" {
+        return Err(invalid());
+    }
+    let target: Target = serde_json::from_str(pin)?;
+    let (layout, _) = tabs::tabs(client)?;
+    let stale = || io::Error::other("Stale operation scope; inspect the original task again");
+    if target.instance != client.instance()
+        || layout.instance != target.instance
+        || !layout
+            .tasks
+            .iter()
+            .any(|b| b.task == task && b.run == target.run)
+    {
+        return Err(stale());
+    }
+    let tab = layout
+        .tabs
+        .iter()
+        .find(|t| t.targets().any(|t| t == target))
+        .ok_or_else(stale)?;
+    Ok(Some(Scope {
+        task,
+        target,
+        space: tab.space.unwrap_or(layout.space),
+        tab: tab.id,
+        tab_revision: tab.revision,
+        layout_revision: layout.revision,
+        active: tab.hold.is_none() && tab.end.is_none(),
+        split: !tab.splits.is_empty(),
+    }))
+}
+
+#[derive(Serialize)]
+struct Example {
+    command: String,
+    boundary: &'static str,
+}
+
+// Do not expand a server-supplied usage string. Only emit observation or
+// preview commands with typed hexadecimal IDs, counters and canonical Target
+// JSON. No executable, path, purpose, input, or free text enters shell syntax.
+fn example(method: &str, owner: &str, scope: Option<&Scope>, pin: &str) -> Option<Example> {
+    let (args, boundary) = match method {
+        "describe" => (
+            format!("describe {owner}"),
+            "Discovery does not acquire a grant.",
+        ),
+        "storage.status" => (
+            format!("health --redacted {owner}"),
+            "Count-only report. No upload.",
+        ),
+        "storage.footprint" => (
+            format!("footprint {owner}"),
+            "Measures storage metadata, not backup freshness.",
+        ),
+        "operation.pending" => (
+            format!("pending {owner}"),
+            "Private reservations. No retry or cancellation.",
+        ),
+        "project.inspect" => (
+            format!("projects {owner}"),
+            "Output includes private project paths.",
+        ),
+        "storage.temporary" => (
+            format!("temporary {owner}"),
+            "Lists private temporary sessions. No shell starts.",
+        ),
+        "events.subscribe" => {
+            let filter = scope.map_or_else(String::new, |s| format!("--tab {} ", s.tab));
+            (
+                format!("events {filter}{owner}"),
+                "Snapshot at execution time. Use its resume cursor; refresh after a gap.",
+            )
+        }
+        _ => {
+            let s = scope?;
+            let task = s.task;
+            match method {
+                "task.resolve" => (
+                    format!("address task:{task} {pin}"),
+                    "Resolves the original occupant. Its placement can change.",
+                ),
+                "run.processes" => (
+                    format!("jobs task:{task} {pin}"),
+                    "Process ancestry can be incomplete.",
+                ),
+                "run.resources" => (
+                    format!("jobs task:{task} --resources {pin}"),
+                    "Resource sample only. No attachment.",
+                ),
+                "pane.retention" => (
+                    format!("retention task:{task} {pin}"),
+                    "Counts and cache state, not terminal text.",
+                ),
+                "pane.capture" => (
+                    format!("evidence task:{task} {pin}"),
+                    "May expose private terminal text. No writer requested.",
+                ),
+                "pane.history" => (
+                    format!("history task:{task} {pin}"),
+                    "May expose private retained text. No writer requested.",
+                ),
+                "output.wait" => (
+                    format!("output-cursor task:{task} {pin}"),
+                    "Output progress alone cannot prove readiness.",
+                ),
+                "program.wait" => (
+                    format!("wait task:{task} 0 {pin}"),
+                    "Poll once for exit and drain. Timeout leaves the program alone.",
+                ),
+                "program.exit" => (
+                    format!("wait task:{task} 0 --exit {pin}"),
+                    "Poll for leader exit only. Output may still be open.",
+                ),
+                "tab.inspect" if s.active => (
+                    format!("park-review {} {} {owner}", s.tab, s.tab_revision.0),
+                    "Preview the whole tab at this revision. Does not park it.",
+                ),
+                "pane.transfer" if s.active && s.split => (
+                    format!(
+                        "move-pane-review {} {} {} new {owner}",
+                        s.tab, s.tab_revision.0, s.target.pane
+                    ),
+                    "Preview a new tab without moving this pane. May include private project paths.",
+                ),
+                _ => return None,
+            }
+        }
+    };
+    Some(Example {
+        command: format!("gentrix {args}"),
+        boundary,
+    })
+}
+
+pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let Outcome::Description(info) = tabs::checked(client, Action::Describe {})? else {
+        return Err(invalid());
+    };
+    if info.instance != client.instance() || info.version != VERSION {
+        return Err(io::Error::other("Incompatible operation description"));
+    }
+    if args.is_empty() {
+        println!("{}", serde_json::to_string(&info)?);
+        return Ok(());
+    }
+    let [flag, rest @ ..] = args else {
+        return Err(invalid());
+    };
+    if flag != "--examples" {
+        return Err(invalid());
+    }
+    let scope = scope(client, rest)?;
+    let owner = format!("--instance {} {}", info.instance.boot, info.instance.keeper);
+    let pin = match &scope {
+        Some(s) => format!("--target '{}'", serde_json::to_string(&s.target)?),
+        None => String::new(),
+    };
+    let mut examples = BTreeMap::new();
+    for m in &info.methods {
+        if !m.blocked
+            && let Some(sample) = example(&m.capability, &owner, scope.as_ref(), &pin)
+        {
+            examples.insert(&m.capability, sample);
+        }
+    }
+    println!(
+        "{}",
+        serde_json::json!({"description":info,"scope":scope,"examples":examples})
+    );
+    Ok(())
+}
