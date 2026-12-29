@@ -314,6 +314,64 @@ class Storage(ReceiptDesk):
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
 
+    def test_recovery_focus_checks_exact_task_and_private_revision_without_replaying(self):
+        left = self.cli('open', '--purpose', 'private-label', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--purpose', 'private-label', '--', '/bin/cat')
+        self.cli('send', right, data=b'private-draft')
+        before = self.cli('saved')
+        journal = self.cli('journal')
+        one, two = (json.loads(self.cli('address', p)) for p in (left, right))
+        command = 'recovery-focus'
+        def save_args(expected, location):
+            return command, 'save', expected, 'task:' + location['task'], '--target', json.dumps(location['target'])
+        self.assertIsNone(json.loads(self.cli(command))['focus'])
+        self.cli(*save_args('none', dict(one, target=two['target'])), failure='Stale')
+        first = json.loads(self.cli(*save_args('none', one)))['focus']
+        self.cli(*save_args('none', two), failure='focus changed')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            def replace(location):
+                return sp.run([BIN / 'gentrix', *save_args(first['revision'], location)],
+                              cwd=self.root, env=self.env, capture_output=True, timeout=5)
+            contenders = list(pool.map(replace, [one, two]))
+        winner, = [c for c in contenders if c.returncode == 0]
+        rejected, = [c for c in contenders if c.returncode != 0]
+        self.assertIn(b'focus changed', rejected.stderr)
+        self.assertEqual(json.loads(self.cli(command)), json.loads(winner.stdout))
+        revision = json.loads(winner.stdout)['focus']['revision']
+        last = json.loads(self.cli(*save_args(revision, two)))['focus']
+        self.cli(command, 'forget', revision, failure='focus changed')
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus'],
+                         dict(state='open', task=two['task'], target=two['target']))
+        self.assertNotIn('recoveryFocus', json.loads(self.cli('tabs')))
+        self.assertNotIn('recoveryFocus', json.loads(self.cli('desk', '--remember', '--cwd', self.root)))
+        self.assertEqual(self.cli('saved'), before)
+        self.assertEqual(self.cli('journal'), journal)
+        path = self.root / 'state/gentrix-desktop/recovery-focus'
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        original = path.read_bytes()
+        for value in [b'private-', b'/bin/', b'grant', bytes(self.root), first['revision'].encode()]:
+            self.assertNotIn(value, original)
+        path.write_bytes(original[:-1])
+        self.cli(*save_args(last['revision'], one), failure='damaged')
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus'], {'state':'unavailable'})
+        self.assertEqual(path.read_bytes(), original[:-1])
+        path.write_bytes(original)
+        self.cli('park', two['tab'], two['tabRevision'], 'unlimited')
+        self.cli(*save_args(last['revision'], one), failure='inactive')
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus']['state'], 'parked')
+        self.restart(cold=True)
+        cold = json.loads(self.cli('desk', '--remember'))
+        self.assertEqual(cold['recoveryFocus'], dict(state='parked', task=two['task'], target=two['target']))
+        self.assertEqual(json.loads(self.cli('list')), [])
+        newer = self.cli('open', '--purpose', 'private-label', '--', '/bin/cat')
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus'], {'state':'missing'})
+        self.assertEqual(self.status(newer)['grants']['writer']['generation'], '0')
+        stop(self.node)
+        self.assertEqual(json.loads(self.cli(command))['focus'], last)
+        self.assertIsNone(json.loads(self.cli(command, 'forget', last['revision']))['focus'])
+        self.assertNotIn(two['task'].encode(), path.read_bytes())
+        self.cli('list', failure='cannot connect')
+
     def test_footprint_counts_allocations_not_file_lengths_and_never_reports_partial_totals(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

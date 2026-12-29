@@ -2479,6 +2479,8 @@ private:
             // subsequently advances the checkpoint. Never merge the two trees.
             if (prior.isEmpty() && data["interrupted"].isObject()) {
                 prior = data["interrupted"].toObject();
+                if (data.contains("recoveryFocus"))
+                    prior["recoveryFocus"] = data["recoveryFocus"];
                 recovery->setToolTip(savedThrough(prior));
                 recovery->show();
             }
@@ -2620,8 +2622,18 @@ private:
         const bool first = !ready;
         ready = true;
         const auto layout = data["layout"].toObject();
+        // Device-local focus is a lookup, not a launch result. Never pass it
+        // as claimPane or acquire a writer just because the bookmark matched.
+        const auto focus = first ? data["recoveryFocus"].toObject() : QJsonObject{};
+        Ticket restored;
+        if (focus["state"] == "open" && !data.contains("interrupted") && !interacting() && select.isEmpty()) {
+            const auto exact = focus["target"].toObject();
+            const auto candidate = locate(layout, paneId(exact));
+            if (!candidate.task.isEmpty() && candidate.task == focus["task"].toString() && candidate.target == exact)
+                restored = candidate;
+        }
         if (first)
-            currentSpace = layout["space"].toString();
+            currentSpace = restored.space.isEmpty() ? layout["space"].toString() : restored.space;
         const bool interrupted = reconcileMembership(layout);
         const auto preferred = lastTab.value(currentSpace);
         int held = 0, localHolds = 0;
@@ -2650,7 +2662,7 @@ private:
             }
             activeIds.insert(id);
             // Matching a supplied folder is a preview, not a writer request.
-            const bool claimAll = (first && !data.contains("directory")) || id == recovered;
+            const bool claimAll = (first && !data.contains("directory") && focus.isEmpty()) || id == recovered;
             auto *page = byId.value(id);
             if (!page) {
                 page = cached.take(id);
@@ -2670,6 +2682,16 @@ private:
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
+                    auto *mark = new QAction("Recovery focus…", page->button);
+                    mark->setObjectName("recoveryFocus");
+                    page->button->addAction(mark);
+                    connect(mark, &QAction::triggered, page, [this, page] {
+                        if (busy || fence.composing || QApplication::activeModalWidget())
+                            return;
+                        const auto candidate = locate(snapshot["layout"].toObject(), page->current);
+                        if (candidate.tab == page->id && !candidate.task.isEmpty())
+                            reviewRecoveryFocus(pages->window(), candidate);
+                    });
                     auto *select = new QAction("Select tabs…", page->button);
                     select->setObjectName("selectTabs");
                     select->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M));
@@ -2718,6 +2740,8 @@ private:
                 // Recovery selects the tab, not a Search result. Keep its
                 // current focus proxy, including an all-minimized tray.
                 page->button->click();
+            } else if (id == restored.tab) {
+                page->select(restored.pane());
             } else if (!select.isEmpty()) {
                 page->select(select);
             }
@@ -2754,6 +2778,13 @@ private:
             notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
             notice->setText(savedThrough(prior) + " · Inspect Interrupted layout. No jobs restarted.");
+        } else if (!focus.isEmpty()) {
+            const auto state = focus["state"].toString();
+            notice->setText(!restored.task.isEmpty() ? "Saved focus · Viewing only. Request input to type." :
+                state == "parked" ? "Saved focus is parked. Use Parked to review it. No input requested." :
+                state == "removed" || state == "ended" ? "Saved focus was removed or ended. Check Activity for retained output." :
+                "Saved focus unavailable. No input requested. Review it in Settings → Data health.");
+            notice->show();
         } else if (byId.isEmpty()) {
             notice->setText(readOnly ? "No visible terminals" : !localHolds
                 ? "Empty space · Choose New tab to open a host shell."

@@ -1,9 +1,11 @@
 mod arrange;
 mod config;
 mod events;
+mod focus;
 mod folder;
 mod health;
 mod output;
+mod private;
 mod projects;
 mod reminders;
 mod screen;
@@ -34,6 +36,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
+  gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
@@ -260,6 +263,9 @@ fn run() -> io::Result<()> {
     }
     if command == "config" {
         return config::run(rest);
+    }
+    if command == "recovery-focus" {
+        return focus::run(rest);
     }
     if command == "reminders" {
         return reminders::local(rest);

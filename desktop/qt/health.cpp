@@ -70,6 +70,11 @@ public:
             "The checkpoint keeps layout and task references, not terminal contents, process memory or file backups. "
             "The private catalog also retains project paths and operation records. Temporary shells and retained "
             "output live on this keeper only. Use Review in a terminal to inspect or purge its scrollback."), "healthPrivacy");
+        auto *focus = new QPushButton("Review recovery focus…");
+        focus->setObjectName("reviewRecoveryFocus");
+        focus->setAutoDefault(false);
+        facts->addWidget(focus, 0, Qt::AlignLeft);
+        connect(focus, &QPushButton::clicked, this, [this] { reviewRecoveryFocus(this); });
         facts->addStretch();
         tabs->addTab(summary, "Data health");
         auto *report = new QWidget;

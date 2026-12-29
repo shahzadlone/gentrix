@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "fetch.h"
 #include "recovery.h"
 
 #include <QApplication>
@@ -25,14 +26,109 @@ QString savedThrough(const QJsonObject &checkpoint)
 
 namespace {
 
+class FocusReview final : public QDialog {
+public:
+    FocusReview(QWidget *parent, const Ticket &candidate) : QDialog(parent), candidate(candidate)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("focusReview");
+        setWindowTitle("Recovery focus · This device");
+        resize(640, 365);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("Remember one pane for the next desktop start. A matching live pane opens without "
+                                 "requesting input. After a keeper change, only its saved row can be selected in "
+                                 "Interrupted layout. Nothing is restarted, unparked or typed.");
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        auto *privateData = new QLabel("Stores identifiers only in private desktop state. No text, commands, grants or paths. "
+                                       "Forgetting this choice does not remove the pane or change the checkpoint.");
+        privateData->setWordWrap(true);
+        box->addWidget(privateData);
+        for (auto *label : {saved, proposed, status}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            box->addWidget(label);
+        }
+        box->addStretch();
+        saved->setObjectName("savedFocus");
+        status->setObjectName("focusStatus");
+        proposed->setVisible(!candidate.task.isEmpty());
+        proposed->setText("Proposed: task:" + candidate.task + "\nPane: " + candidate.pane());
+        auto *actions = new QHBoxLayout;
+        forget->setObjectName("forgetFocus");
+        save->setObjectName("saveFocus");
+        save->setVisible(!candidate.task.isEmpty());
+        for (auto *button : {forget, save}) {
+            button->setEnabled(false);
+            button->setAutoDefault(false);
+            actions->addWidget(button);
+        }
+        actions->addStretch();
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(save, &QPushButton::clicked, this, [this] {
+            submit({"save", revision, "task:" + this->candidate.task, "--target",
+                    QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))});
+        });
+        connect(forget, &QPushButton::clicked, this, [this] { submit({"forget", revision}); });
+        open();
+        close->setFocus();
+        submit({});
+    }
+private:
+    void submit(QStringList args)
+    {
+        const auto action = args.value(0);
+        forget->setEnabled(false);
+        save->setEnabled(false);
+        status->setText(action.isEmpty() ? "Reading private focus…" : "Updating private focus…");
+        args.prepend("recovery-focus");
+        fetch(this, args, [this, action](const QJsonObject &data) {
+            const auto value = data["focus"];
+            const auto mark = value.toObject(), target = mark["target"].toObject();
+            const auto task = mark["task"].toString();
+            revision = mark["revision"].toString("none");
+            if ((!value.isNull() && (revision == "none" || task.isEmpty() || !target["pane"].isString())) ||
+                (action == "save" && (task != candidate.task || target != candidate.target)) ||
+                (action == "forget" && !value.isNull())) {
+                saved->clear();
+                status->setText(action.isEmpty() ? "Private focus unavailable. No changes made." :
+                                "Change not confirmed. The task, choice or storage may have changed. Reopen to inspect before retrying.");
+                return;
+            }
+            saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString());
+            if (!action.isEmpty()) {
+                status->setText(value.isNull() ? "Recovery focus forgotten." : "Recovery focus saved.");
+                return;
+            }
+            status->clear();
+            forget->setEnabled(!value.isNull());
+            save->setEnabled(!candidate.task.isEmpty() && target != candidate.target);
+            if (!value.isNull())
+                save->setText("Replace saved focus");
+        });
+    }
+
+    const Ticket candidate;
+    QString revision;
+    QLabel *saved = new QLabel, *proposed = new QLabel, *status = new QLabel;
+    QPushButton *forget = new QPushButton("Forget focus"), *save = new QPushButton("Save focus");
+};
+
 // These rows have no live Page, terminal view, client or operation channel.
 struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString pane, task, detail, boundary;
+    QJsonObject target;
 
     void identify(const QJsonObject &target, const QJsonObject &binding)
     {
+        this->target = target;
         pane = target["pane"].toString();
         task = binding["task"].toString();
         detail += "\nPane: " + pane + " · Occupant " + target["occupant"].toString()
@@ -91,7 +187,7 @@ public:
         const auto layout = checkpoint["layout"].toObject();
         const auto instance = layout["instance"].toObject();
         auto *facts = new QLabel("Original keeper: " + instance["keeper"].toString() + " · Boot: " + instance["boot"].toString()
-            + "\nScreen, history, focus and drafts: not recorded. Files, backups, conversations and external receipts: unverified.");
+            + "\nScreen, history and drafts: not recorded. Files, backups, conversations and external receipts: unverified.");
         facts->setObjectName("recoveryFacts");
         facts->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         facts->setWordWrap(true);
@@ -132,6 +228,28 @@ public:
             if (auto *tab = rows->topLevelItem(i)->child(0); tab && tab->childCount()) {
                 initial = tab->child(0);
                 break;
+            }
+        }
+        const auto focus = checkpoint["recoveryFocus"].toObject();
+        if (!focus.isEmpty()) {
+            Evidence *found = nullptr;
+            for (QTreeWidgetItemIterator it(rows); *it; ++it) {
+                auto *entry = static_cast<Evidence *>(*it);
+                if (!entry->task.isEmpty() && entry->task == focus["task"].toString() && entry->target == focus["target"]) {
+                    found = entry;
+                    break;
+                }
+            }
+            if (found) {
+                initial = found;
+                found->setText(0, found->text(0) + " · Saved focus");
+            }
+            facts->setText(facts->text() + (found ? "\nSelected this device’s saved focus · Read only." :
+                "\nSaved focus unavailable in this snapshot · No substitute selected."));
+            if (!found) {
+                initial = nullptr;
+                copy->setEnabled(false);
+                preview->setPlainText("Choose a saved item to inspect it.");
             }
         }
         rows->setCurrentItem(initial);
@@ -231,6 +349,11 @@ private:
     QPushButton *copy = new QPushButton("Copy task reference");
 };
 } // namespace
+
+void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate)
+{
+    new FocusReview(parent, candidate);
+}
 
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map)
 {

@@ -3,16 +3,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::HashSet,
-    fs::{self, File, OpenOptions},
-    io::{ErrorKind, Write},
-    os::{
-        fd::AsRawFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
-    },
-    path::PathBuf,
-};
+use std::collections::HashSet;
 
 const LIMIT: usize = 128;
 const BYTES: u64 = 128 * 1024;
@@ -47,99 +38,31 @@ struct Book {
     v1: Vec<Reminder>,
 }
 
-fn damaged() -> io::Error {
-    io::Error::other("Private reminders are damaged or unsupported; no changes made")
-}
-
 struct Store {
-    dir: File,
-    root: PathBuf,
+    record: private::Record,
     book: Book,
 }
 
 impl Store {
     fn open() -> io::Result<Self> {
-        let path = env::var_os("XDG_STATE_HOME")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-            .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
-            .join("gentrix-desktop");
-        gentrix_local::private_dir(&path)?;
-        let dir = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-            .open(path)?;
-        dir.lock()?;
-        let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
-        let meta = dir.metadata()?;
-        // SAFETY: geteuid has no preconditions.
-        if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
-            return Err(damaged());
-        }
-        let book = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(root.join("reminders"))
+        let record = private::Record::open("reminders", BYTES)?;
+        let book = record.read()?.unwrap_or(Book { v1: Vec::new() });
+        let mut seen = HashSet::new();
+        if book.v1.len() > LIMIT
+            || book.v1.iter().any(|r| {
+                !seen.insert(r.operation)
+                    || r.placement.is_some_and(|p| p.anchor.instance != r.instance)
+            })
         {
-            Err(e) if e.kind() == ErrorKind::NotFound => Book { v1: Vec::new() },
-            Err(e) => return Err(e),
-            Ok(file) => {
-                let stat = file.metadata()?;
-                if !stat.is_file()
-                    || stat.uid() != meta.uid()
-                    || stat.mode() & 0o077 != 0
-                    || stat.nlink() != 1
-                    || stat.len() > BYTES
-                {
-                    return Err(damaged());
-                }
-                let mut bytes = Vec::with_capacity(stat.len() as usize);
-                file.take(BYTES + 1).read_to_end(&mut bytes)?;
-                let (seal, body) = bytes.split_at_checked(32).ok_or_else(damaged)?;
-                if bytes.len() as u64 > BYTES || Sha256::digest(body)[..] != *seal {
-                    return Err(damaged());
-                }
-                let book: Book = serde_json::from_slice(body).map_err(|_| damaged())?;
-                let mut seen = HashSet::new();
-                if book.v1.len() > LIMIT
-                    || book.v1.iter().any(|r| {
-                        !seen.insert(r.operation)
-                            || r.placement.is_some_and(|p| p.anchor.instance != r.instance)
-                    })
-                {
-                    return Err(damaged());
-                }
-                book
-            }
-        };
-        Ok(Self { dir, root, book })
+            return Err(io::Error::other(
+                "Private reminders are damaged or unsupported; no changes made",
+            ));
+        }
+        Ok(Self { record, book })
     }
 
     fn publish(&self) -> io::Result<()> {
-        let stage = self.root.join("reminders.stage");
-        // A crash before rename cannot have sent the request. Under the
-        // directory lock this file never belongs to another live writer.
-        match fs::remove_file(&stage) {
-            Ok(()) => (),
-            Err(e) if e.kind() == ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
-        let body = serde_json::to_vec(&self.book)?;
-        if body.len() as u64 + 32 > BYTES {
-            return Err(damaged());
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&stage)?;
-        file.write_all(&Sha256::digest(&body))?;
-        file.write_all(&body)?;
-        file.sync_all()?;
-        fs::rename(stage, self.root.join("reminders"))?;
-        self.dir.sync_all()?;
-        File::open(self.root.join(".."))?.sync_all()
+        self.record.publish(&self.book)
     }
 
     fn save(reminder: Reminder) -> io::Result<()> {

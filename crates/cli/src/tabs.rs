@@ -171,6 +171,11 @@ fn report(client: &mut Client, mode: Listing<'_>) -> io::Result<serde_json::Valu
     let (mut layout, mut now) = tabs(client)?;
     let mut fault = storage(client)?;
     let mut interrupted = None;
+    let focus = if matches!(mode, Listing::Desk { remember: true, .. }) {
+        focus::load()
+    } else {
+        Ok(None)
+    };
     let temporary_count =
         if !matches!(mode, Listing::Parked) && client.supports("storage.temporary") {
             Some(client.temporaries()?.len())
@@ -198,6 +203,7 @@ fn report(client: &mut Client, mode: Listing<'_>) -> io::Result<serde_json::Valu
                             "Cannot read private reminders. No shell requested. {e}"
                         ))
                     })?
+                    && matches!(focus, Ok(None))
                 {
                     return initialize(client, &layout, remember, directory);
                 }
@@ -229,6 +235,14 @@ fn report(client: &mut Client, mode: Listing<'_>) -> io::Result<serde_json::Valu
                 && interrupted.is_none()
                 && (!layout.tabs.is_empty() || !layout.spaces.is_empty()),
         )?;
+    }
+    if !report["directory"].is_object()
+        && let Some(mark) = focus::project(
+            focus,
+            interrupted.as_ref().map_or(&layout, |saved| &saved.layout),
+        )
+    {
+        report["recoveryFocus"] = mark;
     }
     report["layout"] = serde_json::to_value(layout)?;
     report["nowMs"] = serde_json::to_value(now)?;

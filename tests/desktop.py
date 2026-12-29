@@ -270,6 +270,40 @@ class Desktop(runtime.LocalDesk):
             self.assertEqual([s['name'] for s in live['layout']['spaces']], ['New live space'])
         self.cli('address', 'task:' + location['task'], failure='Missing')
 
+    def test_recovery_focus_never_claims_input_or_recovers_a_parked_tab(self):
+        first = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', first, 'right', '1', '--purpose', 'private-focus', '--', '/bin/cat')
+        location = json.loads(self.cli('address', right))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def run(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--recovery-focus', mode, right, location['task']],
+                   cwd=self.root, env=env, timeout=25, check=True)
+        run('save')
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus']['target'], location['target'])
+        space = self.cli('space-new', 'Other')
+        review = json.loads(self.cli('move-review', location['tab'], '2', space))
+        self.cli('move', location['tab'], '2', location['space'], space, review['layout'])
+        other = self.cli('open', '--purpose', 'private-focus', '--', '/bin/cat')
+        before = self.cli('list')
+        run('warm')
+        self.assertEqual(self.cli('list'), before)
+        self.assertEqual(self.cli('capture', right), 'same-draft')
+        self.cli('park', location['tab'], '3', 'unlimited')
+        saved = self.cli('saved')
+        run('parked')
+        self.assertEqual(self.cli('saved'), saved)
+        self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        run('cold')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
+        self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
+
     def test_interrupted_layout_survives_refresh_and_live_edit(self):
         self.interrupted_layout(False)
 

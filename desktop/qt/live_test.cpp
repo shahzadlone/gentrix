@@ -8393,6 +8393,85 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void recoveryFocus()
+    {
+        const auto mode = panes[1], pane = panes[2], task = panes[3];
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1540, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        if (mode == "parked") {
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("Saved focus is parked"));
+            QVERIFY(!desk->findChild<QWidget *>(pane));
+            auto *other = desk->findChild<QPlainTextEdit *>();
+            QVERIFY(other && !other->testAttribute(Qt::WA_InputMethodEnabled));
+            QTRY_VERIFY(other->parentWidget()->findChild<QPushButton *>("resumeInput")->isVisible());
+            return;
+        }
+        if (mode == "cold") {
+            auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
+            QTRY_VERIFY(recovery->isVisible());
+            recovery->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
+            QVERIFY(rows->currentItem() && rows->currentItem()->text(0).contains("Saved focus"));
+            auto *detail = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
+            QVERIFY(detail->toPlainText().contains(pane) && detail->toPlainText().contains(task));
+            QVERIFY(detail->toPlainText().contains("Parked") && !detail->toPlainText().contains("same-draft"));
+            if (!capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".focus-cold.png", "PNG"));
+            QTest::keyClick(rows, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->findChild<QPushButton *>("profileSettings")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            QApplication::activeModalWidget()->findChild<QPushButton *>("dataHealth")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget()->objectName() == "healthDialog");
+            QApplication::activeModalWidget()->findChild<QPushButton *>("reviewRecoveryFocus")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget()->objectName() == "focusReview");
+            auto *review = QApplication::activeModalWidget();
+            auto *forget = review->findChild<QPushButton *>("forgetFocus");
+            QTRY_VERIFY(forget->isEnabled());
+            QVERIFY(review->findChild<QLabel *>("savedFocus")->text().contains(task));
+            forget->click();
+            QTRY_VERIFY(review->findChild<QLabel *>("focusStatus")->text().contains("forgotten"));
+            return;
+        }
+        QTRY_VERIFY(desk->findChild<QWidget *>(pane));
+        auto *leaf = desk->findChild<QWidget *>(pane);
+        auto *terminal = leaf->findChild<QPlainTextEdit *>();
+        if (mode == "warm") {
+            QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("same-draft"));
+            QVERIFY(notice->text().contains("Viewing only"));
+            QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(leaf->findChild<QPushButton *>("resumeInput")->isVisible());
+            QTest::keyClicks(terminal, "ignored");
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".focus-warm.png", "PNG"));
+            return;
+        }
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "same-draft");
+        QTRY_VERIFY(terminal->toPlainText().contains("same-draft"));
+        auto *action = desk->findChild<QAction *>("recoveryFocus");
+        QVERIFY(action && action->isEnabled());
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *save = dialog->findChild<QPushButton *>("saveFocus");
+        QTRY_VERIFY(save->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("forgetFocus")->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".focus-review.png", "PNG"));
+        save->click();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("focusStatus")->text().contains("saved"));
+        QVERIFY(dialog->findChild<QLabel *>("savedFocus")->text().contains(task));
+        QVERIFY(!save->isEnabled());
+    }
+
     void coldRemoval()
     {
         auto desk = makeDesk({}, true);
@@ -8657,6 +8736,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFocus"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
