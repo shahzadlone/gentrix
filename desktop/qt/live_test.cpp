@@ -5,6 +5,8 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -607,6 +609,26 @@ private slots:
         auto *hint = pane->findChild<QLabel *>("hint");
         const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
         QTest::keyClick(screen, Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        // Dispatch without yielding to the asynchronous history socket.
+        QKeyEvent select(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+        QApplication::sendEvent(screen, &select);
+        QVERIFY(hint->text().contains("Reading retained output"));
+        QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(screen, &cancel);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(screen->document()->blockCount(), 24);
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(hint->text().contains("history rows") && screen->textCursor().hasSelection());
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        const auto retained = QApplication::clipboard()->text();
+        QVERIFY(retained.startsWith("before 0\nbefore 1\n"));
+        QVERIFY(retained.contains(QString(79, 'x') + " EDGE\n" + QString(79, 'y') + "界é\n"));
+        QVERIFY(retained.contains(QString(79, 'z') + " EdGe\nhard\nbreak\n"));
+        QVERIFY(retained.endsWith("active 18"));
+        QTest::keyClick(screen, Qt::Key_Escape);
         QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
         QTest::keyClick(screen, Qt::Key_G);
         auto *query = pane->findChild<QLineEdit *>("findQuery");
@@ -669,6 +691,7 @@ private slots:
         QTest::keyClick(screen, Qt::Key_F, chord);
         query = pane->findChild<QLineEdit *>("findQuery");
         QVERIFY(query && query->hasFocus());
+        QCOMPARE(query->selectedText(), " edge");
         QTest::keyClick(query, Qt::Key_Escape);
         QTest::keyClick(screen, Qt::Key_Escape);
         QVERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
@@ -680,10 +703,20 @@ private slots:
         query->setText("after-flood");
         QCOMPARE(pane->findChild<QLabel *>("findCount")->text(), "1 / 1");
         QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(hint->text().contains("Earlier output lost"));
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        QVERIFY(QApplication::clipboard()->text().startsWith("flood\n"));
+        QVERIFY(QApplication::clipboard()->text().endsWith("after-flood"));
         QTest::keyClick(screen, Qt::Key_Escape);
         QTest::keyClick(screen, Qt::Key_S, chord);
         release("alternate");
         QTRY_VERIFY(hint->text().contains("New output"));
+        QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(hint->text().contains("Screen only"));
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        QVERIFY(QApplication::clipboard()->text().endsWith("after-flood"));
+        QVERIFY(!QApplication::clipboard()->text().contains("private-alt"));
         QTest::mouseClick(pane->findChild<QToolButton *>("findOutput"), Qt::LeftButton);
         scope = pane->findChild<QLabel *>("findScope");
         QTRY_VERIFY(scope->text().contains("Screen only"));
@@ -698,9 +731,27 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(reader.get()));
         auto *other = reader->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(other->toPlainText().contains("private-alt"));
+        other->setFocus();
+        QTest::keyClick(other, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(other, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text().trimmed(), "private-alt");
+        QVERIFY(other->accessibleDescription().contains("Alternate screen only"));
+        QTest::keyClick(other, Qt::Key_Escape);
+        const auto point = other->viewport()->rect().center();
+        QContextMenuEvent context(QContextMenuEvent::Mouse, point, other->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(other->viewport(), &context);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        QTest::keyClick(menu, Qt::Key_Down);
+        QVERIFY(menu->activeAction() && menu->activeAction()->text() == "Select alternate screen");
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(other->textCursor().hasSelection());
+        QCOMPARE(other->textCursor().selectedText().trimmed(), "private-alt");
+        other->setFocus();
         QTest::keyClick(other, Qt::Key_F, chord);
         QVERIFY(reader->findChild<QLabel *>("findScope")->text().startsWith("Alternate screen only"));
         auto *lookup = reader->findChild<QLineEdit *>("findQuery");
+        QVERIFY(lookup->text().isEmpty());
         lookup->setText("after-flood");
         QCOMPARE(reader->findChild<QLabel *>("findCount")->text(), "No match");
         lookup->setText("private-alt");

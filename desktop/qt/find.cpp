@@ -78,6 +78,7 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     scope->setWordWrap(true);
     box->addWidget(scope);
     connect(query, &QLineEdit::textChanged, this, &FindBar::search);
+    connect(query, &QLineEdit::textChanged, this, &FindBar::queryChanged);
     connect(previous, &QToolButton::clicked, this, [this] { step(true); });
     connect(next, &QToolButton::clicked, this, [this] { step(false); });
     connect(close, &QToolButton::clicked, this, &FindBar::dismiss);
@@ -103,8 +104,10 @@ void FindBar::stop()
     }
 }
 
-void FindBar::open()
+void FindBar::open(const QString &lastQuery)
 {
+    if (query->text() != lastQuery)
+        query->setText(lastQuery);
     show();
     query->setFocus();
     query->selectAll();
@@ -115,6 +118,7 @@ void FindBar::dismiss()
     if (fd >= 0) {
         stop();
         pending = {};
+        interrupted = true;
         index("Screen only · History loading cancelled");
     }
     hide();
@@ -214,18 +218,12 @@ void FindBar::readHistory()
     index(QString("Screen + %1 history rows").arg(historyRows) + (gap ? " · Earlier output lost" : ""));
 }
 
-void FindBar::index(const QString &description)
+void FindBar::index(const QString &coverage)
 {
+    description = coverage;
     scope->setText(description + "   ·   Enter next   ·   Shift+Enter previous   ·   Esc closes Find");
-    text.reserve(screen->document()->characterCount());
-    for (auto block = screen->document()->firstBlock(); block.isValid(); block = block.next()) {
-        text += block.text();
-        if (block.userState() == 1)
-            seams.append(text.size());
-        else
-            text += '\n';
-    }
     search();
+    emit ready();
 }
 
 void FindBar::search()
@@ -233,6 +231,18 @@ void FindBar::search()
     if (fd >= 0)
         return;
     const auto needle = query->text();
+    // A Select All request needs the pinned blocks, not a second copy of
+    // the entire scrollback. Build the logical search index only on demand.
+    if (!needle.isEmpty() && text.isNull()) {
+        text.reserve(screen->document()->characterCount());
+        for (auto block = screen->document()->firstBlock(); block.isValid(); block = block.next()) {
+            text += block.text();
+            if (block.userState() == 1)
+                seams.append(text.size());
+            else
+                text += '\n';
+        }
+    }
     hits = needle.isEmpty() ? 0 : text.count(needle, Qt::CaseInsensitive);
     previous->setEnabled(hits != 0);
     next->setEnabled(hits != 0);

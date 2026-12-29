@@ -8,6 +8,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
@@ -16,6 +17,7 @@
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMimeData>
 #include <QPainter>
 #include <QPlainTextEdit>
@@ -163,6 +165,7 @@ public:
             if (!held) {
                 stopSelection();
                 clearRectangle();
+                allPending = false;
             }
             if (!held && finder) {
                 if (finder->extended())
@@ -220,11 +223,8 @@ public:
             return;
         clearRectangle();
         review->setChecked(true);
-        if (!finder) {
-            finder = new FindBar(this, view, *shown, alternate);
-            static_cast<QVBoxLayout *>(parentWidget()->layout())->insertWidget(0, finder);
-        }
-        finder->open();
+        allPending = false;
+        history()->open(lastQuery);
         updateMode();
     }
 
@@ -257,6 +257,81 @@ public:
     }
 
 private:
+    FindBar *history()
+    {
+        if (!finder) {
+            finder = new FindBar(this, view, *shown, alternate);
+            finder->hide();
+            static_cast<QVBoxLayout *>(parentWidget()->layout())->insertWidget(0, finder);
+            connect(finder, &FindBar::queryChanged, this, [this](const QString &text) { lastQuery = text; });
+            connect(finder, &FindBar::ready, this, [this] {
+                if (std::exchange(allPending, false))
+                    selectAll();
+                updateMode();
+            });
+        }
+        return finder;
+    }
+
+    void selectOutput()
+    {
+        if (!shown || selecting || !preedit.isEmpty())
+            return;
+        review->setChecked(true);
+        clearRectangle();
+        if (finder && finder->cancelled())
+            delete std::exchange(finder, nullptr);
+        auto *bar = history();
+        bar->hide();
+        setFocus();
+        allPending = bar->loading();
+        if (allPending) {
+            // Do not copy an unrelated prior selection during asynchronous paging.
+            auto cursor = textCursor();
+            cursor.clearSelection();
+            setTextCursor(cursor);
+        } else {
+            selectAll();
+        }
+        updateMode();
+    }
+
+    void cancelSelectAll()
+    {
+        if (!std::exchange(allPending, false))
+            return;
+        // No rows have been inserted. A subsequent request may start fresh.
+        delete std::exchange(finder, nullptr);
+        updateMode();
+    }
+
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        if (!shown || selecting || !preedit.isEmpty())
+            return;
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->addAction("Copy", this, &Terminal::copyOutput)->setEnabled(copyButton->isEnabled());
+        menu->addAction("Copy with preview…", this, &Terminal::previewCopy)->setEnabled(copyButton->isEnabled());
+        menu->addAction(alternate ? "Select alternate screen" : "Select all retained output",
+                        this, &Terminal::selectOutput);
+        menu->addAction("Find in output…", this, &Terminal::findOutput);
+        menu->popup(event->globalPos());
+    }
+
+    void copyOutput()
+    {
+        if (!rectangle.active()) {
+            copy();
+            return;
+        }
+        const auto selected = rectangle.text();
+        if (!selected.isEmpty())
+            QApplication::clipboard()->setText(selected);
+        else
+            reason->setText("No text in this rectangle · Clipboard unchanged");
+    }
+
     void listen(int fd)
     {
         notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
@@ -315,13 +390,18 @@ private:
         }
         if (held) {
             const QString activity = shown && *shown != frame.frame ? "New output" : "Output held";
-            if (rectangle.active()) {
+            if (allPending) {
+                detail = activity + " · Reading retained output to select all · Esc cancels";
+            } else if (rectangle.active()) {
                 const auto area = rectangle.bounds();
                 detail = activity + QString(" · Rectangle %1×%2 · Arrows extend · Alt+P preview · Esc clears")
                     .arg(area.width()).arg(area.height());
             } else {
-                detail = activity + " · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
-                         + (finder ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+                detail = activity + " · Ctrl+A all · Alt+W word · Alt+L line · Alt+R rectangle · Alt+P preview"
+                         + (finder && !finder->isHidden() ? " · Review to resume  —  " : " · Esc to resume  —  ") + detail;
+            }
+            if (finder && !finder->loading() && finder->isHidden()) {
+                detail = finder->coverage() + " · " + detail;
             }
         }
         reason->setText(detail);
@@ -530,6 +610,9 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        cancelSelectAll();
+        if (event->button() == Qt::RightButton)
+            return;
         const auto point = event->position().toPoint();
         const bool triple = event->button() == Qt::LeftButton && doubleClick.isValid()
             && doubleClick.elapsed() < QApplication::doubleClickInterval()
@@ -604,6 +687,7 @@ private:
 
     void focusOutEvent(QFocusEvent *event) override
     {
+        cancelSelectAll();
         resetInput();
         stopSelection();
         QPlainTextEdit::focusOutEvent(event);
@@ -762,6 +846,17 @@ private:
         }
         const auto mods = event->modifiers();
         const bool chord = mods == (Qt::ControlModifier | Qt::ShiftModifier);
+        if ((review->isChecked() || !writable()) && event->matches(QKeySequence::SelectAll)) {
+            if (!event->isAutoRepeat())
+                selectOutput();
+            down.remove(key);
+            return;
+        }
+        if (allPending && key != Qt::Key_Control && key != Qt::Key_Shift && key != Qt::Key_Alt) {
+            if (event->matches(QKeySequence::Copy) || (chord && key == Qt::Key_C))
+                return;
+            cancelSelectAll();
+        }
         if (chord && key == Qt::Key_F && preedit.isEmpty()) {
             if (!event->isAutoRepeat())
                 findOutput();
@@ -783,11 +878,7 @@ private:
             } else if (key == Qt::Key_P && mods == Qt::AltModifier) {
                 previewCopy();
             } else if ((chord && key == Qt::Key_C) || event->matches(QKeySequence::Copy)) {
-                const auto selected = rectangle.text();
-                if (!selected.isEmpty())
-                    QApplication::clipboard()->setText(selected);
-                else
-                    reason->setText("No text in this rectangle · Clipboard unchanged");
+                copyOutput();
             } else if (mods == Qt::NoModifier || mods == Qt::ShiftModifier) {
                 const int dx = (key == Qt::Key_Right) - (key == Qt::Key_Left);
                 const int dy = (key == Qt::Key_Down) - (key == Qt::Key_Up);
@@ -938,6 +1029,8 @@ private:
     int shownColumns = 0;
     Rectangle rectangle{this};
     FindBar *finder = nullptr;
+    QString lastQuery;
+    bool allPending = false;
     bool alternate = false;
     QString explanation, preedit;
     QHash<int, quint16> down; // zero for local gestures with no guest release

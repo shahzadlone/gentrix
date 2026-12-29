@@ -193,7 +193,7 @@ os.write(1, b'completed')
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([runtime.BIN / 'gentrix-qt-test', '--find', pane],
                cwd=self.root, env=env, timeout=35, check=True)
-        self.assertEqual((self.root / 'typed').read_bytes(), b'\x06!')
+        self.assertEqual((self.root / 'typed').read_bytes(), b'\x06\x01!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_keyboard_protocol_is_owned_by_the_live_guest(self):
