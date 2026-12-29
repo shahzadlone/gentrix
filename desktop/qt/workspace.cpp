@@ -796,7 +796,8 @@ public:
             connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
                 openProfile(settings->window(), [this](const QJsonObject &data) {
-                    applyPresentation(data["intent"].toObject()["navigation"].toObject()["tabs"].toString(),
+                    const auto navigation = data["intent"].toObject()["navigation"].toObject();
+                    applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                                       data["keyboard"].toObject());
                     reloadProfile();
                 });
@@ -809,7 +810,7 @@ public:
             return busy || interacting() || this->fence.keys->pending();
         }, [this](const QJsonObject &data, const QString &error) {
             if (!data.isEmpty())
-                applyPresentation(data["tabStyle"].toString(), data["keyboard"].toObject());
+                applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject());
             if (!error.isEmpty()) {
                 profileWarning->setText(error);
                 profileWarning->show();
@@ -840,9 +841,10 @@ public:
     }
 
 private:
-    void applyPresentation(const QString &style, const QJsonObject &keyboard)
+    void applyPresentation(const QString &style, const QString &wheel, const QJsonObject &keyboard)
     {
         ++styleRevision;
+        strip.setWheel(wheel);
         fence.keys->install(keyboard);
         profileWarning->hide();
         const bool next = style == "detailed_maps";
@@ -1299,7 +1301,7 @@ private:
             // must not overwrite a newer settings apply or a failed reload.
             if (!ready && style == styleRevision && data.contains("profileRejected")) {
                 if (data["tabStyle"].isString())
-                    applyPresentation(data["tabStyle"].toString(), data["keyboard"].toObject());
+                    applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject());
                 if (data["profileRejected"].toBool()) {
                     profileWarning->setText(data["tabStyle"].isString()
                         ? "Profile rejected · Using the last approved maps and shortcuts."

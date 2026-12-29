@@ -29,6 +29,7 @@ enum Rule {
     Schema,
     Group(Fields),
     Choice(&'static [&'static str]),
+    OptionalChoice(&'static [&'static str]),
     Flag(bool),
     Integer { default: u32, min: u32, max: u32 },
     Timer,
@@ -153,6 +154,10 @@ const BAY: Fields = &[
 ];
 const NAVIGATION: Fields = &[
     ("tabs", Choice(&["mini_maps", "detailed_maps"])),
+    (
+        "tab_wheel",
+        OptionalChoice(&["standard", "deliberate", "fast", "off"]),
+    ),
     ("agents", Choice(&["nested_sub_agents", "inbox"])),
     ("alerts", Choice(&["badges", "grouped"])),
     ("park_seconds", Timer),
@@ -340,7 +345,7 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
                 };
                 routes
             }
-            (Pins | QuietHours | Layouts, None) => continue,
+            (Pins | QuietHours | Layouts | OptionalChoice(_), None) => continue,
             (Schema, None) => {
                 return Err(Problem {
                     offset: 0,
@@ -375,7 +380,7 @@ fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
     match rule {
         Schema if integer(node) == Some(1) => Ok(1.into()),
         Schema => Err(at(node, "unsupported schema; expected schema = 1")),
-        Choice(names) => {
+        Choice(names) | OptionalChoice(names) => {
             let name = match (path, text) {
                 ("workspace.startup", Some("Terminal")) => "Plain shell",
                 ("workspace.startup", Some("Preview")) => "Browser",

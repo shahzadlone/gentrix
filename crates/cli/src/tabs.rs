@@ -95,9 +95,10 @@ pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
         .filter(|t| t.hold.is_some_and(|h| h.needs_review(now)))
         .map(|t| t.id)
         .collect();
-    let (style, keyboard, rejected) = config::presentation();
+    let (navigation, keyboard, rejected) = config::presentation();
     let mut report = serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,
-        "tabStyle":style,"keyboard":keyboard,"profileRejected":rejected});
+        "tabStyle":navigation["tabs"],"tabWheel":navigation["tab_wheel"],
+        "keyboard":keyboard,"profileRejected":rejected});
     if let Some(prior) = interrupted {
         report["interrupted"] = serde_json::to_value(prior)?;
     }

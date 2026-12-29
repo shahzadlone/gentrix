@@ -298,7 +298,14 @@ focus_pane_left = ["prefix+h","alt+h"]
         self.assertFalse(self.config('desktop')['present'])
         self.assertFalse(self.path.exists())
         applied = self.apply(FIRST + b'[bindings]\n"ctrl+b"="leader"\n')
-        self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', keyboard=applied['keyboard']))
+        self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None,
+                                                      keyboard=applied['keyboard']))
+        for setting in ('standard', 'deliberate', 'fast', 'off'):
+            self.path.write_text(f'schema=1\n[navigation]\ntab_wheel="{setting}"\n')
+            self.assertEqual(self.config('desktop')['tabWheel'], setting)
+            self.assertEqual(self.config('explain', 'navigation.tab_wheel')['value'], setting)
+        self.path.write_text('schema=1\n[navigation]\ntab_wheel="unknown"\n')
+        self.config('desktop', failure='line 3')
         self.path.write_bytes(b'schema=1\n[navigation]\ntabs="compact"\n')
         self.config('desktop', failure='line 3')
         self.assertEqual(self.config('show')['keyboard'], applied['keyboard'])

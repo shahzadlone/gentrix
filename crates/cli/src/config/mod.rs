@@ -83,9 +83,9 @@ pub(super) fn presentation() -> (Value, Value, bool) {
     let Ok(mut profile) = active() else {
         return (Value::Null, Value::Null, true);
     };
-    let style = profile.value.intent["navigation"]["tabs"].take();
+    let navigation = profile.value.intent["navigation"].take();
     (
-        style,
+        navigation,
         serde_json::json!(keyboard::desktop(&profile.value)),
         profile.warning.is_some(),
     )
@@ -248,6 +248,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
                 serde_json::json!({
                     "present":file.current.is_some(),
                     "tabStyle":resolved.intent["navigation"]["tabs"],
+                    "tabWheel":resolved.intent["navigation"]["tab_wheel"],
                     "keyboard":keyboard::desktop(&resolved)
                 })
             );

@@ -4,6 +4,8 @@
 #include "workspace.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -15,6 +17,9 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QSet>
+#include <QTimer>
+#include <QToolButton>
+#include <QWheelEvent>
 #include <utility>
 
 namespace {
@@ -25,7 +30,10 @@ class Tabs final : public QScrollArea {
 public:
     explicit Tabs(QStackedWidget *pages) : pages(pages)
     {
-        setAccessibleName("Panes");
+        setAccessibleName("Tabs");
+        setObjectName("tabStrip");
+        setMinimumWidth(206);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setFocusPolicy(Qt::NoFocus);
         setFrameShape(NoFrame);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -41,6 +49,33 @@ public:
         marker->setObjectName("drop");
         marker->setAttribute(Qt::WA_TransparentForMouseEvents);
         marker->hide();
+        for (auto *edge : {before, after}) {
+            const bool left = edge == before;
+            edge->setObjectName(left ? "tabsBefore" : "tabsAfter");
+            edge->setFocusPolicy(Qt::NoFocus);
+            edge->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 6px; }"
+                                "QToolButton:hover { border-color: #39e265; }"
+                                "QToolButton:disabled { color: #888; }");
+            edge->hide();
+            connect(edge, &QToolButton::clicked, this, [this, left] { reveal(left); });
+        }
+        connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Tabs::counts);
+        connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, &Tabs::counts);
+        connect(&scroll, &QTimer::timeout, this, [this] {
+            reveal(edge == before);
+            if (!edge->isEnabled())
+                scroll.stop();
+        });
+        relayout.setSingleShot(true);
+        connect(&relayout, &QTimer::timeout, this, &Tabs::layoutEdges);
+    }
+
+    void setWheel(const QString &setting)
+    {
+        distance = setting == "off" ? 0 : setting == "deliberate" ? 96 : setting == "fast" ? 24 : 48;
+        remainder = 0;
+        setToolTip(distance ? "Wheel to reveal tabs without switching · F6 to explore" :
+                              "Tab wheel off · F6 to explore");
     }
 
     QPushButton *add(const QString &id, QWidget *page)
@@ -75,11 +110,12 @@ public:
             page->setFocus();
         });
         if (!active) {
-            setFixedHeight(tab->sizeHint().height() + 6 + horizontalScrollBar()->sizeHint().height());
+            setFixedHeight(tab->sizeHint().height() + 6);
             active = tab;
             tab->setChecked(true);
             window()->setWindowTitle("Gentrix · " + id);
         }
+        relayout.start(0);
         return tab;
     }
 
@@ -88,6 +124,8 @@ public:
         cancelDrag();
         const auto index = row->indexOf(tab);
         const bool selected = active == tab;
+        if (tab->hasFocus())
+            setFocus(); // Do not route a pending Enter to another tab or the guest.
         if (selected)
             active = nullptr;
         visible.remove(tab->accessibleName());
@@ -102,6 +140,7 @@ public:
             pages->setCurrentWidget(pages->findChild<QWidget *>(active->accessibleName(), Qt::FindDirectChildrenOnly));
             window()->setWindowTitle("Gentrix · " + active->accessibleName());
         }
+        relayout.start(0);
     }
 
     bool navigate(const QString &which)
@@ -124,7 +163,7 @@ public:
     {
         if (!active)
             return;
-        if (isAncestorOf(QApplication::focusWidget()))
+        if (hasFocus() || isAncestorOf(QApplication::focusWidget()))
             pages->currentWidget()->setFocus();
         else
             active->setFocus();
@@ -133,13 +172,19 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == widget() && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize))
+            relayout.start(0);
         auto *tab = qobject_cast<QPushButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
         switch (event->type()) {
         case QEvent::FocusIn:
-            ensureWidgetVisible(tab, 4, 0);
+            if (static_cast<QFocusEvent *>(event)->reason() != Qt::MouseFocusReason)
+                ensureWidgetVisible(tab, 4, 0);
             break;
+        case QEvent::Wheel:
+            wheelEvent(static_cast<QWheelEvent *>(event));
+            return true;
         case QEvent::FocusOut:
         case QEvent::UngrabMouse:
         case QEvent::WindowDeactivate:
@@ -197,6 +242,15 @@ private:
                 return true;
             dragging = true;
             tab->setDown(false);
+            const auto here = mapFromGlobal(pos);
+            auto *next = before->isVisible() && before->geometry().contains(here) ? before :
+                         after->isVisible() && after->geometry().contains(here) ? after : nullptr;
+            if (edge != next) {
+                edge = next;
+                scroll.stop();
+                if (edge && edge->isEnabled())
+                    scroll.start(360);
+            }
             anchor = hit(pos);
             if (spaceDrop)
                 spaceDrop->hover(pos);
@@ -229,6 +283,109 @@ private:
         return QScrollArea::eventFilter(object, event);
     }
 
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Escape && pages->currentWidget())
+            pages->currentWidget()->setFocus();
+        else if (active && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right))
+            active->setFocus();
+        else
+            event->accept();
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        relayout.start(0);
+    }
+
+    void layoutEdges()
+    {
+        constexpr int lane = 48;
+        const bool overflow = row->minimumSize().width() > width();
+        if (overflow == before->isHidden()) {
+            const int margin = overflow ? lane : 0;
+            setViewportMargins(margin, 0, margin, 0);
+            before->setVisible(overflow);
+            after->setVisible(overflow);
+            remainder = 0;
+        }
+        if (overflow) {
+            before->setGeometry(0, 3, lane - 4, height() - 6);
+            after->setGeometry(width() - lane + 4, 3, lane - 4, height() - 6);
+        }
+        counts();
+    }
+
+    void counts()
+    {
+        if (before->isHidden()) {
+            setAccessibleDescription("All tabs visible");
+            return;
+        }
+        const auto start = horizontalScrollBar()->value();
+        const auto end = start + viewport()->width();
+        int left = 0, right = 0;
+        for (int i = 0; i < row->count(); ++i) {
+            const auto rect = row->itemAt(i)->geometry();
+            left += rect.left() < start;
+            right += rect.right() >= end;
+        }
+        auto describe = [](QToolButton *button, int n, bool left) {
+            button->setEnabled(n != 0);
+            button->setText((left ? QString("‹ %1") : QString("%1 ›")).arg(n));
+            const auto name = QString("%1 tabs partly or fully hidden on the %2").arg(n).arg(left ? "left" : "right");
+            button->setAccessibleName(name);
+            button->setToolTip(name + " · Reveal without switching");
+        };
+        describe(before, left, true);
+        describe(after, right, false);
+        setAccessibleDescription(QString("%1 tabs hidden left, %2 right · Home and End reveal the first and last").arg(left).arg(right));
+    }
+
+    void reveal(bool left)
+    {
+        auto *bar = horizontalScrollBar();
+        const int start = bar->value(), end = start + viewport()->width();
+        // Include partially clipped tabs. Align the obscured edge even for
+        // a Detailed map wider than the entire viewport.
+        for (int i = 0; i < row->count(); ++i) {
+            const auto rect = row->itemAt(left ? row->count() - 1 - i : i)->geometry();
+            if (left ? rect.left() < start : rect.right() >= end) {
+                bar->setValue(left ? rect.left() - 2 : rect.right() + 3 - viewport()->width());
+                return;
+            }
+        }
+    }
+
+    void wheelEvent(QWheelEvent *event) override
+    {
+        event->accept();
+        if (!distance || before->isHidden() || pressed || event->phase() == Qt::ScrollMomentum ||
+            event->phase() == Qt::ScrollEnd || event->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier)) {
+            remainder = 0;
+            return;
+        }
+        const bool pixels = !event->pixelDelta().isNull();
+        const auto delta = pixels ? event->pixelDelta() : event->angleDelta();
+        const bool horizontal = qAbs(delta.x()) > qAbs(delta.y());
+        const int amount = horizontal ? delta.x() : delta.y();
+        if (!amount)
+            return;
+        if (event->phase() == Qt::ScrollBegin || !lastWheel.isValid() || lastWheel.elapsed() > 320 ||
+            pixelWheel != pixels || horizontalWheel != horizontal || (remainder < 0) != (amount < 0))
+            remainder = 0;
+        pixelWheel = pixels;
+        horizontalWheel = horizontal;
+        lastWheel.start();
+        const int threshold = pixels ? distance : distance * 120 / 48;
+        remainder += qBound(-3 * threshold, amount, 3 * threshold);
+        while (qAbs(remainder) >= threshold) {
+            reveal(amount > 0);
+            remainder += amount > 0 ? -threshold : threshold;
+        }
+    }
+
     QPushButton *hit(QPoint global) const
     {
         if (!viewport()->rect().contains(viewport()->mapFromGlobal(global)))
@@ -238,6 +395,9 @@ private:
 
     void cancelDrag()
     {
+        scroll.stop();
+        edge = nullptr;
+        remainder = 0;
         if (spaceDrop)
             spaceDrop->cancel();
         if (pressed)
@@ -255,10 +415,16 @@ private:
         row->insertWidget(index, tab);
         row->activate();
         ensureWidgetVisible(tab, 4, 0);
+        counts();
     }
 
     QStackedWidget *pages;
     QHBoxLayout *row;
+    QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
+    QTimer relayout, scroll;
+    QElapsedTimer lastWheel;
+    int distance = 48, remainder = 0;
+    bool pixelWheel = false, horizontalWheel = false;
     QWidget *marker;
     QStringList order;
     QSet<QString> visible;
@@ -324,7 +490,8 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
             [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
             [tabs](const QString &which) { return tabs->navigate(which); },
-            [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; }
+            [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
+            [tabs](const QString &setting) { tabs->setWheel(setting); }
         });
     } else {
         for (const auto &id : panes)

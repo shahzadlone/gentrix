@@ -21,6 +21,7 @@ suggestions = true # explain alternatives without changing the selection
 
 [navigation]
 tabs = "mini_maps" # or "detailed_maps"
+# tab_wheel = "standard" # "deliberate", "fast" or "off" for the desktop tab strip
 agents = "nested_sub_agents" # or "inbox"
 alerts = "badges" # or "grouped" for a brief summary
 park_seconds = 600 # or "unlimited" to end manually

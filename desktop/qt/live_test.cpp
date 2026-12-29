@@ -16,11 +16,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTreeWidget>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -138,6 +140,117 @@ private slots:
         QTRY_COMPARE(a->document()->findBlockByNumber(2).text(), QString("a"));
         QTest::keyClick(a, Qt::Key_W, chord);
         QVERIFY(!desk->isVisible());
+    }
+
+    void tabOverflow()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 660);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *before = desk->findChild<QToolButton *>("tabsBefore");
+        auto *after = desk->findChild<QToolButton *>("tabsAfter");
+        QVERIFY(strip && before && after);
+        QTRY_VERIFY(after->isVisible() && after->isEnabled());
+        auto *bar = strip->horizontalScrollBar();
+        auto *row = strip->widget()->layout();
+        QTRY_COMPARE(row->count(), 7);
+        auto button = [row](int index) { return qobject_cast<QPushButton *>(row->itemAt(index)->widget()); };
+        auto *first = button(0), *last = button(6);
+        auto *screen = desk->findChild<QWidget *>(panes.first())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "draft");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draft");
+        QVERIFY(first->isChecked() && !before->isEnabled());
+        auto wheel = [&](QPoint pixels, int angle, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            const auto pos = strip->viewport()->rect().center();
+            QWheelEvent event(pos, strip->viewport()->mapToGlobal(pos), pixels, QPoint(0, angle),
+                              Qt::NoButton, Qt::NoModifier, phase, false);
+            QApplication::sendEvent(strip->viewport(), &event);
+            QVERIFY(event.isAccepted());
+        };
+        wheel({}, -60);
+        QCOMPARE(bar->value(), 0);
+        wheel({}, -60);
+        QVERIFY(bar->value() > 0 && before->isEnabled());
+        const int one = bar->value();
+        wheel({-47, 0}, 0);
+        wheel({10, 0}, 0);
+        wheel({-1, 0}, 0);
+        QCOMPARE(bar->value(), one);
+        wheel({-47, 0}, 0);
+        QVERIFY(bar->value() > one);
+        const int two = bar->value();
+        wheel({-50, 0}, 0, Qt::ScrollMomentum);
+        QCOMPARE(bar->value(), two);
+        wheel({0, 47}, 0);
+        wheel({0, 2}, 0, Qt::ScrollBegin);
+        QCOMPARE(bar->value(), two);
+        wheel({}, 120);
+        QVERIFY(bar->value() < two);
+        QVERIFY(screen->hasFocus() && first->isChecked());
+        QTest::mouseClick(after, Qt::LeftButton);
+        QVERIFY(screen->hasFocus() && before->isEnabled() && after->isEnabled());
+        auto counts = [&] {
+            int left = 0, right = 0;
+            for (int i = 0; i < row->count(); ++i) {
+                const int x = button(i)->mapTo(strip->viewport(), QPoint()).x();
+                left += x < 0;
+                right += x + button(i)->width() > strip->viewport()->width();
+            }
+            QCOMPARE(before->text(), QString("‹ %1").arg(left));
+            QCOMPARE(after->text(), QString("%1 ›").arg(right));
+            QVERIFY(strip->accessibleDescription().contains(QString("%1 tabs hidden left").arg(left)));
+        };
+        counts();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".overflow.png", "PNG"));
+
+        auto save = [](const QByteArray &mode) {
+            QSaveFile file(qEnvironmentVariable("HOME") + "/.config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const auto data = "schema=1\n[navigation]\ntab_wheel='" + mode + "'\n";
+            QCOMPARE(file.write(data), data.size());
+            QVERIFY(file.commit());
+        };
+        save("off");
+        QTRY_VERIFY(strip->toolTip().contains("wheel off"));
+        const int stopped = bar->value();
+        wheel({}, -240);
+        wheel({100, 0}, 0);
+        QCOMPARE(bar->value(), stopped);
+        QTest::mouseClick(before, Qt::LeftButton);
+        QVERIFY(bar->value() < stopped);
+        save("fast");
+        QTRY_VERIFY(!strip->toolTip().contains("wheel off"));
+        const int from = bar->value();
+        wheel({0, -24}, 0);
+        QVERIFY(bar->value() > from);
+        QTest::keyClick(screen, Qt::Key_F6);
+        QVERIFY(first->hasFocus());
+        QTest::keyClick(first, Qt::Key_End);
+        QVERIFY(last->hasFocus() && !after->isEnabled() && first->isChecked());
+        counts();
+        QTest::keyClick(last, Qt::Key_Home, Qt::ControlModifier);
+        QCOMPARE(button(0), last);
+        QVERIFY(first->isChecked() && last->hasFocus());
+        QTest::mousePress(last, Qt::LeftButton);
+        auto point = [last](QWidget *w) { return last->mapFromGlobal(w->mapToGlobal(w->rect().center())); };
+        QTest::mouseMove(last, point(after));
+        QTRY_VERIFY(bar->value() > 4);
+        QTest::mouseRelease(last, Qt::LeftButton, {}, point(after));
+        QCOMPARE(button(0), last);
+        QVERIFY(first->isChecked());
+        QTest::keyClick(last, Qt::Key_Escape);
+        QVERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "safe");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
+        desk->resize(2250, 660);
+        QTRY_VERIFY(!before->isVisible() && !after->isVisible());
+        QVERIFY(first->isChecked() && screen->hasFocus());
     }
 
     void independentSizing()
@@ -3037,6 +3150,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
+    }
+    if (test.panes.size() == 2 && test.panes.first() == "--overflow") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabOverflow"});
     }
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
