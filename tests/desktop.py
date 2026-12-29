@@ -1295,6 +1295,26 @@ with open("release") as gate:
     def test_uninstalled_client_cannot_end_a_tab(self):
         self.review_end('denied')
 
+    def test_middle_click_reviews_and_parks_only_the_background_split(self):
+        first, second = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        tail = self.cli('split', second, 'right', '1', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+x"="tab.close"\n')
+        panes = (first, second, tail)
+        before = [self.status(pane) for pane in panes]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--background-park', *panes],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual([self.cli('capture', pane) for pane in panes], ['firststill', 'holding', ''])
+        for pane, prior, generation in zip(panes, before, ('1', '2', '2')):
+            after = self.status(pane)
+            self.assertEqual((after['target'], after['pid']), (prior['target'], prior['pid']))
+            self.assertEqual(after['grants']['writer']['generation'], generation)
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'], [])
+
     def test_park_and_recover_split_drafts(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')

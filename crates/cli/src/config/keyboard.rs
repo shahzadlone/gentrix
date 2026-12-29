@@ -74,6 +74,7 @@ fn implemented(action: &str) -> bool {
             | "task.last"
             | "tab.list"
             | "tab.last"
+            | "tab.close"
             | "tab.new"
             | "tab.rename"
             | "terminal.find"
@@ -89,10 +90,15 @@ fn implemented(action: &str) -> bool {
         .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
 }
 
+pub(super) const PARK_REVIEW: &str =
+    "Opens Park review for the whole tab. Does not stop programs or close a single pane.";
+
 fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
     let mut notes = Vec::new();
     if action == "tab.new" {
         notes.push("Starts a new terminal in the current space, without a picker.");
+    } else if action == "tab.close" {
+        notes.push(PARK_REVIEW);
     }
     if chord == "ctrl+space" {
         notes.push("An input method may claim Ctrl+Space first.");

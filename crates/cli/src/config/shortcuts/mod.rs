@@ -62,6 +62,15 @@ impl Rows {
         if action.is_empty() && note.is_empty() {
             note.push_str("Unsupported rule · choose a replacement or skip");
         }
+        // A source may have called this “kill window”. Ask the user to
+        // choose our non-destructive interpretation rather than presume it.
+        let held = held || action == "tab.close";
+        if action == "tab.close" {
+            if !note.is_empty() {
+                note.push_str(" · ");
+            }
+            note.push_str(keyboard::PARK_REVIEW);
+        }
         self.0.push(Row {
             location: location.into(),
             selected: !held && !key.is_empty() && !action.is_empty(),

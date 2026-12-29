@@ -178,7 +178,9 @@ public:
         tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
         tab->setAutoExclusive(true);
-        tab->setFocusPolicy(Qt::StrongFocus);
+        // Only the explicit left-button path takes focus. In particular a
+        // middle click must not send a background terminal any input.
+        tab->setFocusPolicy(Qt::TabFocus);
         tab->installEventFilter(this);
         if (!order.contains(id))
             order.append(id);
@@ -359,8 +361,10 @@ private:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::WindowDeactivate)
+        if (event->type() == QEvent::WindowDeactivate) {
             priorClick.clear();
+            middle.clear();
+        }
         if (object == handle && visibility == "hover") {
             if (event->type() == QEvent::Enter)
                 expose();
@@ -372,6 +376,9 @@ private:
         auto *tab = qobject_cast<QPushButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
+        if (middle == tab && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide ||
+                              event->type() == QEvent::TouchCancel))
+            middle.clear();
         switch (event->type()) {
         case QEvent::FocusIn:
             if (static_cast<QFocusEvent *>(event)->reason() != Qt::MouseFocusReason)
@@ -431,6 +438,16 @@ private:
         case QEvent::MouseButtonDblClick:
         case QEvent::MouseButtonPress: {
             auto *mouse = static_cast<QMouseEvent *>(event);
+            middle.clear();
+            if (mouse->button() == Qt::MiddleButton) {
+                priorClick.clear();
+                if (event->type() == QEvent::MouseButtonPress && !pressed && mouse->modifiers() == Qt::NoModifier &&
+                    mouse->buttons() == Qt::MiddleButton && hit(mouse->globalPosition().toPoint()) == tab) {
+                    middle = tab;
+                    middleOrigin = mouse->globalPosition().toPoint();
+                }
+                return true;
+            }
             if (mouse->button() != Qt::LeftButton)
                 break;
             // Native double clicks are press/release/double-click/release.
@@ -447,9 +464,14 @@ private:
             return true;
         }
         case QEvent::MouseMove: {
+            const auto pos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
+            if (middle == tab) {
+                if ((pos - middleOrigin).manhattanLength() >= QApplication::startDragDistance())
+                    middle.clear();
+                return true;
+            }
             if (pressed != tab)
                 break;
-            const auto pos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
             if (!dragging && (pos - origin).manhattanLength() < QApplication::startDragDistance())
                 return true;
             dragging = true;
@@ -478,6 +500,16 @@ private:
         }
         case QEvent::MouseButtonRelease: {
             auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::MiddleButton) {
+                const auto pos = mouse->globalPosition().toPoint();
+                const bool review = middle == tab && mouse->modifiers() == Qt::NoModifier && !pressed &&
+                    (pos - middleOrigin).manhattanLength() < QApplication::startDragDistance() && hit(pos) == tab;
+                middle.clear();
+                if (review)
+                    if (auto *action = tab->findChild<QAction *>("reviewTabPark"); action && action->isEnabled())
+                        action->trigger();
+                return true;
+            }
             if (mouse->button() != Qt::LeftButton || pressed != tab)
                 break;
             auto *target = hit(mouse->globalPosition().toPoint());
@@ -712,7 +744,8 @@ private:
     QPushButton *pressed = nullptr;
     QPushButton *anchor = nullptr;
     TabBindings bindings, caps;
-    QPointer<QPushButton> priorClick;
+    QPointer<QPushButton> priorClick, middle;
+    QPoint middleOrigin;
     bool rename = false, rememberClick = false;
     QPoint origin;
     bool dragging = false;

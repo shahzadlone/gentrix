@@ -3533,6 +3533,110 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void backgroundPark()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1550, 670);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 2);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *other = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        const auto otherId = other->accessibleName();
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *draft = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        auto *tail = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(tail->testAttribute(Qt::WA_InputMethodEnabled));
+        other->click();
+        draft->setFocus();
+        QTest::keyClicks(draft, "hold");
+        QTRY_VERIFY(draft->toPlainText().contains("hold"));
+        first->click();
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "first");
+        QTest::mousePress(other, Qt::MiddleButton);
+        QVERIFY(!QApplication::activeModalWidget());
+        QTest::mouseMove(other, QPoint(12, 12));
+        QTest::mouseRelease(other, Qt::MiddleButton);
+        QVERIFY(!QApplication::activeModalWidget());
+        QVERIFY(screen->hasFocus());
+        QTest::mouseClick(other, Qt::MiddleButton, Qt::ShiftModifier);
+        QVERIFY(!QApplication::activeModalWidget() && first->isChecked());
+        const auto dismiss = [&] {
+            QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+            QVERIFY(first->isChecked() && row->count() == 2);
+        };
+        QTest::keyClick(screen, Qt::Key_X, Qt::AltModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), "parkDialog");
+        auto *members = dialog->findChild<QTreeWidget *>("parkMembers");
+        QTRY_COMPARE(members->topLevelItemCount(), 1);
+        QCOMPARE(members->topLevelItem(0)->text(3), panes[1]);
+        QVERIFY(dialog->findChild<QPushButton *>("parkCancel")->hasFocus());
+        dismiss();
+        auto *action = other->findChild<QAction *>("reviewTabPark");
+        QVERIFY(action && action->isEnabled());
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        members = QApplication::activeModalWidget()->findChild<QTreeWidget *>("parkMembers");
+        QTRY_COMPARE(members->topLevelItemCount(), 2);
+        dismiss();
+        QTest::mouseClick(other, Qt::MiddleButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        members = dialog->findChild<QTreeWidget *>("parkMembers");
+        auto *confirm = dialog->findChild<QPushButton *>("parkConfirm");
+        QTRY_VERIFY(confirm->isEnabled());
+        QCOMPARE(members->topLevelItemCount(), 2);
+        QSet<QString> targets{members->topLevelItem(0)->text(3), members->topLevelItem(1)->text(3)};
+        QCOMPARE(targets, QSet<QString>({panes[2], panes[3]}));
+        QVERIFY(first->isChecked() && screen->isVisible() && !draft->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".background-park.png", "PNG"));
+        confirm->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && row->count() == 1);
+        QTRY_VERIFY(screen->hasFocus() && first->isChecked());
+        QVERIFY(!draft->testAttribute(Qt::WA_InputMethodEnabled) && !tail->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "still");
+        QTRY_VERIFY(screen->toPlainText().contains("firststill"));
+        shelf->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *recover = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfRecover");
+        QTRY_VERIFY(recover && recover->isEnabled());
+        recover->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(row->count() == 2 && draft->hasFocus() && draft->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(row->itemAt(1)->widget()->accessibleName(), otherId);
+        QTest::keyClicks(draft, "ing");
+        QTRY_VERIFY(draft->toPlainText().contains("holding"));
+        auto reader = makeDesk({}, true);
+        reader->resize(1500, 680);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *tabs = reader->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(tabs->count(), 2);
+        auto *target = tabs->itemAt(1)->widget();
+        QVERIFY(!target->findChild<QAction *>("reviewTabPark"));
+        QTest::mouseClick(target, Qt::MiddleButton);
+        auto *view = reader->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_X, Qt::AltModifier);
+        QVERIFY(!QApplication::activeModalWidget() && view->hasFocus());
+        QVERIFY(reader->findChild<QLabel *>("keyboardHelp")->text().contains("tab.close"));
+    }
+
     void parkAndRecover()
     {
         auto desk = makeDesk({}, false);
@@ -6062,6 +6166,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--background-park")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundPark"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-edges")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEdges"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")

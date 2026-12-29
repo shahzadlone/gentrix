@@ -81,6 +81,7 @@ class Config(unittest.TestCase):
 "leader w"="tab.list"
 "leader n"="tab.picker"
 "leader r"="tab.rename"
+"leader x"="tab.close"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -101,6 +102,8 @@ class Config(unittest.TestCase):
         self.assertTrue(winners[True, 'w']['available'])
         self.assertFalse(winners[True, 'n']['available'])
         self.assertTrue(winners[True, 'r']['available'])
+        self.assertTrue(winners[True, 'x']['available'])
+        self.assertIn('Park review', ' '.join(winners[True, 'x']['warnings']))
         self.assertEqual(winners[False, 'ctrl+shift+p']['shadows'], 'palette')
         self.assertEqual(winners[False, 'alt+shift+left']['shadows'], 'split.left')
         self.assertEqual(winners[False, 'alt+shift+right']['origin'], 'desktop')
@@ -208,6 +211,12 @@ class Config(unittest.TestCase):
             report = self.config('shortcuts', 'read', fmt, '-', data=source.encode())
             self.assertNotIn('sensitive-token', json.dumps(report))
             return report['rows']
+        for fmt, source in [('tmux', 'bind x kill-window'), ('rex', 'rex.bind("alt+x", "client.tab.close")')]:
+            row, = read(fmt, source)
+            self.assertEqual(row['action'], 'tab.close')
+            self.assertTrue(row['held'])
+            self.assertFalse(row['selected'])
+            self.assertIn('Park review', row['note'])
         rows = read('tmux', '''set -g prefix C-b
 bind % split-window -h
 bind '"' split-window -v

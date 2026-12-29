@@ -596,7 +596,7 @@ public:
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     TabButton *button = nullptr;
-    QPointer<QAction> rearrange;
+    QPointer<QAction> rearrange, parkReview;
     QPointer<QDialog> placement;
 
     QSize minimumSizeHint() const override { return {360, 200}; }
@@ -1034,15 +1034,7 @@ public:
         park = actions->add("Park tab", !readOnly);
         park->setObjectName("parkTab");
         park->setToolTip("Review all terminals before parking this tab");
-        connect(park, &QPushButton::clicked, this, [this] {
-            const auto *page = active();
-            if (!page || busy || this->readOnly || storageBlocked)
-                return;
-            reviewPark(page->window(), page->id, page->revision, page->members(),
-                       [this, id = page->id, rev = page->revision](QString duration) {
-                parkTab(id, rev, duration);
-            });
-        });
+        connect(park, &QPushButton::clicked, this, [this] { reviewTab(active()); });
         parked = actions->add("Parked", false);
         parked->setObjectName("parkedShelf");
         connect(parked, &QPushButton::clicked, this, [this] {
@@ -1185,7 +1177,7 @@ private:
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         add(addSpace, "space.new", "Choose a space name and review its startup before creation.");
         add(move, "tab.move", "Choose a destination and review moving this tab on the same machine.");
-        add(park, "tab.park", "Review the whole tab and choose a hold. This does not end the jobs.");
+        add(park, "tab.close", "Review the whole tab and choose a hold. This does not end the jobs.", true);
         if (hasHolds && !readOnly)
             add(parked, "parked", "Inspect parked tabs and recovery options.");
         add(last, "task.last", "Return to the preceding task in this window.", true);
@@ -1312,10 +1304,11 @@ private:
             active()->renameTab();
             return true;
         }
-        if (command == "tab.new") {
-            if (!create->isEnabled())
+        if (command == "tab.new" || command == "tab.close") {
+            auto *action = command == "tab.new" ? create : park;
+            if (!action->isEnabled())
                 return false;
-            create->click();
+            action->click();
             return true;
         }
         if (command.startsWith("tab."))
@@ -1459,9 +1452,12 @@ private:
         split->setEnabled(canEdit && active());
         park->setEnabled(canEdit && active());
         parked->setEnabled(canEdit);
-        for (auto *page : std::as_const(byId))
+        for (auto *page : std::as_const(byId)) {
             if (page->rearrange)
                 page->enableArrangement(canEdit);
+            if (page->parkReview)
+                page->parkReview->setEnabled(canEdit);
+        }
     }
     void updateRail()
     {
@@ -1627,12 +1623,24 @@ private:
         last->setEnabled(previousTask());
     }
 
-    void parkTab(const QString &id, const QString &rev, const QString &duration)
+    void reviewTab(Page *page)
+    {
+        if (!page || !ready || busy || readOnly || storageBlocked || fence.composing || QApplication::activeModalWidget())
+            return;
+        // A tab menu can target an inactive split. Keep the user's focused
+        // tab separate from the reviewed target all the way through drain.
+        reviewPark(page->window(), page->id, page->revision, page->members(),
+                   [this, id = page->id, rev = page->revision, origin = QPointer<Page>(active())](const QString &duration) {
+            parkTab(id, rev, duration, origin);
+        });
+    }
+
+    void parkTab(const QString &id, const QString &rev, const QString &duration, Page *origin)
     {
         auto *page = byId.value(id);
         if (busy)
             return;
-        if (storageBlocked || !page || page != active() || page->revision != rev || !page->canDrain()) {
+        if (storageBlocked || !page || !origin || origin != active() || page->revision != rev || !page->canDrain()) {
             error("Tab changed or control unavailable. Release size control and check each terminal before parking.");
             return;
         }
@@ -1847,6 +1855,13 @@ private:
                 byId.insert(id, page);
                 page->focused = [this] { remember(); };
                 page->bindButton(strip.add(id, page));
+                if (!readOnly) {
+                    auto *action = new QAction("Park whole tab…", page->button);
+                    action->setObjectName("reviewTabPark");
+                    page->button->addAction(action);
+                    page->parkReview = action;
+                    connect(action, &QAction::triggered, page, [this, page] { reviewTab(page); });
+                }
                 connect(page->rearrange, &QAction::triggered, this, [this, page] { reviewLayout(page); });
                 page->mapChanged = [this, id](const QIcon &icon) {
                     if (lastTab.value(currentSpace) == id)
