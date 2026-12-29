@@ -82,6 +82,102 @@ pub struct GentsQueueEntry {
 pub struct GentsQueue {
     pub scope: GentsScope,
     pub entries: Vec<GentsQueueEntry>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_reorder: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsReorder {
+    pub instance: Instance,
+    pub operation: OperationId,
+    pub queue: GentsQueue,
+    pub source: String,
+    pub destination: String,
+}
+
+impl GentsReorder {
+    // Only the contiguous affected interval gets signed replacements. All
+    // other physical IDs still participate in the issuer's compare-and-set.
+    pub fn order(&self) -> Result<Vec<&str>, Refusal> {
+        let entries = &self.queue.entries;
+        if !self.queue.can_reorder {
+            return Err(Refusal::Denied);
+        }
+        if entries.len() > usize::from(GENTS_REQUEST_LIMIT) || self.source == self.destination {
+            return Err(Refusal::Invalid);
+        }
+        let position = |id: &str| {
+            entries
+                .iter()
+                .position(|e| e.document_id == id)
+                .ok_or(Refusal::Stale)
+        };
+        let from = position(&self.source)?;
+        let to = position(&self.destination)?;
+        let affected = &entries[from.min(to)..=from.max(to)];
+        let group = entries[from].group.ok_or(Refusal::Denied)?;
+        if group == 0 || affected.iter().any(|e| e.group != Some(group)) {
+            return Err(Refusal::Denied);
+        }
+        let mut result: Vec<_> = affected.iter().map(|e| e.document_id.as_str()).collect();
+        if from < to {
+            result.rotate_left(1);
+        } else {
+            result.rotate_right(1);
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsReplacement {
+    pub request_id: String,
+    pub document_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsReordered {
+    pub instance: Instance,
+    pub operation: OperationId,
+    pub binding: [u8; 32],
+    pub command_id: String,
+    pub command_digest: String,
+    pub replacements: Vec<GentsReplacement>,
+}
+
+impl GentsReordered {
+    pub fn valid(&self, instance: Instance, operation: OperationId, digest: [u8; 32]) -> bool {
+        // Keep even a maximum-length receipt below the 16 KiB journal limit.
+        let id = |s: &str| {
+            (1..=80).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        };
+        if self.instance != instance
+            || self.operation != operation
+            || self.binding != digest
+            || !id(&self.command_id)
+            || !self
+                .command_digest
+                .strip_prefix("sha256:")
+                .is_some_and(|s| {
+                    s.len() == 64
+                        && s.bytes()
+                            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+                })
+            || !(2..=usize::from(GENTS_REQUEST_LIMIT)).contains(&self.replacements.len())
+        {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::with_capacity(2 * self.replacements.len());
+        self.replacements.iter().all(|r| {
+            id(&r.request_id)
+                && id(&r.document_id)
+                && seen.insert(&r.request_id)
+                && seen.insert(&r.document_id)
+        })
+    }
 }
 
 /// Reading content requires a separate capability and an exact physical request.

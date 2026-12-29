@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "lifecycle.h"
 #include "palette.h"
+#include "recovery.h"
 #include "search.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -3306,6 +3307,7 @@ private slots:
         }
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(message->isEnabled());
+        QVERIFY(!queue->findChild<QPushButton *>("gentsEarlier") && !queue->findChild<QPushButton *>("gentsLater"));
         refresh->click();
         QVERIFY(!message->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
@@ -3340,6 +3342,111 @@ private slots:
         QVERIFY(summary->text().contains("no longer"));
         queue->close();
         work->close();
+    }
+
+    void gentsMove()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified, true);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        work->findChild<QPushButton *>("gentsPending")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsQueue");
+        auto *queue = modal();
+        auto *rows = queue->findChild<QTreeWidget *>("gentsRequestRows");
+        auto *refresh = queue->findChild<QPushButton *>("gentsRequestRefresh");
+        auto *earlier = queue->findChild<QPushButton *>("gentsEarlier");
+        auto *later = queue->findChild<QPushButton *>("gentsLater");
+        auto *message = queue->findChild<QPushButton *>("gentsReadMessage");
+        auto *outcome = queue->findChild<QLabel *>("gentsMoveOutcome");
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(earlier && earlier->isVisible() && later && later->isVisible());
+        const QStringList documents{rows->topLevelItem(0)->text(3), rows->topLevelItem(1)->text(3)};
+        const QStringList requests{rows->topLevelItem(0)->text(4), rows->topLevelItem(1)->text(4)};
+        QString previous, operation;
+        for (bool apply : {false, true}) {
+            rows->setCurrentItem(rows->topLevelItem(0));
+            QVERIFY(!earlier->isEnabled() && later->isEnabled());
+            QTest::keyClick(rows, Qt::Key_Down);
+            QVERIFY(earlier->isEnabled() && !later->isEnabled());
+            QTest::keyClick(earlier, Qt::Key_Space);
+            QVERIFY(!refresh->isEnabled() && !message->isEnabled() && !earlier->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsMoveReview", 9000);
+            auto *review = modal();
+            auto *cancel = review->findChild<QPushButton *>("gentsMoveCancel");
+            auto *approve = review->findChild<QPushButton *>("gentsMoveConfirm");
+            auto *proof = review->findChild<QPlainTextEdit *>("gentsMoveProof");
+            QVERIFY(cancel->isDefault() && !approve->isDefault() && !approve->autoDefault());
+            QVERIFY(proof->isReadOnly());
+            const auto text = proof->toPlainText();
+            for (const auto &value : scope)
+                QVERIFY(text.contains(value.toString()));
+            for (const auto &request : requests)
+                QVERIFY(text.contains(request));
+            QVERIFY(text.contains("1. " + documents[1] + "\n2. " + documents[0]));
+            operation = text.section("\nOperation: ", -1);
+            QCOMPARE(operation.size(), 32);
+            QVERIFY(operation != previous);
+            if (!apply) {
+                previous = operation;
+                QTest::keyClick(review, Qt::Key_Return);
+                QTRY_COMPARE(modal(), queue);
+                QVERIFY(refresh->isEnabled() && !outcome->isVisible());
+                refresh->click();
+                QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+                QCOMPARE(rows->topLevelItemCount(), 2);
+                for (int i = 0; i < 2; ++i)
+                    QCOMPARE(rows->topLevelItem(i)->text(3), documents[i]);
+                continue;
+            }
+            if (!capture.isEmpty())
+                QVERIFY(review->grab().save(capture + ".queue-move.png", "PNG"));
+            QTest::keyClick(approve, Qt::Key_Space);
+            QVERIFY(!refresh->isEnabled() && !message->isEnabled());
+            QCOMPARE(rows->topLevelItemCount(), 0);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY2(outcome->text().contains("Move recorded") && outcome->text().contains(operation), qPrintable(outcome->text()));
+        QVERIFY(!earlier->isVisible() && !later->isVisible());
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(rows->selectedItems().isEmpty() && !message->isEnabled() && !earlier->isEnabled() && !later->isEnabled());
+        QStringList replacements;
+        for (int i = 0; i < 2; ++i) {
+            auto *row = rows->topLevelItem(i);
+            QVERIFY(!documents.contains(row->text(3)) && !requests.contains(row->text(4)));
+            replacements << QString::number(i + 1) + ". Request: " + row->text(4) + "\n    Document: " + row->text(3);
+        }
+        queue->close();
+        work->close();
+
+        ::inspectOperations(&parent, owner, false, true);
+        QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");
+        auto *operations = modal();
+        auto *id = operations->findChild<QLineEdit *>("operationId");
+        auto *inspect = operations->findChild<QPushButton *>("inspectOperation");
+        auto *details = operations->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY_WITH_TIMEOUT(id->isEnabled(), 9000);
+        id->setText(operation);
+        QVERIFY(inspect->isEnabled());
+        inspect->click();
+        QTRY_VERIFY_WITH_TIMEOUT(inspect->isEnabled(), 9000);
+        const auto receipt = details->toPlainText();
+        QVERIFY2(receipt.contains("Gents queue move recorded") && receipt.contains(operation), qPrintable(receipt));
+        QVERIFY(receipt.contains("sha256:") && receipt.contains(replacements.join('\n')));
+        if (!capture.isEmpty()) {
+            operations->resize(960, 760);
+            QVERIFY(operations->grab().save(capture + ".queue-receipt.png", "PNG"));
+        }
+        operations->close();
     }
 
     void gentsSessions()
@@ -10036,6 +10143,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
+    if (test.panes.size() == 3 && test.panes.first() == "--gents-move")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")

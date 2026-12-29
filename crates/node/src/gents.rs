@@ -1,9 +1,11 @@
-//! Explicit read-only adapter for the published Gents Linux rc8 CLI. One
-//! reader per node, outside both the catalog writer and terminal owner.
+//! Explicit adapter for the published Gents Linux rc8 CLI. One operation at
+//! a time outside the catalog and terminal owner. Reads never require edits.
 mod history;
 mod message;
 mod queue;
 mod reader;
+mod reorder;
+pub(super) use reorder::reorder;
 
 use gentrix_protocol::{GentsIssue::*, *};
 use reader::{Build, Reader};
@@ -97,8 +99,9 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         let reader = Reader::open(client, &mut cache)?;
         let mut view = read(&reader, scope)?;
         match action {
-            Action::GentsQueue(scope) => {
-                let page = queue::read(&reader, *scope)?;
+            Action::GentsQueue(_) => {
+                let session = view.sessions.pop().ok_or(SessionUnavailable)?;
+                let page = queue::read(&reader, session)?;
                 Ok(Outcome::GentsQueue(Box::new(page)))
             }
             Action::GentsRequests { limit, .. } => {

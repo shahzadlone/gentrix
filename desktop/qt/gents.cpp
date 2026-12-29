@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -103,11 +104,19 @@ void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &gu
     });
 }
 
+QString identity(const QJsonObject &scope)
+{
+    return "Session: " + scope["sessionId"].toString() + "\nNode: " + scope["nodeDid"].toString() +
+        "\nAgent: " + scope["agentDid"].toString() + "\nRequester: " + scope["requesterDid"].toString() +
+        "\nInstallation: " + scope["installation"].toString() + "\nCreated: " + scope["createdAt"].toString();
+}
+
 class Requests final : public QDialog {
 public:
     enum View { History, Queue };
-    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view)
-        : QDialog(parent), scope(scope), queued(view == Queue), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
+    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable)
+        : QDialog(parent), instance(instance), scope(scope), queued(view == Queue),
+          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           args(QStringList{"gents", queued ? "queue" : "requests", pin} + guard)
     {
         setWindowTitle(queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
@@ -115,9 +124,9 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         resize(910, 440);
         auto *box = new QVBoxLayout(this);
-        auto *note = new QLabel("Session: " + scope["sessionId"].toString() + " · Read-only snapshot\n" +
-            (queued ? "Pending user messages in Gents order. Groups show compatible neighbors, not an edit grant. Excludes running turns and approvals."
-                    : "Newest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed."));
+        auto *note = new QLabel("Session: " + scope["sessionId"].toString() +
+            (queued ? "\nPending user messages in Gents order. Groups show compatible neighbors. Running turns and approvals are excluded."
+                    : " · Read-only snapshot\nNewest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed."));
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
@@ -139,7 +148,27 @@ public:
         status->setWordWrap(true);
         box->addWidget(status);
         auto *bar = new QHBoxLayout;
-        auto *close = new QPushButton("Close");
+        if (queued && writable) {
+            outcome = new QLabel;
+            outcome->setObjectName("gentsMoveOutcome");
+            outcome->setTextFormat(Qt::PlainText);
+            outcome->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+            outcome->setWordWrap(true);
+            outcome->hide();
+            box->addWidget(outcome);
+            earlier = new QPushButton("Move earlier…");
+            later = new QPushButton("Move later…");
+            earlier->setObjectName("gentsEarlier");
+            later->setObjectName("gentsLater");
+            for (auto *button : {earlier, later}) {
+                button->setAutoDefault(false);
+                button->hide();
+                bar->addWidget(button);
+            }
+            connect(earlier, &QPushButton::clicked, this, [this] { review(-1); });
+            connect(later, &QPushButton::clicked, this, [this] { review(1); });
+        }
+        bar->addStretch();
         refresh->setObjectName("gentsRequestRefresh");
         message->setObjectName("gentsReadMessage");
         message->setEnabled(false);
@@ -147,14 +176,10 @@ public:
             b->setAutoDefault(false);
             bar->addWidget(b);
         }
-        bar->insertStretch(0);
         box->addLayout(bar);
-        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(close, &QPushButton::clicked, this, &Requests::reject);
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
-            const auto *row = rows->currentItem();
-            message->setEnabled(row && row->isSelected());
-        });
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
         connect(message, &QPushButton::clicked, this, [this] {
             const auto *row = rows->currentItem();
             if (row && row->isSelected())
@@ -165,14 +190,172 @@ public:
     }
 
 private:
+    void reject() override
+    {
+        if (!writing)
+            QDialog::reject();
+    }
+
+    // Positions are display coordinates only. Both CLI calls bind the full
+    // observed queue and the two physical documents, never a row number.
+    const QTreeWidgetItem *neighbor(int step) const
+    {
+        auto *row = rows->currentItem();
+        if (snapshot.isEmpty() || !row || !row->isSelected())
+            return nullptr;
+        const auto index = rows->indexOfTopLevelItem(row);
+        const auto entries = snapshot["entries"].toArray();
+        const auto group = entries.at(index).toObject().value("group");
+        return group.isDouble() && group == entries.at(index + step).toObject().value("group")
+            ? rows->topLevelItem(index + step) : nullptr;
+    }
+
+    void controls()
+    {
+        const auto *row = rows->currentItem();
+        message->setEnabled(rows->isEnabled() && row && row->isSelected());
+        if (earlier) {
+            earlier->setVisible(!snapshot.isEmpty());
+            later->setVisible(!snapshot.isEmpty());
+            earlier->setEnabled(rows->isEnabled() && neighbor(-1));
+            later->setEnabled(rows->isEnabled() && neighbor(1));
+        }
+    }
+
+    void clearSnapshot()
+    {
+        snapshot = {};
+        rows->clear();
+        controls();
+    }
+
+    void review(int step)
+    {
+        const auto *other = neighbor(step);
+        if (!other || !rows->isEnabled())
+            return;
+        const auto *row = rows->currentItem();
+        const auto source = row->text(3), destination = other->text(3);
+        const QJsonArray order = step < 0 ? QJsonArray{source, destination} : QJsonArray{destination, source};
+        const auto describe = [](const QTreeWidgetItem *item) {
+            return " · Position " + item->text(1) + " · Created " + item->text(0) +
+                "\nRequest: " + item->text(4) + "\nDocument: " + item->text(3);
+        };
+        const auto change = "Source" + describe(row) + "\n\nDestination" + describe(other) +
+            "\n\nNew order by original document\n" + (step < 0 ? other : row)->text(1) + ". " + order[0].toString() +
+            "\n" + (step < 0 ? row : other)->text(1) + ". " + order[1].toString();
+        rows->setEnabled(false);
+        refresh->setEnabled(false);
+        controls();
+        status->setText("Rechecking the entire queue and session before review…");
+        const auto encoded = QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
+        fetch(this, QStringList{"gents", "queue-review", encoded, source, destination} + guard,
+              [this, source, destination, order, change](const QJsonObject &data) {
+            const auto request = data["request"].toObject();
+            const auto operation = request["operation"].toString(), token = data["review"].toString();
+            static const QRegularExpression id("\\A[0-9a-f]{32}\\z"), digest("\\A[0-9a-f]{64}\\z");
+            if (!id.match(operation).hasMatch() || operation == QString(32, '0') || !digest.match(token).hasMatch() ||
+                request["instance"] != instance || request["queue"] != snapshot || request["source"] != source ||
+                request["destination"] != destination || data["order"] != order) {
+                clearSnapshot();
+                rows->setEnabled(true);
+                refresh->setEnabled(true);
+                status->setText("Move could not be verified. No change submitted. Refresh and select a current message.");
+                refresh->setFocus();
+                return;
+            }
+            confirm(request, token, change);
+        });
+    }
+
+    void confirm(const QJsonObject &request, const QString &token, const QString &change)
+    {
+        auto *dialog = new QDialog(this);
+        dialog->setObjectName("gentsMoveReview");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Review pending Gents move");
+        dialog->resize(860, 610);
+        auto *box = new QVBoxLayout(dialog);
+        auto *note = new QLabel("Move the source to the destination’s position? Gents replaces both pending requests with new IDs "
+                                "and may process them in this new order. No message text changes. Nothing is sent to the active turn.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *proof = new QPlainTextEdit;
+        proof->setObjectName("gentsMoveProof");
+        proof->setAccessibleName("Documents to replace, proposed order and exact Gents session");
+        proof->setReadOnly(true);
+        proof->setTabChangesFocus(true);
+        proof->setPlainText(visibleMessage(change + "\n\n" + identity(scope) + "\nKeeper: " + instance["keeper"].toString() +
+            "\nBoot: " + instance["boot"].toString() + "\nOperation: " + request["operation"].toString()));
+        box->addWidget(proof, 1);
+        auto *bar = new QHBoxLayout;
+        auto *cancel = new QPushButton("Cancel");
+        auto *approve = new QPushButton("Confirm move");
+        cancel->setObjectName("gentsMoveCancel");
+        approve->setObjectName("gentsMoveConfirm");
+        cancel->setDefault(true);
+        approve->setAutoDefault(false);
+        bar->addStretch();
+        bar->addWidget(cancel);
+        bar->addWidget(approve);
+        box->addLayout(bar);
+        connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+        connect(approve, &QPushButton::clicked, dialog, &QDialog::accept);
+        connect(dialog, &QDialog::finished, this, [this, request, token, approve](int result) {
+            approve->setEnabled(false);
+            if (result == QDialog::Accepted)
+                return submit(request, token);
+            rows->setCurrentItem(nullptr);
+            rows->setEnabled(true);
+            refresh->setEnabled(true);
+            controls();
+            status->setText("Move cancelled. Nothing submitted. Select a message to start a new review.");
+            rows->setFocus();
+        }, Qt::SingleShotConnection);
+        dialog->open();
+        cancel->setFocus();
+    }
+
+    void submit(const QJsonObject &request, const QString &token)
+    {
+        writing = true;
+        close->setEnabled(false);
+        clearSnapshot();
+        const auto operation = request["operation"].toString();
+        outcome->setText("Operation: " + operation);
+        outcome->show();
+        status->setText("Submitting this move once. Keep the operation ID until confirmed.");
+        const auto encoded = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
+        fetch(this, QStringList{"gents", "queue-move", encoded, token} + guard, [this, operation](const QJsonObject &data) {
+            writing = false;
+            close->setEnabled(true);
+            rows->setEnabled(true);
+            refresh->setEnabled(true);
+            const auto receipt = data["gents_reordered"].toObject();
+            const auto refusal = data["refused"].toString();
+            QString result;
+            if (receipt["instance"] == instance && receipt["operation"] == operation &&
+                receipt["replacements"].toArray().size() == 2 && !receipt["commandId"].toString().isEmpty())
+                result = "Move recorded. Both requests were replaced. Inspect the receipt in Operations. This is not proof of delivery.";
+            else if (!refusal.isEmpty() && refusal != "unknown" && refusal != "busy")
+                result = "Move refused: " + refusal + ". No retry sent.";
+            else
+                result = "Move unconfirmed. Do not repeat it. Inspect this ID in Operations on the original desk.";
+            outcome->setText(result + "\nOperation: " + operation);
+            status->setText("Refresh to read the current queue. No previous position will be reused.");
+            refresh->setFocus();
+        });
+    }
+
     void load()
     {
-        const auto *item = rows->currentItem();
+        // Never arm a move from a previous selection, even if the same
+        // physical message survived a refresh.
+        const auto *item = earlier ? nullptr : rows->currentItem();
         const auto original = item ? item->text(4) : QString();
         const auto created = item ? item->text(0) : QString();
         const auto document = queued && item ? item->text(3) : QString();
-        message->setEnabled(false);
-        rows->clear();
+        clearSnapshot();
         refresh->setEnabled(false);
         status->setText(queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
         fetch(this, args, [this, original, created, document](const QJsonObject &data) {
@@ -186,12 +369,16 @@ private:
             }
             QTreeWidgetItem *match = nullptr;
             const auto requests = records.toArray();
+            int previousGroup = -1;
+            bool compatible = false;
             for (const auto &value : requests) {
                 const auto request = value.toObject();
                 QStringList cells{request["createdAt"].toString()};
                 if (queued) {
-                    const int group = request["group"].toInt();
-                    cells << QString::number(rows->topLevelItemCount() + 1) << (group ? QString::number(group) : "Read only")
+                    const int group = request["group"].toInt(-1);
+                    compatible |= group >= 0 && group == previousGroup;
+                    previousGroup = group;
+                    cells << QString::number(rows->topLevelItemCount() + 1) << (group >= 0 ? QString::number(group) : "Read only")
                           << request["documentId"].toString() << request["requestId"].toString();
                 } else {
                     cells << request["lifecycle"].toString() << request["admission"].toString() << request["origin"].toString("unknown")
@@ -201,10 +388,15 @@ private:
                 if (row->text(4) == original && row->text(0) == created && (!queued || row->text(3) == document))
                     match = row;
             }
+            if (earlier && compatible && data["canReorder"].toBool())
+                snapshot = data;
             rows->setCurrentItem(match);
+            controls();
             QString summary;
             if (queued) {
                 summary = requests.isEmpty() ? "No pending user messages." : QString("Pending: %1. Positions can change. This is not a delivery receipt.").arg(requests.size());
+                summary += snapshot.isEmpty() ? " Read-only snapshot." :
+                    " Select a message to review a move by one position within its group.";
             } else {
                 summary = requests.isEmpty() ? QString("No matching physical requests returned.") : QString("Physical requests shown: %1.").arg(requests.size());
                 if (data["limited"].toBool())
@@ -219,9 +411,14 @@ private:
         });
     }
 
-    const QJsonObject scope;
+    const QJsonObject instance, scope;
     const bool queued;
     const QStringList guard, args;
+    QJsonObject snapshot;
+    bool writing = false;
+    QPushButton *earlier = nullptr, *later = nullptr;
+    QLabel *outcome = nullptr;
+    QPushButton *close = new QPushButton("Close");
     QPushButton *message = new QPushButton("Read private message");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
@@ -230,14 +427,14 @@ private:
 
 class Work final : public QDialog {
 public:
-    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified) : QDialog(parent), instance(owner)
+    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable) : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Work · Local Gents sessions");
         setObjectName("gentsWork");
         resize(790, 550);
         auto *layout = new QVBoxLayout(this);
-        auto *note = new QLabel("Read-only · Read sessions runs the configured Gents rc8 CLI against the local runtime. "
+        auto *note = new QLabel("Session inspection is read-only and uses the configured local Gents rc8 CLI. "
                                 "No conversation is started, continued or paired with a terminal. No messages or approvals are sent.");
         note->setWordWrap(true);
         layout->addWidget(note);
@@ -274,8 +471,8 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
-        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History); });
-        connect(queue, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::Queue); });
+        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History, false); });
+        connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
@@ -305,14 +502,7 @@ private:
         if (!row)
             return;
         scope = row->data(0, Qt::UserRole).toJsonObject();
-        details->setPlainText("List preview · Inspect to verify the exact session.\n" + identity());
-    }
-
-    QString identity() const
-    {
-        return "Session: " + scope["sessionId"].toString() + "\nNode: " + scope["nodeDid"].toString() +
-            "\nAgent: " + scope["agentDid"].toString() + "\nRequester: " + scope["requesterDid"].toString() +
-            "\nInstallation: " + scope["installation"].toString() + "\nCreated: " + scope["createdAt"].toString();
+        details->setPlainText("List preview · Inspect to verify the exact session.\n" + identity(scope));
     }
 
     void read(bool exact)
@@ -354,7 +544,7 @@ private:
         const auto prefix = "Gents rc8 · Runtime: " + data["readiness"].toString() + " · ";
         if (exact) {
             status->setText(prefix + "Exact session verified · Snapshot only");
-            details->setPlainText(identity() + "\nLatest observed request: " +
+            details->setPlainText(identity(scope) + "\nLatest observed request: " +
                 sessions.first().toObject()["latestRequest"].toString("unknown") +
                 "\nRequest counts do not establish turn completion, pending approvals or cost.");
             copy->setEnabled(true);
@@ -383,7 +573,7 @@ private:
 };
 } // namespace
 
-void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified)
+void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable)
 {
-    new Work(parent, instance, verified);
+    new Work(parent, instance, verified, writable);
 }

@@ -80,6 +80,8 @@ class Events(LocalDesk):
         self.assertTrue(methods['run.open']['blocked'])
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
+        self.assertTrue(methods['gents.reorder']['blocked'])
+        self.assertFalse(methods['gents.queue']['blocked'])
         self.assertTrue(methods['run.stop']['blocked'])
         self.assertTrue(methods['pane.close']['blocked'])
         self.assertFalse(methods['run.emergency']['blocked'])
@@ -373,6 +375,13 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.requests'])(gents_queue=scope)
         self.assertEqual(self.connect(['gents.queue'])(gents_queue=scope), {'refused': 'denied'})
+        instance = json.loads(self.cli('describe'))['instance']
+        move = dict(request=dict(instance=instance, operation=OP, queue=dict(scope=scope, entries=[]),
+                                 source='first', destination='second'), check=False)
+        with self.assertRaises(EOFError):
+            self.connect(['gents.queue'])(gents_reorder=move)
+        self.assertEqual(self.connect(['gents.reorder'])(gents_reorder=move), {'refused': 'denied'})
+        self.cli('inspect', OP, failure='Missing')
 
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',

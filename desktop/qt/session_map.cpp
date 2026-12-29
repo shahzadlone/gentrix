@@ -140,9 +140,9 @@ void fill(QTreeWidget *rows, const QJsonObject &data, const QString &selection =
 
 class SessionMap final : public QDialog {
 public:
-    SessionMap(QWidget *parent, const QJsonObject &owner, const Ticket &current, std::function<void(Ticket)> jump)
+    SessionMap(QWidget *parent, const QJsonObject &owner, const Ticket &current, bool writable, std::function<void(Ticket)> jump)
         : QDialog(parent), instance(owner), guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()},
-          current(current), jump(std::move(jump))
+          current(current), writable(writable), jump(std::move(jump))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -439,7 +439,7 @@ private:
                 const auto sessions = result["sessions"].toArray();
                 if (sessions.size() == 1 && sessions.first().toObject()["scope"] == binding["gents"].toObject()["scope"]) {
                     status->setText("Exact Gents session verified. No conversation started.");
-                    return showGents(this, instance, result);
+                    return showGents(this, instance, result, writable);
                 }
             } else {
                 const auto pane = binding["terminal"].toObject(), location = data["location"].toObject();
@@ -459,6 +459,7 @@ private:
     const QJsonObject instance;
     const QStringList guard;
     const Ticket current;
+    const bool writable;
     std::function<void(Ticket)> jump;
     QString revision;
     QJsonObject bindings, entry, binding;
@@ -478,7 +479,8 @@ private:
 };
 } // namespace
 
-void showSessionMap(QWidget *parent, const QJsonObject &instance, const Ticket &current, std::function<void(Ticket)> jump)
+void showSessionMap(QWidget *parent, const QJsonObject &instance, const Ticket &current, bool writable,
+                    std::function<void(Ticket)> jump)
 {
-    new SessionMap(parent, instance, current, std::move(jump));
+    new SessionMap(parent, instance, current, writable, std::move(jump));
 }

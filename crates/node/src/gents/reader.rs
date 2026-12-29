@@ -9,7 +9,7 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read},
     os::{
-        fd::FromRawFd,
+        fd::{AsFd, FromRawFd},
         unix::{
             fs::{MetadataExt, OpenOptionsExt},
             process::CommandExt,
@@ -122,6 +122,42 @@ impl<'a> Reader<'a> {
         args: &[&str],
         failed: GentsIssue,
     ) -> Result<T, GentsIssue> {
+        self.invoke(args, failed, Some(self.client))
+    }
+
+    // Only the reservation owner may call this. Once started, the issuer
+    // can apply a signed replacement even if the original window closes.
+    pub(super) fn reorder<T: DeserializeOwned>(
+        &self,
+        queue: &gentrix_protocol::GentsQueue,
+        order: &[&str],
+    ) -> Result<T, GentsIssue> {
+        let mut args = vec![
+            "utils",
+            "debug",
+            "request",
+            "reorder-pending",
+            "--node-did",
+            &queue.scope.node_did,
+            "--session-id",
+            &queue.scope.session_id,
+        ];
+        args.reserve(2 * (queue.entries.len() + order.len()));
+        for entry in &queue.entries {
+            args.extend(["--expected-request-doc-id", entry.document_id.as_str()]);
+        }
+        for &doc in order {
+            args.extend(["--request-doc-id", doc]);
+        }
+        self.invoke(&args, RequestUnavailable, None)
+    }
+
+    fn invoke<T: DeserializeOwned>(
+        &self,
+        args: &[&str],
+        failed: GentsIssue,
+        viewer: Option<&Channel>,
+    ) -> Result<T, GentsIssue> {
         self.recheck()?;
         if Instant::now() >= self.deadline {
             return Err(TimedOut);
@@ -167,7 +203,7 @@ impl<'a> Reader<'a> {
             });
         }
         let mut child = command.spawn().map_err(|_| UnsupportedBuild)?;
-        let result = collect(self.client, &mut child, self.deadline, failed);
+        let result = collect(viewer, &mut child, self.deadline, failed);
         if result.is_err() {
             let _ = child.kill();
             let _ = child.wait();
@@ -187,7 +223,7 @@ fn private(runtime: &std::path::Path) -> Result<Metadata, GentsIssue> {
 }
 
 fn collect(
-    client: &Channel,
+    viewer: Option<&Channel>,
     child: &mut Child,
     end: Instant,
     failed: GentsIssue,
@@ -204,7 +240,11 @@ fn collect(
     let mut buf = [0; 8192];
     // Drain before waiting for exit. Both slow output and a process which
     // closes stdout early are bounded by the same absolute deadline.
-    let wait = |result: io::Result<()>| {
+    let wait = |fd: &std::os::fd::BorrowedFd<'_>| {
+        let result = match viewer {
+            Some(client) => client.wait_for_reader(fd, end),
+            None => Channel::wait_for_receipt(fd, end),
+        };
         result.map_err(|e| {
             if e.kind() == io::ErrorKind::TimedOut {
                 TimedOut
@@ -214,10 +254,10 @@ fn collect(
         })
     };
     loop {
-        wait(client.wait_for_reader(&pipe, end))?;
+        wait(&pipe.as_fd())?;
         let n = pipe.read(&mut buf).map_err(|_| failed)?;
         if n == 0 {
-            wait(client.wait_for_reader(&exit, end))?;
+            wait(&exit.as_fd())?;
             break;
         } else if bytes.len() + n > MAX_REPLY {
             return Err(Limit);

@@ -1808,7 +1808,7 @@ private:
             auto origin = ticket;
             origin.space = space;
             if (current())
-                showSessionMap(pages->window(), owner, origin, [this, current](Ticket destination) {
+                showSessionMap(pages->window(), owner, origin, !readOnly && !storageBlocked, [this, current](Ticket destination) {
                     if (current()) {
                         travel({std::move(destination), filter}, Direction::Jump);
                     } else {
@@ -1817,10 +1817,10 @@ private:
                     }
                 });
         }});
-        items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session by native identity. Read-only.",
+        items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
                       {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
             if (current())
-                showGents(pages->window(), owner);
+                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked);
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);

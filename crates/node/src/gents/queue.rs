@@ -36,7 +36,8 @@ fn pending(reader: &Reader, scope: &GentsScope) -> Result<Vec<Entry>, GentsIssue
     Ok(reply.entries)
 }
 
-pub(super) fn read(reader: &Reader, scope: GentsScope) -> Result<GentsQueue, GentsIssue> {
+pub(super) fn read(reader: &Reader, session: GentsSession) -> Result<GentsQueue, GentsIssue> {
+    let scope = session.scope;
     let first = pending(reader, &scope)?;
     let mut entries = Vec::with_capacity(first.len());
     if !first.is_empty() {
@@ -88,5 +89,9 @@ pub(super) fn read(reader: &Reader, scope: GentsScope) -> Result<GentsQueue, Gen
     }
     exact(reader, &scope)?;
     reader.recheck()?;
-    Ok(GentsQueue { scope, entries })
+    Ok(GentsQueue {
+        scope,
+        entries,
+        can_reorder: reorder::enabled() && session.agent == AgentReadiness::Ready,
+    })
 }

@@ -317,8 +317,9 @@ class Gents(runtime.LocalDesk):
         self.start_server(1)
         return model
 
-    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
-    def test_queue_refresh_after_signed_reorder_drops_both_superseded_origins(self):
+    def busy_session(self, *, edits=False):
+        if edits:
+            self.env['GENTRIX_GENTS_QUEUE_EDITS'] = '1'
         self.configure(CLI)
         model = self.running_agent()
         model.send_signal(signal.SIGSTOP)
@@ -336,8 +337,20 @@ class Gents(runtime.LocalDesk):
             if any(r['requestId'] == active and r['lifecycle'] == 'processing' for r in rows):
                 break
             self.assertLess(time.monotonic(), deadline, rows)
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        self.guard = ['--instance', owner['boot'], owner['keeper']]
+        return active, scope, submit
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_refresh_after_signed_reorder_drops_both_superseded_origins(self):
+        active, scope, submit = self.busy_session()
         pair = {submit('two identical messages') for _ in range(2)}
-        before = json.loads(self.cli('gents', 'queue', scope))['entries']
+        current = json.loads(self.cli('gents', 'queue', scope))
+        self.assertFalse(current.get('canReorder'))
+        before = current['entries']
+        # Even a client claiming permission cannot override the node switch.
+        self.cli('gents', 'queue-review', json.dumps(dict(current, canReorder=True)),
+                 before[0]['documentId'], before[1]['documentId'], *self.guard, failure='Denied')
         self.assertEqual({e['requestId'] for e in before}, pair)
         self.assertEqual([e['group'] for e in before], [1, 1])
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
@@ -353,9 +366,149 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(statuses[active], 'processing')
         self.assertEqual([statuses[r['requestId']] for r in after], ['pending', 'pending'])
 
-    def stopped_reader(self):
+    def queue_plan(self, page, start, end, **kwargs):
+        args = ['gents', 'queue-review', json.dumps(page), page['entries'][start]['documentId'],
+                page['entries'][end]['documentId'], *self.guard]
+        return json.loads(self.cli(*args, **kwargs))
+
+    def queue_commit(self, plan):
+        return ['gents', 'queue-move', json.dumps(plan['request']), plan['review'], *self.guard]
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_move_rotation_exact_replay_and_scope_guards(self):
+        active, scope, submit = self.busy_session(edits=True)
+        originals = {submit(word): word for word in ['first', 'second', 'third']}
+        def observe():
+            return json.loads(self.cli('gents', 'queue', scope, *self.guard))
+        initial = observe()
+        self.assertTrue(initial['canReorder'])
+        hold = self.queue_plan(initial, 0, 2)
+        self.cli('inspect', hold['request']['operation'], failure='Missing')
+        fourth = submit('fourth')
+        self.cli(*self.queue_commit(hold), failure='Stale')
+        self.cli('inspect', hold['request']['operation'], failure='Missing')
+        page = observe()
+        ids = [e['documentId'] for e in page['entries']]
+        self.assertEqual(page['entries'][-1]['requestId'], fourth)
+        self.queue_plan(page, 0, 0, failure='Invalid')
+        for group in [None, 2]:
+            changed = json.loads(json.dumps(page))
+            changed['entries'][1]['group'] = group
+            self.queue_plan(changed, 0, 2, failure='Denied')
+        reordered = dict(page, entries=page['entries'][::-1])
+        self.queue_plan(reordered, 0, 2, failure='Stale')
+        self.assertEqual(self.queue_plan(page, 2, 0)['order'], [ids[2], ids[0], ids[1]])
+        plan = self.queue_plan(page, 0, 2)
+        self.assertEqual(plan['order'], [ids[1], ids[2], ids[0]])
+        operation = plan['request']['operation']
+        commit = self.queue_commit(plan)
+        self.cli(*commit[:-3], failure='Gentrix · local runtime')
+        self.cli(*commit[:-1], 'f' * 32, failure='Stale')
+        self.cli(*self.queue_commit(dict(plan, review='wrong')), failure='Stale')
+        self.cli('inspect', operation, failure='Missing')
+        self.assertEqual(observe(), page)
+        output = json.loads(self.cli(*commit))
+        receipt = output['gents_reordered']
+        self.assertEqual(receipt['operation'], operation)
+        self.assertRegex(receipt['commandDigest'], r'^sha256:[0-9a-f]{64}$')
+        self.assertEqual(set(receipt), {'operation', 'instance', 'binding', 'commandId', 'commandDigest', 'replacements'})
+        now = observe()['entries']
+        self.assertEqual(now[-1], page['entries'][-1])
+        self.assertEqual(receipt['replacements'], [{k: e[k] for k in ('requestId', 'documentId')} for e in now[:3]])
+        expected = [originals[page['entries'][i]['requestId']] for i in (1, 2, 0)]
+        actual = [json.loads(self.cli('gents', 'message', scope, e['requestId'], e['createdAt'], '--document',
+                                      e['documentId']))['content'] for e in now[:3]]
+        self.assertEqual(actual, expected)
+        self.assertNotIn(active, {e['requestId'] for e in now})
+        self.assertEqual(json.loads(self.cli('inspect', operation)), output)
+        self.cli('open', '--operation', operation, '--', '/bin/cat', failure='Conflict')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        self.env.pop('GENTRIX_GENTS_QUEUE_EDITS')
+        self.configure(self.install)  # Gents unavailable; the original receipt survives.
+        self.assertEqual(json.loads(self.cli(*commit)), output)
+        self.assertEqual(json.loads(self.cli('inspect', operation)), output)
+        self.assertEqual([e['request_id'] for e in self.query('utils', 'debug', 'request', 'pending',
+                         '--session-id', 'ordered', '--output', 'json')['entries']], [e['requestId'] for e in now])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_move_dialog_on_real_issuer(self):
+        active, scope, submit = self.busy_session(edits=True)
+        pair = {submit('left'), submit('right')}
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-move', json.dumps(owner), self.cli('gents', 'show', scope)],
+               cwd=self.root, env=env, timeout=30, check=True)
+        history = json.loads(self.cli('gents', 'requests', scope))['requests']
+        self.assertEqual({r['requestId'] for r in history if r['lifecycle'] == 'superseded'}, pair)
+        self.assertEqual([r['requestId'] for r in history if r['requestId'] == active and r['lifecycle'] == 'processing'], [active])
+        self.assertEqual(sum(r['lifecycle'] == 'pending' for r in history), 2)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_reservation_survives_disconnect_and_unknown_dispatch(self):
+        _, scope, submit = self.busy_session(edits=True)
+        submit('right')
+        submit('left')
+        def plan():
+            return self.queue_plan(json.loads(self.cli('gents', 'queue', scope)), 1, 0)
+        def pause_dispatch(review):
+            child = sp.Popen([self.bin / 'gentrix', *self.queue_commit(review)], cwd=self.root, env=self.env,
+                             stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(runtime.stop, child)
+            fd = self.stopped_reader(b'reorder-pending')
+            pending, = json.loads(self.cli('pending'))['pending']
+            self.assertEqual(pending['operation'], review['request']['operation'])
+            self.cli('inspect', pending['operation'], failure='Unknown')
+            self.cli(*self.queue_commit(review), failure='Unknown')
+            return child, fd
+        first = plan()
+        rival = plan()
+        viewer, fd = pause_dispatch(first)
+        self.cli(*self.queue_commit(rival), failure='Busy')
+        self.cli('inspect', rival['request']['operation'], failure='Missing')
+        runtime.stop(viewer)
+        signal.pidfd_send_signal(fd, signal.SIGCONT)
+        self.assertEqual(select.select([fd], [], [], 5)[0], [fd])
+        deadline = time.monotonic() + 3
+        while json.loads(self.cli('pending'))['pending']:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        applied = json.loads(self.cli('inspect', first['request']['operation']))
+        self.assertIn('gents_reordered', applied)
+        self.cli(*self.queue_commit(rival), failure='Stale')
+        second = plan()
+        viewer, fd = pause_dispatch(second)
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+        self.assertEqual(json.loads(viewer.communicate(timeout=5)[0]), {'refused': 'unknown'})
+        self.configure(CLI)
+        self.cli('inspect', second['request']['operation'], failure='Unknown')
+        self.cli(*self.queue_commit(second), failure='Unknown')
+        pending, = json.loads(self.cli('pending'))['pending']
+        self.assertEqual(pending['operation'], second['request']['operation'])
+        self.assertEqual(json.loads(self.cli(*self.queue_commit(first))), applied)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_move_storage_blocked_before_confirmation(self):
+        _, scope, submit = self.busy_session(edits=True)
+        submit('right')
+        submit('left')
+        before = json.loads(self.cli('gents', 'queue', scope))
+        plan = self.queue_plan(before, 0, 1)
+        runtime.stop(self.node)
+        catalog = self.root / 'state/gentrix/catalog'
+        catalog.chmod(0o750)
+        self.configure(CLI)
+        self.cli(*self.queue_commit(plan), failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli('gents', 'queue', scope))['entries'], before['entries'])
+        catalog.chmod(0o700)
+        self.configure(CLI)
+        self.cli('inspect', plan['request']['operation'], failure='Missing')
+
+    def stopped_reader(self, verb=None):
         threads = Path(f'/proc/{self.node.pid}/task')
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 4
         while True:
             children = []
             for path in threads.glob('*/children'):
@@ -363,10 +516,14 @@ class Gents(runtime.LocalDesk):
                     children.extend(path.read_text().split())
                 except (FileNotFoundError, ProcessLookupError):
                     continue
-            if children and Path(f'/proc/{children[0]}/exe').samefile(CLI):
-                break
-            self.assertLess(time.monotonic(), deadline, 'Gents reader not started')
-            time.sleep(.01)
+            try:
+                if children and Path(f'/proc/{children[0]}/exe').samefile(CLI):
+                    if not verb or verb in Path(f'/proc/{children[0]}/cmdline').read_bytes().split(b'\0'):
+                        break
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+            self.assertLess(time.monotonic(), deadline, 'Gents command not started')
+            time.sleep(.002 if verb else .01)
         reader, = children
         fd = os.pidfd_open(int(reader))
         self.addCleanup(os.close, fd)

@@ -52,8 +52,7 @@ pub(super) fn adopt(
 ) -> io::Result<Decision> {
     let key = operation.to_string();
     if let Some(record) = storage.db.inspect(&key)? {
-        let intent: Intent =
-            decode(record.intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+        let intent = Intent::parse(&record.intent)?;
         if intent.digest != digest || intent.adoption.is_none() {
             return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
         }
@@ -71,12 +70,8 @@ pub(super) fn adopt(
     };
     storage.snapshot()?;
     let intent = Intent {
-        version: VERSION,
-        instance,
-        digest,
-        transfer: false,
         adoption: Some(project::fingerprint(&project)),
-        rescue: None,
+        ..Intent::new(instance, digest)
     };
     let outcome = Outcome::Adopted(project.clone());
     if !storage.db.decide(

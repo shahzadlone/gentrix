@@ -105,7 +105,56 @@ fn protected(
     Ok(recovery.then_some(key))
 }
 
-pub(super) fn reserve(
+pub(super) fn admit(
+    storage: &mut admission::Storage,
+    operation: OperationId,
+    intent: Intent,
+    initial: bool,
+    check_only: bool,
+    edit: Option<Edit>,
+) -> io::Result<Decision> {
+    // Check the inventory before dispatch. Native effects need no layout,
+    // but must not proceed after storage has diverged.
+    let checkpoint = storage.snapshot()?;
+    let db = &mut storage.db;
+    let instance = intent.instance;
+    let initialized = initial && (db.has_operations() || checkpoint.is_some());
+    if check_only {
+        // Never reconcile, dispatch or manufacture a missing receipt here.
+        let answer = if db.contains(operation) || initialized {
+            Outcome::Refused(Refusal::Conflict)
+        } else if limits(db.remaining()).ordinary_remaining == 0 {
+            Outcome::Refused(Refusal::Exhausted)
+        } else {
+            Outcome::Unreserved {
+                operation,
+                instance,
+            }
+        };
+        return Ok(Decision::Known(answer));
+    }
+    if initialized {
+        return Ok(Decision::Known(Outcome::Unchanged {}));
+    }
+    let decision = reserve(
+        db,
+        &mut storage.rescues,
+        checkpoint.as_deref(),
+        operation,
+        intent,
+        edit,
+    )?;
+    if matches!(decision, Decision::Dispatch(_)) {
+        storage.pending.push(PendingOperation {
+            operation,
+            instance,
+            same_keeper: true,
+        });
+    }
+    Ok(decision)
+}
+
+fn reserve(
     db: &mut Catalog,
     rescues: &mut Rescues,
     checkpoint: Option<&SavedLayout>,

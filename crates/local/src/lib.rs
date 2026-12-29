@@ -362,6 +362,7 @@ fn node_only(name: &str) -> bool {
             | "gents.read"
             | "gents.requests"
             | "gents.queue"
+            | "gents.reorder"
             | "gents.message"
     )
 }
@@ -372,6 +373,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsRequests { .. } => "gents.requests",
         Action::GentsQueue(_) => "gents.queue",
+        Action::GentsReorder { .. } => "gents.reorder",
         Action::GentsMessage(_) => "gents.message",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
@@ -684,6 +686,12 @@ impl Channel {
         wait_readable(fd, Some(Downstream::Protocol(self)), Some(deadline))
     }
 
+    /// A reserved external effect may already have happened. Keep collecting
+    /// its receipt until the original deadline, even if the viewer went away.
+    pub fn wait_for_receipt(fd: &impl AsRawFd, deadline: Instant) -> io::Result<()> {
+        wait_readable(fd, None, Some(deadline))
+    }
+
     pub fn next_request(&mut self) -> io::Result<(Request, Vec<u8>)> {
         // No timeout while a reader is idle. Once a frame starts, bound partial reads.
         let mut byte = [0; 1];
@@ -710,6 +718,9 @@ impl Channel {
         Ok((req, bytes))
     }
     pub fn respond(&mut self, call_id: Revision, mut outcome: Outcome) -> io::Result<()> {
+        if let Outcome::GentsQueue(queue) = &mut outcome {
+            queue.can_reorder &= self.methods.iter().any(|m| m == "gents.reorder");
+        }
         if !self.methods.iter().any(|m| m == "task.resolve") {
             match &mut outcome {
                 Outcome::Tabs { layout, .. } => layout.tasks.clear(),
@@ -777,6 +788,7 @@ impl Channel {
             // Inspect may encounter a newer receipt on an older connection.
             Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
             Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
+            Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),

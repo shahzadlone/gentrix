@@ -23,7 +23,7 @@
 #include <utility>
 
 namespace {
-QString receipt(const QJsonObject &data, const QJsonObject &instance)
+QString receipt(const QJsonObject &data, const QJsonObject &instance, const QString &operation)
 {
     const auto refusal = data["refused"].toString();
     if (refusal == "storage_blocked")
@@ -38,6 +38,23 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
         return "Refused: " + refusal + ". No retry was sent.";
     if (data["adopted"].isObject())
         return "Project adoption recorded.\nProject: " + data["adopted"].toObject()["id"].toString();
+    const auto reordered = data["gents_reordered"].toObject();
+    if (reordered["instance"] == instance && reordered["operation"] == operation) {
+        QByteArray binding;
+        for (const auto &byte : reordered["binding"].toArray())
+            binding.append(char(byte.toInt()));
+        QString result = "Gents queue move recorded. This is not proof of delivery or the current queue order."
+            "\nOperation: " + operation + "\nCommand: " + reordered["commandId"].toString() +
+            "\nCommand digest: " + reordered["commandDigest"].toString() +
+            "\nRequest binding: " + QString::fromLatin1(binding.toHex()) + "\n\nReplacements in issued order:";
+        int position = 0;
+        for (const auto &value : reordered["replacements"].toArray()) {
+            const auto entry = value.toObject();
+            result += "\n" + QString::number(++position) + ". Request: " + entry["requestId"].toString() +
+                "\n    Document: " + entry["documentId"].toString();
+        }
+        return result;
+    }
     const auto opened = data["opened"].toObject();
     const auto changed = data["changed"].toObject();
     const auto created = data["created_space"].toObject();
@@ -186,8 +203,8 @@ public:
         rows->setObjectName("pendingOperations");
         rows->setAccessibleName("Private launch reminders and pending reservations");
         box->addWidget(rows, 1);
-        auto *note = new QLabel("A reminder is saved before sending. Pending means a reservation had no published receipt. "
-                               "Neither proves a launch or failure. Inspect can record an existing result, never retry it.");
+        auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
+                               "Neither proves success or failure. Inspect checks an operation ID without retrying it.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *line = new QHBoxLayout;
@@ -390,7 +407,7 @@ private:
             if (readOnly || data["refused"] != "missing" || !tickets.contains(operation)
                 || unresolved.contains(operation) || tickets.value(operation)["instance"] != instance) {
                 busy(false);
-                details->setPlainText(authority + receipt(data, instance));
+                details->setPlainText(authority + receipt(data, instance, operation));
                 return;
             }
             if (tickets.value(operation)["needsDirectory"].toBool()) {
@@ -466,7 +483,7 @@ private:
             fetch(this, args + guard(), [this](const QJsonObject &result) {
                 busy(false);
                 details->setPlainText(authority + (result["opened"].isObject()
-                    ? receipt(result, instance)
+                    ? receipt(result, instance, id->text())
                     : "Launch not confirmed. Inspect the original operation again. No retry was sent."));
             });
         });

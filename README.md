@@ -365,6 +365,22 @@ To inspect the stored input for **one** selected row, choose **Read private mess
 
 This is a snapshot, not proof that a model received the message. Gentrix verifies the session and physical request, reads the text in UTF-8 pages under one content hash and checks the assembled text. More than 32 KiB, missing or changed identity, incomplete reads and timeouts return no text. Nothing is sent, resumed, answered or copied automatically.
 
+### Move pending Gents messages
+
+Queue edits are **off by default**. To opt in, also set `GENTRIX_GENTS_QUEUE_EDITS=1` before starting `gentrix-node`. Use a writable window and an available agent. In **Pending queue**, select a message and **Move earlier…** or **Move later…**. Check the session, both original IDs, proposed order and operation ID before **Confirm move**. Cancel sends nothing. Gents replaces the affected physical requests with newly signed ones. This changes subsequent delivery order; it does not steer the active turn.
+
+For scripts, take the complete JSON from `gentrix gents queue`, including `canReorder: true`. Use document IDs, not request IDs or positions:
+
+```sh
+gentrix gents queue-review "$queue" "$source" "$destination" --instance "$boot" "$keeper"
+# Check order, save request.operation, then pass the returned request object and review string.
+gentrix gents queue-move "$request" "$review" --instance "$boot" "$keeper"
+```
+
+The source takes the destination’s position. Only the contiguous range between them is replaced. Every message in it must have the same compatible group. A change anywhere in the queue invalidates the review. The receipt lists the new physical IDs in order, not proof that the agent ran them.
+
+If confirmation is lost, **do not repeat the move**. Use **Operations** or `gentrix inspect OPERATION`. A signed command can still be applied after the issuer stops replying. An unresolved reservation stays pending; neither reopening the desk nor inspecting it dispatches another edit. Verify uncertain results at the issuer. Older Gentrix nodes that do not understand these journal entries will block storage; keep a compatible node available.
+
 ### Adopt an existing directory
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

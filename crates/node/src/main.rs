@@ -26,10 +26,52 @@ struct Intent {
     // whose receipt lacks enough fields to reconstruct the original action.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     transfer: bool,
+    // Older readers deny unknown fields, so even a pending reorder cannot
+    // be mistaken for a keeper operation after a rollback.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    gents_reorder: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     adoption: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rescue: Option<journal::Rescue>,
+}
+
+impl Intent {
+    fn new(instance: Instance, digest: [u8; 32]) -> Self {
+        Self {
+            version: VERSION,
+            instance,
+            digest,
+            transfer: false,
+            gents_reorder: false,
+            adoption: None,
+            rescue: None,
+        }
+    }
+
+    fn parse(json: &str) -> io::Result<Self> {
+        let intent: Self = decode(json.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+        let markers = [
+            intent.transfer,
+            intent.gents_reorder,
+            intent.adoption.is_some(),
+            intent.rescue.is_some(),
+        ];
+        if intent.version != VERSION || markers.into_iter().filter(|&set| set).count() > 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(intent)
+    }
+
+    fn for_keeper(&self) -> bool {
+        !self.gents_reorder && self.adoption.is_none()
+    }
+}
+
+enum NativePhase {
+    Lookup,
+    Check,
+    Reserve,
 }
 
 enum Transaction {
@@ -42,6 +84,7 @@ enum Transaction {
         project: Option<(ProjectId, [u8; 32])>,
         edit: Option<Edit>,
     },
+    Native(OperationId, [u8; 32], NativePhase),
     Journal,
     Pending,
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
@@ -66,28 +109,33 @@ fn lookup(
     let Some(record) = db.inspect(&operation.to_string())? else {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Missing)));
     };
-    let intent: Intent =
-        decode(record.intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+    let intent = Intent::parse(&record.intent)?;
     if let Some(expected) = expected {
         // Pressure at admission is not part of the client's retry identity.
-        if intent.version != expected.version
-            || intent.instance != expected.instance
+        if intent.instance != expected.instance
             || intent.digest != expected.digest
             || intent.transfer != expected.transfer
+            || intent.gents_reorder != expected.gents_reorder
             || intent.adoption != expected.adoption
         {
             return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
         }
     }
-    if intent.version != VERSION || (intent.instance != instance && intent.adoption.is_none()) {
+    if intent.instance != instance && intent.for_keeper() {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
     }
     if let Some(receipt) = record.receipt {
         Ok(Decision::Known(decode_receipt(
             &receipt, &intent, operation,
         )?))
-    } else {
+    } else if intent.gents_reorder {
+        // The keeper cannot witness a native dispatch. Absence of a signed
+        // result is ambiguous even if the issuer now shows another order.
+        Ok(Decision::Known(Outcome::Refused(Refusal::Unknown)))
+    } else if intent.for_keeper() {
         Ok(Decision::Reconcile(operation, record.intent))
+    } else {
+        Err(io::ErrorKind::InvalidData.into())
     }
 }
 // Unlike a single changed tab, the set receipt carries the complete effect.
@@ -137,6 +185,10 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
     }
     let instance = intent.instance;
     let valid = match result {
+        Outcome::GentsReordered(receipt) => {
+            intent.gents_reorder && receipt.valid(instance, operation, intent.digest)
+        }
+        _ if intent.gents_reorder => matches!(result, Outcome::Refused(Refusal::Conflict)),
         Outcome::Refused(e) => definitive(*e),
         Outcome::TransferredPane(receipt) => {
             let request = receipt.request;
@@ -249,6 +301,23 @@ fn transact(
         Transaction::Adopt(operation, digest, candidate) => {
             projects::adopt(storage, instance, operation, digest, candidate)
         }
+        Transaction::Native(operation, digest, phase) => {
+            let intent = Intent {
+                gents_reorder: true,
+                ..Intent::new(instance, digest)
+            };
+            if matches!(phase, NativePhase::Lookup) {
+                return lookup(&mut storage.db, instance, operation, Some(&intent));
+            }
+            journal::admit(
+                storage,
+                operation,
+                intent,
+                false,
+                matches!(phase, NativePhase::Check),
+                None,
+            )
+        }
         Transaction::Reserve {
             operation,
             digest,
@@ -266,64 +335,28 @@ fn transact(
             {
                 return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
             }
-            // A failure here is known to precede dispatch. Recheck the
-            // checkpoint inventory even for explicit opens and tab changes.
-            let checkpoint = storage.snapshot()?;
-            let db = &mut storage.db;
-            if check_only {
-                // The writer owns both admission and this read. Never
-                // reconcile, dispatch or manufacture a missing receipt here.
-                let answer = if db.contains(operation)
-                    || (initial && (db.has_operations() || checkpoint.is_some()))
-                {
-                    Outcome::Refused(Refusal::Conflict)
-                } else if journal::limits(db.remaining()).ordinary_remaining == 0 {
-                    Outcome::Refused(Refusal::Exhausted)
-                } else {
-                    Outcome::Unreserved {
-                        operation,
-                        instance,
-                    }
-                };
-                return Ok(Decision::Known(answer));
-            }
-            if initial && (db.has_operations() || checkpoint.is_some()) {
-                return Ok(Decision::Known(Outcome::Unchanged {}));
-            }
-            let decision = journal::reserve(
-                db,
-                &mut storage.rescues,
-                checkpoint.as_deref(),
+            journal::admit(
+                storage,
                 operation,
                 Intent {
-                    version: VERSION,
-                    instance,
-                    digest,
                     transfer,
-                    adoption: None,
-                    rescue: None,
+                    ..Intent::new(instance, digest)
                 },
+                initial,
+                check_only,
                 edit,
-            )?;
-            // The writer observes both commits in order. A duplicate that
-            // needs reconciliation already has its original reservation.
-            if matches!(decision, Decision::Dispatch(_)) {
-                storage.pending.push(PendingOperation {
-                    operation,
-                    instance,
-                    same_keeper: true,
-                });
-            }
-            Ok(decision)
+            )
         }
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             // Inspect can finish a pending reservation as well as read a
             // published one. Check the same evidence before sealing either cut.
-            let original: Intent =
-                decode(intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+            let original = Intent::parse(&intent)?;
             validate_receipt(&outcome, &original, operation)?;
             if let Some(layout) = layout {
+                if !original.for_keeper() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 gentrix_core::layout::validate(&layout).map_err(|_| io::ErrorKind::InvalidData)?;
                 // Concurrent launches may reach this queue out of order. Never
                 // let a late reply roll a newer layout back to an earlier cut.
@@ -442,6 +475,14 @@ impl Writer {
                 Err(Refusal::Unknown)
             }
         }
+    }
+    fn native(
+        &self,
+        operation: OperationId,
+        digest: [u8; 32],
+        phase: NativePhase,
+    ) -> Result<Decision, Refusal> {
+        self.apply(Transaction::Native(operation, digest, phase))
     }
     fn execute(&self, peer: &mut Peer, action: Action, bytes: &[u8]) -> Result<Outcome, Refusal> {
         let call = |peer: &mut Peer, action, bytes: &[u8]| {
@@ -774,9 +815,18 @@ fn main() -> io::Result<()> {
                 client.respond(request.call_id, Outcome::Refused(Refusal::Denied))?;
                 continue;
             }
-            let outcome = writer
-                .execute(&mut peer, request.action, &bytes)
-                .unwrap_or_else(Outcome::Refused);
+            let outcome = match request.action {
+                Action::GentsReorder { request, check } => {
+                    if client.review_client()? {
+                        gents::reorder(&client, &writer, peer.instance, request, check)
+                    } else {
+                        Outcome::Refused(Refusal::Denied)
+                    }
+                }
+                action => writer
+                    .execute(&mut peer, action, &bytes)
+                    .unwrap_or_else(Outcome::Refused),
+            };
             let uncertain = outcome == Outcome::Refused(Refusal::Unknown);
             client.respond(request.call_id, outcome)?;
             if uncertain {

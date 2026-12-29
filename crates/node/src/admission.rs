@@ -1,7 +1,12 @@
 //! Durable admission fails closed. A verified keeper remains independently
 //! available for inspection and already-running terminals in recovery mode.
 use super::*;
-use std::{collections::HashMap, fs, io::ErrorKind, os::unix::fs::MetadataExt};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::ErrorKind,
+    os::unix::fs::MetadataExt,
+};
 
 pub(super) fn fault(error: &io::Error) -> StorageFault {
     match error.kind() {
@@ -86,6 +91,14 @@ pub(super) fn open(
         .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
         .join("gentrix");
+    open_at(dir, instance, operations)
+}
+
+pub(super) fn open_at(
+    dir: PathBuf,
+    instance: Instance,
+    operations: Vec<(OperationId, [u8; 32])>,
+) -> io::Result<Storage> {
     let damaged = || {
         io::Error::new(
             ErrorKind::InvalidData,
@@ -119,27 +132,28 @@ pub(super) fn open(
     let checkpoint = saved(&store)?;
     let mut missing: HashMap<_, _> = operations.into_iter().collect();
     let mut needs_checkpoint = false;
+    let mut has_layout_intent = false;
+    let mut node_only = HashSet::new();
     let mut projects = Vec::new();
     let mut rescues = journal::Rescues::new();
     let mut pending = Vec::new();
     let db = Catalog::open_checked(&catalog, |record| {
-        let intent: Intent = decode(record.intent.as_bytes()).map_err(|_| damaged())?;
-        if intent.version != VERSION {
-            return Err(damaged());
-        }
-        if (intent.rescue.is_some() && intent.adoption.is_some())
-            || (intent.transfer && (intent.rescue.is_some() || intent.adoption.is_some()))
-        {
-            return Err(damaged());
-        }
+        let intent = Intent::parse(&record.intent)?;
         let operation = record
             .operation
             .parse::<OperationId>()
             .map_err(|_| damaged())?;
-        if let Some(digest) = missing.remove(&operation)
-            && (intent.instance != instance || intent.digest != digest)
-        {
-            return Err(damaged());
+        if intent.for_keeper() {
+            has_layout_intent = true;
+            if let Some(digest) = missing.remove(&operation)
+                && (intent.instance != instance || intent.digest != digest)
+            {
+                return Err(damaged());
+            }
+        } else {
+            // Node-only operations can never satisfy a keeper witness, an
+            // outstanding hold, or explain the presence of a layout.
+            node_only.insert(operation);
         }
         if let Some(body) = record.receipt {
             match decode_receipt(&body, &intent, operation)? {
@@ -147,7 +161,7 @@ pub(super) fn open(
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);
                 }
-                Outcome::Refused(_) => return Ok(()),
+                Outcome::Refused(_) | Outcome::GentsReordered(_) => return Ok(()),
                 _ => needs_checkpoint = true,
             }
         } else if intent.adoption.is_some() {
@@ -168,9 +182,11 @@ pub(super) fn open(
         Ok(())
     })?;
     if !missing.is_empty()
-        || rescues.keys().any(|key| !db.contains(key.hold()))
+        || rescues
+            .keys()
+            .any(|key| !db.contains(key.hold()) || node_only.contains(&key.hold()))
         || (needs_checkpoint && checkpoint.is_none())
-        || (checkpoint.is_some() && !db.has_operations())
+        || (checkpoint.is_some() && !has_layout_intent)
         || checkpoint.as_ref().is_some_and(|saved| {
             saved
                 .layout

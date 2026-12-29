@@ -231,14 +231,7 @@ fn park_set_receipt_must_invert_to_the_exact_ordered_reservation() {
         seconds: hold.seconds,
         tabs: vec![member(second, 3), member(recover.tab, 1)],
     };
-    let intent = Intent {
-        version: VERSION,
-        instance,
-        digest: digest(&Action::ParkTabs(request)),
-        transfer: false,
-        adoption: None,
-        rescue: None,
-    };
+    let intent = Intent::new(instance, digest(&Action::ParkTabs(request)));
     let parked = ParkedTabs {
         instance,
         source,
@@ -305,12 +298,8 @@ fn transfer_receipt_binds_both_cuts_and_the_exact_reserved_action() {
         },
     };
     let mut intent = Intent {
-        version: VERSION,
-        instance: request.instance,
-        digest: digest(&Action::TransferPane(request)),
         transfer: true,
-        adoption: None,
-        rescue: None,
+        ..Intent::new(request.instance, digest(&Action::TransferPane(request)))
     };
     let outcome = |r| Outcome::TransferredPane(Box::new(r));
     let receipt = request.receipt().unwrap();
@@ -363,31 +352,240 @@ fn transfer_receipt_binds_both_cuts_and_the_exact_reserved_action() {
     assert!(read(fresh, &intent, id).is_err());
 }
 
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Self {
+        let path = env::temp_dir().join(format!("gx-journal-{}", gentrix_local::nonce().unwrap()));
+        DirBuilder::new().mode(0o700).create(&path).unwrap();
+        Self(path)
+    }
+
+    fn open(&self, instance: Instance) -> admission::Storage {
+        admission::open_at(self.0.clone(), instance, vec![]).unwrap()
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn known(storage: &mut admission::Storage, instance: Instance, tx: Transaction) -> Outcome {
+    let Decision::Known(answer) = transact(storage, instance, tx).unwrap() else {
+        panic!("unexpected dispatch or keeper reconciliation")
+    };
+    answer
+}
+
+#[test]
+fn pending_reorder_is_never_dispatched_twice_or_reconciled() {
+    use NativePhase::*;
+    let dir = Temp::new();
+    let instance = parked().1.instance;
+    let operation = op(8);
+    let binding = [11; 32];
+    let native = |phase| Transaction::Native(operation, binding, phase);
+    let mut storage = dir.open(instance);
+    assert_eq!(
+        known(&mut storage, instance, native(Lookup)),
+        Outcome::Refused(Refusal::Missing)
+    );
+    assert_eq!(
+        known(&mut storage, instance, native(Check)),
+        Outcome::Unreserved {
+            operation,
+            instance,
+        }
+    );
+    assert_eq!(storage.db.remaining(), CAPACITY);
+    assert!(matches!(
+        transact(&mut storage, instance, native(Reserve)).unwrap(),
+        Decision::Dispatch(_)
+    ));
+    let pending = Outcome::Pending(vec![PendingOperation {
+        operation,
+        instance,
+        same_keeper: true,
+    }]);
+    assert_eq!(known(&mut storage, instance, Transaction::Pending), pending);
+    drop(storage);
+
+    let mut storage = dir.open(instance);
+    for tx in [
+        native(Lookup),
+        native(Reserve),
+        Transaction::Inspect(operation),
+    ] {
+        assert_eq!(
+            known(&mut storage, instance, tx),
+            Outcome::Refused(Refusal::Unknown)
+        );
+    }
+    for tx in [
+        native(Check),
+        Transaction::Native(operation, [12; 32], Lookup),
+        Transaction::Native(operation, [12; 32], Reserve),
+        Transaction::Reserve {
+            operation,
+            digest: binding,
+            transfer: false,
+            initial: false,
+            check_only: false,
+            project: None,
+            edit: None,
+        },
+    ] {
+        assert_eq!(
+            known(&mut storage, instance, tx),
+            Outcome::Refused(Refusal::Conflict)
+        );
+    }
+    assert_eq!(storage.db.remaining(), CAPACITY - 1);
+    assert_eq!(known(&mut storage, instance, Transaction::Pending), pending);
+    drop(storage);
+
+    // A matching keeper witness is itself contradictory for this operation.
+    assert!(matches!(
+        admission::open_at(dir.0.clone(), instance, vec![(operation, binding)]),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData
+    ));
+}
+
+fn reordered(instance: Instance, operation: OperationId, binding: [u8; 32]) -> Outcome {
+    Outcome::GentsReordered(Box::new(GentsReordered {
+        instance,
+        operation,
+        binding,
+        command_id: "fixture-op".into(),
+        command_digest: format!("sha256:{}", "a".repeat(64)),
+        replacements: (1..=2)
+            .map(|i| GentsReplacement {
+                request_id: format!("r{i}"),
+                document_id: format!("bae-{i}"),
+            })
+            .collect(),
+    }))
+}
+
+#[test]
+fn reorder_decisions_survive_without_a_checkpoint_or_the_original_keeper() {
+    let dir = Temp::new();
+    let instance = parked().1.instance;
+    let binding = [5; 32];
+    let native = |id, phase| Transaction::Native(id, binding, phase);
+    let mut storage = dir.open(instance);
+    for (operation, outcome) in [
+        (op(1), reordered(instance, op(1), binding)),
+        (op(2), Outcome::Refused(Refusal::Conflict)),
+    ] {
+        let tx = native(operation, NativePhase::Reserve);
+        let Decision::Dispatch(intent) = transact(&mut storage, instance, tx).unwrap() else {
+            panic!("fresh reservation refused")
+        };
+        let tx = Transaction::Publish(operation, intent, Box::new(outcome), None);
+        let receipt = known(&mut storage, instance, tx);
+        assert_eq!(
+            known(
+                &mut storage,
+                instance,
+                native(operation, NativePhase::Reserve)
+            ),
+            receipt
+        );
+    }
+    assert!(storage.snapshot().unwrap().is_none());
+    drop(storage);
+    let next = Instance {
+        keeper: KeeperId::new(9).unwrap(),
+        ..instance
+    };
+    let mut storage = dir.open(next);
+    assert_eq!(
+        known(&mut storage, next, Transaction::Pending),
+        Outcome::Pending(vec![])
+    );
+    assert_eq!(
+        known(&mut storage, next, Transaction::Inspect(op(1))),
+        reordered(instance, op(1), binding)
+    );
+    assert_eq!(
+        known(&mut storage, next, Transaction::Inspect(op(2))),
+        Outcome::Refused(Refusal::Conflict)
+    );
+    for phase in [NativePhase::Lookup, NativePhase::Reserve] {
+        assert_eq!(
+            known(&mut storage, next, native(op(1), phase)),
+            Outcome::Refused(Refusal::Conflict)
+        );
+    }
+}
+
+#[test]
+fn reopen_rejects_mixed_intents_and_unbound_or_ambiguous_native_receipts() {
+    let (layout, request) = parked();
+    let instance = request.instance;
+    let operation = op(1);
+    let binding = [7; 32];
+    let native = || Intent {
+        gents_reorder: true,
+        ..Intent::new(instance, binding)
+    };
+    let mixed = Intent {
+        transfer: true,
+        ..native()
+    };
+    for (intent, receipt) in [
+        (mixed, Outcome::Refused(Refusal::Conflict)),
+        (native(), Outcome::Refused(Refusal::Unknown)),
+        (native(), Outcome::Refused(Refusal::Stale)),
+        (native(), Outcome::Opened(layout.layout.tabs[0].root)),
+        (native(), reordered(instance, op(2), binding)),
+        (native(), reordered(instance, operation, [8; 32])),
+        (
+            Intent::new(instance, binding),
+            reordered(instance, operation, binding),
+        ),
+    ] {
+        let dir = Temp::new();
+        let mut storage = dir.open(instance);
+        assert!(
+            storage
+                .db
+                .decide(
+                    &operation.to_string(),
+                    &serde_json::to_string(&intent).unwrap(),
+                    &serde_json::to_string(&receipt).unwrap(),
+                )
+                .unwrap()
+        );
+        drop(storage);
+        assert!(matches!(
+            admission::open_at(dir.0.clone(), instance, vec![]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+    }
+}
+
 #[test]
 fn last_reservation_survives_restart_and_can_still_publish() {
-    struct Temp(PathBuf);
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-    let path = env::temp_dir().join(format!("gx-journal-{}", gentrix_local::nonce().unwrap()));
-    DirBuilder::new().mode(0o700).create(&path).unwrap();
-    let dir = Temp(path);
+    let dir = Temp::new();
     let mut db = Catalog::open(&dir.0).unwrap();
     let (mut saved, request) = parked();
-    let intent = || Intent {
-        version: VERSION,
-        instance: request.instance,
-        digest: digest(&Action::Edit(request)),
-        transfer: false,
-        adoption: None,
-        rescue: None,
-    };
+    let intent = || Intent::new(request.instance, digest(&Action::Edit(request)));
     let mut rescues = Rescues::new();
     for n in 1..CAPACITY {
         assert!(db.reserve(&op(n).to_string(), "{}").unwrap());
     }
+    let native = Intent {
+        gents_reorder: true,
+        ..intent()
+    };
+    assert!(matches!(
+        reserve(&mut db, &mut rescues, None, request.operation, native, None).unwrap(),
+        Decision::Known(Outcome::Refused(Refusal::Exhausted))
+    ));
     let Decision::Dispatch(json) = reserve(
         &mut db,
         &mut rescues,

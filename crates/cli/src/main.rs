@@ -4,6 +4,7 @@ mod describe;
 mod events;
 mod focus;
 mod folder;
+mod gents_move;
 mod guide;
 mod health;
 mod map;
@@ -69,6 +70,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]  (physical pending order, no text)\n\
+  gentrix gents queue-review QUEUE_JSON SOURCE_DOC DEST_DOC --instance BOOT KEEPER\n\
+  gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
   gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
@@ -439,6 +442,11 @@ fn run() -> io::Result<()> {
         }
         ("describe", args) => describe::run(&mut client, args)?,
         ("map", args) => map::run(&mut client, args)?,
+        ("gents", args @ [verb, ..])
+            if matches!(verb.as_str(), "queue-review" | "queue-move") && expected.is_some() =>
+        {
+            gents_move::run(&mut client, args)?;
+        }
         ("gents", args) => {
             let action = match args {
                 [verb] if verb == "list" => Action::GentsList {},
