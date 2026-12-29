@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -28,6 +29,8 @@ QString repair(const QString &issue)
         return "The queue changed during inspection. Refresh to see the current order. No old position was reused.";
     if (issue == "request_unavailable")
         return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
+    if (issue == "usage_changed")
+        return "The request changed during the usage read. Check the same request again for a fresh snapshot.";
     if (issue == "reply_changed")
         return "The request changed while reading its output. Refresh history and check the same request again.";
     if (issue == "question_changed")
@@ -161,6 +164,90 @@ QString identity(const QJsonObject &scope)
         "\nInstallation: " + scope["installation"].toString() + "\nCreated: " + scope["createdAt"].toString();
 }
 
+QString usageDetail(const QJsonObject &call)
+{
+    const auto value = [&](const char *field) { return visibleMessage(call[field].toString("Unknown")); };
+    return "Model: " + value("model") + "\nBackend: " + value("backendId") + "\nProfile: " + value("profileId") +
+        "\nCall: " + value("callId") + " · Document: " + value("documentId") +
+        "\nQueued: " + value("queuedAt") + "\nStarted: " + value("startedAt") + "\nEnded: " + value("endedAt") +
+        "\n\nInput includes cache reads: " + value("cacheRead") + " · Cache writes: " + value("cacheWrite") +
+        "\nOutput includes reasoning tokens: " + value("reasoning") + " · Provider total: " + value("providerTotal") +
+        "\nLimit used: " + value("limitUsed") + " · Limit tokens: " + value("limitTokens") +
+        " · Window (minutes): " + value("limitMinutes") + "\nLimit resets: " + value("limitResetsAt");
+}
+
+void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id, const QString &created)
+{
+    auto *dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("gentsUsage");
+    dialog->setWindowTitle("Work · Gents request usage");
+    dialog->resize(920, 585);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *origin = new QLabel("Session: " + scope["sessionId"].toString() + " · Request: " + id + "\nCreated: " + created);
+    auto *status = new QLabel("Checking the request and reading call counters…");
+    status->setObjectName("gentsUsageStatus");
+    for (auto *label : {origin, status}) {
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        layout->addWidget(label);
+    }
+    auto *calls = new QTreeWidget;
+    calls->setObjectName("gentsCalls");
+    calls->setAccessibleName("Inference calls in queue time order. Select a call for source, token subsets and limits.");
+    calls->setRootIsDecorated(false);
+    calls->setHeaderLabels({"Sequence", "Attempt", "Kind", "State", "Coverage", "Input", "Output", "Model"});
+    calls->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    layout->addWidget(calls, 1);
+    auto *details = new QPlainTextEdit;
+    details->setObjectName("gentsCallDetails");
+    details->setReadOnly(true);
+    details->setTabChangesFocus(true);
+    details->setAccessibleName("Selected model call and reported provider counters");
+    layout->addWidget(details, 2);
+    QObject::connect(calls, &QTreeWidget::currentItemChanged, details, [details](QTreeWidgetItem *item) {
+        details->setPlainText(item ? usageDetail(item->data(0, Qt::UserRole).toJsonObject()) : QString());
+    });
+    auto *note = new QLabel("One request, not a session bill. Input plus output counts each observed call once. "
+        "Provider totals and limit windows are separate. Price, account and payer are unknown. Close and reopen to refresh.");
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto *close = new QPushButton("Close");
+    layout->addWidget(close, 0, Qt::AlignRight);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->open();
+    const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
+    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
+    fetch(dialog, QStringList{"gents", "usage", pin, id, created} + guard, [key, status, origin, calls](const QJsonObject &data) {
+        bool valid = false;
+        const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
+        if (data["key"] != key || data["documentId"].toString().isEmpty() || !valid ||
+            !data["lifecycle"].isString() || !data["calls"].isArray()) {
+            status->setText(repair(data["refused"].toString()));
+            return;
+        }
+        origin->setText(origin->text() + " · Document: " + data["documentId"].toString());
+        const auto rows = data["calls"].toArray();
+        for (const auto &value : rows) {
+            const auto call = value.toObject();
+            QStringList fields;
+            for (const auto *field : {"sequence", "attempt", "kind", "state", "coverage", "input", "output", "model"})
+                fields << visibleMessage(call[field].toString("Unknown"));
+            auto *row = new QTreeWidgetItem(calls, fields);
+            row->setData(0, Qt::UserRole, call);
+        }
+        const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+        status->setText("Observed: " + when + " · Request: " + data["lifecycle"].toString() + "\n" +
+            (rows.isEmpty() ? QString("No calls observed.") : QString("Calls: %1.").arg(rows.size())) +
+            " Input + output tokens: " + data["observedTokens"].toString("Unknown"));
+        if (!rows.isEmpty()) {
+            calls->setCurrentItem(calls->topLevelItem(0));
+            calls->setFocus();
+        }
+    });
+}
+
 class Requests final : public QDialog {
 public:
     enum View { History, Queue };
@@ -223,6 +310,16 @@ public:
         message->setObjectName("gentsReadMessage");
         message->setEnabled(false);
         if (!queued) {
+            usage = new QPushButton("Request usage…");
+            usage->setObjectName("gentsReadUsage");
+            usage->setAutoDefault(false);
+            usage->setEnabled(false);
+            bar->addWidget(usage);
+            connect(usage, &QPushButton::clicked, this, [this] {
+                const auto *row = rows->currentItem();
+                if (row && row->isSelected())
+                    showUsage(this, this->scope, guard, row->text(4), row->text(0));
+            });
             reply = new QPushButton("Read private reply");
             reply->setObjectName("gentsReadReply");
             reply->setAutoDefault(false);
@@ -276,6 +373,7 @@ private:
         const auto *row = rows->currentItem();
         message->setEnabled(rows->isEnabled() && row && row->isSelected());
         if (reply) reply->setEnabled(message->isEnabled());
+        if (usage) usage->setEnabled(message->isEnabled());
         if (earlier) {
             earlier->setVisible(!snapshot.isEmpty());
             later->setVisible(!snapshot.isEmpty());
@@ -483,6 +581,7 @@ private:
     QPushButton *close = new QPushButton("Close");
     QPushButton *message = new QPushButton("Read private message");
     QPushButton *reply = nullptr;
+    QPushButton *usage = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;

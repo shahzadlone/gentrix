@@ -7,6 +7,7 @@ mod queue;
 mod reader;
 mod reorder;
 mod reply;
+mod usage;
 pub(super) use reorder::reorder;
 
 use gentrix_protocol::{GentsIssue::*, *};
@@ -95,7 +96,7 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
                 scope,
                 limit: 1..=GENTS_REQUEST_LIMIT,
             } => Some(scope.as_ref()),
-            Action::GentsMessage(key) | Action::GentsReply(key)
+            Action::GentsMessage(key) | Action::GentsReply(key) | Action::GentsUsage(key)
                 if identifier(&key.request_id)
                     && identifier(&key.created_at)
                     && key.document_id.as_deref().is_none_or(identifier) =>
@@ -125,6 +126,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
                 let page = history::requests(&reader, session, limit)?;
                 Ok(Outcome::GentsHistory(Box::new(page)))
+            }
+            Action::GentsUsage(key) => {
+                let usage = usage::read(&reader, *key)?;
+                Ok(Outcome::GentsUsage(Box::new(usage)))
             }
             Action::GentsReply(key) => {
                 let reply = reply::read(&reader, *key)?;

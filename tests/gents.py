@@ -338,6 +338,39 @@ class Gents(runtime.LocalDesk):
             self.assertLess(time.monotonic(), deadline, rows)
             time.sleep(.25)
 
+    def completed_usage(self, pin, ident, stamp):
+        # Observe all calls only in this private fixture, to catch inclusion of
+        # the separate title audit (same session and agent, different requester).
+        fields = ('_docID', 'request_id', 'request_doc_id', 'call_id', 'call_kind', 'model_name', 'session_id',
+                  'prompt_tokens', 'completion_tokens', 'cached_input_tokens', 'provider_total_tokens')
+        observed = self.query('utils', 'data', 'query', 'find', '--collection', 'InferenceCall',
+                              *[arg for key in fields for arg in ('--field', key)])['results']
+        own = {r['call_id']: r for r in observed if r['request_id'] == ident}
+        self.assertTrue(own)
+        self.assertTrue(any(r['request_id'] != ident and r['session_id'] == json.loads(pin)['sessionId']
+                            and r['call_kind'] == 'oneoff' for r in observed))
+        doc = next(iter(own.values()))['request_doc_id']
+        command = ['gents', 'usage', pin, ident, stamp, '--document', doc]
+        start = time.time_ns() // 1_000_000
+        page = json.loads(self.cli(*command))
+        self.assertLessEqual(start, int(page['observedUnixMs']))
+        self.assertLessEqual(int(page['observedUnixMs']), time.time_ns() // 1_000_000)
+        self.assertEqual(page['key'], dict(scope=json.loads(pin), requestId=ident, createdAt=stamp, documentId=doc))
+        self.assertEqual((page['lifecycle'], page['documentId']), ('completed', doc))
+        self.assertCountEqual([c['callId'] for c in page['calls']], own)
+        total = 0
+        for call in page['calls']:
+            raw = own[call['callId']]
+            self.assertEqual(call['documentId'], raw['_docID'])
+            self.assertEqual(call['model'], raw['model_name'])
+            self.assertEqual(call['coverage'], 'complete')
+            for field, column in [('input', 'prompt_tokens'), ('output', 'completion_tokens'),
+                                  ('cacheRead', 'cached_input_tokens'), ('providerTotal', 'provider_total_tokens')]:
+                self.assertEqual(call[field], None if raw[column] is None else str(raw[column]))
+            total += raw['prompt_tokens'] + raw['completion_tokens']
+        self.assertEqual(page['observedTokens'], str(total))
+        return page
+
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_private_reply_only_for_selected_assistant_message(self):
         self.configure(CLI)
@@ -375,6 +408,14 @@ class Gents(runtime.LocalDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        usage = self.completed_usage(pin, ident, row['createdAt'])
+        call, = usage['calls']
+        self.assertEqual(call['model'], 'local')
+        self.assertIsNone(call['limitTokens'])
+        self.assertNotIn('capital of France', str(usage))
+        self.assertEqual(json.loads(self.cli('gents', 'usage', pin, ident, row['createdAt'], '--document', doc + 'x',
+                                             *guard, failure='IdentityChanged')), {'refused': 'identity_changed'})
+        (self.root / 'expected-usage').write_text(json.dumps(usage))
         (self.root / 'expected-reply').write_text(text)
         sp.run([self.bin / 'gentrix-qt-test', '--gents-reply', json.dumps(owner),
                 self.cli('gents', 'show', pin, *guard), ident], env=env, cwd=self.root, check=True, timeout=30)
@@ -457,9 +498,15 @@ class Gents(runtime.LocalDesk):
         failed = self.await_request(receipt['request_id'], 'failed')
         self.assertIn('source-bound answer', failed['failure_reason'])
         history = json.loads(self.cli('gents', 'requests', read[2]))['requests']
+        answered, = [r for r in history if r['requestId'] == item['request_id']]
+        usage = self.completed_usage(read[2], item['request_id'], answered['createdAt'])
+        self.assertGreaterEqual(len(usage['calls']), 2, 'the model asked a question then finished the turn')
         row, = [r for r in history if r['requestId'] == receipt['request_id']]
         reply = ['gents', 'reply', read[2], row['requestId'], row['createdAt']]
         seen = json.loads(self.cli(*reply))
+        denied = ['gents', 'usage', *reply[2:]]
+        unused = json.loads(self.cli(*denied))
+        self.assertEqual((unused['lifecycle'], unused['calls'], unused['observedTokens']), ('failed', [], None))
         self.assertEqual(seen['lifecycle'], 'failed')
         self.assertEqual(seen['documentId'], receipt['request_doc_id'])
         self.assertNotIn('source-bound answer', str(seen))
@@ -468,7 +515,7 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(self.mailbox('list'), [item])
         self.assertEqual(json.loads(self.cli(*read)), before)
         runtime.stop(self.server)
-        for command in (read, ['gents', 'questions', read[2]], reply):
+        for command in (read, ['gents', 'questions', read[2]], reply, denied):
             self.assertEqual(json.loads(self.cli(*command, failure='RuntimeUnavailable')),
                              {'refused': 'runtime_unavailable'})
 
@@ -500,6 +547,20 @@ class Gents(runtime.LocalDesk):
     def test_queue_refresh_after_signed_reorder_drops_both_superseded_origins(self):
         active, scope, submit = self.busy_session()
         pair = {submit('two identical messages') for _ in range(2)}
+        rows = json.loads(self.cli('gents', 'requests', scope))['requests']
+        stamps = {r['requestId']: r['createdAt'] for r in rows}
+        pending = next(iter(pair))
+        blocked = json.loads(self.cli('gents', 'usage', scope, pending, stamps[pending], *self.guard))
+        self.assertEqual((blocked['lifecycle'], blocked['calls'], blocked['observedTokens']), ('pending', [], None))
+        end = time.monotonic() + 6
+        while True:
+            running = json.loads(self.cli('gents', 'usage', scope, active, stamps[active], *self.guard))
+            if any(c['state'] == 'running' for c in running['calls']):
+                break
+            self.assertLess(time.monotonic(), end, running)
+        current_call, = running['calls']
+        self.assertEqual((current_call['coverage'], current_call['input'], current_call['output']), ('missing', None, None))
+        self.assertIsNone(running['observedTokens'])
         current = json.loads(self.cli('gents', 'queue', scope))
         self.assertFalse(current.get('canReorder'))
         before = current['entries']

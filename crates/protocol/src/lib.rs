@@ -535,6 +535,7 @@ pub enum Action {
     },
     GentsMessage(Box<GentsMessageKey>),
     GentsReply(Box<GentsMessageKey>),
+    GentsUsage(Box<GentsMessageKey>),
     GentsRequests {
         scope: Box<GentsScope>,
         limit: u8,
@@ -753,6 +754,7 @@ pub enum Outcome {
     GentsReordered(Box<GentsReordered>),
     GentsMessage(Box<GentsMessage>),
     GentsReply(Box<GentsReply>),
+    GentsUsage(Box<GentsUsage>),
     GentsUnavailable(GentsIssue),
     Observation(Box<Observation>),
     Events {

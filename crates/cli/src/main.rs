@@ -76,6 +76,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
   gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
   gentrix gents reply SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (selected assistant text, up to 32 KiB)\n\
+  gentrix gents usage SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (observed calls, not a bill)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -468,7 +469,7 @@ fn run() -> io::Result<()> {
                     Action::GentsQueue(serde_json::from_str(value)?)
                 }
                 [verb, value, id, stamp, rest @ ..]
-                    if matches!(verb.as_str(), "message" | "reply") =>
+                    if matches!(verb.as_str(), "message" | "reply" | "usage") =>
                 {
                     let key = Box::new(GentsMessageKey {
                         scope: serde_json::from_str(value)?,
@@ -480,10 +481,10 @@ fn run() -> io::Result<()> {
                             _ => return Err(invalid()),
                         },
                     });
-                    if verb == "message" {
-                        Action::GentsMessage(key)
-                    } else {
-                        Action::GentsReply(key)
+                    match verb.as_str() {
+                        "message" => Action::GentsMessage(key),
+                        "reply" => Action::GentsReply(key),
+                        _ => Action::GentsUsage(key),
                     }
                 }
                 [verb, value, rest @ ..] if verb == "requests" => {
@@ -541,6 +542,18 @@ fn run() -> io::Result<()> {
                 Outcome::GentsMessage(body) if verb == "message" => {
                     check_key(&body.key)?;
                     print_private(&body)?;
+                }
+                Outcome::GentsUsage(page) if verb == "usage" => {
+                    check_key(&page.key)?;
+                    if page
+                        .key
+                        .document_id
+                        .as_ref()
+                        .is_some_and(|d| *d != page.document_id)
+                    {
+                        return Err(invalid());
+                    }
+                    print_private(&page)?;
                 }
                 Outcome::GentsReply(body) if verb == "reply" => {
                     check_key(&body.key)?;

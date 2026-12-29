@@ -257,6 +257,54 @@ pub struct GentsMessage {
     pub content: String,
 }
 
+/// Inference calls scoped to one request document, not a session bill.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsUsage {
+    pub key: GentsMessageKey,
+    pub document_id: String,
+    pub observed_unix_ms: Revision,
+    pub lifecycle: String,
+    pub calls: Vec<GentsCall>,
+    pub observed_tokens: Option<Revision>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GentsCoverage {
+    Missing,
+    Partial,
+    Complete,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsCall {
+    pub document_id: String,
+    pub call_id: String,
+    pub kind: String,
+    pub state: String,
+    pub sequence: Revision,
+    pub attempt: Revision,
+    pub model: Option<String>,
+    pub backend_id: Option<String>,
+    pub profile_id: Option<String>,
+    pub queued_at: String,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub coverage: GentsCoverage,
+    pub input: Option<Revision>,
+    pub output: Option<Revision>,
+    pub cache_read: Option<Revision>,
+    pub cache_write: Option<Revision>,
+    pub reasoning: Option<Revision>,
+    pub provider_total: Option<Revision>,
+    pub limit_used: Option<Revision>,
+    pub limit_tokens: Option<Revision>,
+    pub limit_minutes: Option<Revision>,
+    pub limit_resets_at: Option<String>,
+}
+
 /// A canonical output observation, not an inference from request state.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -308,6 +356,7 @@ pub enum GentsIssue {
     QueueChanged,
     QuestionChanged,
     ReplyChanged,
+    UsageChanged,
     IdentityChanged,
     InvalidResponse,
     TimedOut,
