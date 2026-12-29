@@ -14,10 +14,14 @@ public:
     explicit DeskScene(QWidget *parent);
     void configure(const QJsonObject &appearance);
     static QImage sample(const QString &background, const QPalette &colors);
+    static void decorate(QWidget *surface);
 
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }
     const QString &effectiveMotion() const { return motion; }
+
+signals:
+    void motionChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

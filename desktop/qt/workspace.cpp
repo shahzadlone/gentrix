@@ -5,6 +5,7 @@
 #include "gentrix.h"
 #include "keys.h"
 #include "palette.h"
+#include "lifecycle.h"
 #include "park.h"
 #include "profile.h"
 #include "projects.h"
@@ -529,17 +530,16 @@ public:
     // window when available. Off-space previews require no new PTY views.
     QIcon preview(const QString &side) const { return diagram(window()->palette(), tree, true, this, current, side); }
 
-    static QIcon diagram(const QPalette &colors, const QJsonObject &tab, bool detailed, const Page *page,
-                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {})
+    QList<QRectF> silhouette() const
     {
-        QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
-                    highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
-        map.fill(Qt::transparent);
-        QPainter painter(&map);
-        const auto root = paneId(tab["root"]);
-        const auto active = !highlight.isEmpty() ? highlight : page ? page->current : root;
+        return regions(tree, this, QRectF(0, 0, 1, 1), current, {}).values();
+    }
+
+    static QHash<QString, QRectF> regions(const QJsonObject &tab, const Page *page, const QRectF &bounds,
+                                         const QString &active, const QString &proposed)
+    {
         QHash<QString, QRectF> cells;
-        cells.insert(root, map.rect());
+        cells.insert(paneId(tab["root"]), bounds);
         const auto divide = [&cells](const QString &anchor, const QString &id, const QString &side, double fraction) {
             auto a = cells.value(anchor), b = a;
             if (side == "left" || side == "right") {
@@ -569,6 +569,18 @@ public:
         // Only a drawing cell: no pane identity, reservation or PTY yet.
         if (!proposed.isEmpty())
             divide(active, {}, proposed, 0.5);
+        return cells;
+    }
+
+    static QIcon diagram(const QPalette &colors, const QJsonObject &tab, bool detailed, const Page *page,
+                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {})
+    {
+        QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
+                    highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
+        map.fill(Qt::transparent);
+        QPainter painter(&map);
+        const auto active = !highlight.isEmpty() ? highlight : page ? page->current : paneId(tab["root"]);
+        const auto cells = regions(tab, page, map.rect(), active, proposed);
         painter.setPen(QPen(colors.base().color(), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
             const auto rect = it.value();
@@ -1033,6 +1045,11 @@ public:
         connect(park, &QPushButton::clicked, this, [this] { reviewTab(active()); });
         parked = actions->add("Parked", false);
         parked->setObjectName("parkedShelf");
+        motion = new ShelfMotion(pages->window(), pages, parked, pages->window()->findChild<QLabel *>("keyboardHelp"));
+        connect(pages, &QStackedWidget::currentChanged, this, [this] {
+            if (!presenting)
+                motion->settle();
+        });
         connect(parked, &QPushButton::clicked, this, [this] {
             const auto layout = snapshot["layout"].toObject();
             const auto home = layout["space"].toString();
@@ -1395,12 +1412,16 @@ private:
         }
         // Menu dismissal and reparenting the anchor both emit focus changes.
         // Fence a late selection by a newer gesture, not by those callbacks.
-        if (busy && (event->type() == QEvent::MouseButtonPress ||
-                     event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod ||
-                     event->type() == QEvent::TouchBegin)) {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress ||
+            event->type() == QEvent::InputMethod || event->type() == QEvent::TouchBegin ||
+            event->type() == QEvent::Wheel) {
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && widget->window() == pages->window())
-                ++visit;
+            if (widget && widget->window() == pages->window()) {
+                if (busy)
+                    ++visit;
+                if (widget != parked)
+                    motion->dismiss();
+            }
         }
         return false;
     }
@@ -1724,8 +1745,8 @@ private:
         notice->show();
         controls();
     }
-    void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
-             const QString &recovered = {}, bool automatic = false, const QString &destination = {},
+    void run(QStringList args, const QString &select = {}, quint64 intent = 0,
+             const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
              const std::optional<Travel> &route = {}, const QJsonObject &allocation = {})
     {
         if (busy)
@@ -1733,6 +1754,7 @@ private:
         busy = true;
         navigating = route.has_value();
         controls();
+        const auto operation = HoldReceipt::address(args);
         auto *proc = new QProcess(this);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -1741,7 +1763,7 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic, destination,
+        connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
                 issued = visit, style = styleRevision, route, allocation](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = navigating = false;
@@ -1759,8 +1781,11 @@ private:
                 run({"tabs"}, {}, 0, {}, true);
                 return;
             }
-            if (args[0] == "park" || args[0] == "park-tabs" || args[0] == "recover") {
-                run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString(), false, destination);
+            if (!operation.isEmpty()) {
+                const auto accepted = HoldReceipt::read(args, operation, out, snapshot["layout"].toObject());
+                if (accepted.operation.isEmpty())
+                    return error("Result not confirmed. Inspect operation " + operation + " before trying again.");
+                run({"tabs"}, select, issued, accepted, false, destination);
                 return;
             }
             if (args[0] == "allocate") {
@@ -1790,6 +1815,8 @@ private:
                 refresh.start(100);
                 return;
             }
+            if (next != revision && receipt.operation.isEmpty())
+                motion->settle();
             keeper = peer;
             revision = next;
             // Only bootstrap from a layout response. A later layout snapshot
@@ -1814,6 +1841,14 @@ private:
                 recovery->setToolTip(savedThrough(prior));
                 recovery->show();
             }
+            const bool lifecycle = !receipt.operation.isEmpty();
+            const bool matches = lifecycle && receipt.matches(snapshot["layout"].toObject(), layout);
+            const bool follow = intent == visit && (!lifecycle || (matches && !interacting()));
+            const auto anchor = matches && receipt.recovering ? motion->anchor() : QRect();
+            QList<QRectF> cells;
+            if (matches && follow && !receipt.recovering && receipt.versions.size() == 1 &&
+                active() && active()->id == receipt.tab())
+                cells = active()->silhouette();
             snapshot = data;
             if (route) {
                 arrive(*route);
@@ -1827,11 +1862,23 @@ private:
             const auto space = startup ? layout["space"].toString() : destination.isEmpty() ? currentSpace : destination;
             const bool reflect = !request.isEmpty() && intent == visit && !interacting() &&
                 placement.target == request["target"] && placement.space == space;
-            const bool entering = !destination.isEmpty() && intent == visit && (request.isEmpty() || reflect);
+            const bool entering = !destination.isEmpty() && follow && (request.isEmpty() || reflect);
             if (entering)
                 currentSpace = destination;
-            const auto chosen = (request.isEmpty() ? intent == visit : reflect) ? pane : QString();
-            present(snapshot, chosen, intent == visit ? recovered : QString(), entering);
+            const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
+            present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering);
+            if (lifecycle && follow) {
+                pages->window()->layout()->activate();
+                if (receipt.recovering && active() && active()->id == receipt.tab())
+                    cells = active()->silhouette();
+                motion->reflect(receipt, anchor, cells);
+            } else if (lifecycle) {
+                motion->settle();
+                if (!matches) {
+                    notice->setText("Operation " + receipt.operation + " recorded. Layout changed again. Check current tabs.");
+                    notice->show();
+                }
+            }
             // A reply alone is not delivery. A newer gesture, another space
             // or a different occupant must leave the original reminder intact.
             if (reflect && active() && active()->current == pane && active()->isVisible()) {
@@ -1998,6 +2045,7 @@ private:
     QToolButton *toggle;
     QLabel *compactPlace;
     WorkspaceActions *actions;
+    ShelfMotion *motion;
     bool folded = false, compact = false, narrow = false;
     QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
     QStringList recentCommands;

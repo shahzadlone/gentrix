@@ -52,7 +52,7 @@ if(NOT theme_count EQUAL 34 OR NOT themes MATCHES "^Source;")
 endif()
 file(CONFIGURE OUTPUT desk_swatches.inc CONTENT "@swatches@" @ONLY)
 
-add_library(desk OBJECT activity.cpp arrange.cpp colors.cpp copy_mode.cpp customize.cpp desk.cpp draft_request.cpp end.cpp find.cpp grip.cpp history.cpp keys.cpp list_editor.cpp operations.cpp palette.cpp park.cpp pattern.cpp pointer.cpp profile.cpp profile_conflict.cpp profile_watch.cpp projects.cpp rearrange.cpp recovery.cpp rectangle.cpp scene.cpp search.cpp selection.cpp shelf.cpp shortcuts.cpp sizing.cpp spaces.cpp tab_display.cpp temporary.cpp terminal.cpp theme_gallery.cpp workspace.cpp)
+add_library(desk OBJECT activity.cpp arrange.cpp colors.cpp copy_mode.cpp customize.cpp desk.cpp draft_request.cpp end.cpp find.cpp grip.cpp history.cpp keys.cpp lifecycle.cpp list_editor.cpp operations.cpp palette.cpp park.cpp pattern.cpp pointer.cpp profile.cpp profile_conflict.cpp profile_watch.cpp projects.cpp rearrange.cpp recovery.cpp rectangle.cpp scene.cpp search.cpp selection.cpp shelf.cpp shortcuts.cpp sizing.cpp spaces.cpp tab_display.cpp temporary.cpp terminal.cpp theme_gallery.cpp workspace.cpp)
 target_include_directories(desk PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(desk PUBLIC Qt6::Widgets Qt6::Concurrent PkgConfig::PCRE2 gentrix-desktop)
 qt_add_resources(desk weave PREFIX "/" BASE "${root}/design/marks"

@@ -192,13 +192,18 @@ void contours(QPainter &p, int w, int h, const QColor &accent, const QColor &sec
 
 } // namespace
 
+void DeskScene::decorate(QWidget *surface)
+{
+    QAccessible::registerAccessibleInterface(new Decoration(surface));
+    surface->setAttribute(Qt::WA_TransparentForMouseEvents);
+    surface->setFocusPolicy(Qt::NoFocus);
+}
+
 DeskScene::DeskScene(QWidget *parent) : QWidget(parent)
 {
-    QAccessible::registerAccessibleInterface(new Decoration(this));
+    decorate(this);
     setObjectName("deskScene");
-    setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_OpaquePaintEvent);
-    setFocusPolicy(Qt::NoFocus);
     setGeometry(parent->rect());
     lower();
     parent->installEventFilter(this);
@@ -238,7 +243,11 @@ void DeskScene::configure(const QJsonObject &appearance)
 
 void DeskScene::syncClock()
 {
-    motion = reducedMotion(this) ? QStringLiteral("Still") : preferred;
+    const auto next = reducedMotion(this) ? QStringLiteral("Still") : preferred;
+    if (motion != next) {
+        motion = next;
+        emit motionChanged();
+    }
     const bool animate = shown && !window()->isMinimized() && !size().isEmpty()
                          && background != "Off" && motion != "Still";
     if (animate == running())

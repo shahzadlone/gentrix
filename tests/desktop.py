@@ -1391,6 +1391,47 @@ with open("release") as gate:
             self.assertEqual(after['grants']['writer']['generation'], generation)
         self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'], [])
 
+    def _shelf_motion(self, motion, reduced=False, narrow=False):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text(f'schema=1\n[appearance]\nbackground="Off"\nmotion="{motion}"\n')
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        before = self.status(right)
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_REDUCE_MOTION=str(int(reduced)))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        mode = 'narrow' if narrow else 'Still' if reduced else motion
+        sp.run([self.bin / 'gentrix-qt-test', '--shelf-motion', mode, right],
+               env=env, cwd=self.root, timeout=30, check=True)
+        after = self.status(right)
+        self.assertEqual((after['target'], after['pid']), (before['target'], before['pid']))
+        self.assertEqual(after['grants']['writer']['generation'], '2')
+        self.assertEqual(self.cli('capture', right), 'private-draftcontinued')
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        changes = [e['activity']['changed'] for e in events if 'changed' in e['activity']]
+        self.assertEqual([c['hold'] is not None for c in changes],
+                         [True, False, True] if mode == 'Expressive' else [True, False])
+        for change in changes:
+            receipt = json.loads(self.cli('inspect', change['operation']))['changed']
+            self.assertEqual((receipt['revision'], receipt['hold']), (change['revision'], change['hold']))
+
+    def test_rapid_park_return_reverses_only_accepted_geometry(self):
+        self._shelf_motion('Expressive')
+
+    def test_subtle_park_only_highlights_the_shelf(self):
+        self._shelf_motion('Subtle')
+
+    def test_still_park_retains_receipts_and_input(self):
+        self._shelf_motion('Still')
+
+    def test_hidden_shelf_uses_local_receipts_not_a_corner(self):
+        self._shelf_motion('Expressive', narrow=True)
+
+    def test_system_reduced_motion_settles_park_and_return(self):
+        self._shelf_motion('Expressive', True)
+
     def test_park_and_recover_split_drafts(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')

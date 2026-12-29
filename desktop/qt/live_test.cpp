@@ -1,6 +1,7 @@
 #include "desk.h"
 #include "colors.h"
 #include "scene.h"
+#include "lifecycle.h"
 #include "search.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -3881,6 +3882,154 @@ private slots:
         QVERIFY(reader->findChild<QLabel *>("keyboardHelp")->text().contains("tab.close"));
     }
 
+    void shelfMotion()
+    {
+        const bool narrow = panes[0] == "narrow";
+        const auto mode = narrow ? QString("Expressive") : panes[0];
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1480, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *scene = desk->findChild<DeskScene *>();
+        auto *effect = desk->findChild<ShelfMotion *>();
+        auto *receipt = desk->findChild<QLabel *>("shelfReceipt");
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        auto *animation = effect->findChild<QVariantAnimation *>();
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *split = desk->findChild<QSplitter *>();
+        QVERIFY(scene && receipt && shelf && park && animation && split);
+        QCOMPARE(scene->effectiveMotion(), mode);
+        QVERIFY(!effect->isVisible() && !receipt->isVisible() && !shelf->isVisible());
+        QVERIFY(effect->testAttribute(Qt::WA_TransparentForMouseEvents));
+        auto *accessible = QAccessible::queryAccessibleInterface(effect);
+        QVERIFY(accessible && accessible->state().invisible && accessible->rect().isEmpty());
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        split->setSizes({640, 360});
+        const auto sizes = split->sizes();
+        screen->setFocus();
+        QTest::keyClicks(screen, "private-draft");
+        QTRY_VERIFY(screen->toPlainText().contains("private-draft"));
+        // Drive the actual Qt clock to exact samples, not a wall-clock race.
+        connect(animation, &QVariantAnimation::stateChanged, animation, [animation](QAbstractAnimation::State state) {
+            if (state == QAbstractAnimation::Running)
+                animation->pause();
+        });
+        const auto confirm = [&] {
+            park->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *approve = QApplication::activeModalWidget()->findChild<QPushButton *>("parkConfirm");
+            QTRY_VERIFY(approve && approve->isEnabled());
+            QVERIFY(!effect->isVisible() && !receipt->isVisible());
+            QTest::mouseClick(approve, Qt::LeftButton);
+        };
+        park->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled) && !receipt->isVisible() && !effect->isVisible());
+        auto *more = desk->findChild<QToolButton *>("workspaceActions");
+        if (narrow) {
+            // Constrain the real action row to its keyboard menu, independent of font metrics.
+            shelf->parentWidget()->setFixedWidth(more->sizeHint().width());
+            QTRY_VERIFY(more->isVisible() && !park->isVisible());
+        }
+        confirm();
+        QTRY_VERIFY(receipt->isVisible() && shelf->isEnabled());
+        QVERIFY(receipt->text().startsWith("Parked tab "));
+        const auto parkedId = receipt->accessibleName().right(32);
+        QVERIFY(!receipt->accessibleName().contains("private-draft"));
+        QVERIFY(!screen->isVisible() && !screen->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto anchor = effect->anchor();
+        QCOMPARE(anchor.isEmpty(), narrow);
+        QCOMPARE(effect->isVisible(), !narrow && mode != "Still");
+        double folded = 1.;
+        if (effect->isVisible()) {
+            QCOMPARE(animation->state(), QAbstractAnimation::Paused);
+            animation->setCurrentTime(animation->duration() / 2);
+            folded = animation->currentValue().toDouble();
+            QImage layer(effect->size(), QImage::Format_ARGB32_Premultiplied);
+            layer.fill(Qt::transparent);
+            effect->render(&layer, QPoint(), QRegion(), QWidget::DrawChildren);
+            int near = 0, far = 0;
+            const auto halo = anchor.adjusted(-4, -4, 4, 4);
+            for (int y = 0; y < layer.height(); ++y) {
+                const auto *row = reinterpret_cast<const QRgb *>(layer.constScanLine(y));
+                for (int x = 0; x < layer.width(); ++x)
+                    if (qAlpha(row[x]))
+                        ++(halo.contains(x, y) ? near : far);
+            }
+            if (mode == "Subtle") {
+                QCOMPARE(animation->duration(), 95);
+                QVERIFY(near > 0 && far == 0);
+            } else {
+                QVERIFY(far > 1000);
+                if (!capture.isEmpty())
+                    QVERIFY(desk->grab().save(capture + ".fold.png", "PNG"));
+            }
+        } else {
+            QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+        }
+        // Recover before the Park picture finishes. Keep the exact geometry
+        // in progress until the second keeper result has actually arrived.
+        if (narrow) {
+            QVERIFY(!shelf->isVisible());
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".shelf-hidden.png", "PNG"));
+            QTimer::singleShot(0, more, [more, shelf] {
+                auto *menu = more->menu();
+                for (auto *action : menu->actions())
+                    if (action->text() == shelf->text()) {
+                        menu->close();
+                        action->trigger();
+                        return;
+                    }
+                menu->close();
+            });
+            more->showMenu();
+        } else {
+            QTest::mouseClick(shelf, Qt::LeftButton);
+        }
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *approve = dialog->findChild<QPushButton *>("shelfRecover");
+        QTRY_VERIFY(approve && approve->isEnabled());
+        QVERIFY(receipt->text().startsWith("Parked"));
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::mouseClick(approve, Qt::LeftButton);
+        QTRY_VERIFY(receipt->text().startsWith("Recovered tab "));
+        QVERIFY(receipt->accessibleName().right(32) != parkedId);
+        QCOMPARE(effect->isVisible(), !narrow && mode != "Still");
+        if (effect->isVisible()) {
+            QCOMPARE(animation->startValue().toDouble(), folded);
+            QCOMPARE(animation->endValue().toDouble(), 0.);
+            animation->setCurrentTime(animation->duration() / 2);
+            if (mode == "Expressive" && !capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".unfold.png", "PNG"));
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(split->sizes(), sizes);
+        QTest::keyClicks(screen, "continued");
+        QVERIFY(!effect->isVisible() && !receipt->isVisible());
+        QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+        QTRY_VERIFY(screen->toPlainText().contains("private-draftcontinued"));
+        if (mode == "Expressive" && !narrow) {
+            confirm();
+            QTRY_VERIFY(effect->isVisible());
+            scene->configure({{"motion", "Still"}});
+            QVERIFY(!effect->isVisible() && receipt->isVisible());
+            QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+            desk->hide();
+            QVERIFY(!receipt->isVisible());
+        }
+    }
+
     void parkAndRecover()
     {
         auto desk = makeDesk({}, false);
@@ -6660,6 +6809,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--watch")
         return QTest::qExec(&test, QStringList{app.applicationName(), "liveMembership"});
+    if (test.panes.size() == 3 && test.panes.first() == "--shelf-motion") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfMotion"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--park") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});
