@@ -57,6 +57,23 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(len(json.loads(self.cli('list'))), 4)
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_grip_only_commits_the_displayed_drop(self):
+        source = self.cli('open', '--', '/bin/sh', '-i')
+        target = self.cli('split', source, 'right', '1', '--', '/bin/cat')
+        pid = self.status(source)['pid']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--grip', source, target],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'drop-result').read_text(), f'{pid} drag-intact\n')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['revision'], '5')
+        self.assertEqual(tab['root']['pane'], target)
+        split, = tab['splits']
+        self.assertEqual((split['target']['pane'], split['side'], split['fork']), (source, 'right', '4'))
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+
     def test_rearrangement_preserves_live_panes_and_original_draft(self):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/cat')

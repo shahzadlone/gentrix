@@ -661,6 +661,108 @@ private slots:
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void directPlacement()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 800);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *source = desk->findChild<QWidget *>(panes[0]);
+        auto *target = desk->findChild<QWidget *>(panes[1]);
+        auto *grip = source->findChild<QToolButton *>("paneGrip");
+        auto *shell = source->findChild<QPlainTextEdit *>();
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        QVERIFY(grip && shell && tab);
+        QTRY_VERIFY(grip->isEnabled() && shell->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(shell, "echo $$ drag-");
+        QTRY_VERIFY(shell->toPlainText().contains("drag-"));
+        QTest::mouseClick(grip, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QComboBox *>("arrangeChoice")->currentData().toString(), QString("place"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(shell->hasFocus());
+        const auto point = [grip, target](double x, double y) {
+            return grip->mapFromGlobal(target->mapToGlobal(QPoint(int(target->width() * x), int(target->height() * y))));
+        };
+        auto marker = [&desk] { return desk->findChild<QLabel *>("dropCell"); };
+        auto split = [source] { return qobject_cast<QSplitter *>(source->parentWidget()); };
+        auto start = [grip] { QTest::mousePress(grip, Qt::LeftButton); };
+        auto drag = [grip](QPoint pos) { QTest::mouseMove(grip, pos); };
+        auto release = [grip](QPoint pos) { QTest::mouseRelease(grip, Qt::LeftButton, {}, pos); };
+        start();
+        drag(point(.5, .5));
+        QTRY_VERIFY(marker() && marker()->isVisible());
+        QCOMPARE(marker()->text(), QString("Swap panes"));
+        QCOMPARE(marker()->size(), target->size());
+        auto *outline = desk->findChild<QWidget *>("dragSource");
+        QVERIFY(outline && outline->isVisible() && outline->size() == source->size());
+        drag(point(.1, .5));
+        QCOMPARE(marker()->text(), QString("Place left"));
+        QCOMPARE(marker()->width(), target->width() / 2);
+        drag(point(.9, .5));
+        QCOMPARE(marker()->text(), QString("Place right"));
+        drag(point(.5, .9));
+        QCOMPARE(marker()->text(), QString("Place below"));
+        drag(point(.5, .1));
+        QCOMPARE(marker()->text(), QString("Place above"));
+        QCOMPARE(marker()->height(), target->height() / 2);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".drop.png", "PNG"));
+        QTest::keyClick(grip, Qt::Key_Escape);
+        QVERIFY(!marker() && shell->hasFocus());
+        release(point(.5, .1));
+        for (auto event : {QEvent::UngrabMouse, QEvent::TouchCancel, QEvent::WindowDeactivate}) {
+            start();
+            drag(point(.5, .5));
+            QVERIFY(marker());
+            QEvent cancel(event);
+            QApplication::sendEvent(grip, &cancel);
+            QVERIFY(!marker());
+            release(point(.5, .5));
+        }
+        start();
+        drag(point(.5, .5));
+        release(point(.1, .5)); // different from the last pictured cell
+        QVERIFY(!marker() && grip->isEnabled());
+        start();
+        drag(point(.5, .5));
+        drag(grip->rect().center());
+        QVERIFY(marker() && !marker()->isVisible());
+        release(grip->rect().center());
+        QVERIFY(!marker() && grip->isEnabled() && !QApplication::activeModalWidget());
+        QCOMPARE(split()->widget(0), source);
+        start();
+        drag(point(.5, .5));
+        release(point(.5, .5));
+        QTRY_VERIFY(grip->isEnabled() && split()->widget(0) == target);
+        QVERIFY(shell->hasFocus());
+        start();
+        drag(point(.5, .1));
+        release(point(.5, .1));
+        QTRY_VERIFY(grip->isEnabled() && split()->orientation() == Qt::Vertical);
+        QCOMPARE(split()->widget(0), source);
+        QVERIFY(shell->hasFocus());
+        start();
+        drag(point(.5, .5));
+        QVERIFY(marker() && marker()->isVisible());
+        QProcess other;
+        other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tab->accessibleName(), "4", "rotate"});
+        QVERIFY(other.waitForFinished(3000));
+        QCOMPARE(other.exitCode(), 0);
+        release(point(.5, .5));
+        QTRY_VERIFY(grip->isEnabled() && split()->orientation() == Qt::Horizontal);
+        QCOMPARE(split()->widget(0), target);
+        QVERIFY(shell->hasFocus());
+        QTest::keyClicks(shell, "intact > drop-result");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
+    }
+
     void rearrangeExisting()
     {
         auto desk = makeDesk({}, false);
@@ -1421,6 +1523,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--grip") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "directPlacement"});
+    }
     if (test.panes.size() == 4 && test.panes.first() == "--arrange") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});

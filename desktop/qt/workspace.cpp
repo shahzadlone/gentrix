@@ -30,6 +30,7 @@
 #include <QStackedWidget>
 #include <QSysInfo>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <ctime>
 #include <optional>
@@ -82,8 +83,9 @@ bool targetFirst(const QString &side)
 // forks, even when both occupants and the physical split axis have changed.
 class Page final : public QWidget {
 public:
-    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot)
-        : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly)
+    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot,
+         std::function<void(QStringList)> commit)
+        : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), commit(std::move(commit))
     {
         setObjectName(id);
         auto *box = new QVBoxLayout(this);
@@ -155,13 +157,19 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
-    bool hasSplits() const { return !dividers.isEmpty(); }
+    void enableArrangement(bool enabled)
+    {
+        const bool allowed = enabled && !dividers.isEmpty();
+        rearrange->setEnabled(allowed);
+        for (auto *grip : std::as_const(grips))
+            grip->setEnabled(allowed);
+    }
 
-    void review(const QString &initial, std::function<void(QStringList)> apply)
+    void review(const QString &initial)
     {
         reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane) {
             return diagram(tab, true, this, pane, {}, QSize(216, 128));
-        }, std::move(apply));
+        }, commit);
     }
 
     bool zoomed() const { return !savedSizes.isEmpty(); }
@@ -491,12 +499,22 @@ private:
     QWidget *add(const QString &pane, bool claim)
     {
         const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
+        auto *grip = readOnly ? nullptr : makeGrip(this, pane, revision, leaves, commit);
+        if (grip) {
+            grips.append(grip);
+            connect(grip, &QToolButton::clicked, this, [this, pane] {
+                if (rearrange && rearrange->isEnabled() && !fence.composing) {
+                    leaves.value(pane)->setFocus();
+                    review("place");
+                }
+            });
+        }
         auto *leaf = makePane(this, pane, access, fence, [this] {
             if (!zoomed())
                 return false;
             setZoom(false);
             return true;
-        });
+        }, grip);
         leaf->setObjectName(pane);
         leaves.insert(pane, leaf);
         return leaf;
@@ -531,6 +549,8 @@ private:
 
     InputFence &fence;
     bool readOnly;
+    std::function<void(QStringList)> commit;
+    QList<QToolButton *> grips;
     QHash<QString, QWidget *> leaves;
     QHash<QString, QSplitter *> dividers;
     QHash<QSplitter *, QList<int>> savedSizes;
@@ -779,13 +799,15 @@ private:
         if (!page || !page->rearrange->isEnabled() || fence.composing)
             return;
         page->button->click();
-        page->review("rotate", [this](QStringList args) {
-            if (busy || storageBlocked || readOnly) {
-                error("Cannot apply this arrangement now. Refresh and review again.");
-                return;
-            }
-            run(args);
-        });
+        page->review("rotate");
+    }
+
+    void commitArrangement(const QStringList &args)
+    {
+        if (busy || storageBlocked || readOnly || fence.composing || !active() ||
+            active()->id != args[1] || active()->revision != args[2])
+            return;
+        run(args);
     }
 
     bool dispatch(const QString &command)
@@ -904,7 +926,7 @@ private:
         parked->setEnabled(canEdit);
         for (auto *page : std::as_const(byId))
             if (page->rearrange)
-                page->rearrange->setEnabled(canEdit && page->hasSplits());
+                page->enableArrangement(canEdit);
     }
     void updateRail()
     {
@@ -1211,7 +1233,8 @@ private:
             if (!page) {
                 page = cached.take(id);
                 if (!page)
-                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select);
+                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select,
+                                    [this](const QStringList &args) { commitArrangement(args); });
                 byId.insert(id, page);
                 page->bindButton(strip.add(id, page));
                 connect(page->rearrange, &QAction::triggered, this, [this, page] { reviewLayout(page); });

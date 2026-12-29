@@ -110,6 +110,8 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.
 
+Drag the six-dot grip beside a terminal’s status to another pane. The dashed outline marks the source. Release over the highlighted center to swap, or an edge to place. Escape or releasing outside the preview cancels. Click the grip instead to pick a destination and review the before and after maps.
+
 ```sh
 gentrix arrange-review TAB REV rotate
 gentrix arrange-review TAB REV swap FIRST SECOND

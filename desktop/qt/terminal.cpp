@@ -633,7 +633,7 @@ private:
 } // namespace
 
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
-                  std::function<bool()> dismiss)
+                  std::function<bool()> dismiss, QWidget *grip)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -656,6 +656,8 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss));
     layout->addWidget(terminal, 1);
     auto *bar = new QHBoxLayout;
+    if (grip)
+        bar->addWidget(grip);
     bar->addWidget(status);
     bar->addSpacing(8);
     bar->addWidget(reason, 1);
