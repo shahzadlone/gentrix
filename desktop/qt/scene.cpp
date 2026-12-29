@@ -223,6 +223,14 @@ DeskScene::DeskScene(QWidget *parent) : QWidget(parent)
 
 void DeskScene::configure(const QJsonObject &appearance)
 {
+    const auto family = appearance["font"].toString("bundled-mono-1");
+    const int pixels = appearance["size"].toInt(14);
+    if (family != requestedFamily || pixels != requestedSize) {
+        requestedFamily = family;
+        requestedSize = pixels;
+        resolved = terminalType(appearance);
+        emit typeChanged();
+    }
     const auto next = appearance.value("background").toString(QStringLiteral("Matrix"));
     const double strength = qBound(10, appearance.value("intensity").toInt(100), 200) / 100.;
     if (background != next || intensity != strength)

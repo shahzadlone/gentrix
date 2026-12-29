@@ -4493,6 +4493,53 @@ private slots:
         QTest::keyClicks(secondary, "#fafbff");
         auto *details = dialog->findChild<QLabel *>("contrastDetails");
         QVERIFY(details->text().contains("adjusted"));
+        auto *fallback = desk->findChild<QLabel *>("typeFallback");
+        QVERIFY(fallback->isVisible());
+        QCOMPARE(terminal->font().pixelSize(), 14);
+        for (int pass = 0; pass < 2; ++pass) {
+            dialog->findChild<QPushButton *>("previewType")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+            auto *type = QApplication::activeModalWidget();
+            auto *sampleText = type->findChild<QPlainTextEdit *>("typeSample");
+            auto *font = type->findChild<QComboBox *>("typeFamily");
+            auto *pixels = type->findChild<QSpinBox *>("typeSize");
+            auto *warning = type->findChild<QLabel *>("typeWarning");
+            auto *metrics = type->findChild<QLabel *>("typeMetrics");
+            QCOMPARE(font->currentText(), QString("My Mono"));
+            QCOMPARE(pixels->value(), 14);
+            QVERIFY(warning->text().contains("unavailable"));
+            if (!pass) {
+                pixels->setValue(1);
+                QCOMPARE(sampleText->font().pixelSize(), 8);
+                QVERIFY(warning->text().contains("8 px"));
+                pixels->setValue(256);
+                QCOMPARE(sampleText->font().pixelSize(), 64);
+                type->findChild<QPushButton *>("typeReset")->click();
+                QCOMPARE(font->currentText(), QString("bundled-mono-1"));
+                pixels->setValue(28);
+                QVERIFY2(metrics->text().contains("Commit"), qPrintable(metrics->text() + warning->text()));
+                QVERIFY(warning->isHidden());
+                sampleText->setFocus();
+                QInputMethodEvent preedit("n", {});
+                QApplication::sendEvent(sampleText, &preedit);
+                QInputMethodEvent commit;
+                commit.setCommitString("山道é");
+                QApplication::sendEvent(sampleText, &commit);
+                QVERIFY(sampleText->toPlainText().endsWith("山道é"));
+                QCOMPARE(sampleText->font().pixelSize(), 28);
+                QCOMPARE(sampleText->palette().base().color(), QColor("#e8edf5"));
+                QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+                QVERIFY(!terminal->toPlainText().contains("山道"));
+                if (!capture.isEmpty())
+                    QVERIFY(type->grab().save(capture + ".type.png", "PNG"));
+                QTest::keyClick(type, Qt::Key_Escape);
+            } else {
+                pixels->setValue(22);
+                type->findChild<QPushButton *>("typeChoose")->click();
+            }
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(terminal->font().pixelSize(), 14);
+        }
         QTRY_VERIFY(details->height() >= details->heightForWidth(details->width()));
         QVERIFY(stage->isEnabled());
         QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
@@ -4507,6 +4554,8 @@ private slots:
         apply->click();
         QTRY_COMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
         QVERIFY(contents().contains("theme") && !contents().contains("background"));
+        QCOMPARE(terminal->font().pixelSize(), 22);
+        QVERIFY(fallback->isVisible());
         QTest::keyClick(settings, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -4551,7 +4600,7 @@ private slots:
         const auto cut = terminal->toPlainText();
         const auto tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
         const auto original = tab->icon().pixmap(36, 24).toImage();
-        const auto light = header + "theme=\"Delft\"\nbackground=\"Contours\"\nmotion=\"Still\"\n";
+        const auto light = header + "theme=\"Delft\"\nbackground=\"Contours\"\nmotion=\"Still\"\nsize=28\n";
         save(light);
         QTRY_COMPARE(desk->palette().window().color(), QColor("#fafbff"));
         QCOMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
@@ -4563,10 +4612,15 @@ private slots:
         QVERIFY(terminal->hasFocus());
         QCOMPARE(terminal->textCursor().selectedText(), "RGB");
         QCOMPARE(terminal->toPlainText(), cut);
+        QCOMPARE(terminal->font().pixelSize(), 28);
+        QCOMPARE(terminal->document()->defaultFont().pixelSize(), 28);
+        QVERIFY(!desk->findChild<QLabel *>("typeFallback")->isVisible());
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".light.png", "PNG"));
         save(light + "speed=201\n");
         QTRY_VERIFY(warning->isVisible());
+        QCOMPARE(terminal->font().pixelSize(), 28);
+        QCOMPARE(terminal->textCursor().selectedText(), "RGB");
         QCOMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
         QVERIFY(!scene->running());
         QTest::keyClick(terminal, Qt::Key_Escape);

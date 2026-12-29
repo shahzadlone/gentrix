@@ -423,6 +423,13 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
     Ok(Value::Object(output))
 }
 
+pub(super) fn font_name(s: &str) -> bool {
+    (1..=96).contains(&s.len())
+        && s.trim() == s
+        && s.starts_with(char::is_alphanumeric)
+        && s.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c))
+}
+
 fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
     let text = node.get_ref().as_str();
     let expected = |kind: &str| at(node, format!("{path} must be {kind}"));
@@ -456,12 +463,7 @@ fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
             .map(Value::from)
             .ok_or_else(|| expected("1–2147483647 whole seconds or \"unlimited\"")),
         Font => text
-            .filter(|s| {
-                (1..=96).contains(&s.len())
-                    && s.trim() == *s
-                    && s.starts_with(char::is_alphanumeric)
-                    && s.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c))
-            })
+            .filter(|s| font_name(s))
             .map(Value::from)
             .ok_or_else(|| expected("a font name, not a path")),
         Color(_) => text
@@ -514,7 +516,7 @@ fn list(node: &Node<'_>, path: &str, limit: usize, valid: impl Fn(&str) -> bool)
 fn readiness(intent: &Value) -> Vec<String> {
     let appearance = &intent["appearance"];
     let mut notes = vec![
-        format!("Profile font {} at size {} unavailable; the terminal uses the Qt system fixed font.",
+        format!("Terminal font {} at {} px. Check the local face and glyph fallback in Appearance → Type. Desktop sizes adapt to 8–64 px.",
             appearance["font"], appearance["size"]),
         "The desktop uses the chosen palette, scene and motion. Density, finish and leading view are unavailable.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),

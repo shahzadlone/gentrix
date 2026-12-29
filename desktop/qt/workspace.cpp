@@ -1693,7 +1693,7 @@ public:
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
-        auto startup = readOnly ? QStringList{"tabs"} : QStringList{"desk", "--remember"};
+        auto startup = readOnly ? QStringList{"tabs", "--local-font"} : QStringList{"desk", "--local-font", "--remember"};
         if (!readOnly && !directory.isEmpty())
             startup << "--cwd" << directory;
         run(startup);

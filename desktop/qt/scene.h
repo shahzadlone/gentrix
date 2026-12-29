@@ -1,5 +1,6 @@
 #pragma once
 
+#include "typography.h"
 #include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
@@ -16,6 +17,7 @@ public:
     static QImage sample(const QString &background, const QPalette &colors);
     static void decorate(QWidget *surface);
 
+    const TerminalType &type() const { return resolved; }
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }
     const QString &effectiveMotion() const { return motion; }
@@ -25,6 +27,7 @@ public:
 signals:
     void motionChanged();
     void tracePolicyChanged();
+    void typeChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -37,6 +40,9 @@ private:
     void syncClock();
     void renderFrame();
 
+    TerminalType resolved;
+    QString requestedFamily;
+    int requestedSize = 0;
     QString background = QStringLiteral("Matrix");
     QString preferred = QStringLiteral("Expressive");
     QString motion;

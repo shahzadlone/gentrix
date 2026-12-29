@@ -85,15 +85,19 @@ pub(super) fn check_host(startup: bool) -> io::Result<()> {
     Ok(())
 }
 
-// Keep the layout bootstrap and live reload on the same projection. In
-// particular, don't send local font names, project pins or route labels.
-fn desktop(resolved: &Resolved) -> Value {
+// Only an explicit local view requests the font family. Project pins and
+// route labels are never part of the presentation projection.
+fn desktop(resolved: &Resolved, local_font: bool) -> Value {
     let look = &resolved.intent["appearance"];
     let mut appearance = serde_json::json!({
         "theme":look["theme"], "background":look["background"], "motion":look["motion"],
         "intensity":look["intensity"], "speed":look["speed"],
         "pointer_shadow":look["pointer_shadow"], "caret_echo":look["caret_echo"],
     });
+    if local_font {
+        appearance["font"] = look["font"].clone();
+        appearance["size"] = look["size"].clone();
+    }
     if look["theme"] == "Custom" {
         appearance["custom"] = look["custom"].clone();
     }
@@ -113,12 +117,12 @@ fn desktop(resolved: &Resolved) -> Value {
     data
 }
 
-pub(super) fn presentation() -> Value {
+pub(super) fn presentation(local_font: bool) -> Value {
     let Ok(profile) = active() else {
         return serde_json::json!({"tabStyle":null,"tabWheel":null,"tabDisplay":{},
                                  "keyboard":null,"appearance":null,"profileRejected":true});
     };
-    let mut data = desktop(&profile.value);
+    let mut data = desktop(&profile.value, local_font);
     data["profileRejected"] = profile.warning.is_some().into();
     data
 }
@@ -358,11 +362,11 @@ pub fn run(args: &[String]) -> io::Result<()> {
             );
             Ok(())
         }
-        ("desktop", []) => {
+        ("desktop", [] | [_]) if args.is_empty() || args[0] == "--local-font" => {
             // Reload never substitutes the approved backup for a rejected
             // edit. Each open window keeps its own last working presentation.
             let resolved = resolve(file.current.as_deref().unwrap_or(MINIMAL))?;
-            let mut data = desktop(&resolved);
+            let mut data = desktop(&resolved, !args.is_empty());
             data["present"] = file.current.is_some().into();
             println!("{data}");
             Ok(())

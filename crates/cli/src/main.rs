@@ -37,7 +37,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
       list-keys, appearance, tab-display and recovery read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
-  gentrix desk [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
+  gentrix desk [--local-font] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
+  gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
@@ -291,7 +292,7 @@ fn run() -> io::Result<()> {
             boot: boot.parse().map_err(io::Error::other)?,
             keeper: keeper.parse().map_err(io::Error::other)?,
         })?;
-        return tabs::list(&mut client, tabs::Listing::Tabs);
+        return tabs::list(&mut client, tabs::Listing::Tabs, false);
     }
     if matches!(
         command.as_str(),
@@ -322,6 +323,10 @@ fn run() -> io::Result<()> {
             }),
         ),
         _ => (rest, None),
+    };
+    let (rest, local_font) = match (command.as_str(), rest) {
+        ("desk" | "tabs", [flag, args @ ..]) if flag == "--local-font" => (args, true),
+        _ => (rest, false),
     };
     let desk = if command == "desk" {
         let remember = rest.first().is_some_and(|arg| arg == "--remember");
@@ -364,6 +369,7 @@ fn run() -> io::Result<()> {
                 remember,
                 directory: directory.as_ref(),
             },
+            local_font,
         );
     }
     match (command.as_str(), rest) {
@@ -385,8 +391,8 @@ fn run() -> io::Result<()> {
         }
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", args) => events::wait_close(&mut client, args)?,
-        ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs)?,
-        ("parked", []) => tabs::list(&mut client, tabs::Listing::Parked)?,
+        ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, local_font)?,
+        ("parked", []) => tabs::list(&mut client, tabs::Listing::Parked, false)?,
         ("spaces", []) => spaces::list(&mut client)?,
         ("space-plan", []) => spaces::plan(&client)?,
         ("space-new", [flag, review, name]) if flag == "--review" => {

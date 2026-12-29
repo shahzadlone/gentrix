@@ -816,11 +816,23 @@ private:
             if (scene)
                 disconnect(scene, nullptr, this, nullptr);
             scene = owner;
-            if (scene)
+            if (scene) {
                 connect(scene, &DeskScene::tracePolicyChanged, this, &Terminal::syncTraces);
+                connect(scene, &DeskScene::typeChanged, this, &Terminal::applyType);
+                applyType();
+            }
         }
         syncTraces();
         present();
+    }
+
+    void applyType()
+    {
+        // Reflow this view in place, including held output. A font change is
+        // never a divider commit or a request to resize the shared terminal.
+        const auto &next = scene->type().font;
+        if (next != font())
+            setFont(next);
     }
 
     bool traceAllowed() const

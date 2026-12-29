@@ -122,7 +122,7 @@ private:
             finish(issued, QJsonDocument::fromJson(proc->readAllStandardOutput()).object(), {});
         });
         QTimer::singleShot(5000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"config", "desktop"});
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"config", "desktop", "--local-font"});
     }
 
     void finish(quint64 issued, const QJsonObject &data, QString error)

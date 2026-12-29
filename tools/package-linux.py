@@ -41,6 +41,7 @@ def inventory(component, profile):
                 lock=digest(ROOT / 'Cargo.lock'), component=component, redistribution='not qualified')
     if component == 'desktop':
         info.update(qt=output('pkg-config', '--modversion', 'Qt6Widgets'),
+                    embedded_font={'commit-mono.woff2': digest(ROOT / 'design/fonts/commit-mono.woff2')},
                     pcre2=output('pkg-config', '--modversion', 'libpcre2-16'),
                     linkage='system Qt6 Widgets and Concurrent, PCRE2-16, C++20; no runtime bundled')
     else:
@@ -80,6 +81,8 @@ def package(component, profile):
                 raise RuntimeError('unexpected DefraDB lean library')
             for name in ('LICENSE', 'libghostty-vt-third-party.json'):
                 add(TARGET / 'native/ghostty/share/licenses/libghostty-vt' / name, 'licenses/ghostty/' + name)
+        else:
+            add(ROOT / 'design/fonts/commit-mono-LICENSE.txt', 'licenses/commit-mono/LICENSE')
         info = inventory(component, profile)
         info['sha256'] = files
         (root / f'{component}.json').write_text(json.dumps(info, sort_keys=True, indent=2) + '\n')

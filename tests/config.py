@@ -747,6 +747,26 @@ layout="PrivateLayout"
         self.config('appearance', 'theme=Source', data=b'schema=2\n', failure='schema')
         self.config('appearance', 'theme=Clay', data=b'schema=1\n#'.ljust(262144, b'a'), failure='256 KiB')
 
+    def test_type_draft_preserves_literal_style_and_private_projection(self):
+        raw = b"schema=1\r\n[appearance]\r\nfont='Old Mono' # private family\r\nsize=14\r\n"
+        draft = self.config('appearance', 'font=New Mono', 'size=28', data=raw)
+        expected = raw.replace(b'Old Mono', b'New Mono').replace(b'14', b'28')
+        self.assertEqual(draft['source'].encode(), expected)
+        self.assertFalse(self.path.exists())
+        self.apply(expected)
+        self.assertNotIn('New Mono', str(self.config('desktop')))
+        private = self.config('desktop', '--local-font')['appearance']
+        self.assertEqual((private['font'], private['size']), ('New Mono', 28))
+        for size in 1, 256:
+            changed = self.config('appearance', f'size={size}', data=expected)
+            self.assertEqual(changed['appearance']['size'], size)
+        for invalid in ('size=0', 'size=257', 'size=-1', 'size=15.5', 'font=/tmp/f', 'font= bad',
+                        'font=bad\\name', "font=foo'\nspeed=100 #", 'font=' + 'a' * 97):
+            result = self.invoke('appearance', invalid, data=raw)
+            self.assertNotEqual(result.returncode, 0, invalid)
+            self.assertFalse(result.stdout)
+        self.assertEqual(self.path.read_bytes(), expected)
+
     def test_cursor_choices_survive_palette_changes_and_still_motion(self):
         raw = b'schema=1\r\n[appearance]\r\npointer_shadow=true # pointer\r\nmotion="Still"'
         draft = self.config('appearance', 'pointer_shadow=false', data=raw)

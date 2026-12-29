@@ -27,6 +27,7 @@ on:
       - tests/package.py
       - desktop/qt/**
       - design/marks/weave.png
+      - design/fonts/commit-mono*
       - tests/desktop.py
       - .github/workflows/runtime.yml
 permissions:

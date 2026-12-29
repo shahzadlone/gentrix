@@ -818,6 +818,14 @@ public:
         contrast->setWordWrap(true);
         deskStyle(contrast, "color: palette(link-visited)");
         contrast->hide();
+        typeWarning->setObjectName("typeFallback");
+        typeWarning->setTextFormat(Qt::PlainText);
+        typeWarning->setWordWrap(true);
+        connect(scene, &DeskScene::typeChanged, this, [this] {
+            const auto &warning = scene->type().warning;
+            typeWarning->setText(warning);
+            typeWarning->setVisible(!warning.isEmpty());
+        });
         applyAppearance({});
     }
 
@@ -848,6 +856,7 @@ public:
     InputFence fence;
     DeskScene *scene = new DeskScene(this);
     QLabel *contrast = new QLabel(this);
+    QLabel *typeWarning = new QLabel(this);
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
@@ -918,6 +927,7 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     hint->setWordWrap(true);
     layout->addWidget(hint);
     layout->addWidget(desk->contrast);
+    layout->addWidget(desk->typeWarning);
     if (panes.isEmpty()) {
         openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },

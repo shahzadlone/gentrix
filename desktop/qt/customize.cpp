@@ -5,6 +5,7 @@
 #include "profile.h"
 #include "scene.h"
 #include "theme_gallery.h"
+#include "typography.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -253,6 +254,13 @@ public:
         action("sampleLeft", "←", "Move sample left", [this] { sample->advance(-1); });
         action("sampleRight", "→", "Move sample right", [this] { sample->advance(1); });
         actions->addStretch();
+        action("previewType", "Type…", "Preview terminal font, cell metrics and input methods", [this] {
+            previewType(this, look, palette, [this](const QString &family, int size) {
+                look["font"] = family;
+                look["size"] = size;
+                display();
+            });
+        });
         action("sampleReplay", "Replay", "Replay cursor sample", [this] {
             frozen = false;
             display();
@@ -460,7 +468,7 @@ private:
     QStringList changes() const
     {
         QStringList changes;
-        for (auto key : {"theme", "background", "speed", "intensity", "motion", "pointer_shadow", "caret_echo"})
+        for (auto key : {"theme", "background", "speed", "intensity", "motion", "pointer_shadow", "caret_echo", "font", "size"})
             if (look[key] != original[key])
                 changes << QString(key) + '=' + look[key].toVariant().toString();
         const auto custom = look["custom"].toObject();

@@ -93,6 +93,9 @@ class Package(unittest.TestCase):
 
     def launch_shell(self, expected, *options):
         self.install('desktop')
+        license = (self.root / 'licenses/commit-mono/LICENSE').read_text()
+        self.assertIn('Eigil Nikolajsen', license)
+        self.assertIn('SIL OPEN FONT LICENSE Version 1.1', license)
         with sp.Popen([self.root / 'bin/gentrix-qt', *options], cwd=self.home, env=self.env) as app:
             try:
                 end = time.monotonic() + 12

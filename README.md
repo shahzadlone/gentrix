@@ -473,6 +473,10 @@ None sends input, signals or restarts the job. These actions cannot erase copies
 
 `gentrix describe` lists `terminal.maintain` only when the connected node and keeper both support it. With a compatible older keeper the commands stay unavailable, while existing shells can still be viewed and used. Never restart the keeper to enable a menu action: that would interrupt its jobs.
 
+**Settings → Appearance → Type…** previews terminal text and input methods without a shell connection. Check the resolved face, cell advance, line spacing and sample glyph coverage. **Use in preview** returns only the font and size to Appearance. Review the draft and apply it to change live terminal views. A font change does not resize the shared PTY or take control.
+
+`appearance.font` accepts `"bundled-mono-1"` (Commit Mono, SIL OFL 1.1), `"system-mono"` or an installed fixed-width family. Missing or unsuitable faces fall back visibly to the system fixed font. `appearance.size` defaults to 14 logical pixels. The desktop displays 8–64 px without replacing a saved value outside that range. `gentrix config appearance "font=My Mono" size=20 < draft.toml` stages the same changes. `--local-font` opts into private font names for `config desktop`, `desk` or `tabs`.
+
 Text shaping still uses Qt's document layout, not exact cell positioning for every font or script. Graphics are not yet supported.
 
 ### Relocatable developer packages
