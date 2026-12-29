@@ -25,7 +25,7 @@ fn cursor(value: &str) -> io::Result<EventCursor> {
     })
 }
 
-fn observe(client: &mut Client, tab: Option<TabId>) -> io::Result<Box<Observation>> {
+pub(super) fn observe(client: &mut Client, tab: Option<TabId>) -> io::Result<Box<Observation>> {
     let Outcome::Observation(snapshot) = checked(client, Action::Observe { tab })? else {
         return Err(invalid());
     };

@@ -229,6 +229,12 @@ Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed P
 
 `--screen` checks the current grid and subsequent observed frames. `--recent N` also includes up to N preceding history rows (1–64), pinned to the same frame. `historyGap` reports earlier loss; it is null when history was not searched, including on an alternate screen. Matches are case-sensitive literal text within a line. Soft wraps join unless you add `--physical`; `--line` requires the whole line within the selected scope. `existing` means the first observed cut matched. Fast redraws can skip transient text. A match is not a readiness or completion receipt.
 
+### Check data health
+
+**Settings → Data health** compares the running keeper with the saved layout. It shows the generation, save time, fallback to an older checkpoint, leader exits, drained output, pending receipts and journal capacity. These are separate observations, not a promise that the next write will succeed. A matching layout says nothing about unsaved files. An interrupted checkpoint belongs to an earlier keeper; an unavailable one is not an empty desk.
+
+`gentrix health` reads the same facts without starting missing services. Add `--instance BOOT KEEPER` to require the original keeper. **Redacted diagnostics** or `gentrix health --redacted` shows only versions, aggregate counts, capacity, feature availability and status categories. Review the JSON before copying it. **Copy reviewed JSON** uses the system clipboard, which may have its own history. No issue is filed and nothing is uploaded.
+
 ### If storage is blocked
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. Saved launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.

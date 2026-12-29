@@ -1,0 +1,178 @@
+#include "health.h"
+#include "fetch.h"
+#include "recovery.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QFontDatabase>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+namespace {
+QString counts(const QJsonObject &layout)
+{
+    return QString("Spaces: %1 · Tabs: %2 · Parked: %3 · Ended: %4 · Removed panes: %5")
+        .arg(layout["spaces"].toInt()).arg(layout["tabs"].toInt()).arg(layout["parked"].toInt())
+        .arg(layout["ended"].toInt()).arg(layout["removed"].toInt());
+}
+
+QString comparison(const QString &state)
+{
+    if (state == "interrupted")
+        return "Interrupted · Saved by a previous keeper. No jobs were restored.";
+    if (state == "absent")
+        return "No saved layout. This does not mean there are no running jobs.";
+    if (state == "matches")
+        return "Saved layout matches the keeper observation.";
+    if (state == "behind")
+        return "The keeper layout is newer than the checkpoint read. Refresh to compare again.";
+    if (state == "different")
+        return "Different layout · Do not assume the checkpoint covers current changes.";
+    return "Checkpoint unavailable · Saved state is unknown, not empty.";
+}
+
+class Health final : public QDialog {
+public:
+    Health(QWidget *parent, const QJsonObject &instance) : QDialog(parent), instance(instance)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("healthDialog");
+        setWindowTitle("Settings · Data health");
+        resize(770, 580);
+        auto *box = new QVBoxLayout(this);
+        auto *tabs = new QTabWidget;
+        tabs->setObjectName("healthPages");
+        auto *summary = new QWidget;
+        auto *facts = new QVBoxLayout(summary);
+        auto section = [facts](const QString &title, QLabel *label, const QString &id) {
+            auto *heading = new QLabel(title);
+            auto font = heading->font();
+            font.setBold(true);
+            heading->setFont(font);
+            facts->addWidget(heading);
+            label->setObjectName(id);
+            label->setTextFormat(Qt::PlainText);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            facts->addWidget(label);
+            facts->addSpacing(8);
+        };
+        section("Live keeper", live, "healthLive");
+        section("Saved layout", saved, "healthSaved");
+        section("Private storage and operation journal", admission, "healthAdmission");
+        section("Storage and privacy", new QLabel(
+            "The checkpoint keeps layout and task references, not terminal contents, process memory or file backups. "
+            "The private catalog also retains project paths and operation records. Temporary shells and retained "
+            "output live on this keeper only. Use Review in a terminal to inspect or purge its scrollback."), "healthPrivacy");
+        facts->addStretch();
+        tabs->addTab(summary, "Data health");
+        auto *report = new QWidget;
+        auto *review = new QVBoxLayout(report);
+        auto *notice = new QLabel("Review before copying. Includes versions, aggregate counts, capacity and fault categories. "
+                                  "No names, addresses, paths, timestamps, command lines or terminal text. "
+                                  "Copying puts exactly this JSON on the system clipboard. Nothing is sent to support.");
+        notice->setWordWrap(true);
+        review->addWidget(notice);
+        preview->setObjectName("healthReport");
+        preview->setAccessibleName("Redacted diagnostics");
+        preview->setReadOnly(true);
+        preview->setTabChangesFocus(true);
+        preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        review->addWidget(preview, 1);
+        copy->setObjectName("healthCopy");
+        copy->setAutoDefault(false);
+        review->addWidget(copy, 0, Qt::AlignRight);
+        tabs->addTab(report, "Redacted diagnostics");
+        box->addWidget(tabs, 1);
+        auto *actions = new QHBoxLayout;
+        status->setObjectName("healthStatus");
+        status->setWordWrap(true);
+        actions->addWidget(status, 1);
+        refresh->setObjectName("healthRefresh");
+        refresh->setAutoDefault(false);
+        actions->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Health::read);
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(preview->toPlainText());
+            status->setText("Redacted report copied · No issue submitted.");
+        });
+        open();
+        read();
+    }
+
+private:
+    void read()
+    {
+        live->clear();
+        saved->clear();
+        admission->clear();
+        preview->clear();
+        refresh->setEnabled(false);
+        copy->setEnabled(false);
+        status->setText("Comparing local keeper and saved layout…");
+        fetch(this, {"health", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto d = data["diagnostics"].toObject();
+            if (data["instance"] != instance || d["schema"].toInt() != 1 || !d["live"].isObject()) {
+                status->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before comparing." :
+                                "Could not verify this keeper and node. No saved or live state inferred.");
+                return;
+            }
+            live->setText("Revision " + data["revision"].toString() + " · " + counts(d["live"].toObject()) +
+                          QString("\nPrograms: %1 · Leader exits: %2 · Output drained: %3 · Temporary shells: %4")
+                              .arg(d["programs"].toInt()).arg(d["exited"].toInt()).arg(d["drained"].toInt())
+                              .arg(d["temporary"].isDouble() ? QString::number(d["temporary"].toInt()) : "Unknown"));
+            auto checkpoint = comparison(d["checkpoint"].toString());
+            if (d["saved"].isObject()) {
+                checkpoint += "\n" + savedThrough({{"savedUnixMs", data["savedUnixMs"]}, {"fallback", d["fallback"]}})
+                              + " · Generation " + data["serial"].toString() + "\nRevision " + data["savedRevision"].toString()
+                              + " · " + counts(d["saved"].toObject());
+            }
+            saved->setText(checkpoint);
+            const auto journal = d["journal"].toObject();
+            QString storage;
+            if (d["storageFault"].isString()) {
+                storage = "Storage blocked: " + d["storageFault"].toString() + ". Preserve private state. Repair storage and "
+                          "restart only gentrix-node, not the keeper. Journal capacity unknown.";
+            } else if (journal.isEmpty()) {
+                storage = "Journal unavailable · Capacity unknown. Refresh to check again.";
+            } else {
+                storage = journal["ordinaryRemaining"].toInt() ? "No storage fault reported." :
+                          "No ordinary operation slots left. Existing jobs and receipt lookups remain available.";
+                storage += QString("\nRemaining slots overlap · Ordinary: %1 · End: %2 · Recover: %3")
+                               .arg(journal["ordinaryRemaining"].toInt()).arg(journal["endRemaining"].toInt())
+                               .arg(journal["recoverRemaining"].toInt());
+                storage += d["pending"].isDouble() ? QString("\nPending receipts: %1 · Inspect in Operations before retrying.").arg(d["pending"].toInt())
+                                                   : "\nPending receipt count unknown.";
+            }
+            if (journal.isEmpty() || journal["ordinaryRemaining"].toInt() == 0)
+                storage += d["emergencyStop"].toBool() ? "\nActivity → Emergency stop requires review and has no durable receipt."
+                                                       : "\nThis keeper does not support emergency stop.";
+            admission->setText(storage);
+            preview->setPlainText(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Indented)));
+            copy->setEnabled(true);
+            status->setText("Separate read-only observations · Refresh to check for changes.");
+        });
+    }
+
+    const QJsonObject instance;
+    QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+    QPushButton *copy = new QPushButton("Copy reviewed JSON"), *refresh = new QPushButton("Refresh");
+};
+} // namespace
+
+void inspectHealth(QWidget *parent, const QJsonObject &instance)
+{
+    new Health(parent, instance);
+}

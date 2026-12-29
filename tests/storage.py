@@ -314,6 +314,55 @@ class Storage(ReceiptDesk):
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
 
+    def test_health_comparison_and_redaction_never_rearm_or_identify_work(self):
+        initial = json.loads(self.cli('health'))
+        owner = initial['instance']
+        pin = ('--instance', owner['boot'], owner['keeper'])
+        self.assertEqual(initial['diagnostics']['checkpoint'], 'absent')
+        self.assertIsNone(initial['savedUnixMs'])
+        space = self.cli('space-new', 'private-space')
+        pane = self.cli('open', '--operation', OP, '--space', space, '--purpose', 'private-purpose', '--',
+                        '/bin/sh', '-c', 'echo private-output; exit 37')
+        self.cli('wait', pane, '3')
+        self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.cli('park', tab['id'], '2', 'unlimited')
+        state = self.cli('saved')
+        checkpoint = json.loads(state)['checkpoint']
+        live = self.cli('list')
+        journal = self.cli('journal')
+        local = json.loads(self.cli('health', *pin))
+        self.assertEqual(local['savedUnixMs'], checkpoint['savedUnixMs'])
+        self.assertEqual(local['serial'], checkpoint['serial'])
+        self.assertEqual(local['revision'], local['savedRevision'])
+        report = self.cli('health', '--redacted', *pin)
+        hold = checkpoint['layout']['tabs'][0]['hold']['operation']
+        for private in (*owner.values(), pane, OP, space, tab['id'], hold,
+                        'private-', str(self.root), '/bin/', checkpoint['savedUnixMs']):
+            self.assertNotIn(private, report)
+        redacted = json.loads(report)
+        self.assertEqual(redacted, local['diagnostics'])
+        desk = dict(spaces=2, tabs=1, parked=1, ended=0, removed=0)
+        self.assertEqual(redacted['live'], desk)
+        self.assertEqual(redacted['saved'], desk)
+        self.assertEqual(redacted['checkpoint'], 'matches')
+        self.assertEqual((redacted['programs'], redacted['exited'], redacted['drained']), (2, 1, 1))
+        self.assertEqual(redacted['journal'], json.loads(journal)['journal'])
+        self.assertEqual(redacted['pending'], 0)
+        self.assertEqual(self.cli('list'), live)
+        self.assertEqual(self.cli('journal'), journal)
+        self.assertEqual(self.cli('saved'), state)
+        self.restart(cold=True)
+        self.cli('health', '--redacted', *pin, failure='Stale')
+        cold = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual((cold['programs'], cold['live']['tabs']), (0, 0))
+        self.assertEqual(cold['checkpoint'], 'interrupted')
+        self.assertEqual(cold['saved'], desk)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], checkpoint)
+        stop(self.node)
+        self.cli('health', failure='cannot connect')
+        self.cli('list', failure='cannot connect')
+
     def test_finish_initial_directory_requires_the_original_folder_not_a_reused_path(self):
         folder = self.root / 'private launch folder'
         folder.mkdir()
@@ -397,6 +446,10 @@ class Storage(ReceiptDesk):
         self.layouts.chmod(0o750)
         self.cli('saved', failure='StorageBlocked')
         temporary = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'access', OP, 'Rescue'))
+        health = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual((health['temporary'], health['programs'], health['live']['parked']), (1, 2, 1))
+        self.assertEqual(health['storageFault'], 'access')
+        self.assertNotIn('Rescue', str(health))
         address = 'temporary:' + temporary['target']['pane']
         self.cli('send', address, data=b'''exec /usr/bin/python3 -c 'import signal;signal.signal(15,signal.SIG_DFL);print(123*45,flush=True);signal.pause()'\n''')
         self.cli('wait-output', address, '3', '--screen', '5535')
@@ -603,6 +656,10 @@ class Storage(ReceiptDesk):
             self.assertEqual(rpc(create_space=conflict), {'refused': 'conflict'})
         full = json.loads(self.cli('journal'))['journal']
         self.assertEqual(full['ordinaryRemaining'], 0)
+        health = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual(health['journal'], full)
+        self.assertIsNone(health['storageFault'])
+        self.assertTrue(health['emergencyStop'])
         self.assertGreater(full['recoverRemaining'], full['endRemaining'])
         self.assertEqual(rpc(create_space=conflict), {'refused': 'conflict'})
         self.cli('open', '--', '/usr/bin/touch', 'unwanted', failure='Exhausted')
@@ -745,11 +802,19 @@ class Storage(ReceiptDesk):
         self.restart(cold=True)
         prior = json.loads(self.cli('desk'))['interrupted']
         self.assertTrue(prior['fallback'])
+        report = json.loads(self.cli('health', '--redacted'))
+        self.assertTrue(report['fallback'])
+        self.assertEqual(report['checkpoint'], 'interrupted')
         tab, = prior['layout']['tabs']
         self.assertEqual(tab['root']['pane'], first)
         stop(self.node)
         (self.layouts / 'v1-1.seal').write_bytes(b'torn')
         self.restart()
+        health = json.loads(self.cli('health'))
+        self.assertEqual(health['diagnostics']['storageFault'], 'damaged')
+        self.assertEqual(health['diagnostics']['checkpoint'], 'unavailable')
+        for key in ('saved', 'journal', 'fallback', 'pending'):
+            self.assertIsNone(health['diagnostics'][key])
         self.blocked('damaged')
         self.assertEqual((self.layouts / 'v1-2.seal').read_bytes(), b'torn')
 

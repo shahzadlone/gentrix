@@ -2,6 +2,7 @@
 #include "profile.h"
 #include "customize.h"
 #include "duration.h"
+#include "health.h"
 #include "profile_conflict.h"
 #include "list_editor.h"
 #include "shortcuts.h"
@@ -181,7 +182,7 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 
 class Profile final : public QDialog {
 public:
-    Profile(QWidget *parent, std::function<void(const QJsonObject &)> applied,
+    Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
             const QString &setting, const QString &action)
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
@@ -204,7 +205,14 @@ public:
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);
-        box->addWidget(path);
+        auto *header = new QHBoxLayout;
+        header->addWidget(path, 1);
+        auto *health = button("dataHealth", "Data health…");
+        health->setEnabled(!instance.isEmpty());
+        health->setToolTip("Compare keeper and saved layout, review storage and preview redacted diagnostics");
+        connect(health, &QPushButton::clicked, this, [this, instance] { inspectHealth(this, instance); });
+        header->addWidget(health);
+        box->addLayout(header);
         box->addWidget(digest);
         box->addWidget(warning);
         warning->hide();
@@ -735,8 +743,8 @@ private:
 
 } // namespace
 
-void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied,
+void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting, const QString &action)
 {
-    (new Profile(parent, std::move(applied), setting, action))->open();
+    (new Profile(parent, instance, std::move(applied), setting, action))->open();
 }

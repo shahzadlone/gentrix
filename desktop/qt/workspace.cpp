@@ -1599,7 +1599,7 @@ public:
         if (!readOnly) {
             settings = actions->add("Settings");
             settings->setObjectName("profileSettings");
-            settings->setToolTip("Review or import a Gentrix profile · Ctrl+,");
+            settings->setToolTip("Profile, data health and redacted diagnostics · Ctrl+,");
             auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), pages->window(), settings, &QPushButton::click);
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
@@ -1695,7 +1695,7 @@ public:
 private:
     void profile(QWidget *parent, const QString &setting, const QString &action)
     {
-        openProfile(parent, [this](const QJsonObject &data) {
+        openProfile(parent, snapshot["layout"].toObject()["instance"].toObject(), [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);

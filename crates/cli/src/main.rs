@@ -2,6 +2,7 @@ mod arrange;
 mod config;
 mod events;
 mod folder;
+mod health;
 mod output;
 mod projects;
 mod reminders;
@@ -43,6 +44,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
+  gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
@@ -288,7 +290,7 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish",
+            | "temporary" | "finish-review" | "finish" | "health",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -389,6 +391,7 @@ fn run() -> io::Result<()> {
         ("park-tabs-review", args) => tabs::review_park_tabs(&mut client, args)?,
         ("park-tabs", args) => tabs::park_tabs(&mut client, args)?,
         ("saved", []) => tabs::saved(&mut client)?,
+        ("health", args) => health::show(&mut client, args)?,
         ("pending", []) => println!(
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Pending {})?)?

@@ -1645,6 +1645,18 @@ with open("release") as gate:
             finally:
                 runtime.stop(self.node)
 
+    def test_data_health_pins_diagnostics_and_preserves_input_across_storage_failure(self):
+        pane = self.cli('open', '--purpose', 'secret-label', '--', '/bin/sh', '-i')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        args = [self.bin / 'gentrix-qt-test', '--health', pane, self.cli('health', '--redacted')]
+        sp.run(args, cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'private-before-after\n')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'access')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_emergency_review_with_blocked_storage_targets_one_open_held_or_temporary_job(self):
         live = self.cli('open', '--', '/bin/cat')
         held = self.cli('open', '--', '/bin/cat')

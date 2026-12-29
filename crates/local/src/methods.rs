@@ -40,7 +40,7 @@ methods! {
     "run.emergency" => ("emergency-stop TAB REV PANE | emergency-stop temporary:PANE | emergency-inspect KEEPER PANE REVIEW", "Explicit interactive SIGTERM request independent of storage. No layout or hold change", "Volatile latest emergency receipt for this job, not proof of exit", false),
     "pane.close" => ("close-pane TAB REV PANE", "Irreversible interactive review of one finished split after exit and EOF. No signal", "Changed with closed pane; closed event", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
-    "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
+    "storage.status" => ("storage | health [--redacted] [--instance BOOT KEEPER]", "Read the last known storage fault; health compares saved and live layout observations without starting services", "Storage or health report; redacted excludes identifiers, time and content", false),
     "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
     "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),

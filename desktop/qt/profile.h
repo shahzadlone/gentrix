@@ -28,7 +28,7 @@ private:
     quint64 version = 0, loaded = 0;
 };
 
-void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied,
+void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting = {}, const QString &action = {});
 
 // The returned function requests a fresh read even if file watching failed.

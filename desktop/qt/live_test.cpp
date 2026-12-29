@@ -8197,6 +8197,78 @@ private slots:
         }
     }
 
+    void dataHealth()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 745);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[0]));
+        auto *terminal = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo private-before");
+        QTRY_VERIFY(terminal->toPlainText().contains("private-before"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QApplication::clipboard()->setText("unchanged");
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *profile = QApplication::activeModalWidget();
+        auto *open = profile->findChild<QPushButton *>("dataHealth");
+        QVERIFY(open && open->isVisible() && open->isEnabled());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != profile);
+        auto *dialog = QApplication::activeModalWidget();
+        auto *tabs = dialog->findChild<QTabWidget *>("healthPages");
+        auto *status = dialog->findChild<QLabel *>("healthStatus");
+        auto *saved = dialog->findChild<QLabel *>("healthSaved");
+        auto *storage = dialog->findChild<QLabel *>("healthAdmission");
+        auto *live = dialog->findChild<QLabel *>("healthLive");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("healthReport");
+        auto *refresh = dialog->findChild<QPushButton *>("healthRefresh");
+        auto *copy = dialog->findChild<QPushButton *>("healthCopy");
+        QVERIFY(tabs && status && saved && storage && live && preview && refresh && copy);
+        QTRY_VERIFY2_WITH_TIMEOUT(copy->isEnabled(), qPrintable(status->text()), 3000);
+        QVERIFY(saved->text().contains("matches") && saved->text().contains("Saved through"));
+        QVERIFY(live->text().contains("Programs: 1") && storage->text().contains("Remaining slots overlap"));
+        QVERIFY(preview->isReadOnly() && !copy->isVisible());
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".health.png", "PNG"));
+        tabs->setCurrentIndex(1);
+        QTRY_VERIFY(copy->isVisible());
+        const auto json = preview->toPlainText();
+        QCOMPARE(QJsonDocument::fromJson(json.toUtf8()), QJsonDocument::fromJson(panes[1].toUtf8()));
+        QVERIFY(!json.contains(panes[0]) && !json.contains("secret-label") && !json.contains("private-before"));
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".diagnostics.png", "PNG"));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), json);
+        QVERIFY(QFile::setPermissions("state/gentrix/layouts", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ExeGroup));
+        refresh->click();
+        QVERIFY(!copy->isEnabled() && preview->toPlainText().isEmpty());
+        QTRY_VERIFY2_WITH_TIMEOUT(copy->isEnabled(), qPrintable(status->text()), 3000);
+        QCOMPARE(QApplication::clipboard()->text(), json);
+        QVERIFY(preview->toPlainText().contains("unavailable"));
+        tabs->setCurrentIndex(0);
+        QVERIFY(saved->text().contains("unknown") && !saved->text().contains("Saved through"));
+        QVERIFY(storage->text().contains("Storage blocked: access") && storage->text().contains("Emergency stop"));
+        QVERIFY(live->text().contains("Programs: 1"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".health-blocked.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QTest::keyClick(profile, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "-after > proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void interruptedLayout()
     {
         const bool fallback = panes[0] == "fallback";
@@ -8413,6 +8485,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "inspectOperations"});
+    }
+    if (test.panes.size() == 3 && test.panes.first() == "--health") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
         test.panes.removeFirst();
