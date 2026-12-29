@@ -137,15 +137,16 @@ pub(super) fn open(
                 same_keeper: intent.instance == instance,
             });
         }
-        if let Some(hold) = intent.rescue
-            && (hold == operation || rescues.insert(hold, operation).is_some())
-        {
-            return Err(damaged());
+        if let Some(key) = intent.rescue {
+            if key.hold() == operation || key.occupied(&rescues) {
+                return Err(damaged());
+            }
+            rescues.insert(key, operation);
         }
         Ok(())
     })?;
     if !missing.is_empty()
-        || rescues.keys().any(|hold| !db.contains(*hold))
+        || rescues.keys().any(|key| !db.contains(key.hold()))
         || (needs_checkpoint && checkpoint.is_none())
         || (checkpoint.is_some() && !db.has_operations())
         || checkpoint.as_ref().is_some_and(|saved| {

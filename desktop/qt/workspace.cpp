@@ -49,6 +49,7 @@
 #include <QVBoxLayout>
 #include <optional>
 #include <tuple>
+#include <algorithm>
 #include <utility>
 #include <unistd.h>
 
@@ -596,7 +597,7 @@ public:
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     TabButton *button = nullptr;
-    QPointer<QAction> rearrange, parkReview, selectTabs;
+    QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers;
     QPointer<QDialog> placement;
 
     QSize minimumSizeHint() const override { return {360, 200}; }
@@ -1450,15 +1451,20 @@ private:
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
                                   "Review all terminals before parking this tab");
         parked->setEnabled(canEdit);
+        const auto eligible = std::count_if(byId.cbegin(), byId.cend(), [](Page *page) {
+            return page->button && !page->button->pinned;
+        });
         for (auto *page : std::as_const(byId)) {
             if (page->rearrange)
                 page->enableArrangement(canEdit);
             if (page->button)
-                page->button->pin->setEnabled(page != releasing);
+                page->button->pin->setEnabled(!releasing.contains(page));
             if (page->parkReview)
                 page->parkReview->setEnabled(canEdit && !page->button->pinned);
             if (page->selectTabs)
-                page->selectTabs->setEnabled(move->isEnabled() && byId.size() > 1);
+                page->selectTabs->setEnabled(canEdit && byId.size() > 1);
+            if (page->parkOthers)
+                page->parkOthers->setEnabled(canEdit && eligible > (page->button->pinned ? 0 : 1));
         }
     }
     void updateRail()
@@ -1639,48 +1645,80 @@ private:
 
     void reviewTab(Page *page)
     {
-        if (!page || !page->button || page->button->pinned || !ready || busy || readOnly || storageBlocked ||
-            fence.composing || QApplication::activeModalWidget())
+        if (page)
+            reviewTabs({page->id});
+    }
+
+    void reviewTabs(const QStringList &ids)
+    {
+        if (ids.isEmpty() || !ready || busy || readOnly || storageBlocked || fence.composing ||
+            QApplication::activeModalWidget())
             return;
-        // A tab menu can target an inactive split. Keep the user's focused
-        // tab separate from the reviewed target all the way through drain.
-        reviewPark(page->window(), page->id, page->revision, page->members(),
-                   [this, id = page->id, rev = page->revision, origin = QPointer<Page>(active())](const QString &duration) {
-            parkTab(id, rev, duration, origin);
+        const auto layout = snapshot["layout"].toObject();
+        ParkScope scope{layout["instance"].toObject(), currentSpace, layout["revision"].toString(),
+                        byId.size() == ids.size(), {}};
+        for (const auto &id : ids) {
+            const auto *page = byId.value(id);
+            if (!page || !page->button || page->button->pinned)
+                return;
+            scope.tabs.append({page->id, page->revision, page->members()});
+        }
+        // The origin can be outside the selection. Do not switch to a tab
+        // to release its writers, or release the origin on its behalf.
+        reviewPark(list->window(), std::move(scope), [this, origin = QPointer<Page>(active())]
+                   (const ParkScope &reviewed, const QString &duration) {
+            if (busy || !origin || origin != active())
+                return;
+            parkTabs(reviewed, duration);
         });
     }
 
-    void parkTab(const QString &id, const QString &rev, const QString &duration, Page *origin)
+    void parkTabs(const ParkScope &scope, const QString &duration)
     {
-        auto *page = byId.value(id);
-        if (busy)
-            return;
-        if (storageBlocked || !page || page->button->pinned || !origin || origin != active() ||
-            page->revision != rev || !page->canDrain()) {
-            error("Tab changed or control unavailable. Release size control and check each terminal before parking.");
-            return;
+        const auto layout = snapshot["layout"].toObject();
+        if (storageBlocked || currentSpace != scope.source || layout["instance"] != scope.instance ||
+            (scope.tabs.size() > 1 && layout["revision"] != scope.layout))
+            return error("Layout changed or storage blocked. Refresh and review again.");
+        for (const auto &tab : scope.tabs) {
+            const auto *page = byId.value(tab.id);
+            if (!page || page->button->pinned || page->revision != tab.revision || !page->canDrain())
+                return error("Tab changed or control unavailable. Release size control and check each terminal before parking.");
         }
+        // Arm every fence before the first release: an already-drained
+        // terminal may complete synchronously. Never submit a partial set.
         busy = true;
-        releasing = page;
+        for (const auto &tab : scope.tabs)
+            releasing.insert(byId.value(tab.id));
+        draining = releasing.size();
+        releaseFailed = false;
         controls();
-        notice->setText("Confirming input delivery and releasing this tab’s writers…");
+        notice->setText("Confirming input delivery and releasing the reviewed writers…");
         notice->show();
-        page->releaseWriters([this, id, rev, duration](bool confirmed) {
-            busy = false;
-            if (!confirmed) {
-                error("Writer release not confirmed. No park sent. Inspect each terminal before resuming.");
+        const auto done = [this, command = scope.command(duration)](bool confirmed) {
+            releaseFailed |= !confirmed;
+            if (--draining)
                 return;
-            }
-            run({"park", id, rev, duration});
-        });
+            busy = false;
+            if (releaseFailed)
+                return error("Writer release not confirmed. No park sent. Inspect each terminal before resuming.");
+            run(command);
+        };
+        for (const auto &tab : scope.tabs)
+            byId.value(tab.id)->releaseWriters(done);
+    }
+
+    void finishRelease()
+    {
+        for (auto *page : std::as_const(releasing))
+            page->setEnabled(true);
+        releasing.clear();
     }
     void error(QString message)
     {
         busy = navigating = false;
-        if (releasing) {
-            releasing->setEnabled(true);
-            releasing = nullptr;
-            message += "\nRefresh to check the tab. Use Resume input for released terminals.";
+        if (!releasing.isEmpty()) {
+            finishRelease();
+            message += "\nRefresh to check the tabs. Use Resume input for released terminals.";
         }
         notice->setText(message);
         notice->show();
@@ -1721,7 +1759,7 @@ private:
                 run({"tabs"}, {}, 0, {}, true);
                 return;
             }
-            if (args[0] == "park" || args[0] == "recover") {
+            if (args[0] == "park" || args[0] == "park-tabs" || args[0] == "recover") {
                 run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString(), false, destination);
                 return;
             }
@@ -1767,10 +1805,7 @@ private:
                     reloadProfile();
                 }
             }
-            if (releasing) {
-                releasing->setEnabled(true);
-                releasing = nullptr;
-            }
+            finishRelease();
             refresh.stop();
             // Keep the dated evidence in this window even if new live work
             // subsequently advances the checkpoint. Never merge the two trees.
@@ -1873,7 +1908,7 @@ private:
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
-                    auto *select = new QAction("Select tabs to move…", page->button);
+                    auto *select = new QAction("Select tabs…", page->button);
                     select->setObjectName("selectTabs");
                     select->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M));
                     select->setShortcutContext(Qt::WidgetShortcut);
@@ -1882,8 +1917,20 @@ private:
                     page->selectTabs = select;
                     connect(select, &QAction::triggered, page, [this, page] {
                         if (!fence.composing && !QApplication::mouseButtons())
-                            new TabSelection(list->window(), strip.ordered(), page->button,
-                                             [this](const QStringList &ids) { reviewMove(ids, {}); });
+                            new TabSelection(list->window(), strip.ordered(), page->button, move->isEnabled(),
+                                             [this](const QStringList &ids) { reviewMove(ids, {}); },
+                                             [this](const QStringList &ids) { reviewTabs(ids); });
+                    });
+                    auto *others = new QAction("Park other unpinned tabs…", page->button);
+                    others->setObjectName("parkOtherTabs");
+                    page->button->addAction(others);
+                    page->parkOthers = others;
+                    connect(others, &QAction::triggered, page, [this, page] {
+                        QStringList ids;
+                        for (auto *tab : strip.ordered())
+                            if (tab != page->button && !tab->pinned)
+                                ids.append(tab->accessibleName());
+                        reviewTabs(ids);
                     });
                     auto *action = new QAction("Park whole tab…", page->button);
                     action->setObjectName("reviewTabPark");
@@ -1972,7 +2019,9 @@ private:
     bool readOnly, busy = false, ready = false, storageBlocked = false;
     Strip strip;
     QHash<QString, Page *> byId, cached;
-    Page *releasing = nullptr;
+    QSet<Page *> releasing;
+    qsizetype draining = 0;
+    bool releaseFailed = false;
     QLabel *notice, *profileWarning;
     std::function<void()> reloadProfile;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;

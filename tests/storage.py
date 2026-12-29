@@ -520,6 +520,15 @@ class Storage(ReceiptDesk):
             self.cli('park', item['id'], '1', 'unlimited')
         tab, end = json.loads(self.cli('parked'))['layout']['tabs']
         hold = tab['hold']['operation']
+        for _ in range(2):
+            self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        left, right = layout['tabs'][-2:]
+        owner = layout['instance']
+        group = 'b' * 32
+        park = ('park-tabs', owner['boot'], owner['keeper'], layout['space'], layout['revision'],
+                'unlimited', '--operation', group, right['id'], '1', left['id'], '1')
+        receipt = self.cli(*park)
         rpc = Events.connect(self, ['journal.status', 'space.create'])
         before = rpc(journal={})['journal']
         # A legitimate rejected request still has a durable retry identity.
@@ -552,6 +561,25 @@ class Storage(ReceiptDesk):
         self.assertEqual(json.loads(self.cli('inspect', 'a' * 32)), json.loads(result))
         self.assertEqual(json.loads(self.cli('journal'))['journal']['recoverRemaining'],
                          full['recoverRemaining'] - 2)
+
+        # The first recovery commits in the keeper, but the old checkpoint
+        # still lists both holds. Only its own slot is fenced after restart.
+        stop(self.node)
+        self.restricted_node(b'rename')
+        left_recover = ('recover', left['id'], '2', '--operation', 'c' * 32, group)
+        self.cli(*left_recover, failure='Unknown')
+        self.restart()
+        self.cli('recover', left['id'], '2', group, failure='Busy')
+        right_recover = ('recover', right['id'], '2', '--operation', 'd' * 32, group)
+        right_result = self.cli(*right_recover)
+        left_result = self.cli('inspect', 'c' * 32)
+        self.restart()
+        self.assertEqual(self.cli('inspect', group), receipt)
+        self.assertEqual(self.cli(*park), receipt)
+        self.assertEqual(self.cli(*left_recover), left_result)
+        self.assertEqual(self.cli(*right_recover), right_result)
+        self.assertEqual(json.loads(self.cli('journal'))['journal']['recoverRemaining'],
+                         full['recoverRemaining'] - 4)
         self.cli('park-review', tab['id'], '3', failure='Journal exhausted')
         self.cli('park', tab['id'], '3', failure='Exhausted')
         self.cli('send', first, data=b'served > record; exit 17\n')
@@ -684,6 +712,39 @@ class Storage(ReceiptDesk):
         self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')
         self.cli('open', '--', '/bin/cat')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_inspect_repairs_one_unpublished_park_set_without_replaying_it(self):
+        for _ in range(2):
+            self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        first, second = layout['tabs']
+        owner = layout['instance']
+        park = ('park-tabs', owner['boot'], owner['keeper'], layout['space'], layout['revision'],
+                '600', '--operation', OP)
+        pairs = (second['id'], '1', first['id'], '1')
+        stop(self.node)
+        self.restricted_node(b'rename')
+        self.cli(*park, *pairs, failure='Unknown')
+        after = json.loads(self.cli('tabs'))['layout']
+        hold = after['tabs'][0]['hold']
+        self.assertEqual(hold['operation'], OP)
+        self.assertEqual(after, dict(layout, revision='4', tabs=[
+            dict(t, revision='2', hold=hold) for t in layout['tabs']]))
+        self.restart()
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], layout)
+        self.assertEqual(json.loads(self.cli('pending'))['pending'],
+                         [dict(operation=OP, instance=owner, sameKeeper=True)])
+        result = self.cli('inspect', OP)
+        self.assertEqual(json.loads(result), dict(parked_tabs=dict(
+            instance=owner, source=layout['space'], layout='4', hold=hold,
+            tabs=[dict(tab=t['id'], revision='2') for t in (second, first)])))
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+        self.restart()
+        self.assertEqual(self.cli('inspect', OP), result)
+        self.assertEqual(self.cli(*park, *pairs), result)
+        self.cli(*park, *pairs[2:], *pairs[:2], failure='Conflict')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
 
     def test_inspect_repairs_receipt_only_on_the_original_keeper(self):
         first = self.cli('open', '--', '/bin/cat')

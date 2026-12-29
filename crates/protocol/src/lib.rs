@@ -557,6 +557,7 @@ pub enum Action {
     Saved {},
     Edit(Edit),
     MoveTabs(MoveTabs),
+    ParkTabs(ParkTabs),
     ReviewEnd {
         tab: TabId,
         expected: Revision,
@@ -677,6 +678,7 @@ pub enum Outcome {
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),
     MovedTabs(MovedTabs),
+    ParkedTabs(ParkedTabs),
     Review {
         review: ReviewId,
         members: Vec<Member>,

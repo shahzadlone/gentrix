@@ -3616,6 +3616,167 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void groupPark()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1580, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 4);
+        const auto tab = [row](int i) { return static_cast<QPushButton *>(row->itemAt(i)->widget()); };
+        auto *keep = tab(0), *split = tab(1), *single = tab(2), *pin = tab(3);
+        const auto splitId = split->accessibleName(), singleId = single->accessibleName();
+        pin->findChild<QAction *>("pinTab")->trigger();
+        QCOMPARE(tab(0), pin);
+        const auto terminal = [&](int i) {
+            return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>();
+        };
+        auto *active = terminal(1), *left = terminal(2), *right = terminal(3), *guest = terminal(4);
+        for (auto *screen : {active, left, right, guest, terminal(5)})
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        split->click();
+        right->setFocus();
+        QTest::keyClicks(right, "right");
+        QTRY_VERIFY(right->toPlainText().contains("right"));
+        single->click();
+        QTest::keyClicks(guest, "guest");
+        QTRY_VERIFY(guest->toPlainText().contains("guest"));
+        keep->click();
+        QTRY_VERIFY(active->hasFocus());
+        QTest::keyClicks(active, "keep");
+        QTRY_VERIFY(active->toPlainText().contains("keep"));
+
+        // Select can park on a one-space desk. Selecting a pin cannot
+        // silently reduce the reviewed set.
+        auto select = [&] {
+            split->findChild<QAction *>("selectTabs")->trigger();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            auto *tabs = dialog->findChild<QListWidget *>("tabSelection");
+            auto *park = dialog->findChild<QPushButton *>("reviewSelectedPark");
+            QVERIFY(!dialog->findChild<QPushButton *>("reviewSelectedMove")->isEnabled());
+            QTest::keyClick(tabs, Qt::Key_A, Qt::ControlModifier);
+            QCOMPARE(tabs->selectedItems().size(), 4);
+            QVERIFY(!park->isEnabled());
+            QTest::keyClick(tabs, Qt::Key_End);
+            QTest::keyClick(tabs, Qt::Key_Up, Qt::ShiftModifier);
+            QCOMPARE(tabs->selectedItems().size(), 2);
+            QVERIFY(park->isEnabled());
+            QTest::mouseClick(park, Qt::LeftButton);
+        };
+        auto others = [&] {
+            auto *action = keep->findChild<QAction *>("parkOtherTabs");
+            QVERIFY(action && action->isEnabled());
+            action->trigger();
+        };
+        const bool direct = panes[0] == "others";
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        for (bool submit : {false, true}) {
+            if (submit == direct)
+                others();
+            else
+                select();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            auto *confirm = dialog->findChild<QPushButton *>("parkConfirm");
+            QTRY_VERIFY(confirm && confirm->isEnabled());
+            auto *tree = dialog->findChild<QTreeWidget *>("parkMembers");
+            QCOMPARE(tree->topLevelItemCount(), 2);
+            auto *a = tree->topLevelItem(0), *b = tree->topLevelItem(1);
+            QVERIFY(a->text(0).contains(splitId) && b->text(0).contains(singleId));
+            QCOMPARE(a->childCount(), 2);
+            QCOMPARE(b->childCount(), 1);
+            QCOMPARE(a->child(0)->text(3), panes[2]);
+            QCOMPARE(a->child(1)->text(3), panes[3]);
+            QCOMPARE(b->child(0)->text(3), panes[4]);
+            QVERIFY(a->child(1)->text(2).contains("active writer"));
+            QVERIFY(dialog->findChild<QPushButton *>("parkCancel")->hasFocus());
+            auto *duration = dialog->findChild<QSpinBox *>("parkDuration");
+            QCOMPARE(duration->value(), 600);
+            duration->setValue(7);
+            dialog->findChild<QComboBox *>("parkUnit")->setCurrentIndex(1);
+            if (!submit) {
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                QTRY_VERIFY(!QApplication::activeModalWidget());
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                QTRY_VERIFY(keep->isChecked() && active->hasFocus());
+                QCOMPARE(row->count(), 4);
+                for (auto *screen : {left, right, guest})
+                    QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+                continue;
+            }
+            if (!capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".park-tabs.png", "PNG"));
+            QTest::mouseClick(confirm, Qt::LeftButton);
+        }
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && row->count() == 2);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(active->hasFocus());
+        QCOMPARE(tab(0), pin);
+        QCOMPARE(tab(1), keep);
+        QVERIFY(!keep->findChild<QAction *>("parkOtherTabs")->isEnabled());
+        QVERIFY(keep->isChecked() && terminal(5)->testAttribute(Qt::WA_InputMethodEnabled));
+        for (auto *screen : {left, right, guest})
+            QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(active, "ing");
+        QTRY_VERIFY(active->toPlainText().contains("keeping"));
+
+        QProcess parked;
+        parked.start(QCoreApplication::applicationDirPath() + "/gentrix", {"parked"});
+        QVERIFY(parked.waitForFinished(5000));
+        QCOMPARE(parked.exitCode(), 0);
+        const auto holds = QJsonDocument::fromJson(parked.readAllStandardOutput()).object()["layout"].toObject()["tabs"].toArray();
+        QCOMPARE(holds.size(), 2);
+        const auto hold = holds.first().toObject()["hold"].toObject();
+        QCOMPARE(hold, holds.last().toObject()["hold"].toObject());
+        QCOMPARE(hold["seconds"].toInt(), 420);
+        const auto op = hold["operation"].toString();
+        auto recover = [&](const QString &pane) {
+            shelf->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            dialog->findChild<QLineEdit *>("shelfQuery")->setText(pane);
+            auto *button = dialog->findChild<QPushButton *>("shelfRecover");
+            QTRY_VERIFY(button->isEnabled() &&
+                        dialog->findChild<QPlainTextEdit *>("shelfPreview")->toPlainText().contains(pane));
+            QTest::mouseClick(button, Qt::LeftButton);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        recover(panes[4]);
+        QTRY_VERIFY(row->count() == 3 && guest->hasFocus() && guest->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled) && !left->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(guest, "back");
+        QTRY_VERIFY(guest->toPlainText().contains("guestback"));
+        recover(panes[3]);
+        QTRY_VERIFY(row->count() == 4 && right->hasFocus() && right->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(tab(2)->accessibleName(), splitId);
+        QCOMPARE(tab(3)->accessibleName(), singleId);
+        QTest::keyClicks(right, "back");
+        QTRY_VERIFY(right->toPlainText().contains("rightback"));
+        desk->findChild<QPushButton *>("operations")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *field = dialog->findChild<QLineEdit *>("operationId");
+        QTRY_VERIFY(field->isEnabled());
+        QTest::keyClicks(field, op);
+        auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+        QTRY_VERIFY(inspect->isEnabled());
+        inspect->click();
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Park recorded for 2 tabs"));
+        const auto receipt = details->toPlainText();
+        QVERIFY(receipt.contains(splitId) && receipt.contains(singleId) && receipt.contains("420 seconds"));
+        QVERIFY(!receipt.contains(keep->accessibleName()) && !receipt.contains(pin->accessibleName()));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void backgroundPark()
     {
         auto desk = makeDesk({}, false);
@@ -6392,6 +6553,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--titles") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
+    }
+    if (test.panes.size() == 7 && test.panes.first() == "--group-park") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "groupPark"});
     }
     if (test.panes.size() == 4 && test.panes.first() == "--background-park")
         return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundPark"});

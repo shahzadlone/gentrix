@@ -116,7 +116,11 @@ fn overlapping_budgets_never_admit_an_unrelated_or_duplicate_effect() {
     assert_eq!(check(MAX_PANES + 1, Some(end)), Ok(None));
     assert_eq!(check(MAX_PANES, Some(end)), Err(Refusal::Exhausted));
     assert_eq!(check(0, Some(recover)), Err(Refusal::Exhausted));
-    assert_eq!(check(1, Some(recover)), Ok(Some(op(1))));
+    let key = Rescue::Tab {
+        hold: op(1),
+        tab: recover.tab,
+    };
+    assert_eq!(check(1, Some(recover)), Ok(Some(key)));
     assert_eq!(
         check(
             1,
@@ -131,12 +135,144 @@ fn overlapping_budgets_never_admit_an_unrelated_or_duplicate_effect() {
         protected(limits(1), None, Some(recover), &Rescues::new()),
         Err(Refusal::Stale)
     );
-    let pending = Rescues::from([(op(1), op(2))]);
+    let pending = Rescues::from([(key, op(2))]);
     for request in [recover, end] {
         assert_eq!(
             protected(limits(2 * MAX_PANES), Some(&saved), Some(request), &pending),
             Err(Refusal::Busy)
         );
+    }
+}
+
+#[test]
+fn shared_hold_recovers_each_tab_once_and_releases_only_the_refused_attempt() {
+    let (mut saved, first) = parked();
+    let mut other = saved.layout.tabs[0].clone();
+    other.id = TabId::new(9).unwrap();
+    other.root.pane = PaneId::new(10).unwrap();
+    other.root.run = RunId::new(11).unwrap();
+    let second = Edit {
+        tab: other.id,
+        operation: op(3),
+        ..first
+    };
+    saved.layout.revision.0 += other.revision.0;
+    saved.layout.tabs.push(other);
+    let check = |edit, pending: &Rescues| protected(limits(2), Some(&saved), Some(edit), pending);
+    let mut pending = Rescues::new();
+    let first_key = check(first, &pending).unwrap().unwrap();
+    pending.insert(first_key, first.operation);
+    let second_key = check(second, &pending).unwrap().unwrap();
+    pending.insert(second_key, second.operation);
+    assert_eq!(check(first, &pending), Err(Refusal::Busy));
+    first_key.release(&mut pending, first.operation);
+    assert_eq!(check(second, &pending), Err(Refusal::Busy));
+    assert_eq!(check(first, &pending), Ok(Some(first_key)));
+    pending.insert(first_key, op(4));
+    first_key.release(&mut pending, first.operation);
+    assert_eq!(check(first, &pending), Err(Refusal::Busy));
+}
+
+#[test]
+fn previous_single_hold_reservations_still_exclude_duplicate_recovery() {
+    let (mut saved, recover) = parked();
+    let legacy = serde_json::json!({
+        "version": VERSION,
+        "instance": recover.instance,
+        "digest": digest(&Action::Edit(recover)),
+        "rescue": op(1),
+    });
+    let intent: Intent = decode(legacy.to_string().as_bytes()).unwrap();
+    let key = intent.rescue.unwrap();
+    let pending = Rescues::from([(key, recover.operation)]);
+    assert_eq!(
+        protected(limits(1), Some(&saved), Some(recover), &pending),
+        Err(Refusal::Busy)
+    );
+    let tab_key = Rescue::Tab {
+        hold: op(1),
+        tab: recover.tab,
+    };
+    assert!(key.occupied(&Rescues::from([(tab_key, op(2))])));
+    let mut changed = edit(&mut saved.layout.tabs[0], recover, Revision(1234)).unwrap();
+    let read = |c| {
+        decode_receipt(
+            &serde_json::to_string(&Outcome::Changed(c)).unwrap(),
+            &intent,
+            recover.operation,
+        )
+    };
+    assert_eq!(
+        read(changed.clone()).unwrap(),
+        Outcome::Changed(changed.clone())
+    );
+    changed.tab = TabId::new(9).unwrap();
+    assert!(read(changed).is_err());
+}
+
+#[test]
+fn park_set_receipt_must_invert_to_the_exact_ordered_reservation() {
+    let (saved, recover) = parked();
+    let instance = saved.layout.instance;
+    let source = saved.layout.space;
+    let hold = saved.layout.tabs[0].hold.unwrap();
+    let second = TabId::new(9).unwrap();
+    let member = |tab, rev| TabVersion {
+        tab,
+        revision: Revision(rev),
+    };
+    let request = ParkTabs {
+        operation: hold.operation,
+        instance,
+        source,
+        layout: Revision(4),
+        seconds: hold.seconds,
+        tabs: vec![member(second, 3), member(recover.tab, 1)],
+    };
+    let intent = Intent {
+        version: VERSION,
+        instance,
+        digest: digest(&Action::ParkTabs(request)),
+        adoption: None,
+        rescue: None,
+    };
+    let parked = ParkedTabs {
+        instance,
+        source,
+        layout: Revision(6),
+        hold,
+        tabs: vec![member(second, 4), member(recover.tab, 2)],
+    };
+    let read = |p| {
+        decode_receipt(
+            &serde_json::to_string(&Outcome::ParkedTabs(p)).unwrap(),
+            &intent,
+            hold.operation,
+        )
+    };
+    assert_eq!(
+        read(parked.clone()).unwrap(),
+        Outcome::ParkedTabs(parked.clone())
+    );
+    let invalid: &[fn(&mut ParkedTabs)] = &[
+        |p| p.hold.operation = op(7),
+        |p| p.hold.accepted_ms.0 += 1,
+        |p| p.hold.deadline_ms = None,
+        |p| {
+            p.hold.seconds = None;
+            p.hold.deadline_ms = None;
+        },
+        |p| p.layout.0 += 1,
+        |p| p.source = SpaceId::new(8).unwrap(),
+        |p| p.tabs.swap(0, 1),
+        |p| p.tabs[1] = p.tabs[0],
+        |p| p.tabs[1].revision.0 += 1,
+        |p| p.tabs[1].revision.0 = 1,
+    ];
+    for mutate in invalid {
+        let mut candidate = parked.clone();
+        mutate(&mut candidate);
+        assert!(read(candidate).is_err());
     }
 }
 

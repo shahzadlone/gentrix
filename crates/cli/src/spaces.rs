@@ -141,9 +141,13 @@ fn version(id: &str, revision: &str) -> io::Result<TabVersion> {
     })
 }
 
-fn tab_set(client: &Client, args: &[String]) -> io::Result<Vec<TabVersion>> {
-    if !client.supports("tab.move_many") {
-        return Err(io::Error::other("Unsupported: tab.move_many"));
+pub(super) fn tab_set(
+    client: &Client,
+    capability: &str,
+    args: &[String],
+) -> io::Result<Vec<TabVersion>> {
+    if !client.supports(capability) {
+        return Err(io::Error::other(format!("Unsupported: {capability}")));
     }
     let invalid_set = || {
         io::Error::other(format!(
@@ -170,18 +174,16 @@ pub(super) fn review_tabs(client: &mut Client, args: &[String]) -> io::Result<()
     let [destination, pairs @ ..] = args else {
         return Err(invalid());
     };
-    let tabs = tab_set(client, pairs)?;
+    let tabs = tab_set(client, "tab.move_many", pairs)?;
     review_move(client, destination, &tabs)
 }
 
-fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) -> io::Result<()> {
-    let destination: SpaceId = destination.parse().map_err(io::Error::other)?;
-    if tabs::storage(client)?.is_some() {
-        return Err(io::Error::other("Storage blocked; cannot move tabs"));
-    }
-    let (layout, _) = tabs::tabs(client)?;
+pub(super) fn review_selection<T>(
+    layout: &Layout,
+    versions: &[TabVersion],
+    mut review: impl FnMut(&TabVersion, &Tab) -> io::Result<T>,
+) -> io::Result<(SpaceId, bool, Vec<T>)> {
     let mut source = None;
-    let mut catalog = None;
     let mut members = Vec::with_capacity(versions.len());
     for expected in versions {
         let tab = layout
@@ -196,7 +198,29 @@ fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) 
         if *source.get_or_insert(space) != space {
             return Err(io::Error::other("Select tabs from the same source space"));
         }
-        if space == destination {
+        members.push(review(expected, tab)?);
+    }
+    let source = source.ok_or_else(invalid)?;
+    // Every selected tab is distinct, visible and in this source.
+    let visible = layout
+        .tabs
+        .iter()
+        .filter(|t| {
+            t.space.unwrap_or(layout.space) == source && t.hold.is_none() && t.end.is_none()
+        })
+        .count();
+    Ok((source, visible == versions.len(), members))
+}
+
+fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) -> io::Result<()> {
+    let destination: SpaceId = destination.parse().map_err(io::Error::other)?;
+    if tabs::storage(client)?.is_some() {
+        return Err(io::Error::other("Storage blocked; cannot move tabs"));
+    }
+    let (layout, _) = tabs::tabs(client)?;
+    let mut catalog = None;
+    let details = |expected: &TabVersion, tab: &Tab| {
+        if tab.space.unwrap_or(layout.space) == destination {
             return Err(io::Error::other("Tab is already in that space"));
         }
         let mut member = json!(expected);
@@ -217,22 +241,14 @@ fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) 
                 .ok_or_else(|| io::Error::other("Missing"))?;
             member["project"] = json!({"id":id, "root":project.root});
         }
-        members.push(member);
-    }
-    let source = source.ok_or_else(invalid)?;
+        Ok(member)
+    };
+    let (source, empties_source, mut members) = review_selection(&layout, versions, details)?;
     let name = |id| {
         names(&layout)
             .find_map(|(space, name)| (space == id).then_some(name))
             .ok_or_else(|| io::Error::other("Stale or unknown space; refresh and review again"))
     };
-    // Every selected tab is distinct, visible and in this source.
-    let visible = layout
-        .tabs
-        .iter()
-        .filter(|t| {
-            t.space.unwrap_or(layout.space) == source && t.hold.is_none() && t.end.is_none()
-        })
-        .count();
     let mut review = if members.len() == 1 {
         members.pop().unwrap()
     } else {
@@ -246,9 +262,23 @@ fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) 
     review["destination"] = json!(destination);
     review["sourceName"] = json!(name(source)?);
     review["destinationName"] = json!(name(destination)?);
-    review["emptiesSource"] = json!(visible == versions.len());
+    review["emptiesSource"] = json!(empties_source);
     println!("{review}");
     Ok(())
+}
+
+pub(super) fn versions_advanced(
+    layout: Revision,
+    before: &[TabVersion],
+    updated: Revision,
+    after: &[TabVersion],
+) -> bool {
+    layout.0.checked_add(before.len() as u64) == Some(updated.0)
+        && before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(a, b)| a.tab == b.tab && a.revision.next() == Ok(b.revision))
 }
 
 pub(super) fn move_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
@@ -262,7 +292,7 @@ pub(super) fn move_tabs(client: &mut Client, args: &[String]) -> io::Result<()> 
         source: source.parse().map_err(io::Error::other)?,
         destination: destination.parse().map_err(io::Error::other)?,
         layout: Revision(layout.parse().map_err(|_| invalid())?),
-        tabs: tab_set(client, pairs)?,
+        tabs: tab_set(client, "tab.move_many", pairs)?,
     };
     // Replay depends only on the pinned request, not today's layout or storage state.
     eprintln!("operation {operation}");
@@ -273,15 +303,7 @@ pub(super) fn move_tabs(client: &mut Client, args: &[String]) -> io::Result<()> 
     if receipt.instance != request.instance
         || receipt.source != request.source
         || receipt.destination != request.destination
-        || request.layout.0.checked_add(request.tabs.len() as u64) != Some(receipt.layout.0)
-        || receipt.tabs.len() != request.tabs.len()
-        || request
-            .tabs
-            .iter()
-            .zip(&receipt.tabs)
-            .any(|(before, after)| {
-                before.tab != after.tab || before.revision.next() != Ok(after.revision)
-            })
+        || !versions_advanced(request.layout, &request.tabs, receipt.layout, &receipt.tabs)
     {
         return Err(io::Error::other(
             "Unexpected move receipt; inspect the operation",

@@ -8,8 +8,60 @@ use std::collections::HashMap;
 #[cfg(test)]
 mod tests;
 
-// Hold → operation. A late duplicate refusal must not free a newer attempt.
-pub(super) type Rescues = HashMap<OperationId, OperationId>;
+// Original reservations named a single-tab hold by ID alone. Keep those
+// exclusive even when the recovery is still pending and has no tab receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Rescue {
+    Legacy(OperationId),
+    Tab { hold: OperationId, tab: TabId },
+}
+
+pub(super) type Rescues = HashMap<Rescue, OperationId>;
+
+impl Rescue {
+    pub(super) fn hold(self) -> OperationId {
+        match self {
+            Self::Legacy(hold) | Self::Tab { hold, .. } => hold,
+        }
+    }
+
+    pub(super) fn occupied(self, rescues: &Rescues) -> bool {
+        match self {
+            Self::Legacy(hold) => rescues.keys().any(|key| key.hold() == hold),
+            Self::Tab { hold, .. } => {
+                rescues.contains_key(&self) || rescues.contains_key(&Self::Legacy(hold))
+            }
+        }
+    }
+
+    // A late duplicate refusal must not free a newer attempt or a sibling.
+    pub(super) fn release(self, rescues: &mut Rescues, operation: OperationId) {
+        if rescues.get(&self) == Some(&operation) {
+            rescues.remove(&self);
+        }
+    }
+
+    pub(super) fn valid_recovery(
+        self,
+        changed: &Changed,
+        operation: OperationId,
+        expected: [u8; 32],
+    ) -> bool {
+        changed.hold.is_none()
+            && changed.destination.is_none()
+            && changed.stops.is_empty()
+            && changed.revision.0 > 1
+            && !matches!(self, Self::Tab { tab, .. } if tab != changed.tab)
+            && digest(&Action::Edit(Edit {
+                operation,
+                instance: changed.instance,
+                tab: changed.tab,
+                expected: Revision(changed.revision.0 - 1),
+                change: Change::Recover { hold: self.hold() },
+            })) == expected
+    }
+}
 
 pub(super) fn limits(remaining: usize) -> Journal {
     Journal {
@@ -25,7 +77,7 @@ fn protected(
     checkpoint: Option<&SavedLayout>,
     edit: Option<Edit>,
     rescues: &Rescues,
-) -> Result<Option<OperationId>, Refusal> {
+) -> Result<Option<Rescue>, Refusal> {
     if budget.ordinary_remaining > 0 {
         return Ok(None);
     }
@@ -45,10 +97,11 @@ fn protected(
     if tab.hold.map(|h| h.operation) != Some(hold) {
         return Err(Refusal::Conflict);
     }
-    if rescues.contains_key(&hold) {
+    let key = Rescue::Tab { hold, tab: tab.id };
+    if key.occupied(rescues) {
         return Err(Refusal::Busy);
     }
-    Ok(recovery.then_some(hold))
+    Ok(recovery.then_some(key))
 }
 
 pub(super) fn reserve(
@@ -63,7 +116,7 @@ pub(super) fn reserve(
         return lookup(db, intent.instance, operation, Some(&intent));
     }
     intent.rescue = match protected(limits(db.remaining()), checkpoint, edit, rescues) {
-        Ok(hold) => hold,
+        Ok(key) => key,
         Err(reason) => return Ok(Decision::Known(Outcome::Refused(reason))),
     };
     let json = serde_json::to_string(&intent)?;
@@ -71,8 +124,8 @@ pub(super) fn reserve(
         // This writer exclusively owns the catalog and its key index.
         return Err(io::ErrorKind::InvalidData.into());
     }
-    if let Some(hold) = intent.rescue {
-        rescues.insert(hold, operation);
+    if let Some(key) = intent.rescue {
+        rescues.insert(key, operation);
     }
     Ok(Decision::Dispatch(json))
 }

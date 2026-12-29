@@ -99,22 +99,29 @@ pub fn move_tabs(layout: &mut Layout, mut request: MoveTabs) -> Result<MovedTabs
     })
 }
 
-// Reuse the owned request as the ordered receipt. Only the receipt and
-// positions change during preflight; the desk commit cannot fail.
-fn commit_move(
-    layout: &mut Layout,
+// The selection is valid only for the layout cut under examination. Compute
+// all positions and check every increment before changing even the first tab.
+struct Selection {
+    positions: [usize; MAX_TAB_SET],
+    revision: Revision,
+}
+
+fn check_selection(
+    layout: &Layout,
     instance: Instance,
     source: SpaceId,
-    destination: SpaceId,
+    destination: Option<SpaceId>,
     expected: Revision,
-    tabs: &mut [TabVersion],
-) -> Result<(), Refusal> {
-    if instance != layout.instance || expected != layout.revision || !has_space(layout, destination)
+    tabs: &[TabVersion],
+) -> Result<Selection, Refusal> {
+    if instance != layout.instance
+        || expected != layout.revision
+        || destination.is_some_and(|id| !has_space(layout, id))
     {
         return Err(Refusal::Stale);
     }
     let mut positions = [0; MAX_TAB_SET];
-    for (index, member) in tabs.iter_mut().enumerate() {
+    for (index, member) in tabs.iter().enumerate() {
         let (position, tab) = layout
             .tabs
             .iter()
@@ -127,10 +134,10 @@ fn commit_move(
         if tab.end.is_some() {
             return Err(Refusal::Exited);
         }
-        if tab.hold.is_some() || source == destination {
+        if tab.hold.is_some() || destination == Some(source) {
             return Err(Refusal::Conflict);
         }
-        member.revision = tab.revision.next()?;
+        tab.revision.next()?;
         positions[index] = position;
     }
     let revision = layout
@@ -138,14 +145,81 @@ fn commit_move(
         .0
         .checked_add(tabs.len() as u64)
         .ok_or(Refusal::Exhausted)?;
-    let space = (destination != layout.space).then_some(destination);
-    for (position, member) in positions.iter().zip(tabs) {
-        let tab = &mut layout.tabs[*position];
-        tab.space = space;
-        tab.revision = member.revision;
+    Ok(Selection {
+        positions,
+        revision: Revision(revision),
+    })
+}
+
+impl Selection {
+    // Reuse the owned request as the ordered receipt. Nothing here can fail.
+    fn commit(self, layout: &mut Layout, tabs: &mut [TabVersion], update: impl Fn(&mut Tab)) {
+        for (position, member) in self.positions.into_iter().zip(tabs) {
+            let tab = &mut layout.tabs[position];
+            update(tab);
+            member.revision.0 += 1;
+            tab.revision = member.revision;
+        }
+        layout.revision = self.revision;
     }
-    layout.revision = Revision(revision);
+}
+
+fn commit_move(
+    layout: &mut Layout,
+    instance: Instance,
+    source: SpaceId,
+    destination: SpaceId,
+    expected: Revision,
+    tabs: &mut [TabVersion],
+) -> Result<(), Refusal> {
+    let selection = check_selection(layout, instance, source, Some(destination), expected, tabs)?;
+    let space = (destination != layout.space).then_some(destination);
+    selection.commit(layout, tabs, |tab| tab.space = space);
     Ok(())
+}
+
+fn park_selection(layout: &Layout, request: &ParkTabs) -> Result<Selection, Refusal> {
+    validate_tab_set(&request.tabs)?;
+    check_selection(
+        layout,
+        request.instance,
+        request.source,
+        None,
+        request.layout,
+        &request.tabs,
+    )
+}
+
+/// Resolve the entire reviewed set before reserving its jobs. A later commit
+/// must repeat the check: unrelated activity can advance the layout revision.
+pub fn check_park_tabs<'a>(
+    layout: &'a Layout,
+    request: &ParkTabs,
+) -> Result<impl Iterator<Item = &'a Tab>, Refusal> {
+    deadline(Revision(0), request.seconds)?;
+    let selection = park_selection(layout, request)?;
+    Ok(selection
+        .positions
+        .into_iter()
+        .take(request.tabs.len())
+        .map(move |position| &layout.tabs[position]))
+}
+
+pub fn park_tabs(
+    layout: &mut Layout,
+    mut request: ParkTabs,
+    now: Revision,
+) -> Result<ParkedTabs, Refusal> {
+    let selection = park_selection(layout, &request)?;
+    let hold = new_hold(request.operation, now, request.seconds)?;
+    selection.commit(layout, &mut request.tabs, |tab| tab.hold = Some(hold));
+    Ok(ParkedTabs {
+        instance: request.instance,
+        source: request.source,
+        layout: layout.revision,
+        hold,
+        tabs: request.tabs,
+    })
 }
 
 pub const MAX_PANES: usize = 128;
@@ -242,7 +316,7 @@ pub fn check_split(tab: &Tab, p: Placement) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn deadline(now: Revision, seconds: Option<u32>) -> Result<Option<Revision>, Refusal> {
+pub fn deadline(now: Revision, seconds: Option<u32>) -> Result<Option<Revision>, Refusal> {
     match seconds {
         Some(n @ 1..=MAX_SECONDS) => now
             .0
@@ -253,6 +327,15 @@ fn deadline(now: Revision, seconds: Option<u32>) -> Result<Option<Revision>, Ref
         Some(_) => Err(Refusal::Invalid),
         None => Ok(None),
     }
+}
+
+fn new_hold(operation: OperationId, now: Revision, seconds: Option<u32>) -> Result<Hold, Refusal> {
+    Ok(Hold {
+        operation,
+        accepted_ms: now,
+        seconds,
+        deadline_ms: deadline(now, seconds)?,
+    })
 }
 
 pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refusal> {
@@ -267,12 +350,7 @@ pub fn edit(tab: &mut Tab, request: Edit, now: Revision) -> Result<Changed, Refu
     }
     let revision = tab.revision.next()?;
     let hold = match (request.change, tab.hold) {
-        (Change::Park { seconds }, None) => Some(Hold {
-            operation: request.operation,
-            accepted_ms: now,
-            seconds,
-            deadline_ms: deadline(now, seconds)?,
-        }),
+        (Change::Park { seconds }, None) => Some(new_hold(request.operation, now, seconds)?),
         (Change::Recover { hold }, Some(current)) if current.operation == hold => None,
         (Change::End { hold, .. }, Some(current)) if current.operation == hold => {
             tab.end = Some(request.operation);

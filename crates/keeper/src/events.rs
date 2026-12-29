@@ -74,19 +74,29 @@ impl Feed {
         destination: SpaceId,
         tabs: &[TabVersion],
     ) {
+        self.group(tabs, |revision| Activity::Moved {
+            operation,
+            revision,
+            source,
+            destination,
+        });
+    }
+
+    pub fn parked(&self, receipt: &ParkedTabs) {
+        self.group(&receipt.tabs, |revision| Activity::Changed {
+            operation: receipt.hold.operation,
+            revision,
+            hold: Some(receipt.hold),
+            ended: false,
+        });
+    }
+
+    fn group(&self, tabs: &[TabVersion], activity: impl Fn(Revision) -> Activity) {
         // Program transitions can race layout changes. Hold the journal
-        // across the entire move so they cannot split its event sequence.
+        // across the entire group so they cannot split its event sequence.
         let mut journal = self.journal.lock().unwrap();
         for member in tabs {
-            journal.append(
-                Some(member.tab),
-                Activity::Moved {
-                    operation,
-                    revision: member.revision,
-                    source,
-                    destination,
-                },
-            );
+            journal.append(Some(member.tab), activity(member.revision));
         }
         drop(journal);
         self.changed.notify_all();

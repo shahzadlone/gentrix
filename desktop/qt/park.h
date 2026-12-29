@@ -1,11 +1,25 @@
 #pragma once
+#include <QJsonObject>
 #include <QStringList>
 #include <functional>
 
 class QWidget;
-class QJsonObject;
+
+struct ParkScope {
+    struct Tab {
+        QString id, revision;
+        QStringList panes;
+    };
+    QJsonObject instance;
+    QString source, layout;
+    bool empties;
+    QList<Tab> tabs;
+
+    QStringList pairs() const;
+    QStringList command(const QString &duration) const;
+};
+using ParkConfirmed = std::function<void(const ParkScope &, const QString &)>;
 
 void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space);
 
-void reviewPark(QWidget *parent, const QString &tab, const QString &revision, const QStringList &panes,
-                std::function<void(QString duration)> confirm);
+void reviewPark(QWidget *parent, ParkScope scope, ParkConfirmed confirm);

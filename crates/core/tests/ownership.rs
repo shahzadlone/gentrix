@@ -290,3 +290,124 @@ fn the_last_member_or_the_total_revision_can_refuse_the_entire_move() {
     layout::validate(&desk).unwrap();
     refused(&mut desk, &request, Refusal::Exhausted);
 }
+
+fn park_selection(count: u128) -> (Layout, ParkTabs) {
+    let (desk, request) = move_selection(count);
+    (
+        desk,
+        ParkTabs {
+            operation: request.operation,
+            instance: request.instance,
+            source: request.source,
+            layout: request.layout,
+            tabs: request.tabs,
+            seconds: Some(layout::MAX_SECONDS),
+        },
+    )
+}
+
+#[test]
+fn park_group_shares_one_clock_cut_and_preserves_selection_order() {
+    let (mut desk, mut request) = park_selection(3);
+    request.tabs.truncate(2);
+    let mut expected = desk.clone();
+    let now = Revision(u64::MAX - u64::from(layout::MAX_SECONDS) * 1000);
+    let hold = Hold {
+        operation: request.operation,
+        accepted_ms: now,
+        seconds: request.seconds,
+        deadline_ms: Some(Revision(u64::MAX)),
+    };
+    expected.revision.0 += 2;
+    for tab in &mut expected.tabs[1..] {
+        tab.revision.0 += 1;
+        tab.hold = Some(hold);
+    }
+    let parked = layout::park_tabs(&mut desk, request, now).unwrap();
+    assert_eq!(desk, expected);
+    layout::validate(&desk).unwrap();
+    assert_eq!(parked.hold, hold);
+    assert_eq!(parked.layout, desk.revision);
+    assert!(
+        parked
+            .tabs
+            .iter()
+            .copied()
+            .eq(desk.tabs[1..].iter().rev().map(|tab| TabVersion {
+                tab: tab.id,
+                revision: tab.revision,
+            }))
+    );
+}
+
+#[test]
+fn park_group_rejects_the_last_invalid_member_before_reservation_and_at_commit() {
+    let (mut desk, mut request) = park_selection(2);
+    let refused = |desk: &mut Layout, request: &ParkTabs, reason| {
+        let before = desk.clone();
+        assert_eq!(layout::check_park_tabs(desk, request).err(), Some(reason));
+        assert_eq!(
+            layout::park_tabs(desk, request.clone(), Revision(1)),
+            Err(reason)
+        );
+        assert_eq!(*desk, before);
+    };
+    request.tabs[1] = request.tabs[0];
+    refused(&mut desk, &request, Refusal::Invalid);
+    request.tabs[1].tab = desk.tabs[0].id;
+    refused(&mut desk, &request, Refusal::Stale);
+    request.tabs[1].revision = desk.tabs[0].revision;
+    desk.tabs[0].space = Some(desk.spaces[0].id);
+    refused(&mut desk, &request, Refusal::Stale);
+    desk.tabs[0].space = None;
+    desk.tabs[0].end = Some(request.operation);
+    refused(&mut desk, &request, Refusal::Exited);
+    desk.tabs[0].end = None;
+    desk.tabs[0].hold = Some(Hold {
+        operation: request.operation,
+        accepted_ms: Revision(1),
+        seconds: None,
+        deadline_ms: None,
+    });
+    refused(&mut desk, &request, Refusal::Conflict);
+    desk.tabs[0].hold = None;
+    desk.tabs[0].revision = Revision(u64::MAX);
+    request.tabs[1].revision = desk.tabs[0].revision;
+    refused(&mut desk, &request, Refusal::Exhausted);
+
+    desk.tabs[0].revision = Revision(u64::MAX - 4);
+    request.tabs[1].revision = desk.tabs[0].revision;
+    desk.revision = Revision(u64::MAX - 1);
+    request.layout = desk.revision;
+    layout::validate(&desk).unwrap();
+    refused(&mut desk, &request, Refusal::Exhausted);
+}
+
+#[test]
+fn park_group_rejects_invalid_or_overflowing_deadlines_without_partial_holds() {
+    let (mut desk, mut request) = park_selection(2);
+    let before = desk.clone();
+    let now = Revision(u64::MAX);
+    for seconds in [0, layout::MAX_SECONDS + 1] {
+        request.seconds = Some(seconds);
+        assert_eq!(
+            layout::check_park_tabs(&desk, &request).err(),
+            Some(Refusal::Invalid)
+        );
+        assert_eq!(
+            layout::park_tabs(&mut desk, request.clone(), now),
+            Err(Refusal::Invalid)
+        );
+    }
+    request.seconds = Some(1);
+    assert_eq!(
+        layout::park_tabs(&mut desk, request.clone(), now),
+        Err(Refusal::Exhausted)
+    );
+    assert_eq!(desk, before);
+    request.seconds = None;
+    let parked = layout::park_tabs(&mut desk, request, now).unwrap();
+    assert_eq!(parked.hold.accepted_ms, now);
+    assert_eq!(parked.hold.deadline_ms, None);
+    layout::validate(&desk).unwrap();
+}

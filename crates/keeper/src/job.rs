@@ -60,6 +60,7 @@ pub struct Job {
 }
 enum Order {
     Client(Action),
+    CheckPark,
     Stop(crate::end::Evidence),
 }
 struct Command {
@@ -175,6 +176,16 @@ impl Job {
             }
         }
         self.submit(Order::Client(action), bytes)
+    }
+
+    // Called under the tab's exclusive gate. Check both grants and the paste
+    // state in one owner turn, without sampling unrelated terminal status.
+    pub fn check_park(&self) -> Result<(), Refusal> {
+        match self.submit(Order::CheckPark, Vec::new())? {
+            Outcome::Accepted {} => Ok(()),
+            Outcome::Refused(reason) => Err(reason),
+            _ => Err(Refusal::Offline),
+        }
     }
 
     pub fn stop(&self, evidence: crate::end::Evidence) -> StopState {
@@ -453,6 +464,18 @@ impl Owner {
         }
         let result = match cmd.order {
             Order::Client(action) => self.apply(action, &cmd.bytes),
+            Order::CheckPark => {
+                let grants = self.control.grants();
+                if grants.writer.owner.is_some()
+                    || grants.size.owner.is_some()
+                    || self.paste.pending()
+                    || self.paste.blocked()
+                {
+                    Err(Refusal::Conflict)
+                } else {
+                    Ok(Outcome::Accepted {})
+                }
+            }
             Order::Stop(evidence) => self.stop(evidence),
         }
         .unwrap_or_else(Outcome::Refused);

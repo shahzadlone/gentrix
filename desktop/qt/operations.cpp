@@ -47,11 +47,22 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
     if (created["instance"] == instance)
         return "Space creation recorded.\nSpace: " + created["space"].toString() + "\nLayout revision: " + created["revision"].toString();
     const auto moved = data["moved_tabs"].toObject();
-    if (moved["instance"] == instance) {
-        const auto tabs = moved["tabs"].toArray();
-        QString result = QString("Move recorded for %1 tabs. Check the live desk for current placement.").arg(tabs.size()) +
-            "\nFrom: " + moved["source"].toString() + "\nTo: " + moved["destination"].toString() +
-            "\nLayout revision: " + moved["layout"].toString();
+    const auto parked = data["parked_tabs"].toObject();
+    if (moved["instance"] == instance || parked["instance"] == instance) {
+        const bool holding = !parked.isEmpty();
+        const auto &change = holding ? parked : moved;
+        const auto tabs = change["tabs"].toArray();
+        QString result = QString(holding ? "Park recorded for %1 tabs. Check Parked for current holds." :
+                                           "Move recorded for %1 tabs. Check the live desk for current placement.").arg(tabs.size());
+        result += "\nFrom: " + change["source"].toString();
+        if (holding) {
+            const auto hold = change["hold"].toObject();
+            result += "\nHold: " + hold["operation"].toString() + "\nReview: " +
+                (hold["seconds"].isNull() ? "Unlimited" : QString("%1 seconds after acceptance").arg(hold["seconds"].toInt()));
+        } else {
+            result += "\nTo: " + change["destination"].toString();
+        }
+        result += "\nLayout revision: " + change["layout"].toString();
         for (const auto &member : tabs) {
             const auto tab = member.toObject();
             result += "\nTab: " + tab["tab"].toString() + " · Revision: " + tab["revision"].toString();

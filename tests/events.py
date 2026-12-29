@@ -19,7 +19,11 @@ class Events(LocalDesk):
         def exchange(body):
             data = json.dumps(body).encode()
             stream.sendall(len(data).to_bytes(4, 'big') + data)
-            size = int.from_bytes(reader.read(4), 'big')
+            header = reader.read(4)
+            if not header:
+                raise EOFError('channel closed without a response')
+            self.assertEqual(len(header), 4)
+            size = int.from_bytes(header, 'big')
             self.assertTrue(0 < size <= 65536)
             return json.loads(reader.read(size))
 
@@ -372,6 +376,52 @@ assert os.read(0, 1) == b'q'
         self.assertNotIn('Private target', str(events))
         self.assertEqual([self.events('--after', token)['events'] for token in scoped],
                          [[events[1]], [], [events[0]]])
+
+    def test_park_set_has_scoped_events_and_one_inspectable_receipt(self):
+        for _ in range(3):
+            self.cli('open', '--', '/bin/cat')
+        legacy = self.connect(['tab.inspect', 'run.inspect', 'tab.edit', 'tab.move_many'])
+        rpc = self.connect(['tab.park_many', 'tab.inspect', 'run.inspect'])
+        layout = rpc(tabs={})['tabs']['layout']
+        ids = [t['id'] for t in layout['tabs']]
+        members = [dict(tab=ids[i], revision='1') for i in (1, 0)]
+        request = dict(operation=OP, instance=layout['instance'], source=layout['space'],
+                       layout=layout['revision'], seconds=300, tabs=members)
+        cursor = self.events()['resume']
+        scoped = [self.events('--tab', tab)['resume'] for tab in ids]
+        # An unnegotiated method is a framing error; drop that connection.
+        with self.assertRaises(EOFError):
+            self.connect(['tab.edit'])(park_tabs=request)
+        for changes in (dict(seconds=0), dict(seconds=2147483648), dict(tabs=members * 2),
+                        dict(tabs=members[:1]), dict(tabs=[])):
+            self.assertEqual(rpc(park_tabs=dict(request, **changes)), {'refused': 'invalid'})
+        self.assertEqual(rpc(inspect=dict(operation=OP)), {'refused': 'missing'})
+        self.assertEqual(rpc(tabs={})['tabs']['layout'], layout)
+        result = rpc(park_tabs=request)
+        hold = result['parked_tabs']['hold']
+        self.assertEqual(hold['operation'], OP)
+        self.assertEqual(hold['seconds'], 300)
+        self.assertEqual(int(hold['deadlineMs']) - int(hold['acceptedMs']), 300000)
+        self.assertEqual(result, {'parked_tabs': dict(instance=layout['instance'], source=layout['space'],
+                         layout=str(int(layout['revision']) + 2), hold=hold,
+                         tabs=[dict(tab=m['tab'], revision='2') for m in members])})
+        self.assertEqual(rpc(park_tabs=request), result)
+        self.assertEqual(rpc(inspect=dict(operation=OP)), result)
+        self.assertEqual(legacy(inspect=dict(operation=OP)), {'refused': 'unsupported'})
+        events = self.events('--after', cursor)['events']
+        self.assertEqual([e['tab'] for e in events], [ids[1], ids[0]])
+        self.assertEqual(int(events[0]['sequence']) + 1, int(events[1]['sequence']))
+        for event in events:
+            self.assertEqual(event['activity'], {'changed': dict(
+                operation=OP, revision='2', ended=False, hold=hold)})
+        self.assertEqual([self.events('--after', token)['events'] for token in scoped],
+                         [[events[1]], [events[0]], []])
+        # Legacy individual recoveries still name the tab and revision as well as the shared ID.
+        self.cli('recover', ids[0], '2', OP)
+        old_tabs = legacy(tabs={})['tabs']['layout']['tabs']
+        self.assertEqual([tab['hold'] for tab in old_tabs], [None, hold, None])
+        self.assertEqual(rpc(park_tabs=request), result)
+        self.assertEqual(rpc(tabs={})['tabs']['layout']['tabs'], old_tabs)
 
     def test_exact_compaction_boundary_and_unrelated_tab(self):
         pane = self.cli('open', '--', '/bin/cat')

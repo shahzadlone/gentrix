@@ -347,20 +347,206 @@ while os.read(0, 1) != b'R': pass
 print('ready', flush=True)
 signal.pause()
 ''')
-        tab, = self.tabs()
+        other = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, free = layout['tabs']
+        owner = layout['instance']
+        pairs = (free['id'], '1', tab['id'], '1')
+        park = ('park-tabs', owner['boot'], owner['keeper'], layout['space'],
+                layout['revision'], 'unlimited', *pairs)
         fd, _ = self.attach(pane, '--read-only')
         until(fd, b'ready')
         rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
         view = rpc(attach=dict(target=tab['root']))['attached']['view']
         rpc(grant=dict(view=view, right='size', expected='0'))
         self.cli('park-review', tab['id'], '1', failure='size control')
+        self.cli('park-tabs-review', *pairs, failure='size control')
+        self.cli(*park, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.cli('send', other, data=b'size still held\n')
         self.assertEqual(self.status(pane)['grants']['size']['owner'], view)
         rpc(detach=dict(view=view))
         self.cli('paste', pane, '--bracketed', data=b'x' * 65536, failure='paste stopped after')
         receipt = self.cli('paste-status', pane)
         self.cli('park-review', tab['id'], '1', failure='interrupted paste')
+        self.cli('park-tabs-review', *pairs, failure='interrupted paste')
+        self.cli(*park, failure='Conflict')
         self.assertEqual(self.cli('paste-status', pane), receipt)
-        self.assertEqual(self.tabs(), [tab])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.cli('send', other, data=b'paste still interrupted\n')
+
+    def test_park_tabs_shared_hold_replay_and_independent_recovery(self):
+        source = self.cli('space-new', 'Work')
+        shell = self.cli('open', '--space', source, '--', '/bin/sh', '-i')
+        split = self.cli('split', shell, 'right', '1', '--', '/bin/cat')
+        other = self.cli('open', '--space', source, '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        first, second = before['tabs']
+        owner = before['instance']
+        pairs = (second['id'], '1', first['id'], '2')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\npark_seconds=77\n')
+        fd, writer = self.attach(shell)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo $$ private-draft')
+        until(fd, b'private-draft')
+        original = [self.status(p) for p in (shell, split, other)]
+        grants = original[0]['grants']
+        budget = self.cli('journal')
+        raw = self.cli('park-tabs-review', *pairs)
+        self.assertNotIn('private-draft', raw)
+        self.assertNotIn(grants['writer']['owner'], raw)
+        preview = json.loads(raw)
+        members = []
+        for tab in (second, first):
+            single = json.loads(self.cli('park-review', tab['id'], tab['revision']))
+            self.assertEqual(single.pop('seconds'), 77)
+            members.append(single)
+        self.assertEqual(preview, dict(instance=owner, source=source, layout=before['revision'],
+                                       seconds=77, emptiesSource=True, tabs=members))
+        self.assertTrue(members[1]['members'][0]['writer'])
+        self.assertEqual(self.cli('journal'), budget)
+        park = ('park-tabs', owner['boot'], owner['keeper'], source, preview['layout'])
+        self.cli(*park, '77', *pairs, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.status(shell)['grants'], grants)
+        self.cli('send', other, data=b'not parked\n')
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=4), 0)
+
+        profile.write_text('schema=1\n[navigation]\npark_seconds="unlimited"\n')
+        args = (*park, str(preview['seconds']), '--operation', OP)
+        remaining = json.loads(self.cli('journal'))['journal']['ordinaryRemaining']
+        result = self.cli(*args, *pairs)
+        receipt = json.loads(result)['parked_tabs']
+        hold = receipt['hold']
+        self.assertEqual((hold['operation'], hold['seconds']), (OP, 77))
+        self.assertEqual(int(hold['deadlineMs']) - int(hold['acceptedMs']), 77_000)
+        revision = str(int(before['revision']) + 2)
+        self.assertEqual(receipt, dict(instance=owner, source=source, layout=revision, hold=hold,
+                                       tabs=[dict(tab=second['id'], revision='2'),
+                                             dict(tab=first['id'], revision='3')]))
+        parked = dict(before, revision=revision, tabs=[
+            dict(first, revision='3', hold=hold), dict(second, revision='2', hold=hold)])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], parked)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], parked)
+        for pane in (shell, split, other):
+            self.cli('send', pane, data=b'wrong', failure='Busy')
+            self.cli('resize', pane, '92', '25', failure='Busy')
+        for restart in (False, True):
+            if restart:
+                stop(self.node)
+                self.node = self.service('gentrix-node')
+            self.assertEqual(self.cli('inspect', OP), result)
+            self.assertEqual(self.cli(*args, *pairs), result)
+            self.cli(*args, *pairs[2:], *pairs[:2], failure='Conflict')
+            self.cli(*park, 'unlimited', '--operation', OP, *pairs, failure='Conflict')
+            self.assertEqual(json.loads(self.cli('tabs'))['layout'], parked)
+            self.assertEqual(json.loads(self.cli('journal'))['journal']['ordinaryRemaining'],
+                             remaining - 1)
+        self.cli('recover', first['id'], '3', '2' * 32, failure='Conflict')
+        self.cli('recover', first['id'], '3', OP)
+        self.assertEqual(self.tabs('parked'), [parked['tabs'][1]])
+        self.cli('send', other, data=b'wrong', failure='Busy')
+        self.assertEqual(self.cli(*args, *pairs), result)
+        self.cli('recover', second['id'], '2', OP)
+        self.assertEqual(self.tabs('parked'), [])
+        for prior in original:
+            current = self.status(prior['target']['pane'])
+            for key in ('target', 'pid', 'size'):
+                self.assertEqual(current[key], prior[key])
+        self.cli('send', shell, data=b'-continued > receipt; exit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', shell, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'receipt').read_text(),
+                         f"{original[0]['pid']} private-draft-continued\n")
+        self.cli('send', split, data=b'live\n')
+        self.cli('send', other, data=b'live\n')
+
+    def test_park_tabs_refuses_invalid_or_stale_set_atomically(self):
+        other = self.cli('space-new', 'Other')
+        for _ in range(4):
+            self.cli('open', '--', '/bin/cat')
+        self.cli('open', '--space', other, '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        first, second, held, ended, mixed = [t['id'] for t in layout['tabs']]
+        pairs = (first, '1', second, '1')
+        preview = json.loads(self.cli('park-tabs-review', *pairs))
+        self.assertFalse(preview['emptiesSource'])
+        home, owner = layout['space'], layout['instance']
+        park = ('park-tabs', owner['boot'], owner['keeper'], home)
+        self.cli(*park, preview['layout'], 'unlimited', '--operation', OP, held, '1', ended, '1')
+        active, closing = self.tabs('parked')
+        self.assertEqual(active['hold'], closing['hold'])
+        self.assertIsNone(active['hold']['deadlineMs'])
+        self.assertIsNone(active['hold']['seconds'])
+        fd, proc, _ = self.review(closing, OP)
+        os.write(fd, f'end {ended}\n'.encode())
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(self.tabs('parked'), [active])
+        before = json.loads(self.cli('tabs'))['layout']
+        self.assertTrue(json.loads(self.cli('park-tabs-review', *pairs))['emptiesSource'])
+        revision = before['revision']
+        unknown = 'f' * 32
+        self.cli(*park, preview['layout'], '10', *pairs, failure='Stale')
+        self.cli('park-tabs', owner['boot'], unknown, home, revision, '10', *pairs, failure='Stale')
+        self.cli('park-tabs', unknown, owner['keeper'], home, revision, '10', *pairs, failure='Stale')
+        self.cli('park-tabs', owner['boot'], owner['keeper'], other, revision, '10', *pairs,
+                 failure='Stale')
+        for value in ('0', '2147483648'):
+            self.cli(*park, revision, value, *pairs, failure='expected')
+        for args, review_error, commit_error in [
+            ((first, '1'), 'Invalid', 'Invalid'),
+            ((first, '1', first, '1'), 'Invalid', 'Invalid'),
+            ((first, '1', second, '0'), 'Invalid', 'Invalid'),
+            ((first, '1', second, '2'), 'Stale', 'Stale'),
+            ((first, '1', held, '2'), 'parked', 'Conflict'),
+            ((first, '1', ended, '3'), 'ended', 'Exited'),
+            ((first, '1', mixed, '1'), 'same source', 'Stale'),
+            ((first, '1', unknown, '1'), 'unknown tab', 'Stale'),
+        ]:
+            with self.subTest(args=args):
+                self.cli('park-tabs-review', *args, failure=review_error)
+                self.cli(*park, revision, '10', *args, failure=commit_error)
+                self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], before)
+        stop(self.node)
+        (self.root / 'state/gentrix').rename(self.root / 'held')
+        self.node = self.service('gentrix-node')
+        self.cli('park-tabs-review', *pairs, failure='Storage blocked')
+        self.cli(*park, revision, '10', *pairs, failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+
+    def test_competing_park_tabs_leave_losing_remainder_live(self):
+        for _ in range(3):
+            self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        first, common, last = layout['tabs']
+
+        def attempt(tab):
+            return sp.run([BIN / 'gentrix', 'park-tabs', owner['boot'], owner['keeper'],
+                           layout['space'], layout['revision'], '2147483647',
+                           tab['id'], '1', common['id'], '1'],
+                          cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10)
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, (first, last)))
+        winner, = [p for p in results if not p.returncode]
+        loser, = [p for p in results if p.returncode]
+        self.assertRegex(loser.stderr, 'Stale|Conflict')
+        receipt = json.loads(winner.stdout)['parked_tabs']
+        hold = receipt['hold']
+        self.assertIn('operation ' + hold['operation'], winner.stderr)
+        self.assertRegex(loser.stderr, r'operation [0-9a-f]{32}\n')
+        self.assertEqual(hold['seconds'], 2147483647)
+        remaining = last if winner is results[0] else first
+        expected = [t if t == remaining else dict(t, revision='2', hold=hold) for t in layout['tabs']]
+        after = dict(layout, tabs=expected, revision=str(int(layout['revision']) + 2))
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+        self.cli('send', remaining['root']['pane'], data=b'still live\n')
 
     def test_custom_profile_and_cold_evidence(self):
         self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')

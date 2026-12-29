@@ -1338,6 +1338,39 @@ with open("release") as gate:
     def test_uninstalled_client_cannot_end_a_tab(self):
         self.review_end('denied')
 
+    def _group_park(self, entry):
+        keep, left, other, pin = [self.cli('open', '--', '/bin/cat') for _ in range(4)]
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        panes = (keep, left, right, other, pin)
+        before = [self.status(pane) for pane in panes]
+        layout = json.loads(self.cli('tabs'))['layout']
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--group-park', entry, *panes],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual([self.cli('capture', pane) for pane in panes], ['keeping', '', 'rightback', 'guestback', ''])
+        for pane, prior, generation in zip(panes, before, ('1', '2', '2', '2', '1')):
+            after = self.status(pane)
+            self.assertEqual((after['target'], after['pid']), (prior['target'], prior['pid']))
+            self.assertEqual(after['grants']['writer']['generation'], generation)
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'], [])
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        changes = [(e['tab'], e['activity']['changed']) for e in events if 'changed' in e['activity']]
+        first, second = [t['id'] for t in layout['tabs'][1:3]]
+        self.assertEqual([tab for tab, _ in changes], [first, second, second, first])
+        hold = changes[0][1]['hold']
+        self.assertEqual([change['hold'] for _, change in changes], [hold, hold, None, None])
+        self.assertEqual(hold['seconds'], 420)
+        self.assertTrue(all(not change['ended'] for _, change in changes))
+
+    def test_park_others_excludes_anchor_and_pins(self):
+        self._group_park('others')
+
+    def test_park_selection_drains_reviewed_tabs_only(self):
+        self._group_park('selected')
+
     def test_middle_click_reviews_and_parks_only_the_background_split(self):
         first, second = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
         tail = self.cli('split', second, 'right', '1', '--', '/bin/cat')

@@ -56,6 +56,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
   gentrix park-review TAB REV       (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
+  gentrix park-tabs-review TAB REV TAB REV ...\n\
+  gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix list | cancel OPERATION\n\
@@ -237,7 +239,7 @@ fn run() -> io::Result<()> {
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
-        ("move-tabs", [boot, keeper, args @ ..]) => (
+        ("move-tabs" | "park-tabs", [boot, keeper, args @ ..]) => (
             args,
             Some(Instance {
                 boot: boot.parse().map_err(io::Error::other)?,
@@ -321,6 +323,8 @@ fn run() -> io::Result<()> {
         ("move-tabs", args) => spaces::move_tabs(&mut client, args)?,
         ("arrange-review", args) => arrange::review(&mut client, args)?,
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
+        ("park-tabs-review", args) => tabs::review_park_tabs(&mut client, args)?,
+        ("park-tabs", args) => tabs::park_tabs(&mut client, args)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("pending", []) => println!(
             "{}",

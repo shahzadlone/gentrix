@@ -172,6 +172,29 @@ record!(TabVersion {
 
 pub const MAX_TAB_SET: usize = 128;
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ParkTabs {
+    pub operation: OperationId,
+    pub instance: Instance,
+    pub source: SpaceId,
+    pub layout: Revision,
+    pub seconds: Option<u32>,
+    pub tabs: Vec<TabVersion>,
+}
+
+// One operation and acceptance time. A recovery or end always names a
+// single tab, its own revision and this hold, never just the shared ID.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ParkedTabs {
+    pub instance: Instance,
+    pub source: SpaceId,
+    pub layout: Revision,
+    pub hold: Hold,
+    pub tabs: Vec<TabVersion>,
+}
+
 pub fn validate_tab_set(tabs: &[TabVersion]) -> Result<(), Refusal> {
     if !(2..=MAX_TAB_SET).contains(&tabs.len()) {
         return Err(Refusal::Invalid);

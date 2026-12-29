@@ -38,14 +38,16 @@ bool validProcess(const QJsonObject &process)
 
 class ParkDialog final : public QDialog {
 public:
-    ParkDialog(QWidget *parent, const QString &tab, const QString &revision, const QStringList &panes,
-               std::function<void(QString)> confirm)
-        : QDialog(parent)
+    ParkDialog(QWidget *parent, ParkScope selection, ParkConfirmed confirm)
+        : QDialog(parent), scope(std::move(selection))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("parkDialog");
-        setWindowTitle("Park whole tab");
-        resize(780, 440);
+        const bool group = scope.tabs.size() > 1;
+        if (group)
+            park->setText(QString("Park %1 tabs").arg(scope.tabs.size()));
+        setWindowTitle(park->text());
+        resize(780, group ? 540 : 440);
         deskStyle(this, R"(
             QTreeWidget, QSpinBox, QComboBox { background: palette(base); border: 1px solid palette(mid);
                 padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
@@ -56,9 +58,17 @@ public:
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);
-        box->addWidget(note("Parking hides the entire tab and keeps its jobs running. Recover the same layout "
-                            "from Parked. A deadline calls for explicit review; it never kills a job."));
-        box->addWidget(note(QString("Tab %1 · Revision %2").arg(tab, revision)));
+        if (group) {
+            box->addWidget(note(QString("Park %1 whole tabs together or none. Jobs keep running. "
+                                        "Recover each tab separately from Parked. A deadline never kills a job.").arg(scope.tabs.size())));
+            box->addWidget(note("Local space " + scope.source + " · Layout " + scope.layout +
+                                (scope.empties ? " · This will leave the space empty." : " · Other tabs stay visible.")));
+        } else {
+            box->addWidget(note("Parking hides the entire tab and keeps its jobs running. Recover the same layout "
+                                "from Parked. A deadline calls for explicit review; it never kills a job."));
+            const auto &tab = scope.tabs.first();
+            box->addWidget(note(QString("Tab %1 · Revision %2").arg(tab.id, tab.revision)));
+        }
         members->setObjectName("parkMembers");
         members->setAccessibleName("Terminals and observed live descendants");
         members->setHeaderLabels({"Program", "PID", "Activity at review", "Pane"});
@@ -67,8 +77,8 @@ public:
         members->header()->setStretchLastSection(false);
         members->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(members, 1);
-        box->addWidget(note("Unfinished input stays with the guest. Gentrix cannot infer it from running programs. "
-                            "An active writer must release control before the tab can be parked."));
+        box->addWidget(note("Unfinished input stays with the guest. Confirming releases this window’s writers "
+                            "for the listed terminals. Another writer can block parking even after release."));
         warning->setObjectName("parkWarning");
         warning->hide();
         box->addWidget(warning);
@@ -102,15 +112,15 @@ public:
             const auto value = index == 3 ? QStringLiteral("unlimited") : QString::number(duration->value())
                 + (index == 1 ? "m" : index == 2 ? "h" : "");
             accept();
-            confirm(value);
+            confirm(scope, value);
         });
         cancel->setFocus();
         open();
-        load(tab, revision, panes);
+        load();
     }
 
 private:
-    void load(const QString &tab, const QString &revision, const QStringList &panes)
+    void load()
     {
         // Cancelling a preview must not synchronously wait for the child.
         auto *proc = new QProcess(QCoreApplication::instance());
@@ -139,7 +149,7 @@ private:
         };
         connect(proc, &QProcess::readyReadStandardOutput, this, collect);
         connect(proc, &QProcess::readyReadStandardError, this, collect);
-        connect(proc, &QProcess::finished, this, [this, collect, tab, revision, panes](int code, QProcess::ExitStatus result) {
+        connect(proc, &QProcess::finished, this, [this, collect](int code, QProcess::ExitStatus result) {
             collect();
             if (oversized || result != QProcess::NormalExit || code) {
                 const auto detail = QString::fromUtf8(errors).trimmed();
@@ -149,8 +159,7 @@ private:
             }
             const auto data = QJsonDocument::fromJson(output).object();
             const auto seconds = data["seconds"];
-            if (data["tab"].toString() != tab || data["revision"].toString() != revision ||
-                (!seconds.isNull() && seconds.toInt() < 1) || !present(data["members"].toArray(), panes)) {
+            if ((!seconds.isNull() && seconds.toInt() < 1) || !present(data)) {
                 members->clear();
                 status->setText("Tab changed or review incomplete. Refresh the tab and review again.");
                 return;
@@ -169,10 +178,37 @@ private:
             updateDuration();
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"park-review", tab, revision});
+        const auto command = scope.tabs.size() == 1 ? "park-review" : "park-tabs-review";
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", QStringList{command} + scope.pairs());
     }
 
-    bool present(const QJsonArray &rows, const QStringList &panes)
+    bool present(const QJsonObject &data)
+    {
+        const bool group = scope.tabs.size() > 1;
+        if (group && (data["instance"] != scope.instance || data["source"] != scope.source ||
+                      data["layout"] != scope.layout || data["emptiesSource"] != QJsonValue(scope.empties)))
+            return false;
+        const auto reviewed = group ? data["tabs"].toArray() : QJsonArray{data};
+        if (reviewed.size() != scope.tabs.size())
+            return false;
+        for (int i = 0; i < reviewed.size(); ++i) {
+            const auto &tab = scope.tabs.at(i);
+            const auto entry = reviewed.at(i).toObject();
+            if (entry["tab"] != tab.id || entry["revision"] != tab.revision)
+                return false;
+            auto *root = members->invisibleRootItem();
+            if (group) {
+                root = new QTreeWidgetItem(members, {QString("Tab %1 · Revision %2").arg(tab.id, tab.revision)});
+                root->setFirstColumnSpanned(true);
+                root->setExpanded(true);
+            }
+            if (!presentMembers(root, entry["members"].toArray(), tab.panes))
+                return false;
+        }
+        return true;
+    }
+
+    bool presentMembers(QTreeWidgetItem *root, const QJsonArray &rows, const QStringList &panes)
     {
         QSet<QString> remaining(panes.cbegin(), panes.cend());
         if (rows.isEmpty() || rows.size() != panes.size() || remaining.size() != panes.size())
@@ -200,7 +236,7 @@ private:
                 activity << "incomplete observation";
             if (member["writer"].toBool())
                 activity << "active writer";
-            auto *item = new QTreeWidgetItem(members, {member["program"].toString("Unknown"),
+            auto *item = new QTreeWidgetItem(root, {member["program"].toString("Unknown"),
                 QString::number(member["pid"].toInt()), activity.join(" · "), pane});
             for (const auto &child : children) {
                 const auto process = child.toObject();
@@ -223,9 +259,11 @@ private:
         if (!park->isEnabled())
             status->setText(QString("Enter a whole number from 1 to %1 for this unit.").arg(maximum));
         else
-            status->setText(index == 3 ? "No review deadline. This tab only." : "Review deadline · This tab only.");
+            status->setText(QString(index == 3 ? "No review deadline. " : "Review deadline · ") +
+                            (scope.tabs.size() == 1 ? "This tab only." : "Selected tabs only."));
     }
 
+    const ParkScope scope;
     QTreeWidget *members = new QTreeWidget;
     QLabel *warning = note({}), *status = note("Checking terminals and parking duration…");
     QSpinBox *duration = new QSpinBox;
@@ -237,8 +275,24 @@ private:
 
 } // namespace
 
-void reviewPark(QWidget *parent, const QString &tab, const QString &revision, const QStringList &panes,
-                std::function<void(QString)> confirm)
+QStringList ParkScope::pairs() const
 {
-    new ParkDialog(parent, tab, revision, panes, std::move(confirm));
+    QStringList result;
+    result.reserve(2 * tabs.size());
+    for (const auto &tab : tabs)
+        result << tab.id << tab.revision;
+    return result;
+}
+
+QStringList ParkScope::command(const QString &duration) const
+{
+    if (tabs.size() == 1)
+        return {"park", tabs.first().id, tabs.first().revision, duration};
+    return QStringList{"park-tabs", instance["boot"].toString(), instance["keeper"].toString(),
+                       source, layout, duration} + pairs();
+}
+
+void reviewPark(QWidget *parent, ParkScope scope, ParkConfirmed confirm)
+{
+    new ParkDialog(parent, std::move(scope), std::move(confirm));
 }

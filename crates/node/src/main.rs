@@ -24,7 +24,7 @@ struct Intent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     adoption: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    rescue: Option<OperationId>,
+    rescue: Option<journal::Rescue>,
 }
 
 enum Transaction {
@@ -85,63 +85,95 @@ fn lookup(
 }
 // Unlike a single changed tab, the set receipt carries the complete effect.
 // Bind even its member order to the reserved request on reopen and inspect.
-fn valid_move(moved: &MovedTabs, intent: &Intent, operation: OperationId) -> bool {
-    if moved.instance != intent.instance
+fn valid_set(
+    intent: &Intent,
+    instance: Instance,
+    layout: Revision,
+    tabs: &[TabVersion],
+    request: impl FnOnce(Revision, Vec<TabVersion>) -> Action,
+) -> bool {
+    if instance != intent.instance
         || intent.rescue.is_some()
-        || moved.source == moved.destination
-        || validate_tab_set(&moved.tabs).is_err()
-        || moved.layout.0 <= moved.tabs.len() as u64
-        || moved.tabs.iter().any(|t| t.revision.0 < 2)
+        || validate_tab_set(tabs).is_err()
+        || layout.0 <= tabs.len() as u64
+        || tabs.iter().any(|t| t.revision.0 < 2)
     {
         return false;
     }
-    let request = MoveTabs {
-        operation,
-        instance: moved.instance,
-        source: moved.source,
-        destination: moved.destination,
-        layout: Revision(moved.layout.0 - moved.tabs.len() as u64),
-        tabs: moved
-            .tabs
-            .iter()
-            .map(|t| TabVersion {
-                tab: t.tab,
-                revision: Revision(t.revision.0 - 1),
-            })
-            .collect(),
-    };
-    digest(&Action::MoveTabs(request)) == intent.digest
+    let prior = Revision(layout.0 - tabs.len() as u64);
+    let members = tabs
+        .iter()
+        .map(|t| TabVersion {
+            tab: t.tab,
+            revision: Revision(t.revision.0 - 1),
+        })
+        .collect();
+    digest(&request(prior, members)) == intent.digest
 }
 
 fn decode_receipt(receipt: &str, intent: &Intent, operation: OperationId) -> io::Result<Outcome> {
     let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+    validate_receipt(&result, intent, operation)?;
+    Ok(result)
+}
+
+fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -> io::Result<()> {
     if let Some(expected) = intent.adoption {
-        return match &result {
+        return match result {
             Outcome::Adopted(project)
                 if gentrix_local::project::fingerprint(project) == expected =>
             {
-                Ok(result)
+                Ok(())
             }
             _ => Err(io::ErrorKind::InvalidData.into()),
         };
     }
     let instance = intent.instance;
-    let valid = match &result {
+    let valid = match result {
         Outcome::Opened(t) => t.instance == instance && intent.rescue.is_none(),
         Outcome::CreatedSpace(c) => {
             c.instance == instance && c.revision.0 > 0 && intent.rescue.is_none()
         }
         Outcome::Changed(c) => {
             c.instance == instance
-                && (intent.rescue.is_none()
-                    || (c.hold.is_none() && c.destination.is_none() && c.stops.is_empty()))
+                && intent
+                    .rescue
+                    .is_none_or(|key| key.valid_recovery(c, operation, intent.digest))
         }
-        Outcome::MovedTabs(moved) => valid_move(moved, intent, operation),
+        Outcome::MovedTabs(m) => {
+            m.source != m.destination
+                && valid_set(intent, m.instance, m.layout, &m.tabs, |layout, tabs| {
+                    Action::MoveTabs(MoveTabs {
+                        operation,
+                        instance,
+                        source: m.source,
+                        destination: m.destination,
+                        layout,
+                        tabs,
+                    })
+                })
+        }
+        Outcome::ParkedTabs(p) => {
+            let hold = p.hold;
+            hold.operation == operation
+                && gentrix_core::layout::deadline(hold.accepted_ms, hold.seconds)
+                    == Ok(hold.deadline_ms)
+                && valid_set(intent, p.instance, p.layout, &p.tabs, |layout, tabs| {
+                    Action::ParkTabs(ParkTabs {
+                        operation,
+                        instance,
+                        source: p.source,
+                        layout,
+                        seconds: hold.seconds,
+                        tabs,
+                    })
+                })
+        }
         Outcome::Refused(e) => definitive(*e),
         _ => false,
     };
     valid
-        .then_some(result)
+        .then_some(())
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 fn definitive(reason: Refusal) -> bool {
@@ -262,6 +294,11 @@ fn transact(
         }
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
+            // Inspect can finish a pending reservation as well as read a
+            // published one. Check the same evidence before sealing either cut.
+            let original: Intent =
+                decode(intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+            validate_receipt(&outcome, &original, operation)?;
             if let Some(layout) = layout {
                 gentrix_core::layout::validate(&layout).map_err(|_| io::ErrorKind::InvalidData)?;
                 // Concurrent launches may reach this queue out of order. Never
@@ -289,14 +326,10 @@ fn transact(
             storage.pending.retain(|entry| entry.operation != operation);
             // A definitive refusal (e.g. an End preflight already held the
             // gate) leaves the hold intact. Never free an ambiguous attempt.
-            if matches!(*outcome, Outcome::Refused(_)) && !storage.rescues.is_empty() {
-                let original: Intent =
-                    decode(intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
-                if let Some(hold) = original.rescue
-                    && storage.rescues.get(&hold) == Some(&operation)
-                {
-                    storage.rescues.remove(&hold);
-                }
+            if matches!(*outcome, Outcome::Refused(_))
+                && let Some(key) = original.rescue
+            {
+                key.release(&mut storage.rescues, operation);
             }
             Ok(Decision::Known(*outcome))
         }
@@ -510,6 +543,11 @@ impl Writer {
                 instance,
                 ..
             })
+            | Action::ParkTabs(ParkTabs {
+                operation,
+                instance,
+                ..
+            })
             | Action::Edit(Edit {
                 operation,
                 instance,
@@ -518,8 +556,13 @@ impl Writer {
                 if *instance != peer.instance {
                     return Err(Refusal::Stale);
                 }
-                if let Action::MoveTabs(group) = &action {
-                    validate_tab_set(&group.tabs)?;
+                match &action {
+                    Action::MoveTabs(group) => validate_tab_set(&group.tabs)?,
+                    Action::ParkTabs(group) => {
+                        validate_tab_set(&group.tabs)?;
+                        gentrix_core::layout::deadline(Revision(0), group.seconds)?;
+                    }
+                    _ => (),
                 }
                 (
                     *operation,
@@ -555,6 +598,7 @@ impl Writer {
             Outcome::Opened(_)
             | Outcome::Changed(_)
             | Outcome::MovedTabs(_)
+            | Outcome::ParkedTabs(_)
             | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
                     return Err(Refusal::Unknown);

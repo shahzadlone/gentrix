@@ -1,6 +1,7 @@
 use super::*;
 use gentrix_core::layout::{
-    MAX_PANES, arrange, check_split, create_space, edit, has_space, move_tab, move_tabs,
+    MAX_PANES, arrange, check_park_tabs, check_split, create_space, edit, has_space, move_tab,
+    move_tabs, park_tabs,
 };
 use std::{collections::BTreeSet, sync::RwLock};
 
@@ -27,6 +28,7 @@ pub fn clock() -> Result<Revision, Refusal> {
 enum Decision {
     Tab(Changed),
     Moved(MovedTabs),
+    Parked(ParkedTabs),
     Space(CreatedSpace),
 }
 impl Decision {
@@ -34,9 +36,16 @@ impl Decision {
         match self {
             Self::Tab(changed) => Outcome::Changed(changed),
             Self::Moved(moved) => Outcome::MovedTabs(moved),
+            Self::Parked(parked) => Outcome::ParkedTabs(parked),
             Self::Space(created) => Outcome::CreatedSpace(created),
         }
     }
+}
+
+struct ParkJobs {
+    // Every pane in a tab shares its root's gate.
+    roots: Vec<(TabId, usize)>,
+    jobs: Vec<Arc<Job>>,
 }
 
 pub struct State {
@@ -256,6 +265,26 @@ impl State {
         );
         gate
     }
+    fn reserve_park(
+        &mut self,
+        request: &ParkTabs,
+        fingerprint: [u8; 32],
+    ) -> Result<ParkJobs, Refusal> {
+        let tabs = check_park_tabs(&self.layout, request)?;
+        if request.tabs.iter().any(|t| self.pending.contains(&t.tab)) {
+            return Err(Refusal::Conflict);
+        }
+        let mut roots = Vec::with_capacity(request.tabs.len());
+        let mut jobs = Vec::with_capacity(request.tabs.len());
+        for tab in tabs {
+            roots.push((tab.id, jobs.len()));
+            jobs.extend(tab.targets().map(|target| self.jobs[&target.pane].clone()));
+        }
+        self.pending.extend(roots.iter().map(|&(id, _)| id));
+        self.editing.insert(request.operation, fingerprint);
+        Ok(ParkJobs { roots, jobs })
+    }
+
     fn rearrange(&mut self, request: Edit, arrangement: Arrangement) -> Result<Changed, Refusal> {
         if self.pending.contains(&request.tab) {
             return Err(Refusal::Conflict);
@@ -384,6 +413,60 @@ impl Keeper {
         result.map(Outcome::MovedTabs)
     }
 
+    pub fn park_group(&self, action: Action) -> Result<Outcome, Refusal> {
+        let fingerprint = digest(&action);
+        let Action::ParkTabs(request) = action else {
+            unreachable!()
+        };
+        if request.instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let op = request.operation;
+        let reserved = {
+            let mut state = self.state.lock().unwrap();
+            if let Some(prior) = state.previous(op, Some(fingerprint)) {
+                return prior;
+            }
+            state.capacity()?;
+            match state.reserve_park(&request, fingerprint) {
+                Ok(reserved) => reserved,
+                Err(reason) => {
+                    state.decisions.insert(op, (fingerprint, Err(reason)));
+                    return Err(reason);
+                }
+            }
+        };
+        self.park_reserved(request, reserved)
+    }
+
+    fn park_reserved(&self, request: ParkTabs, reserved: ParkJobs) -> Result<Outcome, Refusal> {
+        // Pending sets cannot overlap. Take every gate before asking any
+        // owner, with no desk lock held across gate acquisition or job I/O.
+        let mut gates: Vec<_> = reserved
+            .roots
+            .iter()
+            .map(|&(_, root)| reserved.jobs[root].parked.write().unwrap())
+            .collect();
+        let preflight = reserved.jobs.iter().try_for_each(|job| job.check_park());
+        let op = request.operation;
+        let mut state = self.state.lock().unwrap();
+        let result = preflight.and_then(|()| park_tabs(&mut state.layout, request, clock()?));
+        if let Ok(parked) = &result {
+            for gate in &mut gates {
+                **gate = true;
+            }
+            self.feed.parked(parked);
+        }
+        for (id, _) in reserved.roots {
+            state.pending.remove(&id);
+        }
+        let fingerprint = state.editing.remove(&op).unwrap();
+        state
+            .decisions
+            .insert(op, (fingerprint, result.clone().map(Decision::Parked)));
+        result.map(Outcome::ParkedTabs)
+    }
+
     pub fn review_end(
         &self,
         id: TabId,
@@ -485,22 +568,7 @@ impl Keeper {
         // write also passes it. Readers and the parser are never suspended.
         let mut gate = jobs[0].parked.write().unwrap();
         let preflight = if matches!(request.change, Change::Park { .. }) {
-            jobs.iter().try_for_each(|job| {
-                let s = job.status()?;
-                if s.grants.writer.owner.is_some() || s.grants.size.owner.is_some() {
-                    return Err(Refusal::Conflict);
-                }
-                if !matches!(
-                    job.request(Action::PasteStatus { target: s.target }, Vec::new())?,
-                    Outcome::PasteState {
-                        pending: false,
-                        interrupted: None
-                    }
-                ) {
-                    return Err(Refusal::Conflict);
-                }
-                Ok(())
-            })
+            jobs.iter().try_for_each(|job| job.check_park())
         } else {
             Ok(())
         };
@@ -565,11 +633,15 @@ impl Keeper {
 mod tests {
     use super::*;
 
-    fn selection() -> (Keeper, MoveTabs) {
-        let instance = Instance {
+    fn instance() -> Instance {
+        Instance {
             keeper: KeeperId::new(1).unwrap(),
             boot: BootId::new(2).unwrap(),
-        };
+        }
+    }
+
+    fn selection() -> (Keeper, MoveTabs) {
+        let instance = instance();
         let source = SpaceId::new(1).unwrap();
         let destination = SpaceId::new(2).unwrap();
         let mut state = State::new(instance, source);
@@ -624,6 +696,213 @@ mod tests {
             },
             request,
         )
+    }
+
+    fn live_selection() -> (Keeper, ParkTabs, Arc<Job>) {
+        let instance = instance();
+        let source = SpaceId::new(1).unwrap();
+        let keeper = Keeper {
+            instance,
+            state: Mutex::new(State::new(instance, source)),
+            feed: Arc::default(),
+        };
+        let launch = |n| Launch {
+            operation: OperationId::new(n).unwrap(),
+            instance,
+            program: "/bin/cat".into(),
+            args: Vec::new(),
+            cwd: "/".into(),
+            size: Size::DEFAULT,
+            cell_pixels: None,
+            purpose: None,
+        };
+        for n in 1..=2 {
+            keeper.open(Action::Open(launch(n))).unwrap();
+        }
+        let placement = {
+            let state = keeper.state.lock().unwrap();
+            let first = &state.layout.tabs[0];
+            Placement {
+                tab: first.id,
+                expected: first.revision,
+                anchor: first.root,
+                side: Side::Right,
+            }
+        };
+        let Ok(Outcome::Opened(split)) = keeper.open(Action::Split {
+            launch: launch(3),
+            placement,
+        }) else {
+            panic!()
+        };
+        let job = keeper.job(split).unwrap();
+        let request = {
+            let state = keeper.state.lock().unwrap();
+            ParkTabs {
+                operation: OperationId::new(4).unwrap(),
+                instance,
+                source,
+                layout: state.layout.revision,
+                seconds: Some(60),
+                tabs: state
+                    .layout
+                    .tabs
+                    .iter()
+                    .rev()
+                    .map(|tab| TabVersion {
+                        tab: tab.id,
+                        revision: tab.revision,
+                    })
+                    .collect(),
+            }
+        };
+        (keeper, request, job)
+    }
+
+    #[test]
+    fn park_group_checks_the_last_split_and_replays_one_ordered_decision() {
+        let (keeper, mut request, split) = live_selection();
+        let submit = |request: &ParkTabs| keeper.park_group(Action::ParkTabs(request.clone()));
+        let Ok(Outcome::Observation(before)) = keeper.observe(None) else {
+            panic!()
+        };
+        for (index, right) in [Right::Write, Right::Size].into_iter().enumerate() {
+            let attach = Action::Attach {
+                target: split.target,
+            };
+            let Ok(Outcome::Attached { view, .. }) = split.request(attach, Vec::new()) else {
+                panic!()
+            };
+            let grant = Action::Grant {
+                view,
+                right,
+                expected: Revision(0),
+            };
+            assert!(matches!(
+                split.request(grant, Vec::new()),
+                Ok(Outcome::Granted(_))
+            ));
+            assert!(matches!(submit(&request), Err(Refusal::Conflict)));
+            split.request(Action::Detach { view }, Vec::new()).unwrap();
+            assert!(matches!(submit(&request), Err(Refusal::Conflict)));
+            assert_eq!(keeper.state.lock().unwrap().layout, before.layout);
+            request.operation = OperationId::new(5 + index as u128).unwrap();
+        }
+
+        let Ok(Outcome::ParkedTabs(parked)) = submit(&request) else {
+            panic!()
+        };
+        assert!(matches!(submit(&request), Ok(Outcome::ParkedTabs(replay)) if replay == parked));
+        let mut reversed = request.clone();
+        reversed.tabs.reverse();
+        assert!(matches!(submit(&reversed), Err(Refusal::Conflict)));
+        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, 0) else {
+            panic!()
+        };
+        assert_eq!(events.len(), request.tabs.len());
+        for (index, event) in events.iter().enumerate() {
+            let member = request.tabs[index];
+            assert_eq!(event.tab, Some(member.tab));
+            assert_eq!(
+                event.sequence.0,
+                before.cursor.sequence.0 + index as u64 + 1
+            );
+            assert_eq!(
+                event.activity,
+                Activity::Changed {
+                    operation: request.operation,
+                    revision: member.revision.next().unwrap(),
+                    hold: Some(parked.hold),
+                    ended: false,
+                }
+            );
+        }
+
+        let first = parked.tabs[0];
+        let recover = Edit {
+            operation: OperationId::new(7).unwrap(),
+            instance: request.instance,
+            tab: first.tab,
+            expected: first.revision,
+            change: Change::Recover {
+                hold: parked.hold.operation,
+            },
+        };
+        keeper.change(recover, None).unwrap();
+        let state = keeper.state.lock().unwrap();
+        assert!(state.tab(first.tab).unwrap().hold.is_none());
+        assert_eq!(
+            state.tab(parked.tabs[1].tab).unwrap().hold,
+            Some(parked.hold)
+        );
+        drop(state);
+        assert!(*split.parked.read().unwrap());
+        assert!(matches!(submit(&request), Ok(Outcome::ParkedTabs(replay)) if replay == parked));
+    }
+
+    #[test]
+    fn park_group_fences_all_members_but_rechecks_unrelated_layout_changes() {
+        let (keeper, request, split) = live_selection();
+        let action = Action::ParkTabs(request.clone());
+        let reserved = keeper
+            .state
+            .lock()
+            .unwrap()
+            .reserve_park(&request, digest(&action))
+            .unwrap();
+        assert!(matches!(keeper.park_group(action), Err(Refusal::Busy)));
+        for (index, member) in request.tabs.iter().enumerate() {
+            let single = Edit {
+                operation: OperationId::new(5 + index as u128).unwrap(),
+                instance: request.instance,
+                tab: member.tab,
+                expected: member.revision,
+                change: Change::Park { seconds: None },
+            };
+            assert!(matches!(
+                keeper.change(single, None),
+                Err(Refusal::Conflict)
+            ));
+        }
+        keeper
+            .create(Action::CreateSpace {
+                operation: OperationId::new(7).unwrap(),
+                instance: request.instance,
+                name: "Other".into(),
+            })
+            .unwrap();
+        // The running operation still occupies one slot, not one per tab.
+        let mut stale = request.clone();
+        for n in 8..=MAX_OPERATIONS {
+            stale.operation = OperationId::new(n as u128).unwrap();
+            assert!(matches!(
+                keeper.park_group(Action::ParkTabs(stale.clone())),
+                Err(Refusal::Stale)
+            ));
+        }
+        stale.operation = OperationId::new(MAX_OPERATIONS as u128 + 1).unwrap();
+        assert!(matches!(
+            keeper.park_group(Action::ParkTabs(stale)),
+            Err(Refusal::Exhausted)
+        ));
+        let Ok(Outcome::Observation(before)) = keeper.observe(None) else {
+            panic!()
+        };
+        assert!(matches!(
+            keeper.park_reserved(request.clone(), reserved),
+            Err(Refusal::Stale)
+        ));
+        let Ok(Outcome::Observation(after)) = keeper.observe(None) else {
+            panic!()
+        };
+        assert_eq!(after, before);
+        assert!(!*split.parked.read().unwrap());
+        let state = keeper.state.lock().unwrap();
+        assert!(state.pending.is_empty());
+        assert!(matches!(
+            state.previous(request.operation, None),
+            Some(Err(Refusal::Stale))
+        ));
     }
 
     #[test]

@@ -319,6 +319,30 @@ fn park_member(client: &mut Client, target: Target) -> io::Result<ParkMember> {
     Ok(member)
 }
 
+fn review_duration(client: &mut Client) -> io::Result<Option<u32>> {
+    if storage(client)?.is_some() {
+        return Err(io::Error::other("Storage blocked; cannot park this tab"));
+    }
+    // Do not ask the desktop to drain writers for an already full journal.
+    // Only the actual Park reservation decides a race with another client.
+    let Outcome::Journal(budget) = checked(client, Action::Journal {})? else {
+        return Err(invalid());
+    };
+    if budget.ordinary_remaining == 0 {
+        return Err(io::Error::other(
+            "Journal exhausted; remaining slots protect End and Recover",
+        ));
+    }
+    config::park_seconds()
+        .map_err(|_| io::Error::other("Cannot read the parking duration; check the profile"))
+}
+
+fn park_members(client: &mut Client, tab: &Tab) -> io::Result<Vec<ParkMember>> {
+    tab.targets()
+        .map(|target| park_member(client, target))
+        .collect()
+}
+
 pub fn review_park(client: &mut Client, id: &str, revision: &str) -> io::Result<()> {
     let id: TabId = id.parse().map_err(io::Error::other)?;
     let expected = Revision(revision.parse().map_err(|_| invalid())?);
@@ -334,25 +358,8 @@ pub fn review_park(client: &mut Client, id: &str, revision: &str) -> io::Result<
     if tab.hold.is_some() || tab.end.is_some() {
         return Err(io::Error::other("Tab is already parked or ended"));
     }
-    if storage(client)?.is_some() {
-        return Err(io::Error::other("Storage blocked; cannot park this tab"));
-    }
-    // Do not ask the desktop to drain writers for an already full journal.
-    // Only the actual Park reservation decides a race with another client.
-    let Outcome::Journal(budget) = checked(client, Action::Journal {})? else {
-        return Err(invalid());
-    };
-    if budget.ordinary_remaining == 0 {
-        return Err(io::Error::other(
-            "Journal exhausted; remaining slots protect End and Recover",
-        ));
-    }
-    let seconds = config::park_seconds()
-        .map_err(|_| io::Error::other("Cannot read the parking duration; check the profile"))?;
-    let members = tab
-        .targets()
-        .map(|target| park_member(client, target))
-        .collect::<io::Result<Vec<_>>>()?;
+    let seconds = review_duration(client)?;
+    let members = park_members(client, &tab)?;
     // A split or hold may have raced the per-terminal observations.
     if current(client)? != tab {
         return Err(io::Error::other("Stale tab; refresh and review again"));
@@ -361,6 +368,97 @@ pub fn review_park(client: &mut Client, id: &str, revision: &str) -> io::Result<
         "{}",
         serde_json::json!({"tab":id,"revision":expected,"seconds":seconds,"members":members})
     );
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct ParkTabReview {
+    #[serde(flatten)]
+    version: TabVersion,
+    members: Vec<ParkMember>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ParkTabsReview {
+    instance: Instance,
+    source: SpaceId,
+    layout: Revision,
+    seconds: Option<u32>,
+    empties_source: bool,
+    tabs: Vec<ParkTabReview>,
+}
+
+pub(super) fn review_park_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let versions = spaces::tab_set(client, "tab.park_many", args)?;
+    let (layout, _) = tabs(client)?;
+    let seconds = review_duration(client)?;
+    let (source, empties_source, reviewed) =
+        spaces::review_selection(&layout, &versions, |version, tab| {
+            Ok(ParkTabReview {
+                version: *version,
+                members: park_members(client, tab)?,
+            })
+        })?;
+    // An unrelated edit can change whether this selection empties its space.
+    let (current, _) = tabs(client)?;
+    if layout.instance != client.instance()
+        || current.instance != layout.instance
+        || current.revision != layout.revision
+    {
+        return Err(io::Error::other("Stale layout; refresh and review again"));
+    }
+    let review = ParkTabsReview {
+        instance: layout.instance,
+        source,
+        layout: layout.revision,
+        seconds,
+        empties_source,
+        tabs: reviewed,
+    };
+    println!("{}", serde_json::to_string(&review)?);
+    Ok(())
+}
+
+pub(super) fn park_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [source, layout, value, options @ ..] = args else {
+        return Err(invalid());
+    };
+    let (operation, pairs) = operation(options)?;
+    let request = ParkTabs {
+        operation,
+        instance: client.instance(),
+        source: source.parse().map_err(io::Error::other)?,
+        layout: Revision(layout.parse().map_err(|_| invalid())?),
+        seconds: duration(value)?,
+        tabs: spaces::tab_set(client, "tab.park_many", pairs)?,
+    };
+    // Never refresh the layout or duration on a retry of a reviewed operation.
+    eprintln!("operation {operation}");
+    let outcome = checked(client, Action::ParkTabs(request.clone()))?;
+    let Outcome::ParkedTabs(receipt) = &outcome else {
+        return Err(invalid());
+    };
+    let hold = receipt.hold;
+    let deadline_matches = match (request.seconds, hold.deadline_ms) {
+        (None, None) => true,
+        (Some(seconds), Some(deadline)) => {
+            deadline.0.checked_sub(hold.accepted_ms.0) == Some(u64::from(seconds) * 1000)
+        }
+        _ => false,
+    };
+    if receipt.instance != request.instance
+        || receipt.source != request.source
+        || hold.operation != operation
+        || hold.seconds != request.seconds
+        || !deadline_matches
+        || !spaces::versions_advanced(request.layout, &request.tabs, receipt.layout, &receipt.tabs)
+    {
+        return Err(io::Error::other(
+            "Unexpected park receipt; inspect the operation",
+        ));
+    }
+    println!("{}", serde_json::to_string(&outcome)?);
     Ok(())
 }
 

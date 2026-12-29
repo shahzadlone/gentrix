@@ -235,6 +235,7 @@ impl Keeper {
             Action::Events { after, millis } => return self.events(after, millis),
             Action::CreateSpace { .. } => return self.create(action),
             Action::MoveTabs(_) => return self.move_group(action),
+            Action::ParkTabs(_) => return self.park_group(action),
             Action::Temporaries {} => {
                 let state = self.state.lock().unwrap();
                 return Ok(Outcome::Temporaries(state.temporary.inventory()));
