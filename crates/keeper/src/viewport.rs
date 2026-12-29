@@ -120,6 +120,7 @@ impl Projection {
             geometry: cut.geometry,
             size: status.size,
             modes: cut.modes,
+            title: vt.title().filter(|s| valid_title(s)).map(str::to_owned),
             mouse,
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),

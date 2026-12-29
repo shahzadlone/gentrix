@@ -371,6 +371,102 @@ private slots:
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
     }
 
+    void tabTitles()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 650);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(strip->count(), 2);
+        auto *first = qobject_cast<QPushButton *>(strip->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(strip->itemAt(1)->widget());
+        const auto id = first->accessibleName();
+        auto *a = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
+        auto *b = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *c = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(a->hasFocus() && first->text().contains("run &&X"));
+        QVERIFY(first->shortcut().isEmpty());
+        QVERIFY(desk->windowTitle().contains(id) && !desk->windowTitle().contains("run"));
+        b->setFocus();
+        QTRY_VERIFY(first->text().contains("App · other"));
+        a->setFocus();
+        QTRY_VERIFY(first->text().contains("run &&X"));
+        auto rename = [&](QWidget *origin, const QString &expected, const QString &replacement, bool cancel) {
+            if (origin == a) {
+                QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+                QTest::keyClick(origin, Qt::Key_R);
+            } else {
+                origin->setFocus();
+                QTest::keyClick(origin, Qt::Key_F2);
+            }
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            auto *field = dialog->findChild<QLineEdit *>("tabName");
+            QVERIFY(field);
+            QCOMPARE(field->selectedText(), expected);
+            auto *save = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+            field->setText(QString(51, 'x'));
+            QVERIFY(!save->isEnabled());
+            field->setText(QString(50, 'x'));
+            QVERIFY(save->isEnabled());
+            field->setText("a\u202eb");
+            QVERIFY(!save->isEnabled());
+            field->setText(replacement);
+            QVERIFY(save->isEnabled());
+            if (cancel)
+                QTest::keyClick(dialog, Qt::Key_Escape);
+            else
+                QTest::mouseClick(save, Qt::LeftButton);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        rename(a, "run &X", "  Trail &X  ", false);
+        QVERIFY(first->text().startsWith("Trail &&X") && first->shortcut().isEmpty());
+        a->setFocus();
+        QTest::keyClicks(a, "a");
+        QTRY_COMPARE(a->windowTitle(), "new name");
+        auto reader = makeDesk({}, true);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowExposed(reader.get()));
+        auto *remote = reader->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(remote->count(), 2);
+        auto *observed = qobject_cast<QPushButton *>(remote->itemAt(0)->widget());
+        QTRY_VERIFY(observed->text().contains("App · new name"));
+        QCOMPARE(observed->accessibleName(), id);
+        QVERIFY(first->text().startsWith("Trail &&X"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        rename(second, "", "Trail &X", false);
+        QVERIFY(first->isChecked() && second->text().startsWith("Trail &&X"));
+        QVERIFY(second->accessibleName() != id);
+        QTest::keyClick(second, Qt::Key_M);
+        auto *list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->hasFocus());
+        QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), second->accessibleName());
+        QVERIFY(list->item(1)->text().startsWith("Trail &X"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".titles.png", "PNG"));
+        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_VERIFY(c->hasFocus() && c->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(c, "target");
+        QTest::mouseClick(first, Qt::LeftButton);
+        QTRY_VERIFY(a->hasFocus());
+        rename(a, "Trail &X", "no", true);
+        QVERIFY(first->text().startsWith("Trail &&X"));
+        rename(a, "Trail &X", "  ", false);
+        QTRY_VERIFY(first->text().contains("App · new name"));
+        a->setFocus();
+        QTest::keyClicks(a, "b");
+        QTRY_VERIFY(first->text().startsWith("Terminal · "));
+        QTest::keyClicks(a, "c");
+        QTRY_VERIFY(first->text().contains("App · final"));
+        QCOMPARE(first->accessibleName(), id);
+        QVERIFY(first->toolTip().contains(id) && a->hasFocus());
+    }
+
     void moreTabs()
     {
         auto desk = makeDesk({}, false);
@@ -4199,6 +4295,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--rail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
+    if (test.panes.size() == 4 && test.panes.first() == "--titles") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});

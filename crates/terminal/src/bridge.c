@@ -174,6 +174,14 @@ int gentrix_vt_prompt_boundary(GhosttyTerminal vt, uint16_t start, uint16_t curs
     return has_text ? GHOSTTY_SUCCESS : GHOSTTY_UNSUPPORTED;
 }
 
+int gentrix_vt_title(GhosttyTerminal vt, const uint8_t **bytes, size_t *len) {
+    GhosttyString title;
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_TITLE, &title));
+    *bytes = title.ptr;
+    *len = title.len;
+    return GHOSTTY_SUCCESS;
+}
+
 int gentrix_vt_ground(GhosttyTerminal vt, bool *ground) {
     return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_VT_GROUND, ground);
 }

@@ -77,6 +77,7 @@ unsafe extern "C" {
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
     fn gentrix_vt_ground(vt: Handle, ground: *mut bool) -> c_int;
+    fn gentrix_vt_title(vt: Handle, bytes: *mut *const u8, len: *mut usize) -> c_int;
     fn gentrix_vt_prompt_boundary(
         vt: Handle,
         start: u16,
@@ -599,6 +600,18 @@ impl Terminal {
     pub(super) fn history_lost(&self) -> bool {
         // SAFETY: the tracked handle stays valid even if its cell is gone.
         unsafe { !ghostty_tracked_grid_ref_has_value(self.origin.as_ptr()) }
+    }
+
+    pub(super) fn title(&self) -> Option<&str> {
+        let (mut bytes, mut len) = (ptr::null(), 0);
+        // SAFETY: Ghostty lends its title until the next terminal mutation.
+        // No reference can outlive this immutable borrow.
+        check(unsafe { gentrix_vt_title(self.handle.as_ptr(), &mut bytes, &mut len) }).ok()?;
+        if len == 0 || len > 256 {
+            return None;
+        }
+        // SAFETY: the nonempty borrowed string spans exactly len bytes.
+        std::str::from_utf8(unsafe { slice::from_raw_parts(bytes, len) }).ok()
     }
 
     pub(super) fn ground(&self) -> io::Result<bool> {

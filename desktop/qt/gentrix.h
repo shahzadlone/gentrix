@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 9, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
+enum { GX_ABI = 10, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
@@ -35,6 +35,8 @@ typedef struct {
     size_t count;
     const uint8_t *reason;
     size_t reason_len;
+    const uint8_t *title;
+    size_t title_len;
     uint64_t frame;
     uint32_t state;
     int32_t cursor_x, cursor_y; // UTF-16 offset in physical row, row number; zero-based, -1 means hidden

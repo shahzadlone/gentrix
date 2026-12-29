@@ -80,6 +80,7 @@ class Config(unittest.TestCase):
 "leader c"="tab.new"
 "leader w"="tab.list"
 "leader n"="tab.picker"
+"leader r"="tab.rename"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -99,6 +100,7 @@ class Config(unittest.TestCase):
         self.assertIn('without a picker', ' '.join(winners[True, 'c']['warnings']))
         self.assertTrue(winners[True, 'w']['available'])
         self.assertFalse(winners[True, 'n']['available'])
+        self.assertTrue(winners[True, 'r']['available'])
         self.assertEqual(winners[False, 'ctrl+shift+p']['shadows'], 'palette')
         self.assertEqual(winners[False, 'alt+shift+left']['shadows'], 'split.left')
         self.assertEqual(winners[False, 'alt+shift+right']['origin'], 'desktop')

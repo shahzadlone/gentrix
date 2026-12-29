@@ -43,8 +43,10 @@ class Viewport(LocalDesk):
             return reply['outcome']
         return rpc, reader
 
-    def connect_view(self, target, mapped=False, mouse=False):
+    def connect_view(self, target, mapped=False, mouse=False, title=False):
         methods = ['viewport.v1', 'pane.history']
+        if title:
+            methods.append('viewport.title')
         if mapped:
             methods.append('viewport.cells')
         if mouse:
@@ -136,6 +138,24 @@ for mode in %r:
         self.cli('send', self.pane, data=b'!')
         self.assertEqual(until(self.ready, b'!'), self.expected + release + b'!')
         self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_titles_are_negotiated_ephemeral_plain_text(self):
+        self._mouse_guest(b'\x1b]2;  build & test  \x07', '\x1b]0;東京\x1b\\'.encode(),
+                          '\x1b]2;hidden\u202ehost\x07'.encode(), b'\x1b]2;' + b'x' * 257 + b'\x07',
+                          b'\x1b]2;fresh\x07', b'\x1b]2;\x07')
+        titled = self.connect_view(self.target, title=True)
+        cut = titled()[0]
+        self.assertEqual(cut['title'], 'build & test')
+        self.assertNotIn('title', self.cut()[0])
+        for command in ('list', 'tabs', 'saved'):
+            self.assertNotIn('build & test', self.cli(command))
+        for seq, expected in enumerate(('東京', None, None, 'fresh', None), 1):
+            self._advance(seq)
+            cut, damage = titled(cut['frame'])
+            self.assertEqual(cut.get('title'), expected)
+            self.assertEqual(damage, {})
+            self.assertNotIn('title', self.cut()[0])
+        self._detach()
 
     def test_scrolled_prompt_keeps_the_program_cursor_and_raw_input(self):
         self._mouse_guest(b'previous\r\n' * 23 + b'\x1b]133;A\x07label\r\n$ \x1b]133;B\x07' + b'x' * 83,

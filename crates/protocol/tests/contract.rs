@@ -169,6 +169,7 @@ fn viewport_limits_and_utf16_boundaries() {
             alternate: false,
             cursor_shape: 1,
         },
+        title: None,
         mouse: None,
         cursor: None,
         finished: false,
@@ -176,6 +177,17 @@ fn viewport_limits_and_utf16_boundaries() {
         packets: vec![],
         lengths: Vec::new(),
     };
+    packet.title = Some("界".repeat(85) + "a");
+    packet.validate().unwrap();
+    for bad in [
+        "界".repeat(86),
+        "test\u{202e}dir".into(),
+        "hidden\nline".into(),
+    ] {
+        packet.title = Some(bad);
+        assert_eq!(packet.validate(), Err(Refusal::Invalid));
+    }
+    packet.title = None;
     for n in [0, 8, 9, ROW_MAX - 1, ROW_MAX, ROW_MAX + 1] {
         packet.lengths = vec![n as u32];
         assert_eq!(packet.validate().is_ok(), (9..=ROW_MAX).contains(&n));

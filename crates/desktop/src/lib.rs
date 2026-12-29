@@ -11,7 +11,7 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 9;
+const GX_ABI: u32 = 10;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -37,6 +37,8 @@ pub struct GxFrame {
     count: usize,
     reason: *const u8,
     reason_len: usize,
+    title: *const u8,
+    title_len: usize,
     frame: u64,
     state: u32,
     cursor_x: i32,
@@ -99,11 +101,14 @@ impl GxView {
             .and_then(|s| s.cursor)
             .map_or((-1, -1), |c| (c.utf16 as i32, i32::from(c.row)));
         let mouse = screen.and_then(|s| s.mouse);
+        let title = screen.and_then(|s| s.title.as_deref()).unwrap_or_default();
         Some(GxFrame {
             rows: self.rows.as_ptr(),
             count: self.rows.len(),
             reason: self.reason.as_ptr(),
             reason_len: self.reason.len(),
+            title: title.as_ptr(),
+            title_len: title.len(),
             frame: screen.map_or(0, |s| s.frame.0),
             state: mode,
             cursor_x,

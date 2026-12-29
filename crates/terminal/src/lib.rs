@@ -231,6 +231,11 @@ impl Terminal {
         self.vt.cursor()
     }
 
+    /// Untrusted OSC 0/2 text, not an executable name or task identity.
+    pub fn title(&self) -> Option<&str> {
+        self.vt.title().map(str::trim).filter(|s| !s.is_empty())
+    }
+
     pub fn modes(&self) -> io::Result<Modes> {
         self.vt.modes()
     }

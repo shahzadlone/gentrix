@@ -58,6 +58,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('terminal.maintain', names)
         self.assertNotIn('terminal.clear_prompt', names)
         self.assertNotIn('pane.marked', names)
+        self.assertNotIn('viewport.title', names)
         self.cli('capture', pane, '--command', failure='Unsupported')
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(3)

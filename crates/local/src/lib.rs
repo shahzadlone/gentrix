@@ -656,10 +656,13 @@ impl Channel {
                 outcome = Outcome::Refused(Refusal::Unsupported);
             }
         }
-        if let Outcome::Viewport(cut) = &mut outcome
-            && !self.methods.iter().any(|m| m == "terminal.mouse")
-        {
-            cut.mouse = None;
+        if let Outcome::Viewport(cut) = &mut outcome {
+            if !self.methods.iter().any(|m| m == "terminal.mouse") {
+                cut.mouse = None;
+            }
+            if !self.methods.iter().any(|m| m == "viewport.title") {
+                cut.title = None;
+            }
         }
         if !self.methods.iter().any(|m| m == "viewport.cells") {
             match &mut outcome {
@@ -722,7 +725,10 @@ impl Peer {
             .partition(|s| match service {
                 Service::Keeper => !matches!(
                     s.as_str(),
-                    "terminal.maintain" | "terminal.clear_prompt" | "pane.marked"
+                    "terminal.maintain"
+                        | "terminal.clear_prompt"
+                        | "pane.marked"
+                        | "viewport.title"
                 ),
                 Service::Node => s == "run.inspect",
             });

@@ -53,6 +53,7 @@ methods! {
     "pane.marked" => ("capture PANE --command|--output", "Read the last completed OSC 133 command or output from retained display cells, without taking control", "Marked rows at one frame, Missing, Gap, Unsupported or Exhausted; never a partial range", false),
     "viewport.v1" => ("viewport {target, after}", "Read styled damage from a frame or request a full cut", "Viewport plus binary rows or Unchanged", false),
     "viewport.cells" => ("viewport | history", "Include sparse terminal column and UTF-16 spans in negotiated rows", "Cluster boundaries; requires viewport.v1 or pane.history", false),
+    "viewport.title" => ("viewport", "Include a bounded, untrusted program title on live viewport cuts only", "Optional plain text; requires viewport.v1; never an address", false),
     "pane.history" => ("history PANE [FRAME START COUNT]", "Read retained rows pinned to one frame", "History or Gap", false),
     "program.wait" => ("wait PANE SECONDS", "Wait for both leader exit and output drain", "Status", false),
     "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),

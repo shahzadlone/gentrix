@@ -260,6 +260,8 @@ Tabs and splits opened elsewhere appear automatically. They start as views in th
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 
+Workspace tabs follow the last focused pane’s reported title (`App · …`) when available. It is untrusted program text, not an address. Missing, unsafe or oversized titles fall back to **Terminal**. Right-click **Rename tab…**, press `F6` then `F2`, or bind `tab.rename` to set a fixed name of up to 50 characters in this window. Clear the field and save to follow the live title again. Names can repeat; the tab ID stays visible and the outer window title stays address-based. Neither name is written to the shared layout.
+
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. Tabs that leave the space become unavailable instead of redirecting Enter to another job.
 
 In Settings, set `tab_wheel` under `[navigation]` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.

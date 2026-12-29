@@ -19,12 +19,14 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
 #include <QProcess>
@@ -100,6 +102,13 @@ public:
     {
         button = tab;
         button->setContextMenuPolicy(Qt::ActionsContextMenu);
+        auto *name = new QAction("Rename tab…", button);
+        name->setObjectName("renameTab");
+        name->setShortcut(QKeySequence(Qt::Key_F2));
+        name->setShortcutContext(Qt::WidgetShortcut);
+        name->setAutoRepeat(false);
+        button->addAction(name);
+        connect(name, &QAction::triggered, this, &Page::renameTab);
         copy = new QAction("Copy task reference", button);
         copy->setShortcut(QKeySequence::Copy);
         copy->setShortcutContext(Qt::WidgetShortcut);
@@ -152,6 +161,53 @@ public:
             if (!task.isEmpty())
                 QApplication::clipboard()->setText("task:" + task);
         });
+    }
+
+    void renameTab()
+    {
+        if (fence.composing || rebuilding || !button)
+            return;
+        auto *dialog = new QDialog(button);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Rename tab");
+        auto *box = new QVBoxLayout(dialog);
+        box->addWidget(new QLabel("Local · Tab " + id));
+        auto *field = new QLineEdit;
+        field->setObjectName("tabName");
+        field->setAccessibleName("Fixed tab name in this window");
+        field->setPlaceholderText("Use live title");
+        field->setClearButtonEnabled(true);
+        field->setText(fixedName.isEmpty() ? reportedName() : fixedName);
+        field->selectAll();
+        box->addWidget(field);
+        auto *hint = new QLabel;
+        hint->setWordWrap(true);
+        hint->setMinimumWidth(360);
+        box->addWidget(hint);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+        box->addWidget(buttons);
+        auto check = [field, hint, buttons] {
+            const auto text = field->text().trimmed();
+            bool valid = text.size() <= 100 && text.toUcs4().size() <= 50;
+            for (const auto c : text)
+                if (c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line ||
+                    c.category() == QChar::Separator_Paragraph ||
+                    (c.category() == QChar::Other_Format && c != QChar(0x200c) && c != QChar(0x200d)))
+                    valid = false;
+            buttons->button(QDialogButtonBox::Save)->setEnabled(valid);
+            hint->setText(!valid ? "Use up to 50 characters without control or direction marks." :
+                          text.isEmpty() ? "Follow the focused pane’s program title in this window." :
+                                           "Fixed in this window only · Clear the name to follow the live title.");
+        };
+        connect(field, &QLineEdit::textChanged, dialog, check);
+        check();
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        connect(dialog, &QDialog::accepted, this, [this, field] {
+            fixedName = field->text().trimmed();
+            updateTitle();
+        });
+        dialog->open();
     }
 
     QStringList members() const { return leaves.keys(); }
@@ -640,6 +696,16 @@ private:
         }, grip);
         leaf->setObjectName(pane);
         leaves.insert(pane, leaf);
+        connect(leaf->focusProxy(), &QWidget::windowTitleChanged, this, [this, pane] {
+            if (button && pane == current && fixedName.isEmpty() && !titlePending) {
+                titlePending = true;
+                QTimer::singleShot(120, this, [this] {
+                    titlePending = false;
+                    if (button && !rebuilding)
+                        updateTitle();
+                });
+            }
+        });
         return leaf;
     }
 
@@ -651,12 +717,28 @@ private:
         button->setIconSize(mapSize(detailed));
         if (mapChanged)
             mapChanged(button->icon());
-        auto title = "Terminal · " + id.left(6);
+        updateTitle();
+    }
+
+    QString reportedName() const
+    {
+        auto *leaf = leaves.value(current);
+        return leaf ? leaf->focusProxy()->windowTitle() : QString();
+    }
+
+    void updateTitle()
+    {
+        const auto name = fixedName.isEmpty() ? reportedName() : fixedName;
+        auto title = name.isEmpty() ? QString("Terminal") :
+            (fixedName.isEmpty() ? "App · " : "") +
+            button->fontMetrics().elidedText(name, Qt::ElideRight, 176);
+        title += " · " + id.left(6);
         if (detailed)
             title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
         if (zoomed())
             title += " · Zoomed";
-        button->setText(title);
+        // QPushButton interprets ampersands as mnemonic declarations.
+        button->setText(title.replace('&', "&&"));
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
@@ -665,11 +747,14 @@ private:
         zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
         resizePair->setEnabled(!dividers.isEmpty() && !single());
         balance->setEnabled(!dividers.isEmpty() && !single());
-        button->setToolTip("Local · Tab " + id + "\nPane " + current +
+        button->setToolTip("Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
                            (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                            (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
                             "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance"));
-        button->setAccessibleDescription(QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current));
+        auto description = QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current);
+        if (!name.isEmpty())
+            description += (fixedName.isEmpty() ? " · Reported title: " : " · Fixed name: ") + name;
+        button->setAccessibleDescription(description);
     }
 
     InputFence &fence;
@@ -691,6 +776,8 @@ private:
     QList<QWidget *> ordered;
     QSize required, fullSize;
     bool compact = false, explicitZoom = false;
+    QString fixedName;
+    bool titlePending = false;
     QJsonObject tree;
     QHash<QString, QString> tasks;
     QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr, *balance = nullptr;
@@ -1080,6 +1167,10 @@ private:
         }
         if (command == "pane.rotate" && active()->rearrange->isEnabled()) {
             reviewLayout(active());
+            return true;
+        }
+        if (command == "tab.rename") {
+            active()->renameTab();
             return true;
         }
         if (command == "tab.new") {

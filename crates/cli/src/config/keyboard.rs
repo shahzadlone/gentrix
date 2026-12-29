@@ -73,6 +73,7 @@ fn implemented(action: &str) -> bool {
             | "task.last"
             | "tab.list"
             | "tab.new"
+            | "tab.rename"
             | "terminal.find"
     ) || matches!(
         action.split_once('.'),

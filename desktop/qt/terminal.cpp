@@ -612,6 +612,13 @@ private:
         if (!gx_take(view, &frame))
             return;
         pointer.project(view, frame);
+        // Only the child widget carries the reported title. The outer
+        // window keeps its own trusted name and tab address.
+        const QByteArrayView title(reinterpret_cast<const char *>(frame.title), frame.title_len);
+        if (title != reportedTitle) {
+            reportedTitle = QByteArray(title.data(), title.size());
+            setWindowTitle(QString::fromUtf8(reportedTitle));
+        }
         if (frame.state == GX_ERROR || frame.state == GX_FINISHED)
             notifier->setEnabled(false);
         const auto message = QString::fromUtf8(reinterpret_cast<const char *>(frame.reason), frame.reason_len);
@@ -1329,6 +1336,7 @@ private:
     QPushButton *copyButton;
     QPushButton *resume;
     std::function<void(bool)> draining;
+    QByteArray reportedTitle;
     struct Pending {
         uint64_t cut;
         uint8_t operation;

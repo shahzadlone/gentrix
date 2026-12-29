@@ -35,6 +35,7 @@ fn screen(frame: u64) -> Arc<Grid> {
             row: 0,
             utf16: 4,
         }),
+        title: None,
         mouse: None,
         modes: DisplayModes {
             application_cursor: false,

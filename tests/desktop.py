@@ -509,6 +509,37 @@ os.write(1, b'\r\nkeys-received')
                          b'\x00\x1b[64;5u\x7f\x00\x7f\t\x1b[1;5A!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_reported_title_and_fixed_name_never_retarget_a_tab(self):
+        config = self.root / '.config/gentrix/gentrix.toml'
+        config.parent.mkdir(parents=True)
+        config.write_text('schema=1\n[bindings]\n"leader r"="tab.rename"\n')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b]2;run &X\x07ready')
+with open('typed', 'wb', buffering=0) as log:
+    for title in ['new name', 'hidden\u202ehost', 'final']:
+        log.write(os.read(0, 64))
+        os.write(1, ('\x1b]2;' + title + '\x07').encode())
+    os.read(0, 1)
+''')
+        other = self.cli('split', pane, 'right', '1', '--', '/bin/sh', '-c',
+                         r"printf '\033]2;other\007'; exec /bin/cat")
+        second = self.cli('open', '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--titles', pane, other, second],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'abc')
+        self.assertEqual(self.cli('capture', second), 'target')
+        after = json.loads(self.cli('tabs'))
+        self.assertGreaterEqual(int(after.pop('nowMs')), int(before.pop('nowMs')))
+        self.assertEqual(after, before)
+        for key in (pane, other, second):
+            self.assertEqual(self.status(key)['grants']['writer']['generation'], '1')
+
     def test_shortcut_import_reviews_only_selected_keys_and_keeps_pty(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)

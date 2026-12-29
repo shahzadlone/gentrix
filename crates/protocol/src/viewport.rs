@@ -68,6 +68,20 @@ record!(Caret {
     utf16: u32
 });
 
+/// Treat titles as untrusted one-line display text. In particular, never
+/// let a guest reverse or isolate the adjacent trusted tab identifier.
+pub fn valid_title(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 256
+        && text.trim() == text
+        && !text.chars().any(|ch| {
+            ch.is_control()
+                || matches!(ch,
+            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' |
+            '\u{2066}'..='\u{206f}' | '\u{feff}')
+        })
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Viewport {
@@ -79,6 +93,8 @@ pub struct Viewport {
     pub geometry: Revision,
     pub size: Size,
     pub modes: DisplayModes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mouse: Option<MouseRoute>,
     pub cursor: Option<Caret>,
@@ -113,6 +129,7 @@ impl Viewport {
             || (self.base.is_none() && self.lengths.len() != rows)
             || self.base.is_some_and(|b| b > self.frame)
             || self.modes.cursor_shape > 2
+            || self.title.as_deref().is_some_and(|s| !valid_title(s))
             || self
                 .mouse
                 .is_some_and(|m| m.epoch.0 == 0 || !(1..=4).contains(&m.tracking))
