@@ -4,6 +4,7 @@
 
 #include <QAction>
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QDialog>
 #include <QDir>
 #include <QGridLayout>
@@ -202,7 +203,8 @@ void moveDivider(QSplitter *branch, int percent)
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
                      const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
-                     std::function<void(QString, int)> launch, const QString &selected, const KeyTable &keys)
+                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource)> commit,
+                     const QString &selected, const KeyTable &keys)
 {
     auto *dialog = new QDialog(parent->window());
     dialog->setAttribute(Qt::WA_WindowPropagation);
@@ -246,6 +248,28 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     box->addLayout(grid);
     auto *group = new QButtonGroup(dialog);
     label("Share applies in this window. Minimum pane sizes may limit it.");
+    QComboBox *content = nullptr;
+    if (!existing.isEmpty()) {
+        auto *row = new QHBoxLayout;
+        box->addLayout(row);
+        auto *name = new QLabel("&Open here");
+        row->addWidget(name);
+        content = new QComboBox;
+        content->setAccessibleName("Open here");
+        content->setObjectName("splitContent");
+        content->setEnabled(false);
+        content->setMinimumContentsLength(20);
+        content->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        name->setBuddy(content);
+        row->addWidget(content, 1);
+        content->addItem("New host shell");
+        for (const auto &source : existing) {
+            content->addItem("Move pane " + source.pane.left(6) + " · " + source.label, source.pane);
+            content->setItemData(content->count() - 1, "Tab " + source.tab + "\nPane " + source.pane, Qt::ToolTipRole);
+        }
+        deskStyle(content, "QComboBox { padding: 5px; background: palette(base); border: 1px solid palette(mid); }"
+                           "QComboBox:focus { border-color: palette(link); }");
+    }
     auto *choice = label("Select a side to continue.");
     choice->setObjectName("splitChoice");
     auto *actions = new QHBoxLayout;
@@ -284,25 +308,38 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         group->addButton(item);
         grid->addWidget(item, i / 2, i % 2);
         ++i;
-        QObject::connect(item, &QToolButton::toggled, dialog, [choice, open, path, side](bool checked) {
-            if (checked) {
-                choice->setText("New pane · " + side + " · " + path);
-                open->setEnabled(true);
-            }
-        });
         if (selected == side)
             item->setChecked(true);
     }
+    const auto describe = [group, content, choice, open, path] {
+        auto *button = group->checkedButton();
+        if (!button)
+            return;
+        const auto side = button->objectName();
+        if (content)
+            content->setEnabled(true);
+        const bool moving = content && content->currentIndex() > 0;
+        choice->setText(moving ? "Move · " + side + " · Same job and folder. No new shell." : "New pane · " + side + " · " + path);
+        open->setText(moving ? "Review move…" : "Open host shell");
+        open->setEnabled(true);
+    };
+    QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
+    if (content)
+        QObject::connect(content, &QComboBox::currentIndexChanged, dialog, describe);
+    describe();
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     QObject::connect(share, &QSpinBox::valueChanged, parent, [group, preview = std::move(preview)](int percent) {
         for (auto *button : group->buttons())
             button->setIcon(preview(button->objectName(), percent));
     });
-    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, launch = std::move(launch)] {
-        const auto side = group->checkedButton()->objectName();
-        const int percent = share->value();
-        dialog->accept();
-        launch(side, percent);
+    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, content, existing, pane, commit = std::move(commit)] {
+        const SplitPlan plan{pane, group->checkedButton()->objectName(), share->value()};
+        if (content && content->currentIndex() > 0) {
+            commit(plan, existing.at(content->currentIndex() - 1));
+        } else {
+            dialog->accept();
+            commit(plan, {});
+        }
     });
     dialog->open();
     return dialog;

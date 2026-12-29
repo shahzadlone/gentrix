@@ -1086,6 +1086,45 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.cli('capture', survivor), '')
         self.assertEqual(self.cli('capture', anchor), '')
 
+    def test_split_existing_filters_and_seats_the_reviewed_peer_without_launching(self):
+        first = self.cli('open', '--', '/bin/cat')
+        anchor = self.cli('split', first, 'below', '1', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        moving = self.cli('split', other, 'right', '1', '--', '/bin/cat')
+        pinned = self.cli('open', '--', '/bin/cat')
+        self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.cli('park', layout['tabs'][-1]['id'], '1')
+        away = self.cli('space-new', 'Away')
+        self.cli('open', '--space', away, '--', '/bin/cat')
+        root = self.root / 'project'
+        root.mkdir()
+        token = json.loads(self.cli('project-review', root))['review']
+        project = self.cli('project-add', root, token)
+        self.cli('project-open', project, layout['space'])
+        initial = json.loads(self.cli('tabs'))['layout']
+        panes = (first, anchor, other, moving, pinned)
+        before = [self.status(p) for p in panes]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-existing', *panes],
+               cwd=self.root, env=env, timeout=35, check=True)
+        after = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(after['tasks'], initial['tasks'])
+        self.assertEqual(int(after['revision']), int(initial['revision']) + 5)
+        self.assertEqual(after['tabs'][1:], initial['tabs'][2:])
+        self.assertEqual([(b['anchor'], b['side'], b['target']['pane']) for b in after['tabs'][0]['splits']],
+                         [(first, 'below', anchor), (anchor, 'left', moving), (first, 'right', other)])
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+        for old, text in zip(before, ('', 'local', '', 'peer-moved', '')):
+            pane = old['target']['pane']
+            new = self.status(pane)
+            self.assertEqual((new['target'], new['pid']), (old['target'], old['pid']))
+            self.assertEqual(new['grants']['size'], old['grants']['size'])
+            self.assertEqual(new['grants']['writer']['generation'], '1')
+            self.assertEqual(self.cli('capture', pane), text)
+
     def test_transfer_keeps_the_original_widget_draft_and_private_observer(self):
         source = self.cli('open', '--', '/bin/cat')
         moving = self.cli('split', source, 'right', '1', '--', '/bin/cat')

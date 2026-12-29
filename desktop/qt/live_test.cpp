@@ -259,6 +259,146 @@ private slots:
         QVERIFY(survivor->document()->firstBlock().text().isEmpty());
     }
 
+    void splitExisting()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        const QSize wide(1580, 940);
+        desk->resize(wide);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto leaf = [&](int i) { return desk->findChild<QWidget *>(panes[i]); };
+        QTRY_VERIFY(leaf(4));
+        auto *tabs = desk->findChild<QWidget *>("tabs");
+        const auto all = tabs->findChildren<QPushButton *>();
+        QCOMPARE(all.size(), 4);
+        auto *home = all.at(0), *source = all.at(1);
+        auto *first = leaf(0), *anchor = leaf(1), *peer = leaf(2), *moving = leaf(3);
+        auto *to = desk->findChild<QWidget *>(home->accessibleName());
+        auto *from = desk->findChild<QWidget *>(source->accessibleName());
+        QVERIFY(to->isAncestorOf(anchor) && from->isAncestorOf(moving));
+        auto *terminal = anchor->findChild<QPlainTextEdit *>();
+        auto *remote = moving->findChild<QPlainTextEdit *>();
+        auto *place = desk->findChild<QPushButton *>("splitPane");
+        auto *pin = all.at(2)->findChild<QAction *>("pinTab");
+        pin->trigger();
+        source->click();
+        QTRY_VERIFY(remote->testAttribute(Qt::WA_InputMethodEnabled));
+        remote->setFocus();
+        QTest::keyClicks(remote, "peer");
+        QTRY_COMPARE(remote->document()->firstBlock().text(), "peer");
+        QTest::keyClick(remote, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(remote, Qt::Key_Left, Qt::ShiftModifier);
+        moving->findChild<QAction *>("floatFromPane")->trigger();
+        home->click();
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "local");
+        QTRY_COMPARE(terminal->document()->firstBlock().text(), "local");
+        QTest::keyClick(terminal, Qt::Key_F6);
+        QTest::keyClick(home, Qt::Key_Z);
+        QTRY_VERIFY(terminal->hasFocus() && !first->isVisible());
+        const auto activate = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        const auto stage = [&] {
+            QTest::keyClick(terminal, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "splitPlacement");
+            auto *content = dialog->findChild<QComboBox *>("splitContent");
+            QVERIFY(content && content->isEnabled());
+            QCOMPARE(content->count(), 3); // no already placed, pinned last, held or foreign panes
+            QCOMPARE(content->itemData(1).toString(), panes[2]);
+            QCOMPARE(content->itemData(2).toString(), panes[3]);
+            content->setFocus();
+            QTest::keyClick(content, Qt::Key_End);
+            dialog->findChild<QSpinBox *>("splitShare")->setValue(39);
+            auto *open = dialog->findChild<QPushButton *>("splitOpen");
+            QVERIFY(open->text().contains("Review move"));
+            if (!capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".existing.png", "PNG"));
+            open->setFocus();
+            QTest::keyClick(open, Qt::Key_Space);
+        };
+        stage();
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "transferDialog");
+        auto *target = review->findChild<QComboBox *>("moveAnchor");
+        auto *side = review->findChild<QComboBox *>("moveSide");
+        QVERIFY(!target->isEnabled() && !side->isEnabled() && !review->findChild<QComboBox *>("moveDestination")->isEnabled());
+        QCOMPARE(target->currentData().toString(), panes[1]);
+        QCOMPARE(side->currentData().toString(), "left");
+        QTRY_VERIFY(review->findChild<QPushButton *>("moveApply")->isEnabled());
+        QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("39%"));
+        if (!capture.isEmpty())
+            QVERIFY(review->grab().save(capture + ".existing-review.png", "PNG"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "splitPlacement");
+        QCOMPARE(dialog->findChild<QComboBox *>("splitContent")->currentData().toString(), panes[3]);
+        QCOMPARE(dialog->findChild<QSpinBox *>("splitShare")->value(), 39);
+        dialog->findChild<QPushButton *>("splitOpen")->click();
+        desk->resize(590, 420);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->resize(wide);
+        activate();
+        QTRY_VERIFY(terminal->hasFocus() && !first->isVisible());
+        QVERIFY(from->isAncestorOf(moving) && moving->parentWidget()->objectName() == "paneFloat");
+        stage();
+        review = QApplication::activeModalWidget();
+        auto *apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", source->accessibleName(), "2", "rotate"});
+        QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+        apply->click();
+        activate();
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->text().contains("Move not confirmed") && place->isEnabled());
+        QTRY_COMPARE(qobject_cast<QSplitter *>(peer->parentWidget())->orientation(), Qt::Vertical);
+        QVERIFY(from->isAncestorOf(moving));
+        terminal->setFocus();
+        stage();
+        review = QApplication::activeModalWidget();
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        activate();
+        QTRY_VERIFY(to->isAncestorOf(moving) && remote->hasFocus() && first->isVisible() && terminal->isVisible());
+        QCOMPARE(remote->textCursor().selectedText(), "r");
+        auto *pair = qobject_cast<QSplitter *>(moving->parentWidget());
+        QVERIFY(pair && pair->widget(0) == moving && pair->widget(1) == anchor);
+        const auto shares = pair->sizes();
+        QCOMPARE(qRound(100.0 * shares[0] / (shares[0] + shares[1])), 39);
+        QTest::keyClick(remote, Qt::Key_Escape);
+        QTest::keyClicks(remote, "-moved");
+        QTRY_COMPARE(remote->document()->firstBlock().text(), "peer-moved");
+        first->setFocus();
+        place->click();
+        dialog = QApplication::activeModalWidget();
+        auto *content = dialog->findChild<QComboBox *>("splitContent");
+        QVERIFY(!content->isEnabled());
+        dialog->findChild<QToolButton *>("right")->click();
+        QCOMPARE(content->count(), 2);
+        content->setCurrentIndex(content->findData(panes[2]));
+        dialog->findChild<QPushButton *>("splitOpen")->click();
+        review = QApplication::activeModalWidget();
+        apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
+        apply->click();
+        activate();
+        QTRY_VERIFY(to->isAncestorOf(peer) && peer->parentWidget() == first->parentWidget());
+        QCOMPARE(tabs->findChildren<QPushButton *>().size(), 3);
+        QCOMPARE(pair->sizes(), shares);
+        QCOMPARE(terminal->document()->firstBlock().text(), "local");
+        QTRY_VERIFY(place->isEnabled());
+        place->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(!dialog->findChild<QComboBox *>("splitContent"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
     void transferPane()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -7731,6 +7871,10 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
+    if (test.panes.size() == 6 && test.panes.first() == "--split-existing") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "splitExisting"});
+    }
     if (test.panes.size() == 2 && test.panes.first() == "--split-shares")
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")

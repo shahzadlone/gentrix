@@ -76,11 +76,6 @@ bool targetFirst(const QString &side)
     return side == "left" || side == "above";
 }
 
-struct SplitPlan {
-    QString anchor, side;
-    int percent = 50;
-};
-
 // Terminal widgets follow occupants. Private divider shares follow logical
 // forks, even when both occupants and the physical split axis have changed.
 class Page;
@@ -628,8 +623,16 @@ public:
         const auto branches = tab["splits"].toArray();
         const auto root = tab["root"].toObject();
         bool rewrite = departed || (!tree.isEmpty() && tree["root"] != tab["root"]) || old.size() > branches.size();
-        for (int i = 0; !rewrite && i < old.size(); ++i)
-            rewrite = old.at(i) != branches.at(i);
+        for (int i = 0; !rewrite && i < old.size(); ++i) {
+            if (old.at(i) == branches.at(i))
+                continue;
+            // The first transfer materializes the original ordinal fork
+            // IDs. That alone does not replace a divider or its occupants.
+            auto original = old.at(i).toObject();
+            if (!original.contains("fork"))
+                original["fork"] = forkId(original, i);
+            rewrite = original != branches.at(i).toObject();
+        }
         const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
         if (changed) {
             priorSizes.clear();
@@ -717,9 +720,17 @@ public:
             split->show();
             auto weights = shares.value(fork);
             if (!rewrite && !plan.anchor.isEmpty() && branch["anchor"] == plan.anchor && side == plan.side &&
-                paneId(branch["target"]) == claimPane)
+                paneId(branch["target"]) == claimPane) {
                 weights = {100 - plan.percent, plan.percent};
-            else if (weights.isEmpty() || !weights[0] || !weights[1])
+                // Leave zoom before fit() can snapshot a just-inserted
+                // splitter at its temporary, minimum-constrained geometry.
+                explicitZoom = false;
+                // Split explicitly seats the incoming pane here. A normal tab
+                // transfer and every other window retain their private state.
+                auto *link = links.value(claimPane);
+                link->bounds = {};
+                link->minimized = false;
+            } else if (weights.isEmpty() || !weights[0] || !weights[1])
                 weights = {1, 1};
             if (targetFirst(side))
                 weights.swapItemsAt(0, 1);
@@ -1727,31 +1738,68 @@ private:
                 break;
             }
         }
+        const auto names = tabNames();
+        QList<SplitSource> existing;
+        for (const auto &tab : transferPeers(layout, page->id, names)) {
+            const auto id = tab["id"].toString();
+            const auto branches = tab["splits"].toArray();
+            if (branches.isEmpty() && byId.value(id)->button->pinned)
+                continue;
+            const auto label = names.value(id);
+            existing.append({id, paneId(tab["root"]), label});
+            for (const auto &branch : branches)
+                existing.append({id, paneId(branch.toObject()["target"]), label});
+        }
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
                     page->id, page->current, project, page->bestSplit(),
-                    [page](const QString &side, int percent) { return page->preview(side, percent); },
-                    [this, pane = page->current, revision = page->revision](const QString &side, int percent) {
-            allocate({pane, side, revision}, {pane, side, percent});
+                    [page](const QString &side, int percent) { return page->preview(side, percent); }, existing,
+                    [this, page, revision = page->revision](const SplitPlan &plan, const SplitSource &source) {
+            if (source.tab.isEmpty())
+                allocate({plan.anchor, plan.side, revision}, plan);
+            else
+                reviewTransfer(source.tab, source.pane, page->id, plan);
         }, selected, *fence.keys);
     }
 
-    void reviewTransfer(const QString &id, const QString &pane, const QString &destination)
+    QHash<QString, QString> tabNames() const
     {
-        auto *page = byId.value(id);
-        if (!page || !page->transferPane || !page->transferPane->isEnabled() || fence.composing || busy ||
-            !page->members().contains(pane) || (!destination.isEmpty() && !byId.contains(destination)))
-            return;
         QHash<QString, QString> names;
         for (auto *tab : strip.ordered())
-            names.insert(tab->accessibleName(), tab->text());
-        reviewPaneTransfer(page->window(), snapshot["layout"].toObject(), id, pane, destination, names,
-            [this](const QJsonObject &tab, const QString &focus) {
+            names.insert(tab->accessibleName(), tab->text().replace("&&", "&"));
+        return names;
+    }
+
+    void reviewTransfer(const QString &id, const QString &pane, const QString &destination, const SplitPlan &plan = {})
+    {
+        auto *page = byId.value(id);
+        auto *receiver = byId.value(destination);
+        if (!page || !page->transferPane || fence.composing || busy || readOnly || storageBlocked ||
+            !page->members().contains(pane) || (!destination.isEmpty() && !receiver))
+            return;
+        QPointer<QDialog> stage;
+        if (!plan.anchor.isEmpty()) {
+            if (receiver != active() || receiver->current != plan.anchor || !receiver->placement ||
+                (page->button->pinned && page->members().size() == 1))
+                return;
+            stage = receiver->placement;
+        } else if (!page->transferPane->isEnabled()) {
+            return;
+        }
+        auto *review = reviewPaneTransfer(stage ? stage.data() : page->window(), snapshot["layout"].toObject(),
+            id, pane, destination, tabNames(), [this, destination, pane, plan](const QJsonObject &tab, const QString &focus) {
+                if (!plan.anchor.isEmpty() && tab["id"] == destination && focus == pane)
+                    return byId.value(destination)->preview(plan.side, plan.percent);
                 return Page::diagram(pages->window()->palette(), tab, true, byId.value(tab["id"].toString()),
                                      focus, {}, QSize(188, 100));
-            }, [this](const PaneTransfer &change) {
-                if (!busy && !readOnly && !storageBlocked && !fence.composing)
-                    run(change.args, change.request["pane"].toString(), visit, {}, false, {}, {}, {}, change);
-            });
+            }, [this, stage, plan](const PaneTransfer &change) {
+                if (busy || readOnly || storageBlocked || fence.composing || (!plan.anchor.isEmpty() && !stage))
+                    return;
+                if (stage)
+                    stage->accept();
+                run(change.args, change.request["pane"].toString(), visit, {}, false, {}, {}, {{}, plan}, change);
+            }, plan);
+        if (stage)
+            connect(stage, &QDialog::rejected, review, &QDialog::reject);
     }
 
     void reviewLayout(Page *page)
@@ -2264,7 +2312,7 @@ private:
                           (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
                     return;
                 }
-                run({"tabs"}, select, intent, {}, false, {}, {}, {}, transfer);
+                run({"tabs"}, select, intent, {}, false, {}, {}, launch, transfer);
                 return;
             }
             if (code || status != QProcess::NormalExit) {

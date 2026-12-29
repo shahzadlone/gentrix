@@ -53,8 +53,8 @@ class MoveDialog final : public QDialog {
 public:
     MoveDialog(QWidget *parent, const QJsonObject &layout, const QString &sourceId, const QString &moving,
                const QString &initial, const QHash<QString, QString> &tabs, PreviewMap diagram,
-               std::function<void(PaneTransfer)> apply)
-        : QDialog(parent), layout(layout), source(findTab(layout, sourceId)), pane(moving), diagram(std::move(diagram))
+               std::function<void(PaneTransfer)> apply, const SplitPlan &split)
+        : QDialog(parent), layout(layout), source(findTab(layout, sourceId)), pane(moving), diagram(std::move(diagram)), split(split)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Move pane to tab");
@@ -88,30 +88,24 @@ public:
         field(1, "&Beside pane", "moveAnchor", anchor);
         field(2, "&Position", "moveSide", side);
         grid->setColumnStretch(1, 1);
-        if (!source["splits"].toArray().isEmpty())
+        const bool staged = !split.anchor.isEmpty();
+        if (!staged && !source["splits"].toArray().isEmpty())
             destination->addItem("New tab in this space", QString());
-        QHash<QString, QString> projects;
-        for (const auto &value : layout["tasks"].toArray()) {
-            const auto task = value.toObject();
-            projects.insert(task["run"].toString(), task["project"].toString());
-        }
-        const auto project = projects.value(source["root"].toObject()["run"].toString());
         destination->setMinimumContentsLength(24);
         destination->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        for (const auto &value : layout["tabs"].toArray()) {
-            const auto tab = value.toObject();
+        for (const auto &tab : transferPeers(layout, sourceId, tabs)) {
             const auto id = tab["id"].toString();
-            if (id != sourceId && tabs.contains(id) && tab["space"] == source["space"] &&
-                projects.value(tab["root"].toObject()["run"].toString()) == project)
+            if (!staged || id == initial)
                 destination->addItem(tabs.value(id), id);
         }
+        destination->setEnabled(!staged);
         if (!initial.isEmpty())
             destination->setCurrentIndex(destination->findData(initial));
         side->addItem("Left", "left");
         side->addItem("Right", "right");
         side->addItem("Above", "above");
         side->addItem("Below", "below");
-        side->setCurrentIndex(1);
+        side->setCurrentIndex(staged ? side->findData(split.side) : 1);
         auto *maps = new QGridLayout;
         box->addLayout(maps);
         const auto column = [maps](int col, const QString &title, QLabel *image) {
@@ -168,8 +162,11 @@ private:
             for (const auto &item : target["splits"].toArray())
                 add(item.toObject()["target"].toObject());
         }
-        anchor->setEnabled(!target.isEmpty());
-        side->setEnabled(!target.isEmpty());
+        const bool staged = !split.anchor.isEmpty();
+        if (staged)
+            anchor->setCurrentIndex(anchor->findData(split.anchor));
+        anchor->setEnabled(!staged && !target.isEmpty());
+        side->setEnabled(!staged && !target.isEmpty());
         review();
     }
 
@@ -181,7 +178,7 @@ private:
         confirm->setEnabled(false);
         left->clear();
         right->clear();
-        if (destination->currentIndex() < 0) {
+        if (destination->currentIndex() < 0 || (!split.anchor.isEmpty() && (anchor->currentIndex() < 0 || side->currentIndex() < 0))) {
             status->setText("Choose another open tab in the same space and project. Only a split can move to a new tab.");
             return;
         }
@@ -215,6 +212,8 @@ private:
                 text += "\nProject: " + result["project"].toObject()["root"].toString();
             if (src.isEmpty())
                 text += "\nThis is the last pane. Its empty source tab will be removed.";
+            if (!split.anchor.isEmpty())
+                text += QString("\nTile %1 at %2% in this window, subject to minimum sizes.").arg(split.side).arg(split.percent);
             text += "\nSame job, folder and input owner. No restart. All windows see the new layout.";
             status->setText(text);
             confirm->setEnabled(true);
@@ -268,6 +267,7 @@ private:
     const QJsonObject layout, source;
     const QString pane;
     PreviewMap diagram;
+    SplitPlan split;
     QJsonObject target;
     QComboBox *destination = new QComboBox, *anchor = new QComboBox, *side = new QComboBox;
     QLabel *left = new QLabel, *right = new QLabel, *status = new QLabel;
@@ -294,9 +294,29 @@ bool PaneTransfer::matches(const QJsonObject &layout) const
            findTab(layout, source) == after["source"].toObject() && findTab(layout, dest["id"].toString()) == dest;
 }
 
-void reviewPaneTransfer(QWidget *parent, const QJsonObject &layout, const QString &source, const QString &pane,
-                        const QString &destination, const QHash<QString, QString> &tabs, PreviewMap diagram,
-                        std::function<void(PaneTransfer)> apply)
+QList<QJsonObject> transferPeers(const QJsonObject &layout, const QString &id, const QHash<QString, QString> &names)
 {
-    new MoveDialog(parent, layout, source, pane, destination, tabs, std::move(diagram), std::move(apply));
+    const auto fixed = findTab(layout, id);
+    QHash<QString, QString> projects;
+    for (const auto &value : layout["tasks"].toArray()) {
+        const auto task = value.toObject();
+        projects.insert(task["run"].toString(), task["project"].toString());
+    }
+    const auto project = projects.value(fixed["root"].toObject()["run"].toString());
+    QList<QJsonObject> peers;
+    for (const auto &value : layout["tabs"].toArray()) {
+        const auto tab = value.toObject();
+        const auto other = tab["id"].toString();
+        if (other != id && names.contains(other) && tab["space"] == fixed["space"] &&
+            projects.value(tab["root"].toObject()["run"].toString()) == project)
+            peers.append(tab);
+    }
+    return peers;
+}
+
+QDialog *reviewPaneTransfer(QWidget *parent, const QJsonObject &layout, const QString &source, const QString &pane,
+                            const QString &destination, const QHash<QString, QString> &tabs, PreviewMap diagram,
+                            std::function<void(PaneTransfer)> apply, const SplitPlan &split)
+{
+    return new MoveDialog(parent, layout, source, pane, destination, tabs, std::move(diagram), std::move(apply), split);
 }
