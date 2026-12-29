@@ -325,7 +325,11 @@ impl Keeper {
             Action::KeeperWitness {} => {
                 return Ok(Outcome::KeeperWitness(self.state.lock().unwrap().witness()));
             }
-            Action::Storage {} | Action::Saved {} | Action::Journal {} | Action::Pending {} => {
+            Action::Storage {}
+            | Action::Footprint {}
+            | Action::Saved {}
+            | Action::Journal {}
+            | Action::Pending {} => {
                 return Err(Refusal::Unsupported);
             }
             Action::Inspect { operation } => {

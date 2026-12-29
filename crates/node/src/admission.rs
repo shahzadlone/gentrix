@@ -16,8 +16,7 @@ pub(super) fn fault(error: &io::Error) -> StorageFault {
 pub(super) struct Storage {
     pub db: Catalog,
     pub store: Store,
-    root: PathBuf,
-    identity: [(u64, u64); 3],
+    pub roots: Roots,
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
     pub rescues: journal::Rescues,
@@ -40,12 +39,33 @@ fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
     Ok(result)
 }
 
-impl Storage {
-    pub fn check(&self) -> io::Result<()> {
+#[derive(Clone)]
+pub(super) struct Roots {
+    root: PathBuf,
+    identity: [(u64, u64); 3],
+}
+
+impl Roots {
+    fn check(&self) -> io::Result<()> {
         if identity(&self.root)? != self.identity {
             return Err(ErrorKind::InvalidData.into());
         }
         Ok(())
+    }
+
+    pub fn footprint(&self) -> io::Result<Outcome> {
+        use gentrix_catalog::footprint::measure;
+        self.check()?;
+        let catalog = measure(&self.root.join("catalog"), self.identity[1])?;
+        let layouts = measure(&self.root.join("layouts"), self.identity[2])?;
+        self.check()?;
+        Ok(Outcome::Footprint { catalog, layouts })
+    }
+}
+
+impl Storage {
+    pub fn check(&self) -> io::Result<()> {
+        self.roots.check()
     }
     pub fn snapshot(&self) -> io::Result<Option<Box<SavedLayout>>> {
         let current = saved(&self.store)?;
@@ -165,8 +185,10 @@ pub(super) fn open(
     Ok(Storage {
         db,
         store,
-        identity: identity(&dir)?,
-        root: dir,
+        roots: Roots {
+            identity: identity(&dir)?,
+            root: dir,
+        },
         head: checkpoint.map(|c| c.serial),
         projects,
         rescues,

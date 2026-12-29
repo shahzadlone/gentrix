@@ -237,6 +237,8 @@ Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed P
 
 **Settings → Data health** compares the running keeper with the saved layout. It shows the generation, save time, fallback to an older checkpoint, leader exits, drained output, pending receipts and journal capacity. These are separate observations, not a promise that the next write will succeed. A matching layout says nothing about unsaved files. An interrupted checkpoint belongs to an earlier keeper; an unavailable one is not an empty desk.
 
+**Disk use → Measure disk use** or `gentrix footprint [--instance BOOT KEEPER]` counts files, logical lengths and filesystem-reported allocated bytes separately for the private catalog and layout checkpoints. It reads metadata on demand, never file contents. Counts exclude directories, reminders and project files. Sparse files can use much less than their length. Measurements can change during a scan; links, special files, a changed storage root or a traversal beyond eight levels or 4,096 entries per store make the result unknown, not zero. Disk sizes stay out of redacted reports. Requires `storage.footprint` on the node.
+
 `gentrix health` reads the same facts without starting missing services. Add `--instance BOOT KEEPER` to require the original keeper. **Redacted diagnostics** or `gentrix health --redacted` shows only versions, aggregate counts, capacity, feature availability and status categories. Review the JSON before copying it. **Copy reviewed JSON** uses the system clipboard, which may have its own history. No issue is filed and nothing is uploaded.
 
 ### If storage is blocked

@@ -314,6 +314,47 @@ class Storage(ReceiptDesk):
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
 
+    def test_footprint_counts_allocations_not_file_lengths_and_never_reports_partial_totals(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        owner = before['target']['instance']
+        pin = ('--instance', owner['boot'], owner['keeper'])
+        report = self.cli('health', '--redacted')
+        def usage(directory):
+            stats = [p.stat() for p in directory.rglob('*') if p.is_file()]
+            return dict(files=len(stats), logicalBytes=str(sum(s.st_size for s in stats)),
+                        allocatedBytes=str(sum(s.st_blocks * 512 for s in stats)))
+        private = self.catalog / 'private-sparse-name'
+        with private.open('wb') as stream:
+            stream.write(b'private-sample')
+            stream.truncate(1 << 33)
+        expected = dict(catalog=usage(self.catalog), layouts=usage(self.layouts))
+        self.assertGreater(int(expected['catalog']['logicalBytes']), 1 << 33)
+        self.assertEqual(json.loads(self.cli('footprint', *pin)), {'footprint': expected})
+        self.assertEqual(self.cli('health', '--redacted'), report)
+        suspect = self.catalog / 'unknown'
+        suspect.symlink_to(self.root)
+        self.cli('footprint', failure='Unknown')
+        self.assertEqual(suspect.readlink(), self.root)
+        suspect.unlink()
+        os.mkfifo(suspect)
+        self.cli('footprint', failure='Unknown')
+        suspect.unlink()
+        os.link(private, suspect)
+        self.cli('footprint', failure='Unknown')
+        suspect.unlink()
+        (suspect / ('d/' * 8)).mkdir(parents=True)
+        self.cli('footprint', failure='Unknown')
+        shutil.rmtree(suspect)
+        self.assertEqual(json.loads(self.cli('footprint')), {'footprint': expected})
+        private.unlink()
+        self.assertEqual(self.cli('health', '--redacted'), report)
+        self.assertEqual(self.status(pane), before)
+        self.restart(cold=True)
+        self.cli('footprint', *pin, failure='Stale')
+        stop(self.node)
+        self.cli('footprint', failure='cannot connect')
+
     def test_health_comparison_and_redaction_never_rearm_or_identify_work(self):
         initial = json.loads(self.cli('health'))
         owner = initial['instance']
@@ -773,8 +814,10 @@ class Storage(ReceiptDesk):
         pane = self.cli('open', '--', '/bin/cat')
         self.layouts.rename(self.root / 'displaced')
         self.layouts.mkdir(mode=0o700)
+        self.cli('footprint', failure='Unknown')
         self.cli('open', '--', '/bin/true', failure='StorageBlocked')
         self.blocked('damaged', pane)
+        self.cli('footprint', failure='StorageBlocked')
         self.assertFalse(list(self.layouts.iterdir()))
 
     def test_rolled_back_catalog_and_checkpoints_with_live_witness(self):

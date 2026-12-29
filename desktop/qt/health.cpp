@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QFontDatabase>
 #include <QLabel>
+#include <QLocale>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -88,6 +89,29 @@ public:
         copy->setAutoDefault(false);
         review->addWidget(copy, 0, Qt::AlignRight);
         tabs->addTab(report, "Redacted diagnostics");
+        auto *disk = new QWidget;
+        auto *usage = new QVBoxLayout(disk);
+        auto *scope = new QLabel("Private files on this machine · Not included in redacted diagnostics. "
+                                 "Measure reads file metadata, not contents. No files are changed or removed.");
+        scope->setWordWrap(true);
+        usage->addWidget(scope);
+        measure->setObjectName("healthMeasure");
+        measure->setAutoDefault(false);
+        usage->addWidget(measure, 0, Qt::AlignLeft);
+        sizes->setObjectName("healthDisk");
+        sizes->setTextFormat(Qt::PlainText);
+        sizes->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        sizes->setWordWrap(true);
+        usage->addWidget(sizes);
+        auto *limits = new QLabel("Allocated space is the estimate reported by the filesystem. It can differ from file lengths "
+                                  "for sparse, compressed or shared data. Files can change during measurement.\n\n"
+                                  "Excludes directory overhead, desktop preferences, reminders, project files and terminal memory. "
+                                  "These totals do not establish available space, a quota, backup status or data integrity.");
+        limits->setWordWrap(true);
+        usage->addWidget(limits);
+        usage->addStretch();
+        tabs->addTab(disk, "Disk use");
+        connect(measure, &QPushButton::clicked, this, &Health::measureDisk);
         box->addWidget(tabs, 1);
         auto *actions = new QHBoxLayout;
         status->setObjectName("healthStatus");
@@ -110,8 +134,39 @@ public:
     }
 
 private:
+    void measureDisk()
+    {
+        measure->setEnabled(false);
+        refresh->setEnabled(false);
+        sizes->setText("Measuring private storage…");
+        fetch(this, {"footprint", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto sample = data["footprint"].toObject();
+            QStringList totals;
+            for (const auto &name : {"catalog", "layouts"}) {
+                const auto group = sample[name].toObject();
+                bool lengthOk, allocatedOk;
+                const auto length = group["logicalBytes"].toString().toULongLong(&lengthOk);
+                const auto allocated = group["allocatedBytes"].toString().toULongLong(&allocatedOk);
+                if (!lengthOk || !allocatedOk || group["files"].toInt(-1) < 0) {
+                    sizes->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before measuring." :
+                                   "Disk use unknown · Measurement unavailable or incomplete. Refresh Data health before trying again.");
+                    return;
+                }
+                totals << QString("%1 · Files: %2\n%3 bytes allocated · %4 bytes in file lengths")
+                              .arg(QLatin1String(name) == "catalog" ? "Private catalog" : "Layout checkpoints")
+                              .arg(group["files"].toInt()).arg(locale().toString(allocated), locale().toString(length));
+            }
+            sizes->setText(totals.join("\n\n"));
+            measure->setEnabled(true);
+        });
+    }
+
     void read()
     {
+        measure->setEnabled(false);
+        sizes->setText("Disk use unknown · Check Data health first.");
         live->clear();
         saved->clear();
         admission->clear();
@@ -159,6 +214,10 @@ private:
                 storage += d["emergencyStop"].toBool() ? "\nActivity → Emergency stop requires review and has no durable receipt."
                                                        : "\nThis keeper does not support emergency stop.";
             admission->setText(storage);
+            if (d["storageFault"].isNull()) {
+                sizes->setText("Not measured · Use Measure disk use to take a new sample.");
+                measure->setEnabled(true);
+            }
             preview->setPlainText(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Indented)));
             copy->setEnabled(true);
             status->setText("Separate read-only observations · Refresh to check for changes.");
@@ -168,6 +227,8 @@ private:
     const QJsonObject instance;
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
+    QLabel *sizes = new QLabel;
+    QPushButton *measure = new QPushButton("Measure disk use");
     QPushButton *copy = new QPushButton("Copy reviewed JSON"), *refresh = new QPushButton("Refresh");
 };
 } // namespace

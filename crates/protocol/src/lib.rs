@@ -484,6 +484,11 @@ record!(Retention {
     cold_after_ms: u32,
     evictions: Revision
 });
+record!(DiskUse {
+    files: u32,
+    logical_bytes: Revision,
+    allocated_bytes: Revision
+});
 record!(OutputProgress {
     target: Target,
     parsed: Revision,
@@ -574,6 +579,7 @@ pub enum Action {
     },
     Tabs {},
     Storage {},
+    Footprint {},
     Temporaries {},
     TemporaryOpen {
         operation: OperationId,
@@ -718,6 +724,10 @@ pub enum Outcome {
     },
     Storage {
         fault: Option<StorageFault>,
+    },
+    Footprint {
+        catalog: DiskUse,
+        layouts: DiskUse,
     },
     Temporaries(Vec<Temporary>),
     Journal(Journal),

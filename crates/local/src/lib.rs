@@ -355,7 +355,7 @@ pub use methods::METHODS;
 
 // Node projections with no keeper-side method or execution dependency.
 fn node_only(name: &str) -> bool {
-    name == "operation.pending"
+    matches!(name, "operation.pending" | "storage.footprint")
 }
 
 fn method(action: &Action) -> &'static str {
@@ -406,6 +406,7 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
+        Action::Footprint {} => "storage.footprint",
         Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",
         Action::Journal {} => "journal.status",
         Action::Pending {} => "operation.pending",

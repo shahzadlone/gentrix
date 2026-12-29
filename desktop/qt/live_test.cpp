@@ -8356,12 +8356,25 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".diagnostics.png", "PNG"));
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), json);
+        tabs->setCurrentIndex(2);
+        auto *measure = dialog->findChild<QPushButton *>("healthMeasure");
+        auto *sizes = dialog->findChild<QLabel *>("healthDisk");
+        QVERIFY(measure && measure->isVisible() && measure->isEnabled() && sizes->text().contains("Not measured"));
+        measure->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(sizes->text().contains("Private catalog") && sizes->text().contains("Layout checkpoints"));
+        QVERIFY(sizes->text().contains("bytes allocated") && !sizes->text().contains(panes[0]));
+        QCOMPARE(preview->toPlainText(), json);
+        QCOMPARE(QApplication::clipboard()->text(), json);
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".disk.png", "PNG"));
         QVERIFY(QFile::setPermissions("state/gentrix/layouts", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ExeGroup));
         refresh->click();
         QVERIFY(!copy->isEnabled() && preview->toPlainText().isEmpty());
         QTRY_VERIFY2_WITH_TIMEOUT(copy->isEnabled(), qPrintable(status->text()), 3000);
         QCOMPARE(QApplication::clipboard()->text(), json);
         QVERIFY(preview->toPlainText().contains("unavailable"));
+        QVERIFY(!measure->isEnabled() && sizes->text().contains("unknown") && !sizes->text().contains("bytes allocated"));
         tabs->setCurrentIndex(0);
         QVERIFY(saved->text().contains("unknown") && !saved->text().contains("Saved through"));
         QVERIFY(storage->text().contains("Storage blocked: access") && storage->text().contains("Emergency stop"));

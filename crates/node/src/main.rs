@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     env, io,
     path::PathBuf,
-    sync::{Arc, OnceLock, mpsc},
+    sync::{Arc, Mutex, OnceLock, mpsc},
     thread,
     time::Duration,
 };
@@ -365,6 +365,7 @@ struct Work {
 struct Writer {
     queue: mpsc::SyncSender<Work>,
     fault: Arc<OnceLock<StorageFault>>,
+    roots: Option<Mutex<admission::Roots>>,
 }
 impl Writer {
     fn start(peer: &mut Peer) -> io::Result<Self> {
@@ -374,9 +375,10 @@ impl Writer {
         };
         let (queue, receiver) = mpsc::sync_channel::<Work>(64);
         let (ready, started) = mpsc::channel();
-        let writer = Self {
+        let mut writer = Self {
             queue,
             fault: Arc::default(),
+            roots: None,
         };
         let fault = writer.fault.clone();
         thread::Builder::new()
@@ -389,7 +391,7 @@ impl Writer {
                         return;
                     }
                 };
-                if ready.send(()).is_err() {
+                if ready.send(storage.roots.clone()).is_err() {
                     return;
                 }
                 for work in receiver {
@@ -404,8 +406,11 @@ impl Writer {
                 }
             })?;
         // A stalled volume must not indefinitely prevent a rescue attachment.
-        if started.recv_timeout(Duration::from_secs(3)).is_err() {
-            let _ = writer.fault.set(StorageFault::Unavailable);
+        match started.recv_timeout(Duration::from_secs(3)) {
+            Ok(roots) => writer.roots = Some(Mutex::new(roots)),
+            Err(_) => {
+                let _ = writer.fault.set(StorageFault::Unavailable);
+            }
         }
         if let Some(reason) = writer.fault.get() {
             eprintln!("Private storage blocked ({reason:?}); serving live terminals only");
@@ -448,6 +453,20 @@ impl Writer {
         match action {
             Action::Projects {} => return catalog_only(Transaction::Projects),
             Action::Journal {} => return catalog_only(Transaction::Journal),
+            Action::Footprint {} => {
+                // One walk at a time, independent of mutation admission. A
+                // measurement failure is not evidence of a catalog fault.
+                if self.fault.get().is_some() {
+                    return Err(Refusal::StorageBlocked);
+                }
+                let roots = self.roots.as_ref().ok_or(Refusal::StorageBlocked)?;
+                let roots = roots.try_lock().map_err(|_| Refusal::Busy)?;
+                let sample = roots.footprint().map_err(|_| Refusal::Unknown)?;
+                if self.fault.get().is_some() {
+                    return Err(Refusal::StorageBlocked);
+                }
+                return Ok(sample);
+            }
             Action::Pending {} => return catalog_only(Transaction::Pending),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::ReviewProject { path } => {

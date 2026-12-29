@@ -56,6 +56,8 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
+        self.assertIn('storage.footprint', names)
+        self.assertGreater(json.loads(self.cli('footprint'))['footprint']['catalog']['files'], 0)
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
         self.assertNotIn('terminal.maintain', names)
         self.assertNotIn('terminal.clear_prompt', names)

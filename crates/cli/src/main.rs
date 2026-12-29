@@ -46,6 +46,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
+  gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS] [--explain] [--instance BOOT KEEPER]\n\
@@ -291,7 +292,7 @@ fn run() -> io::Result<()> {
         ),
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "temporary" | "finish-review" | "finish" | "health" | "events",
+            | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -393,6 +394,13 @@ fn run() -> io::Result<()> {
         ("park-tabs", args) => tabs::park_tabs(&mut client, args)?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("health", args) => health::show(&mut client, args)?,
+        ("footprint", []) => {
+            let sample = tabs::checked(&mut client, Action::Footprint {})?;
+            if !matches!(sample, Outcome::Footprint { .. }) {
+                return Err(invalid());
+            }
+            println!("{}", serde_json::to_string(&sample)?);
+        }
         ("pending", []) => println!(
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Pending {})?)?

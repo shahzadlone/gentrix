@@ -41,6 +41,7 @@ methods! {
     "pane.close" => ("close-pane TAB REV PANE", "Irreversible interactive review of one finished split after exit and EOF. No signal", "Changed with closed pane; closed event", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage | health [--redacted] [--instance BOOT KEEPER]", "Read the last known storage fault; health compares saved and live layout observations without starting services", "Storage or health report; redacted excludes identifiers, time and content", false),
+    "storage.footprint" => ("footprint [--instance BOOT KEEPER]", "Measure private catalog and layout files without reading contents or starting services", "File counts, logical and allocated bytes; not a quota, backup or freshness check", true),
     "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
     "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),

@@ -5,6 +5,7 @@
 pub mod checkpoint;
 mod defra;
 mod directory;
+pub mod footprint;
 mod payload;
 
 use defra::{Node, Transaction};
