@@ -455,6 +455,32 @@ pub struct Changed {
     pub stops: Vec<Stop>,
 }
 
+record!(InterruptedKey {
+    task: TaskId,
+    target: Target,
+    serial: Revision,
+});
+
+// A recorded End is a request, not an exit observation. Only removal
+// requires a drained terminal and carries a verified leader result.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum InterruptedPlacement {
+    Open,
+    Parked(OperationId),
+    Ended(OperationId),
+    Removed { operation: OperationId, exit: i32 },
+}
+
+record!(InterruptedEvidence {
+    key: InterruptedKey,
+    saved_unix_ms: Revision,
+    fallback: bool,
+    placement: InterruptedPlacement,
+    project: Option<ProjectId>,
+    launch_operation: Option<OperationId>,
+});
+
 /// Read-only evidence. Stored layout never confers live execution authority.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

@@ -26,6 +26,9 @@ pub(super) struct Storage {
     pub projects: Vec<Project>,
     pub rescues: journal::Rescues,
     pub pending: Vec<PendingOperation>,
+    // The previous keeper cannot publish new receipts on this node. Never
+    // promote a pending reservation or choose between conflicting openings.
+    openings: HashMap<RunId, Option<(Target, OperationId)>>,
 }
 
 fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
@@ -72,6 +75,62 @@ impl Storage {
     pub fn check(&self) -> io::Result<()> {
         self.roots.check()
     }
+    pub fn interrupted(&self, instance: Instance, key: InterruptedKey) -> io::Result<Outcome> {
+        let stale = Outcome::Refused(Refusal::Stale);
+        let Some(saved) = self.snapshot()? else {
+            return Ok(stale);
+        };
+        let layout = &saved.layout;
+        if layout.instance == instance
+            || key.target.instance != layout.instance
+            || key.serial != saved.serial
+        {
+            return Ok(stale);
+        }
+        let Some(binding) = layout
+            .tasks
+            .iter()
+            .find(|b| b.task == key.task && b.run == key.target.run)
+        else {
+            return Ok(stale);
+        };
+        let placement = if let Some(pane) = layout.closed.iter().find(|p| p.target == key.target) {
+            InterruptedPlacement::Removed {
+                operation: pane.operation,
+                exit: pane.exit,
+            }
+        } else if let Some(tab) = layout
+            .tabs
+            .iter()
+            .find(|t| t.targets().any(|t| t == key.target))
+        {
+            if let Some(end) = tab.end {
+                InterruptedPlacement::Ended(end)
+            } else if let Some(hold) = tab.hold {
+                InterruptedPlacement::Parked(hold.operation)
+            } else {
+                InterruptedPlacement::Open
+            }
+        } else {
+            return Ok(stale);
+        };
+        let launch_operation = self
+            .openings
+            .get(&key.target.run)
+            .copied()
+            .flatten()
+            .filter(|(target, _)| *target == key.target)
+            .map(|(_, op)| op);
+        Ok(Outcome::Interrupted(Box::new(InterruptedEvidence {
+            key,
+            saved_unix_ms: saved.saved_unix_ms,
+            fallback: saved.fallback,
+            placement,
+            project: binding.project,
+            launch_operation,
+        })))
+    }
+
     pub fn snapshot(&self) -> io::Result<Option<Box<SavedLayout>>> {
         let current = saved(&self.store)?;
         if current.as_ref().map(|s| s.serial) != self.head {
@@ -137,6 +196,11 @@ pub(super) fn open_at(
     let mut projects = Vec::new();
     let mut rescues = journal::Rescues::new();
     let mut pending = Vec::new();
+    let prior = checkpoint
+        .as_ref()
+        .map(|s| s.layout.instance)
+        .filter(|i| *i != instance);
+    let mut openings = HashMap::new();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent = Intent::parse(&record.intent)?;
         let operation = record
@@ -162,6 +226,13 @@ pub(super) fn open_at(
                     projects.push(p);
                 }
                 Outcome::Refused(_) | Outcome::GentsReordered(_) => return Ok(()),
+                Outcome::Opened(target) if Some(target.instance) == prior => {
+                    needs_checkpoint = true;
+                    openings
+                        .entry(target.run)
+                        .and_modify(|entry| *entry = None)
+                        .or_insert(Some((target, operation)));
+                }
                 _ => needs_checkpoint = true,
             }
         } else if intent.adoption.is_some() {
@@ -209,5 +280,6 @@ pub(super) fn open_at(
         projects,
         rescues,
         pending,
+        openings,
     })
 }

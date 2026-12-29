@@ -1687,6 +1687,18 @@ while True: signal.pause()
         self.assertNotIn('pane.transfer', sample['examples'])
         self.assertEqual(self.tabs('parked'), [])
         self.cli('recover', tab['id'], '6', tab['hold']['operation'], failure='Exited')
+        saved = json.loads(self.cli('saved'))['checkpoint']
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        facts = json.loads(self.cli('recovery-evidence', 'task:' + address['task'], saved['serial'],
+                                    '--target', json.dumps(address['target']), '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(facts['evidence']['placement'], {'ended': saved['layout']['tabs'][0]['end']})
+        self.assertNotIn('exit', facts['evidence'])
+        self.assertIsNone(facts['rootState'])
+        self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_new_descendant_blocks_all_members(self):
         left = self.cli('open', '--', '/bin/cat')

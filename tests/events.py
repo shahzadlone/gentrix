@@ -81,6 +81,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['pane.arrange_history']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
+        self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])

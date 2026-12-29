@@ -11102,7 +11102,19 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".cold-removal.png", "PNG"));
+        auto *check = dialog->findChild<QPushButton *>("checkRecovery");
+        QVERIFY(check->isEnabled() && check->isVisible());
+        check->click();
+        auto *card = QApplication::activeModalWidget();
+        QVERIFY(card && card->objectName() == "recoveryCard");
+        auto *facts = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+        QTRY_VERIFY2(facts->toPlainText().contains("Leader exit: 18 · Output drained"), qPrintable(facts->toPlainText()));
+        QVERIFY(facts->toPlainText().contains(panes[4]) && facts->toPlainText().contains("Launch recorded"));
+        QVERIFY(!facts->toPlainText().contains("retained"));
+        QTest::keyClick(card, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         rows->setCurrentItem(retired->child(0));
+        QVERIFY(!check->isEnabled());
         QVERIFY(!copy->isEnabled() && map->pixmap().isNull());
         QVERIFY(details->toPlainText().contains(panes[1]) && details->toPlainText().contains("Final revision 4"));
         QVERIFY(!details->toPlainText().contains(panes[3]));
@@ -11152,8 +11164,10 @@ private slots:
             auto *copy = dialog->findChild<QPushButton *>("copySavedTask");
             auto *map = dialog->findChild<QLabel *>("recoveryMap");
             QVERIFY(preview->isReadOnly());
+            auto *check = dialog->findChild<QPushButton *>("checkRecovery");
+            QCOMPARE(check->isVisible(), !pass);
             rows->setCurrentItem(empty);
-            QVERIFY(!copy->isEnabled() && map->text().contains("Empty space"));
+            QVERIFY(!check->isEnabled() && !copy->isEnabled() && map->text().contains("Empty space"));
             rows->setCurrentItem(tab->child(0));
             QVERIFY(preview->toPlainText().contains("Unlimited"));
             const auto root = map->pixmap().toImage();
@@ -11169,6 +11183,30 @@ private slots:
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty() && fallback && !pass)
                 QVERIFY(dialog->grab().save(capture + ".recovery.png", "PNG"));
+            if (!pass) {
+                QVERIFY(check->isEnabled());
+                QTest::mouseClick(check, Qt::LeftButton);
+                auto *card = QApplication::activeModalWidget();
+                QVERIFY(card && card->objectName() == "recoveryCard");
+                auto *details = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+                auto *again = card->findChild<QPushButton *>("refreshEvidence");
+                QTRY_VERIFY2(again->isEnabled(), qPrintable(details->toPlainText()));
+                const auto receipt = details->toPlainText();
+                QVERIFY2(receipt.contains("Launch recorded · Operation " + QString(32, '1')), qPrintable(receipt));
+                QVERIFY(receipt.contains("Parked at save time") && receipt.contains("Leader exit and final output: unknown"));
+                QVERIFY(receipt.contains("Backup freshness") && !receipt.contains("private-purpose"));
+                QVERIFY(details->isReadOnly());
+                card->resize(540, 550);
+                if (!capture.isEmpty() && fallback)
+                    QVERIFY(card->grab().save(capture + ".recovery-card.png", "PNG"));
+                again->click();
+                QTRY_VERIFY(again->isEnabled());
+                QCOMPARE(details->toPlainText(), receipt);
+                QTest::keyClick(card, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                QCOMPARE(rows->currentItem(), tab->child(1));
+                QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
+            }
             QTest::keyClick(rows, Qt::Key_Escape);
             QTRY_VERIFY(!QApplication::activeModalWidget());
             if (pass || fallback)

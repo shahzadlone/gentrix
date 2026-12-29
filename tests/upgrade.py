@@ -56,6 +56,7 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
+        self.assertIn('layout.interrupted', names)
         self.assertIn('gents.requests', names)
         self.assertIn('gents.message', names)
         self.assertIn('gents.reply', names)
@@ -169,6 +170,8 @@ class Upgrade(runtime.LocalDesk):
             self.assertEqual(current[key], initial[key])
         self.assertIsNone(json.loads(self.cli('storage'))['storage']['fault'])
         self.cli('pending', failure='Unsupported')
+        self.cli('recovery-evidence', 'task:' + task, '1', '--target', json.dumps(initial['target']),
+                 '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('send', pane, data=b'-once >> proof\nexit 19\n')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 19)
         self.assertEqual((self.root / 'proof').read_bytes(), b'preserved-live-once\n')

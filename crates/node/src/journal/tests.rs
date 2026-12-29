@@ -380,6 +380,61 @@ fn known(storage: &mut admission::Storage, instance: Instance, tx: Transaction) 
 }
 
 #[test]
+fn interrupted_receipt_requires_a_unique_published_exact_opening() {
+    let (mut saved, _) = parked();
+    let target = saved.layout.tabs[0].root;
+    let task = TaskId::new(19).unwrap();
+    saved.layout.tasks.push(Binding {
+        task,
+        run: target.run,
+        project: None,
+    });
+    let current = Instance {
+        keeper: KeeperId::new(10).unwrap(),
+        ..target.instance
+    };
+    for count in 0..=2 {
+        let dir = Temp::new();
+        let mut store = dir.open(target.instance);
+        let generation = store
+            .store
+            .publish(&serde_json::to_string(&saved.layout).unwrap())
+            .unwrap();
+        let key = InterruptedKey {
+            task,
+            target,
+            serial: Revision(generation.serial),
+        };
+        let intent = serde_json::to_string(&Intent::new(target.instance, [5; 32])).unwrap();
+        assert!(store.db.reserve(&op(8).to_string(), &intent).unwrap());
+        for n in 0..count {
+            let receipt = serde_json::to_string(&Outcome::Opened(target)).unwrap();
+            assert!(
+                store
+                    .db
+                    .decide(&op(9 + n).to_string(), &intent, &receipt)
+                    .unwrap()
+            );
+        }
+        drop(store);
+        let mut store = dir.open(current);
+        let before = known(&mut store, current, Transaction::Pending);
+        let Outcome::Interrupted(facts) = known(&mut store, current, Transaction::Interrupted(key))
+        else {
+            panic!("lost interrupted placement")
+        };
+        assert_eq!(facts.key, key);
+        assert_eq!(facts.launch_operation, (count == 1).then_some(op(9)));
+        assert_eq!(facts.placement, InterruptedPlacement::Parked(op(1)));
+        assert_eq!(known(&mut store, current, Transaction::Pending), before);
+        assert_eq!(
+            known(&mut store, current, Transaction::Inspect(op(8))),
+            Outcome::Refused(Refusal::Stale)
+        );
+    }
+}
+
+#[test]
 fn pending_reorder_is_never_dispatched_twice_or_reconciled() {
     use NativePhase::*;
     let dir = Temp::new();

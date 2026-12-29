@@ -375,6 +375,7 @@ impl Keeper {
             Action::Storage {}
             | Action::Footprint {}
             | Action::Saved {}
+            | Action::Interrupted(_)
             | Action::Journal {}
             | Action::Pending {} => {
                 return Err(Refusal::Unsupported);

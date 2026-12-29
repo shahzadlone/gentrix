@@ -51,6 +51,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
   gentrix guide [set none|REV quiet|split|pair|search|return|shortcuts|done]  (device only)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
+  gentrix recovery-evidence task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
@@ -381,9 +382,9 @@ fn run() -> io::Result<()> {
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "resources" | "temporary" | "finish-review" | "finish" | "health" | "footprint"
-            | "cache" | "events" | "recovery-review" | "recovery-shell" | "route" | "describe"
-            | "gents" | "park-review" | "move-pane-review" | "map" | "directory-review" | "search"
-            | "arrange-review" | "arrange",
+            | "cache" | "events" | "recovery-evidence" | "recovery-review" | "recovery-shell"
+            | "route" | "describe" | "gents" | "park-review" | "move-pane-review" | "map"
+            | "directory-review" | "search" | "arrange-review" | "arrange",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -451,6 +452,12 @@ fn run() -> io::Result<()> {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
+        ("recovery-evidence", args) => {
+            if expected.is_none() {
+                return Err(invalid());
+            }
+            recovery::evidence(&mut client, args)?;
+        }
         ("recovery-review" | "recovery-shell", args) if expected.is_some() => {
             recovery::run(&mut client, args, command == "recovery-shell")?;
         }

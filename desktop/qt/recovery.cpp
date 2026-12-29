@@ -124,7 +124,7 @@ private:
 struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
-    QString pane, task, detail, boundary;
+    QString pane, task, detail, boundary, project;
     QJsonObject target;
 
     void identify(const QJsonObject &target, const QJsonObject &binding)
@@ -135,9 +135,110 @@ struct Evidence final : QTreeWidgetItem {
         detail += "\nPane: " + pane + " · Occupant " + target["occupant"].toString()
             + "\nRun: " + target["run"].toString() + "\nAttempt: " + target["attempt"].toString()
             + (task.isEmpty() ? "\nTask: not recorded" : "\ntask:" + task);
-        if (binding.contains("project"))
-            detail += "\nProject reference: " + binding["project"].toString();
+        project = binding["project"].toString();
+        if (!project.isEmpty())
+            detail += "\nProject reference: " + project;
     }
+};
+
+// A historical launch receipt must not go through live operation inspection:
+// that path can reconcile unresolved requests. No launch callback in this view.
+class RecoveryCard final : public QDialog {
+public:
+    RecoveryCard(QWidget *parent, const Evidence &item, const QJsonObject &checkpoint, const QJsonObject &owner)
+        : QDialog(parent), instance(owner), project(item.project), serial(checkpoint["serial"].toString()),
+          saved(checkpoint["savedUnixMs"].toString()), fallback(checkpoint["fallback"].toBool()),
+          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("recoveryCard");
+        setWindowTitle("Recovery evidence · Local · Read only");
+        resize(685, 515);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("task:" + item.task + "\n" + savedThrough(checkpoint) + " · Generation " + serial);
+        scope->setTextFormat(Qt::PlainText);
+        scope->setWordWrap(true);
+        scope->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        box->addWidget(scope);
+        details->setObjectName("recoveryEvidence");
+        details->setAccessibleName("Independent recovery observations");
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        box->addWidget(details, 1);
+        auto *caution = new QLabel("This checks the local launch, not commands run inside the terminal. Verify any external result with its issuer before repeating work.");
+        caution->setWordWrap(true);
+        box->addWidget(caution);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        refresh->setObjectName("refreshEvidence");
+        refresh->setAutoDefault(false);
+        actions->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(refresh, &QPushButton::clicked, this, &RecoveryCard::read);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        open();
+        details->setFocus();
+        read();
+    }
+
+private:
+    void read()
+    {
+        refresh->setEnabled(false);
+        details->setPlainText("Checking this saved task and its local launch receipt…");
+        const auto target = QString::fromUtf8(QJsonDocument(key["target"].toObject()).toJson(QJsonDocument::Compact));
+        fetch(this, {"recovery-evidence", "task:" + key["task"].toString(), serial, "--target", target,
+                     "--instance", instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            const auto record = data["evidence"].toObject();
+            if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
+                record["fallback"] != fallback || record["project"].toString() != project) {
+                details->setPlainText(data["refused"] == "stale" ?
+                    "The keeper or checkpoint changed. Only the original snapshot is available here. No launch requested." :
+                    "Unable to verify this snapshot. The host, storage or evidence service may be unavailable. No launch requested.");
+                return;
+            }
+            const auto placement = record["placement"].toObject();
+            const auto removal = placement["removed"].toObject();
+            const auto op = record["launchOperation"].toString();
+            QString text = "Process · Interrupted · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
+            text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
+            if (!removal.isEmpty()) {
+                text += QString("\nLeader exit: %1 · Output drained before removal\nRemoval: ").arg(removal["exit"].toInt())
+                        + removal["operation"].toString();
+            } else {
+                if (placement.contains("ended"))
+                    text += "\nEnd recorded: " + placement["ended"].toString();
+                else if (placement.contains("parked"))
+                    text += "\nParked at save time: " + placement["parked"].toString();
+                text += "\nLeader exit and final output: unknown.";
+            }
+            text += "\n\nWorkspace · Local check\n";
+            if (project.isEmpty()) {
+                text += "No adopted project. Original working folder not recorded.";
+            } else {
+                text += "Project: " + project + "\nRecorded root: " + data["root"].toString("unavailable") + "\n";
+                const auto state = data["rootState"].toString();
+                text += state == "available" ? "Original directory identity matched." :
+                        state == "changed" ? "Directory changed. Do not substitute this folder." :
+                        state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
+            }
+            text += "\nFile contents and unsaved changes: not checked.\n\nConversation and external receipts: unverified."
+                    "\nBackup freshness and last successful restore: unknown.\nScreen, scrollback and draft: not recorded.";
+            details->setPlainText(text);
+        });
+    }
+
+    const QJsonObject instance;
+    const QString project, serial, saved;
+    const bool fallback;
+    const QJsonObject key;
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Check again");
 };
 
 // Bind a separate, cancel-first proposal to the selected evidence. No
@@ -270,6 +371,16 @@ public:
         preview->setAccessibleName("Saved identity and placement");
         preview->setReadOnly(true);
         card->addWidget(preview, 1);
+        inspect->setObjectName("checkRecovery");
+        inspect->setAutoDefault(false);
+        inspect->setEnabled(false);
+        inspect->setVisible(!launch.instance.isEmpty());
+        card->addWidget(inspect, 0, Qt::AlignLeft);
+        connect(inspect, &QPushButton::clicked, this, [this, checkpoint, owner = launch.instance] {
+            const auto *item = static_cast<Evidence *>(rows->currentItem());
+            if (item && !item->task.isEmpty())
+                new RecoveryCard(this, *item, checkpoint, owner);
+        });
         body->addLayout(card, 3);
         box->addLayout(body, 1);
         const auto layout = checkpoint["layout"].toObject();
@@ -314,6 +425,7 @@ public:
             if (!item)
                 return;
             copy->setEnabled(!item->task.isEmpty());
+            inspect->setEnabled(!item->task.isEmpty());
             fresh->setEnabled(!item->task.isEmpty() && !item->tab.isEmpty() && !item->tab.contains("end"));
             preview->setPlainText(item->detail);
             if (!item->boundary.isEmpty())
@@ -447,6 +559,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
+    QPushButton *inspect = new QPushButton("Check recovery evidence…");
     QPushButton *copy = new QPushButton("Copy task reference");
     QPushButton *fresh = new QPushButton("Review new shell…");
 };

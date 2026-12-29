@@ -154,6 +154,64 @@ class Projects(LocalDesk):
         self.assertEqual(self.projects(), [])
         self.assertEqual(self.layout(), layout)
 
+    def test_interrupted_receipt_does_not_launch_reconcile_or_substitute_a_directory(self):
+        from events import Events
+        root = self.root / 'project with spaces'
+        root.mkdir()
+        (root / 'private-file').write_text('private-body')
+        project = self.add(root)
+        pane = self.cli('project-open', project, self.layout()['space'], '--operation', OP)
+        self.cli('send', pane, data=b'touch not-replayed')
+        sibling = self.cli('split', pane, 'right', '1', '--purpose', 'private-purpose', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        other = json.loads(self.cli('address', sibling))
+        checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        serial = checkpoint['serial']
+        task, target = address['task'], address['target']
+        route = ('recovery-evidence', 'task:' + task, serial, '--target', json.dumps(target))
+        def guard():
+            owner = self.layout()['instance']
+            return '--instance', owner['boot'], owner['keeper']
+        previous = guard()
+        self.cli(*route, *previous, failure='Stale')
+        self.restart(cold=True)
+        owner = guard()
+        self.cli(*route, *previous, failure='Stale')
+        self.cli(*route, failure='Gentrix · local runtime')
+        self.cli(*route[:2], '0', *route[3:], *owner, failure='Stale')
+        self.cli(route[0], 'task:' + other['task'], *route[2:], *owner, failure='Stale')
+        self.cli(*route[:-1], json.dumps(dict(target, occupant='2')), *owner, failure='Stale')
+        pin = dict(task=task, target=target, serial=serial)
+        reader = Events.connect(self, ['layout.saved'])
+        with self.assertRaises(EOFError):
+            reader(interrupted=pin)
+        journal = self.cli('journal')
+        before = self.cli('saved')
+        pending = self.cli('pending')
+        data = json.loads(self.cli(*route, *owner))
+        self.assertEqual(data['instance'], self.layout()['instance'])
+        expected = dict(key=pin, project=project, launchOperation=OP, placement='open',
+                        fallback=False, savedUnixMs=checkpoint['savedUnixMs'])
+        self.assertEqual(data['evidence'], expected)
+        self.assertEqual((data['root'], data['rootState']), (str(root), 'available'))
+        observer = Events.connect(self, ['layout.interrupted'])
+        self.assertEqual(observer(interrupted=pin), {'interrupted': expected})
+        for secret in ('private-', 'touch', 'grants', 'review', sibling, 'program'):
+            self.assertNotIn(secret, str(data))
+        self.cli('inspect', OP, failure='Stale')
+        moved = root.rename(self.root / 'moved')
+        self.assertEqual(json.loads(self.cli(*route, *owner))['rootState'], 'missing')
+        root.mkdir()
+        self.assertEqual(json.loads(self.cli(*route, *owner))['rootState'], 'changed')
+        self.assertFalse((moved / 'not-replayed').exists())
+        self.assertEqual((self.cli('journal'), self.cli('saved'), self.cli('pending')), (journal, before, pending))
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('space-new', 'New live desk')
+        self.cli(*route, *owner, failure='Stale')
+        self.assertEqual(observer(interrupted=pin), {'refused': 'stale'})
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli(*route, *owner, failure='StorageBlocked')
+
     def test_independent_shell_requires_the_checkpoint_project_profile_and_same_live_desk(self):
         root = self.root / 'project with spaces'
         root.mkdir()

@@ -297,7 +297,8 @@ class Desktop(runtime.LocalDesk):
         space = self.cli('space-new', 'Équipe A')
         self.cli('space-new', 'Empty')
         original = self.cli('open', '--space', space, '--', '/bin/cat')
-        right = self.cli('split', original, 'right', '1', '--purpose', 'private-purpose', '--', '/bin/cat')
+        right = self.cli('split', original, 'right', '1', '--operation', runtime.OP,
+                         '--purpose', 'private-purpose', '--', '/bin/cat')
         location = json.loads(self.cli('address', right))
         self.cli('park', location['tab'], '2', 'unlimited')
         checkpoint = json.loads(self.cli('saved'))['checkpoint']

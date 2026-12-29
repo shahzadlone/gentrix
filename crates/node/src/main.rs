@@ -92,6 +92,7 @@ enum Transaction {
     Projects,
     Inspect(OperationId),
     Saved,
+    Interrupted(InterruptedKey),
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
 }
 enum Decision {
@@ -289,6 +290,7 @@ fn transact(
     storage.check()?;
     match tx {
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
+        Transaction::Interrupted(key) => Ok(Decision::Known(storage.interrupted(instance, key)?)),
         Transaction::Journal => Ok(Decision::Known(Outcome::Journal(journal::limits(
             storage.db.remaining(),
         )))),
@@ -511,6 +513,7 @@ impl Writer {
             }
             Action::Pending {} => return catalog_only(Transaction::Pending),
             Action::Saved {} => return catalog_only(Transaction::Saved),
+            Action::Interrupted(key) => return catalog_only(Transaction::Interrupted(key)),
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;
                 return catalog_only(Transaction::Review(Box::new(review), identity));

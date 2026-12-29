@@ -358,6 +358,7 @@ fn node_only(name: &str) -> bool {
     matches!(
         name,
         "operation.pending"
+            | "layout.interrupted"
             | "storage.footprint"
             | "gents.read"
             | "gents.requests"
@@ -433,6 +434,7 @@ fn method(action: &Action) -> &'static str {
         }) => "pane.close",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
+        Action::Interrupted(_) => "layout.interrupted",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Footprint {} => "storage.footprint",
         Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",

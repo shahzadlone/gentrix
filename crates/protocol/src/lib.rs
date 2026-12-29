@@ -634,6 +634,7 @@ pub enum Action {
     },
     KeeperWitness {},
     Saved {},
+    Interrupted(InterruptedKey),
     ReviewArrangement {
         tab: TabId,
         expected: Revision,
@@ -803,6 +804,7 @@ pub enum Outcome {
     Pending(Vec<PendingOperation>),
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
+    Interrupted(Box<InterruptedEvidence>),
     ArrangementReview(Box<ArrangementReview>),
     Changed(Changed),
     Emergency(EmergencyReceipt),

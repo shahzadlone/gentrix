@@ -1,8 +1,51 @@
-//! A new, independent host shell. An interrupted task supplies evidence and
-//! possibly an adopted root, never argv, environment, input or authority.
+//! Inspect an interrupted task or review a separate, independent host shell.
+//! Saved evidence may supply an adopted root, never argv, input or authority.
 use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+
+pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [task, generation, flag, exact] = args else {
+        return Err(invalid());
+    };
+    let Selector::Task(task) = selector(task, false)? else {
+        return Err(invalid());
+    };
+    let serial = Revision(generation.parse().map_err(|_| invalid())?);
+    if flag != "--target" || *generation != serial.0.to_string() {
+        return Err(invalid());
+    }
+    let key = InterruptedKey {
+        task,
+        target: serde_json::from_str(exact)?,
+        serial,
+    };
+    let record = match client.request(Action::Interrupted(key))? {
+        Outcome::Interrupted(record)
+            if record.key == key && key.target.instance != client.instance() =>
+        {
+            record
+        }
+        Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+        _ => return Err(invalid()),
+    };
+    // Directory lookup is a separate observation on this machine. Never
+    // walk a project or run setup on the catalog writer or at startup.
+    let mut root_state = None;
+    let mut root = None;
+    if let Some(id) = record.project {
+        root_state = Some("unavailable");
+        if client.supports("project.inspect")
+            && let Ok(project) = projects::resolve(client, id)
+        {
+            root_state = Some(gentrix_local::project::state(&project));
+            root = Some(project.root);
+        }
+    }
+    print_private(
+        &json!({"instance":client.instance(), "evidence":record, "rootState":root_state, "root":root}),
+    )
+}
 
 pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Result<()> {
     let [task, serial, action @ .., flag, exact] = args else {

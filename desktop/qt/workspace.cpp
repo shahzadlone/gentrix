@@ -1658,8 +1658,9 @@ public:
         place->addWidget(recovery);
         connect(recovery, &QPushButton::clicked, this, [this] {
             RecoveryLaunch launch;
-            if (!this->readOnly && !busy && !storageBlocked && snapshot.contains("interrupted")) {
+            if (!storageBlocked && snapshot.contains("interrupted"))
                 launch.instance = snapshot["layout"].toObject()["instance"].toObject();
+            if (!this->readOnly && !busy && !launch.instance.isEmpty()) {
                 launch.start = [this](QStringList command) {
                     if (busy || storageBlocked || !snapshot.contains("interrupted")) {
                         notice->setText("Desk changed. No shell requested. Refresh to inspect it.");
