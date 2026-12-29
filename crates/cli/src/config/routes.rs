@@ -96,7 +96,7 @@ pub(crate) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let file = Source::load(&store::default_path()?)?;
     let intent = resolve(file.current.as_deref().unwrap_or(MINIMAL))?.intent;
     let routes = intent["route"].as_array().map_or(&[][..], Vec::as_slice);
-    if args.is_empty() {
+    if args.is_empty() || matches!(args, [mode] if mode == "report" || mode == "details") {
         let (_, book) = Book::open()?;
         let catalog: BTreeMap<_, _> = projects.iter().map(|p| (p.id, p)).collect();
         let mut states = BTreeMap::new();
@@ -119,11 +119,36 @@ pub(crate) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
             };
             rows.push(json!({"route":route,"state":state,"project":prior.map(|b|b.project)}));
         }
-        println!(
-            "{}",
-            json!({"instance":instance,"revision":book.revision,"fingerprint":digest(&intent)?,
-            "environment":intent["workspace"]["environment"],"routes":rows})
-        );
+        if !args.is_empty() {
+            let report = setup::Setup::observe(&intent, &rows)?;
+            if args[0] == "report" {
+                println!("{}", serde_json::to_string(&report)?);
+            } else {
+                let projects: Vec<_> = projects
+                    .iter()
+                    .map(|p| json!({"id":p.id,"root":p.root}))
+                    .collect();
+                let mut saved: BTreeMap<_, _> = book
+                    .v1
+                    .iter()
+                    .map(|(id, b)| (id.as_str(), b.project))
+                    .collect();
+                for route in routes {
+                    saved.remove(route["id"].as_str().unwrap());
+                }
+                println!(
+                    "{}",
+                    json!({"instance":instance,"revision":book.revision,"report":report,
+                    "routes":rows,"projects":projects,"removed":saved})
+                );
+            }
+        } else {
+            println!(
+                "{}",
+                json!({"instance":instance,"revision":book.revision,"fingerprint":digest(&intent)?,
+                "environment":intent["workspace"]["environment"],"routes":rows})
+            );
+        }
         return Ok(());
     }
     let (id, project, confirmation) = match args {

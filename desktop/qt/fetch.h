@@ -11,11 +11,13 @@
 // JSON lookups, local reminders and explicit temporary or reviewed opens.
 // Never wait on close, deliver to another window or retry a missing reply.
 // An empty result after dispatch is uncertain, not a rejected launch.
-inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJsonObject)> done)
+inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJsonObject)> done,
+                  const QByteArray &input = {})
 {
     auto *client = new QProcess(QCoreApplication::instance());
     client->setWorkingDirectory(QDir::homePath());
-    client->setStandardInputFile(QProcess::nullDevice());
+    if (input.isEmpty())
+        client->setStandardInputFile(QProcess::nullDevice());
     client->setStandardErrorFile(QProcess::nullDevice());
     QObject::connect(owner, &QObject::destroyed, client, &QProcess::kill);
     QObject::connect(client, &QProcess::readyReadStandardOutput, client, [client] {
@@ -39,4 +41,8 @@ inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJ
     });
     QTimer::singleShot(8000, client, &QProcess::kill);
     client->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+    if (!input.isEmpty()) {
+        client->write(input);
+        client->closeWriteChannel();
+    }
 }

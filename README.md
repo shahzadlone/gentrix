@@ -103,6 +103,10 @@ The fingerprint covers the resolved portable intent, not machine availability. R
 
 `gentrix route saved` lists the private matches, including removed routes. `gentrix route forget ID REV` removes one using the returned device revision. Both work offline, even with a broken profile. Neither changes the shared file, fingerprint, running jobs or project catalog.
 
+**Settings → Compare setups** compares this device with a pasted report, or two pasted reports offline. **This device** uses the saved profile, not an unsaved draft. Review the selected route and adopted folder before binding or forgetting a private match. Preview the report before copying: route IDs may be sensitive. Reports contain no project IDs or paths. They are observations, not verified identities. A matching fingerprint does not make an unavailable target local.
+
+Use `gentrix route report` to produce a report and `gentrix config compare-setups LEFT.json RIGHT.json` to compare two without connecting. `gentrix route details` is private: it includes local paths and saved associations, not just the report.
+
 The Linux workspace watches the profile and its managed file target. External saves update colors, background, tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints file presence and the active presentation choices, not font names, unused custom colors or project pins.
 
 ### Change desktop colors and background

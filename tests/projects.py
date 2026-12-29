@@ -440,6 +440,43 @@ class Projects(LocalDesk):
             for i, root in zip(ids, roots)
         ])
 
+    def test_offline_setup_comparison_never_imports_a_binding_or_requires_a_valid_profile(self):
+        source = EXAMPLE.read_bytes().replace(b'"studio"', b'"local"')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(source)
+        project = self.add(self.root)
+        a = json.loads(self.cli('route', 'report'))
+        proof = json.loads(self.cli('route', 'review', 'atlas', project))['review']
+        self.cli('route', 'bind', 'atlas', project, proof)
+        b = json.loads(self.cli('route', 'report'))
+        self.assertEqual(a['fingerprint'], b['fingerprint'])
+        self.assertEqual([r['state'] for r in b['workspaces']], ['available', 'unsupported place'])
+        for private in project, str(self.root), 'checkout', 'gents', 'keeper', 'revision', 'label':
+            self.assertNotIn(private, json.dumps(b))
+        baseline = self.cli('route', 'saved')
+        profile.write_text('schema=1\n')
+        details = json.loads(self.cli('route', 'details'))
+        self.assertEqual(details['removed'], {'atlas':project})
+        self.assertEqual(details['report']['workspaces'], [])
+        self.assertNotIn('atlas', self.cli('route', 'report'))
+        stop(self.node)
+        stop(self.keeper)
+        profile.write_text('schema = [')
+        path = self.root / 'a.json'
+        path.write_text(json.dumps(a))
+        def compare(other, failure=None):
+            return self.cli('config', 'compare-setups', path, '-', data=json.dumps(other).encode(), failure=failure)
+        self.assertEqual(json.loads(compare(b)), dict(sameIntent=True, left=a, right=b))
+        self.assertFalse(json.loads(compare(dict(b, fingerprint='c'*64)))['sameIntent'])
+        for wrong in (dict(b, schema=2), dict(b, workspaces=b['workspaces'] * 2), dict(b, observedUnixMs=0),
+                      dict(b, fingerprint='z'*64), dict(b, project=project), dict(b, workspaces=[dict(id='../dir', state='missing')]),
+                      dict(b, workspaces=[dict(id='ok', state='fake')])):
+            self.assertFalse(compare(wrong, failure='Invalid or unsupported'))
+        self.cli('config', 'compare-setups', path, '-', data=b'x'*262145, failure='256 KiB')
+        self.assertEqual(self.cli('route', 'saved'), baseline)
+        self.assertEqual(profile.read_text(), 'schema = [')
+
     def test_route_workspace_match_is_private_scoped_and_never_substitutes_a_machine(self):
         root = self.root / 'one/same'
         other = self.root / 'two/same'

@@ -4825,6 +4825,92 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("beforeafter"));
     }
 
+    void compareSetups()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *settings = desk->findChild<QPushButton *>("profileSettings");
+        QTRY_VERIFY(settings->isEnabled() && desk->findChild<QPushButton *>("interruptedLayout"));
+        QTRY_VERIFY(desk->findChild<QPlainTextEdit *>() && desk->findChild<QPlainTextEdit *>()->testAttribute(Qt::WA_InputMethodEnabled));
+        settings->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *profile = QApplication::activeModalWidget();
+        auto *draft = profile->findChild<QPlainTextEdit *>("profileSource");
+        QTRY_VERIFY(draft->toPlainText().contains("device-private"));
+        draft->appendPlainText("# pending edit");
+        profile->findChild<QPushButton *>("compareSetups")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != profile);
+        auto *dialog = QApplication::activeModalWidget();
+        auto button = [dialog](const char *name) { return dialog->findChild<QPushButton *>(name); };
+        auto *pages = dialog->findChild<QTabWidget *>("setupPages");
+        auto *routes = dialog->findChild<QTreeWidget *>("setupRoutes");
+        auto *diff = dialog->findChild<QTreeWidget *>("setupDiff");
+        auto *summary = dialog->findChild<QLabel *>("setupComparison");
+        auto *status = dialog->findChild<QLabel *>("setupStatus");
+        auto *projects = dialog->findChild<QComboBox *>("setupProject");
+        QTRY_COMPARE(routes->topLevelItemCount(), 2);
+        pages->setCurrentIndex(1);
+        button("setupCopy")->click();
+        const auto original = QApplication::clipboard()->text();
+        QVERIFY(original.contains("atlas") && !original.contains("private") && !original.contains(panes[1]));
+        QVERIFY(!original.contains("checkout") && !original.contains("label") && !original.contains("keeper"));
+        auto *review = button("setupBind"), *remove = button("setupRemove");
+        QVERIFY(!review->isEnabled() && !remove->isEnabled());
+        projects->setCurrentIndex(projects->findData(panes[1]));
+        routes->setCurrentItem(routes->topLevelItem(1));
+        QVERIFY(!review->isEnabled());
+        routes->setCurrentItem(routes->topLevelItem(0));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        for (int pass = 0; pass < 2; ++pass) {
+            QVERIFY(review->isEnabled());
+            review->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+            auto *confirm = QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm");
+            QVERIFY(confirm && !confirm->isDefault());
+            if (!pass) {
+                QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                QCOMPARE(routes->topLevelItem(0)->text(1), QString("unbound"));
+            } else {
+                confirm->click();
+            }
+        }
+        QTRY_VERIFY(remove->isEnabled());
+        QCOMPARE(routes->topLevelItem(0)->text(1), QString("available"));
+        QCOMPARE(routes->topLevelItem(0)->text(5), panes[1]);
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".matches.png", "PNG"));
+        pages->setCurrentIndex(0);
+        button("setupPasteB")->click();
+        QTRY_VERIFY(summary->text().contains("Same portable fingerprint"));
+        QCOMPARE(diff->topLevelItem(2)->text(1), QString("available"));
+        QCOMPARE(diff->topLevelItem(2)->text(2), QString("unbound"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".compare.png", "PNG"));
+        QApplication::clipboard()->setText("{\"invalid\":true}");
+        button("setupPasteA")->click();
+        QTRY_VERIFY(status->text().contains("Invalid"));
+        QCOMPARE(diff->topLevelItem(2)->text(1), QString("available"));
+        auto copied = QJsonDocument::fromJson(original.toUtf8()).object();
+        copied["fingerprint"] = QString(64, 'b');
+        QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(copied).toJson()));
+        button("setupPasteA")->click();
+        QTRY_VERIFY(summary->text().contains("Different portable"));
+        QCOMPARE(diff->topLevelItem(2)->text(1), QString("unbound"));
+        button("setupLocal")->click();
+        QVERIFY(summary->text().contains("Same portable"));
+        pages->setCurrentIndex(1);
+        remove->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+        QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm")->click();
+        QTRY_VERIFY(routes->isEnabled() && routes->topLevelItemCount() && routes->topLevelItem(0)->text(1) == "unbound");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QVERIFY(draft->toPlainText().contains("# pending edit"));
+    }
+
     void profileReview()
     {
         auto desk = makeDesk({}, false);
@@ -8873,6 +8959,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "appearance"});
     if (test.panes == QStringList{"--scenes"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "paletteContrast", "scenes"});
+    if (test.panes.size() == 2 && test.panes.first() == "--setups")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "compareSetups"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-conflict")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileConflict"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")

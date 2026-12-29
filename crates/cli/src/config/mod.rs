@@ -6,6 +6,7 @@ mod keyboard;
 mod list_keys;
 mod model;
 pub(super) mod routes;
+mod setup;
 mod shortcuts;
 mod store;
 
@@ -320,6 +321,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
         return Err(invalid());
     };
     match command.as_str() {
+        "compare-setups" => return setup::compare(args),
         "list-keys" => return list_keys::run(args),
         "appearance" => return display::run(display::Editor::Appearance, args),
         "tab-display" => return display::run(display::Editor::Tabs, args),

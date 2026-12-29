@@ -1153,6 +1153,26 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('tabs'))['appearance']['theme'], 'Source')
 
+    def test_compare_setups_keeps_local_workspace_matches_out_of_shared_reports(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        source = (Path(__file__).resolve().parents[1] / 'examples/gentrix.toml').read_bytes()
+        source = source.replace(b'"studio"', b'"local"') + b'\n# device-private comment\n'
+        profile.write_bytes(source)
+        folder = self.root / 'private directory'
+        folder.mkdir()
+        project = self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--setups', project], env=env, cwd=self.root,
+               timeout=35, check=True)
+        self.assertEqual(json.loads(self.cli('route', 'saved'))['bindings'], {})
+        self.assertEqual(profile.read_bytes(), source)
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_profile_conflict_keeps_draft_and_reviews_against_actual_destination(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

@@ -27,6 +27,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix config [--file PATH] compare ORIGINAL DRAFT    (three-way source changes against disk)\n\
+  gentrix config compare-setups LEFT.json RIGHT.json   (offline route reports)\n\
   gentrix config shortcuts read tmux|rex|t3|orca|herdr|gentrix SOURCE\n\
   gentrix config [--file PATH] shortcuts plan merge|replace ROWS.json|reset\n\
   gentrix config shortcuts stage merge|replace|reset -\n\
@@ -43,7 +44,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
-  gentrix route [review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
+  gentrix route [report | details | review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
   gentrix route saved | route forget ID REV  (private workspace matches, no launch)\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\

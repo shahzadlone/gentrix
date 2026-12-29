@@ -207,6 +207,9 @@ public:
         box->setContentsMargins(16, 14, 16, 14);
         auto *header = new QHBoxLayout;
         header->addWidget(path, 1);
+        auto *compare = button("compareSetups", "Compare setups…");
+        connect(compare, &QPushButton::clicked, this, [this, instance] { compareSetups(this, instance); });
+        header->addWidget(compare);
         auto *health = button("dataHealth", "Data health…");
         health->setEnabled(!instance.isEmpty());
         health->setToolTip("Compare keeper and saved layout, review storage and preview redacted diagnostics");
