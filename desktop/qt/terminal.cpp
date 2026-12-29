@@ -238,6 +238,23 @@ public:
         updateMode();
     }
 
+    OutputAnchor heldPosition() const
+    {
+        if (!shown || !review->isChecked() || selecting || !isVisible())
+            return {};
+        const int grid = document()->blockCount() - shownRows;
+        const int top = firstVisibleBlock().blockNumber() - grid;
+        const auto point = [this, grid](int offset) {
+            const auto block = document()->findBlock(offset);
+            return QPoint(offset - block.position(), block.blockNumber() - grid);
+        };
+        const auto cursor = textCursor();
+        const bool selected = cursor.hasSelection() && !rectangle.active();
+        const auto start = selected ? point(cursor.selectionStart()) : QPoint(0, top);
+        return {QString::number(*shown), start, selected ? point(cursor.selectionEnd()) : start,
+                top, horizontalScrollBar()->value()};
+    }
+
     void findOutput()
     {
         if (!shown || !preedit.isEmpty() || selecting)
@@ -1706,6 +1723,11 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
 void watchMinimizedPane(QWidget *pane, QAction *restore)
 {
     static_cast<Terminal *>(pane->focusProxy())->watchMinimized(restore);
+}
+
+OutputAnchor heldOutputPosition(QWidget *pane)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->heldPosition();
 }
 
 bool canDrainPane(QWidget *pane)

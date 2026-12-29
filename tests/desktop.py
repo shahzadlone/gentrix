@@ -1879,6 +1879,30 @@ with open("release") as gate:
         self.assertEqual(self.status(duplicate)['grants'], held['grants'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_parked_return_highlights_only_verified_held_positions(self):
+        for mode in ('mixed', 'screen', 'large', 'changed'):
+            with self.subTest(mode=mode):
+                pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, sys, time
+rows = [f'before {i}' for i in range(175)] + ['q'*78+'界EdgeMatch'] + [f'visible {i}' for i in range(23)]
+os.write(1, '\n'.join(rows).encode())
+if sys.argv[1] == 'changed':
+    while not os.path.exists('advance'):
+        time.sleep(.01)
+    os.write(1, b'\r\nnew-cut')
+''', mode)
+                if mode == 'changed':
+                    self.cli('wait-output', pane, '3', '--screen', 'visible 22')
+                else:
+                    self.cli('wait', pane, '3')
+                dest = self.cli('open', '--', '/bin/cat')
+                origin = json.loads(self.cli('address', pane))['tab']
+                before = [self.status(p)['grants'] for p in (pane, dest)]
+                sp.run([self.bin / 'gentrix-qt-test', '--held-return', mode, pane, dest, origin],
+                       cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), check=True, timeout=30)
+                self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
+                self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

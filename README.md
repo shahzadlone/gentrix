@@ -344,6 +344,8 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 **Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked, ended or removed pane opens its read-only output when available, never a new run. **Activity → Retained output** reaches the same view. Page through earlier rows or return to **Screen**. A gap means older output was discarded or could not be verified at the original frame.
 
+If you jumped away from held output, **Back** or **Forward** can also reopen the saved row and highlight a Find match or linear selection. **Saved position** returns there after browsing. The window keeps coordinates, not a copy of the text. If the frame changed, the old selection is not applied to new output. A selection larger than the retained page opens at its start without highlighting a partial match.
+
 `gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target, plus exit, EOF and history counts when verified at that frame. It cannot recover output from a lost keeper. Use `gentrix history task:ID FRAME START COUNT` for earlier rows. Both reads accept `--target JSON` from the original address to reject a changed occupant before reading output.
 
 ### Import a Session Map and focus an existing destination

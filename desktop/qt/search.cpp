@@ -3,6 +3,7 @@
 
 #include "desk.h"
 #include "fetch.h"
+#include "find.h"
 #include "keys.h"
 #include <QApplication>
 #include <QClipboard>
@@ -18,7 +19,10 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSignalBlocker>
+#include <QScrollBar>
+#include <QTextBlock>
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -713,13 +717,25 @@ void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &fil
 }
 
 namespace {
+class RetainedRows final : public QPlainTextEdit {
+    void resizeEvent(QResizeEvent *event) override
+    {
+        // Preserve a visible match when the dialog narrows or its labels
+        // reflow. Don't pull the reader back after a deliberate scroll.
+        const bool visible = textCursor().hasSelection() && QRect(QPoint(), event->oldSize()).intersects(cursorRect());
+        QPlainTextEdit::resizeEvent(event);
+        if (visible && !viewport()->rect().intersects(cursorRect()))
+            centerCursor();
+    }
+};
+
 // Keep a single verified screen and at most one page on either side of a
 // fetch. Never silently rebase history onto a newer frame of a parked job.
 class Evidence final : public QDialog {
 public:
-    Evidence(QWidget *parent, const Ticket &ticket, const QString &reason)
+    Evidence(QWidget *parent, const Ticket &ticket, const QString &reason, const OutputAnchor &anchor)
         : QDialog(parent), task("task:" + ticket.task),
-          target(QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact)))
+          target(QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))), anchor(anchor)
     {
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
@@ -736,6 +752,11 @@ public:
             label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             box->addWidget(label);
         }
+        saved->setObjectName("evidenceSaved");
+        saved->setAutoDefault(false);
+        saved->hide();
+        box->addWidget(saved, 0, Qt::AlignLeft);
+        connect(saved, &QPushButton::clicked, this, &Evidence::restore);
         text->setObjectName("retainedOutput");
         text->setAccessibleName("Retained terminal rows, read only");
         text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -768,7 +789,7 @@ public:
                 return;
             }
             frame = result["frame"].toString();
-            snapshot = result["text"].toString();
+            snapshot = FindBar::displayText(result["text"].toString());
             QString facts = "Frame " + frame + (result["finished"].toBool() ? " · Final" : " · Snapshot");
             if (result["exit"].isDouble()) {
                 const int code = result["exit"].toInt();
@@ -786,12 +807,64 @@ public:
             } else if (gap) {
                 facts += "\nGap · Earlier output was discarded.";
             }
+            const auto &held = this->anchor;
+            if (!held.frame.isEmpty()) {
+                if (held.frame != frame)
+                    facts += "\nSaved position expired · Output changed since frame " + held.frame + ". No selection restored.";
+                else if (held.start.y() < -retained)
+                    facts += "\nSaved position unavailable · Its history could not be verified.";
+                else
+                    saved->show();
+            }
             details->setText(facts);
-            showScreen();
+            if (saved->isHidden())
+                showScreen();
+            else
+                restore();
         });
     }
 
 private:
+    void restore()
+    {
+        if (anchor.start.y() >= 0) {
+            showScreen();
+            highlight(0);
+            return;
+        }
+        // Load one bounded page. Prefer the old viewport, moving the page
+        // down only when necessary to include the end of the selection.
+        const int row = retained + anchor.start.y();
+        const int through = qMin(retained, retained + anchor.end.y() + 1);
+        const int start = qBound(0, qMax(retained + anchor.top, through - 64), qMin(row, qMax(0, retained - 64)));
+        page(start, qMin(start + 64, retained), true);
+    }
+
+    void highlight(int base)
+    {
+        const auto offset = [this, base](QPoint point) {
+            const auto block = text->document()->findBlockByNumber(point.y() - base);
+            return block.isValid() && point.x() < block.length() ? block.position() + point.x() : -1;
+        };
+        const int begin = offset(anchor.start), finish = offset(anchor.end);
+        if (begin < 0) {
+            position->setText(position->text() + " · Saved column unavailable");
+            return;
+        }
+        QTextCursor cursor(text->document());
+        cursor.setPosition(begin);
+        if (finish >= begin)
+            cursor.setPosition(finish, QTextCursor::KeepAnchor);
+        text->setTextCursor(cursor);
+        text->verticalScrollBar()->setValue(anchor.top - base);
+        text->horizontalScrollBar()->setValue(anchor.left);
+        if (!text->viewport()->rect().intersects(text->cursorRect()))
+            text->centerCursor();
+        position->setText(position->text() + (finish < begin ? " · Saved start only · Selection extends beyond this view" :
+                          finish == begin ? " · Saved position" : " · Saved selection"));
+        text->setFocus();
+    }
+
     void showScreen()
     {
         first = end = retained;
@@ -802,8 +875,10 @@ private:
         screen->setEnabled(false);
     }
 
-    void page(int start, int stop)
+    void page(int start, int stop, bool restoring = false)
     {
+        restoringPosition = restoring;
+        saved->setEnabled(false);
         older->setEnabled(false);
         newer->setEnabled(false);
         screen->setEnabled(false);
@@ -833,9 +908,16 @@ private:
                 return read(start, stop);
             first = start;
             end = stop;
-            text->setPlainText(pending.join('\n'));
+            const bool mixed = restoringPosition && end == retained && anchor.end.y() >= 0;
+            if (mixed)
+                pending.append(snapshot);
+            text->setPlainText(FindBar::displayText(pending.join('\n')));
             pending.clear();
-            position->setText(QString("Read only · Retained rows %1–%2 of %3").arg(first + 1).arg(end).arg(retained));
+            position->setText(QString("Read only · Retained rows %1–%2 of %3").arg(first + 1).arg(end).arg(retained) +
+                              (mixed ? " + screen" : ""));
+            saved->setEnabled(true);
+            if (restoringPosition)
+                highlight(first - retained);
             older->setEnabled(first > 0);
             newer->setEnabled(end < retained);
             screen->setEnabled(true);
@@ -846,23 +928,30 @@ private:
     {
         pending.clear();
         expired = true;
+        if (anchor.start.y() < 0)
+            saved->hide();
+        else
+            saved->setEnabled(true);
         details->setText(details->text() + "\nGap · History changed or became unavailable. Showing the original screen only.");
         showScreen();
     }
 
     const QString task, target;
+    const OutputAnchor anchor;
+    bool restoringPosition = false;
+    QPushButton *saved = new QPushButton("Saved position");
     QString snapshot, frame;
     QStringList pending;
     int first = 0, end = 0, retained = 0;
     bool gap = false, expired = false;
     QLabel *details = new QLabel("Looking up the original task…"), *position = new QLabel;
-    QPlainTextEdit *text = new QPlainTextEdit;
+    RetainedRows *text = new RetainedRows;
     QPushButton *older = new QPushButton("Earlier rows"), *newer = new QPushButton("Later rows"),
                 *screen = new QPushButton("Screen");
 };
 } // namespace
 
-void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason)
+void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason, const OutputAnchor &anchor)
 {
-    new Evidence(parent, ticket, reason);
+    new Evidence(parent, ticket, reason, anchor);
 }

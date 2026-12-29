@@ -1,5 +1,7 @@
 #pragma once
 
+#include "output_anchor.h"
+
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
@@ -40,4 +42,4 @@ using PreviewMap = std::function<QIcon(const QJsonObject &, const QString &)>;
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, std::function<void(Ticket, SearchFilter)> jump);
-void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason);
+void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason, const OutputAnchor &anchor = {});

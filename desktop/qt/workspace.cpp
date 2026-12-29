@@ -414,6 +414,12 @@ public:
             savedSizes.insert(split, split->sizes());
     }
 
+    OutputAnchor heldPosition() const
+    {
+        auto *leaf = leaves.value(current);
+        return leaf ? heldOutputPosition(leaf) : OutputAnchor{};
+    }
+
     bool partial() const { return !floats.isEmpty() || (tray && tray->count()); }
     bool canZoom() const { return ordered.size() > 1 || (!collapsed() && floats.contains(leaves.value(current))); }
 
@@ -1386,6 +1392,7 @@ struct Visit {
     Ticket ticket;
     SearchFilter filter;
     bool zoomed = false;
+    OutputAnchor anchor;
 };
 
 enum class Direction { Jump, Back, Forward, Recent };
@@ -2597,14 +2604,18 @@ private:
 
     void travel(const Visit &dest, Direction direction)
     {
-        Ticket origin;
-        if (active())
-            origin = locate(snapshot["layout"].toObject(), active()->current);
-        else
-            origin.space = currentSpace;
+        Visit origin;
+        origin.filter = filter;
+        if (auto *page = active()) {
+            origin.ticket = locate(snapshot["layout"].toObject(), page->current);
+            origin.zoomed = page->zoomed();
+            origin.anchor = page->heldPosition();
+        } else {
+            origin.ticket.space = currentSpace;
+        }
         // Review and history are never writer requests. Obtain a fresh cut
         // before either selecting the pane or consuming a history entry.
-        run({"tabs"}, {}, visit, {}, false, {}, Travel{{origin, filter, active() && active()->zoomed()}, dest, direction});
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{std::move(origin), dest, direction});
     }
 
     void arrive(const Travel &route)
@@ -2662,7 +2673,7 @@ private:
                 notice->setText(unavailable);
                 notice->show();
             } else {
-                showEvidence(search->window(), ticket, unavailable);
+                showEvidence(search->window(), ticket, unavailable, route.to.anchor);
                 if (route.direction == Direction::Recent)
                     recent.removeAll(ticket);
                 last->setEnabled(previousTask());

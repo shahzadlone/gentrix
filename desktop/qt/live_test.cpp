@@ -7433,6 +7433,12 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         done->setFocus();
+        QTest::keyClick(done, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        auto *find = right->findChild<QLineEdit *>("findQuery");
+        QVERIFY(find);
+        find->setText("17777");
+        QTRY_COMPARE(done->textCursor().selectedText(), "17777");
+        QTest::keyClick(find, Qt::Key_Escape);
         desk->findChild<QPushButton *>("searchTasks")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -7485,8 +7491,19 @@ private slots:
         QVERIFY(text && text->isReadOnly() && facts && older && newer && screen);
         QTRY_VERIFY2_WITH_TIMEOUT(older->isEnabled(), qPrintable(facts->text()), 3000);
         QVERIFY(facts->text().contains("Exited (18)") && facts->text().contains("Pane removed · Operation"));
-        QVERIFY(facts->text().contains("Gap") && !newer->isEnabled());
+        QVERIFY(facts->text().contains("Gap") && newer->isEnabled());
+        auto *savedPosition = dialog->findChild<QPushButton *>("evidenceSaved");
+        QVERIFY(savedPosition->isVisible() && savedPosition->isEnabled());
+        QCOMPARE(text->textCursor().selectedText(), "17777");
+        dialog->resize(540, 480);
+        QTRY_VERIFY(text->viewport()->rect().intersects(text->cursorRect()));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".return-match.png", "PNG"));
+        screen->click();
         QCOMPARE(text->toPlainText().trimmed(), "retained");
+        savedPosition->click();
+        QTRY_COMPARE(text->textCursor().selectedText(), "17777");
+        screen->click();
         older->click();
         QTRY_VERIFY(screen->isEnabled());
         const auto page = text->toPlainText().split('\n');
@@ -7523,6 +7540,7 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
         auto *history = QApplication::activeModalWidget();
         QTRY_COMPARE(history->findChild<QPlainTextEdit *>("retainedOutput")->toPlainText().trimmed(), "retained");
+        QVERIFY(!history->findChild<QPushButton *>("evidenceSaved")->isVisible());
         QTest::keyClick(history, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(preview->toPlainText().contains(panes[1]));
@@ -8328,6 +8346,93 @@ private slots:
         QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
         QTest::keyClicks(a, "!");
         QTRY_VERIFY(a->toPlainText().contains("020021"));
+    }
+
+    void heldReturn()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({}, true);
+        desk->resize(1190, 680);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *pane = desk->findChild<QWidget *>(panes[2]);
+        auto *screen = pane->findChild<QPlainTextEdit *>();
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "EdgeMatch");
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        auto *query = pane->findChild<QLineEdit *>("findQuery");
+        QVERIFY(query);
+        query->setText(mode == "mixed" ? "界EdgeMatch" : "visible 17");
+        QTRY_COMPARE(pane->findChild<QLabel *>("findCount")->text(), "1 / 1");
+        QTest::keyClick(query, Qt::Key_Escape);
+        if (mode == "large") {
+            QTest::keyClick(screen, Qt::Key_A, Qt::ControlModifier);
+            QTRY_COMPARE(screen->textCursor().selectionStart(), 0);
+        }
+        const auto selection = screen->textCursor().selectedText();
+        QVERIFY(!selection.isEmpty());
+        QApplication::clipboard()->setText("not shared");
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *search = QApplication::activeModalWidget();
+        auto *field = search->findChild<QLineEdit *>("searchQuery");
+        field->setText(panes[3]);
+        QTRY_VERIFY(search->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[3])->isVisible());
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        if (mode == "changed") {
+            QFile gate("advance");
+            QVERIFY(gate.open(QIODevice::WriteOnly));
+            gate.close();
+            client.setArguments({"wait-output", panes[2], "3", "--screen", "new-cut"});
+            client.start();
+            QTRY_COMPARE(client.state(), QProcess::NotRunning);
+            QCOMPARE(client.exitCode(), 0);
+        }
+        client.setArguments({"park", panes[4], "1", "unlimited"});
+        client.start();
+        QTRY_COMPARE(client.state(), QProcess::NotRunning);
+        QCOMPARE(client.exitCode(), 0);
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *text = dialog->findChild<QPlainTextEdit *>("retainedOutput");
+        auto *saved = dialog->findChild<QPushButton *>("evidenceSaved");
+        auto *details = dialog->findChild<QLabel *>("evidenceDetails");
+        auto *position = dialog->findChild<QLabel *>("evidencePosition");
+        QVERIFY(text && saved && text->isReadOnly());
+        if (mode == "changed") {
+            QTRY_VERIFY(details->text().contains("Saved position expired"));
+            QVERIFY(text->toPlainText().contains("new-cut") && text->toPlainText().contains("visible 17"));
+            QVERIFY(!saved->isVisible() && !text->textCursor().hasSelection());
+        } else if (mode == "large") {
+            QTRY_VERIFY(position->text().contains("Saved start only"));
+            QVERIFY(text->toPlainText().startsWith("before 0\n") && !text->textCursor().hasSelection());
+            QVERIFY(dialog->findChild<QPushButton *>("evidenceLater")->isEnabled());
+        } else {
+            QTRY_COMPARE(text->textCursor().selectedText(), selection);
+            QVERIFY(saved->isVisible() && position->text().contains("Saved selection"));
+            QCOMPARE(position->text().contains("+ screen"), mode == "mixed");
+            if (mode == "mixed") {
+                QVERIFY(text->toPlainText().contains("界\nEdgeMatch"));
+                dialog->findChild<QPushButton *>("evidenceScreen")->click();
+                QVERIFY(!text->toPlainText().contains("界") && !text->textCursor().hasSelection());
+                saved->click();
+                QTRY_COMPARE(text->textCursor().selectedText(), selection);
+            }
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "not shared");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(desk->findChild<QWidget *>(panes[3])->isVisible());
     }
 
     void taskNavigation()
@@ -11192,6 +11297,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalBindings"});
     }
+    if (test.panes.size() == 5 && test.panes.first() == "--held-return")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "heldReturn"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
