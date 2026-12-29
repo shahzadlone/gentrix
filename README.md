@@ -68,6 +68,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### Paste without sending Return
+
+`Ctrl+Shift+V` and `Shift+Insert` use the program's paste mode. Plain paste accepts one UTF-8 line without control characters (up to 16 KiB). If the program enables bracketed paste, you can insert up to 64 KiB, including tabs and newlines. Review multiline text before inserting; Cancel is the default. Gentrix adds no Return key, but the receiving program decides what to do with the text.
+
+For scripts, `gentrix paste PANE` requires plain mode. `gentrix paste PANE --bracketed` requires bracketed mode. Supply UTF-8 on stdin. A mode mismatch refuses the paste. A stalled or interrupted write can leave a prefix in the application: inspect before typing again. No payload is automatically resent.
+
+An interrupted paste blocks new writers and parking. Inspect the application read-only and use `gentrix paste-status PANE` to see the confirmed byte count and writer generation. Once framing has drained and the previous writer is gone, `gentrix ack-paste PANE WRITER_GENERATION` acknowledges that interruption. It neither undoes text nor inserts the missing suffix.
+
 ### Identify the right job
 
 `gentrix open --purpose "Build server" --cwd ./server -- /bin/sh -i` starts in the chosen directory. `gentrix address "label:Build server"` resolves an exact, unique purpose to a task, space, tab, pane and execution. Duplicate labels are ambiguous, including parked and retained jobs. Use `gentrix address PANE` to disambiguate. Purpose is live metadata, not saved text.

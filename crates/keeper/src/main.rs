@@ -2,6 +2,7 @@ mod desk;
 use desk::State;
 mod end;
 mod job;
+mod paste;
 mod process;
 mod pty;
 mod viewport;
@@ -187,6 +188,8 @@ impl Keeper {
                 return Ok(outcome);
             }
             Action::Wait { target, .. }
+            | Action::PasteStatus { target }
+            | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
             | Action::History { target, .. }
             | Action::Viewport { target, .. }

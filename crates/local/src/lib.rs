@@ -319,6 +319,7 @@ pub const METHODS: &[&str] = &[
     "run.processes",
     "view.attach",
     "terminal.input",
+    "terminal.paste",
     "terminal.resize",
     "pane.capture",
     "viewport.v1",
@@ -346,6 +347,8 @@ fn method(action: &Action) -> &'static str {
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
         Action::History { .. } => "pane.history",
+        Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
+        Action::Input(input) if input.kind != InputKind::Bytes => "terminal.paste",
         Action::Input(_)
         | Action::Grant {
             right: Right::Write,

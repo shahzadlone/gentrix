@@ -147,9 +147,35 @@ pub enum Refusal {
 #[serde(rename_all = "snake_case")]
 pub enum InputKind {
     Bytes,
+    PlainPaste,
+    Paste,
     PasteStart,
     PasteMore,
     PasteEnd,
+}
+
+pub const PASTE_MAX: usize = 64 << 10;
+record!(InterruptedPaste {
+    generation: Revision,
+    written: u32,
+    total: u32,
+    uncertain: bool,
+});
+
+/// Bracket framing belongs to the owner. Neither untrusted escape sequences
+/// nor raw terminal controls can be smuggled through a clipboard gesture.
+pub fn validate_paste(bytes: &[u8], bracketed: bool) -> Result<(), Refusal> {
+    if bytes.is_empty() || bytes.len() > if bracketed { PASTE_MAX } else { INPUT_MAX } {
+        return Err(Refusal::Invalid);
+    }
+    let text = str::from_utf8(bytes).map_err(|_| Refusal::Invalid)?;
+    if text
+        .chars()
+        .any(|c| c.is_control() && !(bracketed && matches!(c, '\n' | '\t')))
+    {
+        return Err(Refusal::Invalid);
+    }
+    Ok(())
 }
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -263,6 +289,13 @@ pub enum Action {
         size: Size,
     },
     Input(Input),
+    PasteStatus {
+        target: Target,
+    },
+    AcknowledgePaste {
+        target: Target,
+        generation: Revision,
+    },
     Capture {
         target: Target,
     },
@@ -316,6 +349,16 @@ pub enum Outcome {
     Accepted {},
     Written {
         bytes: u32,
+    },
+    Staged {
+        bytes: u32,
+    },
+    PasteStopped {
+        bytes: u32,
+    },
+    PasteState {
+        pending: bool,
+        interrupted: Option<InterruptedPaste>,
     },
     Status(Status),
     Inventory(Vec<Status>),

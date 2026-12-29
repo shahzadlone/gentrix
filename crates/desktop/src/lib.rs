@@ -183,7 +183,39 @@ pub unsafe extern "C" fn gx_send(view: *mut GxView, data: *const u8, len: usize)
         }
         // SAFETY: non-null caller-owned data, bounded before making the slice.
         view.mailbox
-            .enqueue(unsafe { slice::from_raw_parts(data, len) })
+            .enqueue(unsafe { slice::from_raw_parts(data, len) }, None)
+    })
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// Same borrowing rules as `gx_send`. The bytes are unframed clipboard text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_paste(
+    view: *mut GxView,
+    data: *const u8,
+    len: usize,
+    bracketed: bool,
+) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: caller retains the live handle for this synchronous call.
+        let Some(view) = (unsafe { view.as_ref() }) else {
+            return false;
+        };
+        if view.mode != GX_WRITER
+            || data.is_null()
+            || !(1..=gentrix_protocol::PASTE_MAX).contains(&len)
+            || !view
+                .screen
+                .as_ref()
+                .is_some_and(|s| s.modes.bracketed_paste == bracketed)
+        {
+            return false;
+        }
+        // SAFETY: bounded caller-owned clipboard slice, copied before returning.
+        let bytes = unsafe { slice::from_raw_parts(data, len) };
+        gentrix_protocol::validate_paste(bytes, bracketed).is_ok()
+            && view.mailbox.enqueue(bytes, Some(bracketed))
     })
     .unwrap_or(false)
 }

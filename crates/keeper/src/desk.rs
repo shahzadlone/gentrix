@@ -251,6 +251,15 @@ impl Keeper {
                 if s.grants.writer.owner.is_some() || s.grants.size.owner.is_some() {
                     return Err(Refusal::Conflict);
                 }
+                if !matches!(
+                    job.request(Action::PasteStatus { target: s.target }, Vec::new())?,
+                    Outcome::PasteState {
+                        pending: false,
+                        interrupted: None
+                    }
+                ) {
+                    return Err(Refusal::Conflict);
+                }
                 Ok(())
             })
         } else {

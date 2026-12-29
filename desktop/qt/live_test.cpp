@@ -2,6 +2,9 @@
 
 #include <QAccessible>
 #include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QMenu>
@@ -17,6 +20,7 @@ public:
     QStringList panes;
     QString sibling;
     QString probe;
+    QString shell;
 
 private slots:
     void nativePath()
@@ -97,6 +101,9 @@ private slots:
         QTRY_COMPARE(r->document()->firstBlock().text(), QString("bb"));
         QVERIFY(!r->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(r, "forbidden");
+        QApplication::clipboard()->setText("clipboard");
+        QTest::keyClick(r, Qt::Key_V, chord);
+        QVERIFY(!QApplication::activeModalWidget());
         QApplication::sendEvent(r, &commit);
         reader->close();
         desk->activateWindow();
@@ -138,6 +145,49 @@ private slots:
         QCOMPARE(terminal->document()->firstBlock().text(), QString("READY"));
         QTest::keyClick(terminal, Qt::Key_Up);
         QTRY_VERIFY(terminal->toPlainText().contains("modes confirmed"));
+    }
+
+    void readlinePaste()
+    {
+        auto desk = makeDesk({shell}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *terminal = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
+        QVERIFY(terminal);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(terminal->toPlainText().contains("gx-ready>"));
+        auto *clipboard = QApplication::clipboard();
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        clipboard->setText("echo first >> inserted\necho second >> inserted");
+        QTest::keyClick(terminal, Qt::Key_V, chord);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->windowTitle(), QString("Review paste"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QVERIFY(!terminal->toPlainText().contains("echo first"));
+        QTest::keyClick(terminal, Qt::Key_V, chord);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *buttons = dialog->findChild<QDialogButtonBox *>();
+        QVERIFY(buttons && buttons->button(QDialogButtonBox::Cancel)->isDefault());
+        clipboard->setText("not the reviewed text");
+        for (auto *button : buttons->buttons()) {
+            if (buttons->buttonRole(button) == QDialogButtonBox::AcceptRole)
+                QTest::mouseClick(button, Qt::LeftButton);
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTRY_VERIFY(terminal->toPlainText().contains("echo second"));
+        QVERIFY(!QFile::exists("inserted"));
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("inserted"));
+        QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
     }
 
     void workspacePath()
@@ -208,10 +258,11 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
-    if (test.panes.size() != 4 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 4) {
-        qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A MODE_PROBE");
+    if (test.panes.size() != 5 || QSet<QString>(test.panes.cbegin(), test.panes.cend()).size() != 5) {
+        qCritical("Usage: gentrix-qt-test PANE_A PANE_B RIGHT_OF_A MODE_PROBE BASH");
         return 2;
     }
+    test.shell = test.panes.takeLast();
     test.probe = test.panes.takeLast();
     test.sibling = test.panes.takeLast();
     return QTest::qExec(&test, 1, argv);

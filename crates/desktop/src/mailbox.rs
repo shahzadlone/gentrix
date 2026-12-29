@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
-const PENDING_BYTES: usize = 64 << 10;
+const PENDING_BYTES: usize = gentrix_protocol::PASTE_MAX;
 const QUEUE_LIMIT: usize = 64;
 
 // Mode and display advance independently. Moving only the changed fields out
@@ -19,11 +19,16 @@ pub(super) struct Update {
     pub reason: Option<String>,
 }
 
+pub(super) struct Gesture {
+    pub bytes: Box<[u8]>,
+    pub paste: Option<bool>,
+}
+
 struct State {
     wake: Option<File>,
     pending: Option<Update>,
     mode: u32,
-    input: VecDeque<Box<[u8]>>,
+    input: VecDeque<Gesture>,
     bytes: usize, // includes the in-flight write
 }
 
@@ -127,7 +132,7 @@ impl Mailbox {
         Some((s.mode, update))
     }
 
-    pub fn enqueue(&self, bytes: &[u8]) -> bool {
+    pub fn enqueue(&self, bytes: &[u8], paste: Option<bool>) -> bool {
         let mut s = self.state.lock().unwrap();
         if !s.active()
             || s.mode != GX_WRITER
@@ -137,12 +142,15 @@ impl Mailbox {
             return false;
         }
         s.bytes += bytes.len();
-        s.input.push_back(bytes.into());
+        s.input.push_back(Gesture {
+            bytes: bytes.into(),
+            paste,
+        });
         self.ready.notify_one();
         true
     }
 
-    pub fn next_input(&self) -> Option<Box<[u8]>> {
+    pub fn next_input(&self) -> Option<Gesture> {
         let s = self.state.lock().unwrap();
         let mut s = self
             .ready

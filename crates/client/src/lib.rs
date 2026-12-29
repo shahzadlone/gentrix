@@ -161,6 +161,37 @@ impl View {
         Ok(status)
     }
     pub fn send(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.input(InputKind::Bytes, bytes)
+    }
+    pub fn paste(&mut self, bytes: &[u8], bracketed: bool) -> io::Result<usize> {
+        validate_paste(bytes, bracketed)
+            .map_err(|_| io::Error::other("invalid paste length, UTF-8 or control character"))?;
+        if bytes.len() <= INPUT_MAX {
+            return self.input(
+                if bracketed {
+                    InputKind::Paste
+                } else {
+                    InputKind::PlainPaste
+                },
+                bytes,
+            );
+        }
+        let chunks = bytes.chunks(INPUT_MAX);
+        let last = chunks.len() - 1;
+        for (index, chunk) in chunks.enumerate() {
+            if index == last {
+                return self.input(InputKind::PasteEnd, chunk);
+            }
+            let kind = if index == 0 {
+                InputKind::PasteStart
+            } else {
+                InputKind::PasteMore
+            };
+            self.input(kind, chunk)?;
+        }
+        unreachable!()
+    }
+    fn input(&mut self, kind: InputKind, bytes: &[u8]) -> io::Result<usize> {
         if bytes.is_empty() || bytes.len() > INPUT_MAX {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -173,16 +204,24 @@ impl View {
             view: self.id,
             generation: self.grants.writer.generation,
             sequence,
-            kind: InputKind::Bytes,
+            kind,
             length: bytes.len() as u32,
         };
-        let Outcome::Written { bytes: n } =
-            check(self.client.peer.call(Action::Input(input), bytes)?)?
-        else {
-            return Err(unexpected());
-        };
+        let response = check(self.client.peer.call(Action::Input(input), bytes)?)?;
         self.sequence = sequence;
-        Ok(n as usize)
+        match (kind, response) {
+            (InputKind::PasteStart | InputKind::PasteMore, Outcome::Staged { bytes: n })
+                if n as usize == bytes.len() =>
+            {
+                Ok(0)
+            }
+            (InputKind::PasteStart | InputKind::PasteMore, _) => Err(unexpected()),
+            (_, Outcome::Written { bytes: n }) => Ok(n as usize),
+            (_, Outcome::PasteStopped { bytes: n }) => Err(io::Error::other(format!(
+                "paste stopped after {n} payload bytes; not retried"
+            ))),
+            _ => Err(unexpected()),
+        }
     }
     pub fn detach(mut self) -> io::Result<()> {
         let Outcome::Accepted {} = self.client.checked(Action::Detach { view: self.id })? else {

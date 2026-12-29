@@ -163,7 +163,7 @@ fn queued_input_is_owned_bounded_and_fenced_before_the_next_take() {
     let mut bytes = [1; INPUT_MAX];
     assert!(send(&mut view, &bytes));
     bytes.fill(2);
-    let writing = m.next_input().unwrap();
+    let writing = m.next_input().unwrap().bytes;
     assert!(writing.iter().all(|b| *b == 1));
     for _ in 0..3 {
         assert!(send(&mut view, &bytes));

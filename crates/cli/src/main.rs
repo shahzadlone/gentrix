@@ -21,6 +21,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix list | inspect OPERATION | cancel OPERATION\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
+  gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
+  gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS\n\
 Use a full pane ID or task:ID for PANE. Open starts missing services. Closing never ends a job.";
@@ -150,6 +152,17 @@ fn run() -> io::Result<()> {
         (_, [pane, options @ ..]) => {
             let target = client.resolve(selector(pane, false)?)?.target;
             match (command.as_str(), options) {
+                ("paste-status", []) | ("ack-paste", [_]) => {
+                    let action = match options {
+                        [value] => Action::AcknowledgePaste {
+                            target,
+                            generation: Revision(value.parse().map_err(|_| invalid())?),
+                        },
+                        _ => Action::PasteStatus { target },
+                    };
+                    let outcome = tabs::checked(&mut client, action)?;
+                    println!("{}", serde_json::to_string(&outcome)?);
+                }
                 ("jobs", []) => {
                     let Outcome::Processes(tree) =
                         tabs::checked(&mut client, Action::Processes { target })?
@@ -199,17 +212,30 @@ fn run() -> io::Result<()> {
                         }
                     }
                 }
-                ("send", []) => {
+                ("send" | "paste", []) | ("paste", [_]) => {
+                    let paste = command == "paste";
+                    let bracketed = match options {
+                        [] => false,
+                        [flag] if flag == "--bracketed" => true,
+                        _ => return Err(invalid()),
+                    };
+                    let max = if bracketed { PASTE_MAX } else { INPUT_MAX };
                     let mut buf = Vec::new();
-                    io::stdin()
-                        .take(INPUT_MAX as u64 + 1)
-                        .read_to_end(&mut buf)?;
-                    if buf.is_empty() || buf.len() > INPUT_MAX {
+                    io::stdin().take(max as u64 + 1).read_to_end(&mut buf)?;
+                    if paste {
+                        validate_paste(&buf, bracketed).map_err(|_| {
+                            io::Error::other("invalid paste length, UTF-8 or control character")
+                        })?;
+                    } else if buf.is_empty() || buf.len() > max {
                         return Err(io::Error::other("send expects 1 to 16384 bytes"));
                     }
                     let mut view = client.attach(target)?;
                     view.grant(Right::Write)?;
-                    let n = view.send(&buf)?;
+                    let n = if paste {
+                        view.paste(&buf, bracketed)?
+                    } else {
+                        view.send(&buf)?
+                    };
                     println!("{n}");
                     view.detach()?;
                     if n != buf.len() {

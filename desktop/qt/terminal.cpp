@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QInputMethod>
@@ -320,6 +322,69 @@ private:
         }
     }
 
+    void pasteText()
+    {
+        const auto started = epoch;
+        auto text = QGuiApplication::clipboard()->text();
+        if (started != epoch || !acceptsInput() || text.isEmpty())
+            return;
+        text.replace("\r\n", "\n");
+        const bool bracketed = frame.bracketed_paste;
+        const auto limit = bracketed ? 65536 : 16384;
+        if (text.size() > limit) {
+            reason->setText("Paste too large · Nothing sent");
+            return;
+        }
+        const auto bytes = text.toUtf8();
+        if (bytes.size() > limit) {
+            reason->setText("Paste too large · Nothing sent");
+            return;
+        }
+        bool preview = false;
+        for (const QChar c : text) {
+            if (c.category() != QChar::Other_Control)
+                continue;
+            if (!bracketed || (c != '\n' && c != '\t')) {
+                reason->setText("Paste refused · Control character or unprotected line break");
+                return;
+            }
+            preview = true;
+        }
+        auto insert = [this, bytes, bracketed, cut = frame.frame] {
+            if (!isVisible() || review->isChecked() || !writable() || cut != frame.frame ||
+                !gx_paste(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), bracketed)) {
+                reason->setText("Paste not accepted · Check the destination and input mode");
+            }
+        };
+        if (!preview) {
+            insert();
+            return;
+        }
+        auto *dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Review paste");
+        auto *layout = new QVBoxLayout(dialog);
+        auto *title = new QLabel("Insert in " + accessibleName() + "?\nNo Return key will be sent. The program controls how it handles the text.");
+        title->setTextFormat(Qt::PlainText);
+        layout->addWidget(title);
+        auto *contents = new QPlainTextEdit;
+        contents->setReadOnly(true);
+        contents->setPlainText(text);
+        contents->setAccessibleName("Clipboard text");
+        layout->addWidget(contents);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+        auto *accept = buttons->addButton("Insert", QDialogButtonBox::AcceptRole);
+        accept->setAutoDefault(false);
+        auto *cancel = buttons->button(QDialogButtonBox::Cancel);
+        cancel->setDefault(true);
+        cancel->setFocus();
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        connect(dialog, &QDialog::accepted, this, insert);
+        dialog->open();
+    }
+
     bool event(QEvent *event) override
     {
         // QWidget normally takes Tab for focus traversal before keyPressEvent.
@@ -360,20 +425,8 @@ private:
             else if (key == Qt::Key_Enter || key == Qt::Key_Return)
                 QGuiApplication::inputMethod()->commit();
         } else if ((chord && key == Qt::Key_V) || (mods == Qt::ShiftModifier && key == Qt::Key_Insert)) {
-            if (event->isAutoRepeat())
-                return;
-            const auto started = epoch;
-            const auto text = QGuiApplication::clipboard()->text();
-            if (started != epoch)
-                return;
-            // The bridge has no bracketed-paste mode or streaming transaction.
-            for (const QChar c : text) {
-                if (c.category() == QChar::Other_Control) {
-                    reason->setText("Paste refused · Only one line without control characters is supported");
-                    return;
-                }
-            }
-            send(text.toUtf8());
+            if (!event->isAutoRepeat())
+                pasteText();
         } else {
             send(terminalKey(*event, frame.application_cursor));
         }

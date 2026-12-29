@@ -41,6 +41,7 @@ GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *pane, size_t len
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 bool gx_take(GxView *view, GxFrame *out); // nonblocking, consumes the latest state
 bool gx_send(GxView *view, const uint8_t *data, size_t len); // accepted for delivery, not a receipt
+bool gx_paste(GxView *view, const uint8_t *data, size_t len, bool bracketed);
 void gx_close(GxView *view); // disable notifier first; closes the view, never the job
 #ifdef __cplusplus
 }

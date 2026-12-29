@@ -174,6 +174,7 @@ struct Owner {
     pty: Pty,
     terminal: Terminal,
     projection: crate::viewport::Projection,
+    paste: crate::paste::Paste,
     pidfd: Option<File>,
     control: Control,
     size: Size,
@@ -208,6 +209,7 @@ impl Owner {
             pty,
             terminal,
             projection: crate::viewport::Projection::default(),
+            paste: crate::paste::Paste::default(),
             pidfd,
             control: Control::new(target, Resource::Terminal),
             size,
@@ -250,7 +252,7 @@ impl Owner {
                 libc::pollfd {
                     fd: self.pty.as_raw_fd(),
                     events: libc::POLLIN
-                        | if self.replies.is_empty() {
+                        | if self.replies.is_empty() && !self.paste.busy() {
                             0
                         } else {
                             libc::POLLOUT
@@ -263,7 +265,12 @@ impl Owner {
                     revents: 0,
                 },
             ];
-            let timeout = self.sync_until.map_or(-1, |end| {
+            let deadline = self
+                .sync_until
+                .into_iter()
+                .chain(self.paste.deadline())
+                .min();
+            let timeout = deadline.map_or(-1, |end| {
                 end.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
             });
             // SAFETY: fds contains exactly the advertised number of live entries.
@@ -287,6 +294,7 @@ impl Owner {
                 self.drain(&mut buf)?;
                 self.flush_replies()?;
             }
+            self.paste.flush(&mut self.pty, &self.terminal, self.eof);
             if self.sync_until.is_some_and(|end| Instant::now() >= end) {
                 self.sync_until = None;
                 self.frame.0 += 1;
@@ -330,6 +338,26 @@ impl Owner {
         }
     }
     fn respond(&mut self, cmd: Command) {
+        if let Order::Client(Action::Input(input)) = &cmd.order
+            && input.kind != InputKind::Bytes
+        {
+            if self.eof || self.paste.blocked() || !self.replies.is_empty() {
+                let _ = cmd.reply.send(Outcome::Refused(if self.eof {
+                    Refusal::Exited
+                } else {
+                    Refusal::Busy
+                }));
+            } else {
+                self.paste.accept(
+                    &mut self.control,
+                    &self.terminal,
+                    *input,
+                    cmd.bytes,
+                    cmd.reply,
+                );
+            }
+            return;
+        }
         let result = match cmd.order {
             Order::Client(action) => self.apply(action, &cmd.bytes),
             Order::Stop(evidence) => self.stop(evidence),
@@ -413,6 +441,9 @@ impl Owner {
         } else {
             self.replies.extend(replies);
         }
+        if self.paste.busy() {
+            return Ok(());
+        }
         while !self.replies.is_empty() {
             match self.pty.write(&self.replies) {
                 Ok(0) => break,
@@ -439,10 +470,20 @@ impl Owner {
                 Ok(Outcome::Attached { view, grants })
             }
             Action::Detach { view } => {
+                if self.control.grants().writer.owner == Some(view) {
+                    self.paste.discard();
+                }
                 self.control.detach(view);
                 Ok(Outcome::Accepted {})
             }
             Action::Wait { .. } => Ok(Outcome::Status(self.status())),
+            Action::PasteStatus { .. } => Ok(self.paste.status()),
+            Action::AcknowledgePaste { generation, .. } => {
+                if self.control.grants().writer.owner.is_some() {
+                    return Err(Refusal::Busy);
+                }
+                self.paste.acknowledge(generation)
+            }
             Action::History {
                 frame,
                 start,
@@ -503,6 +544,19 @@ impl Owner {
                     cursor_utf16,
                     finished: self.eof && self.exit.is_some(),
                 })
+            }
+            Action::Grant {
+                right: Right::Write,
+                ..
+            }
+            | Action::Release {
+                right: Right::Write,
+                ..
+            }
+            | Action::Input(_)
+                if self.paste.blocked() =>
+            {
+                Err(Refusal::Busy)
             }
             Action::Release {
                 view,

@@ -80,10 +80,13 @@ fn start_writer(mailbox: &Arc<Mailbox>, target: Target) -> io::Result<()> {
 }
 
 fn deliver(mailbox: &Mailbox, mut view: View) -> io::Result<()> {
-    while let Some(bytes) = mailbox.next_input() {
-        let n = view
-            .send(&bytes)
-            .map_err(|e| io::Error::other(format!("delivery uncertain ({e}); not retried")))?;
+    while let Some(gesture) = mailbox.next_input() {
+        let bytes = gesture.bytes;
+        let n = match gesture.paste {
+            Some(bracketed) => view.paste(&bytes, bracketed),
+            None => view.send(&bytes),
+        }
+        .map_err(|e| io::Error::other(format!("delivery not confirmed ({e}); not retried")))?;
         if n != bytes.len() {
             return Err(io::Error::other(format!(
                 "{n} of {} bytes written; not retried",
