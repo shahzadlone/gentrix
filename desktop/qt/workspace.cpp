@@ -75,6 +75,11 @@ bool targetFirst(const QString &side)
     return side == "left" || side == "above";
 }
 
+struct SplitPlan {
+    QString anchor, side;
+    int percent = 50;
+};
+
 // Terminal widgets follow occupants. Private divider shares follow logical
 // forks, even when both occupants and the physical split axis have changed.
 class Page;
@@ -589,7 +594,7 @@ public:
     }
 
     void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
-                    bool claimAll, const QString &claimPane)
+                    bool claimAll, const QString &claimPane, const SplitPlan &plan)
     {
         detailed = detailedMaps;
         const auto old = tree["splits"].toArray();
@@ -677,7 +682,10 @@ public:
             leaf->show();
             split->show();
             auto weights = shares.value(fork);
-            if (weights.isEmpty() || !weights[0] || !weights[1])
+            if (!rewrite && !plan.anchor.isEmpty() && branch["anchor"] == plan.anchor && side == plan.side &&
+                paneId(branch["target"]) == claimPane)
+                weights = {100 - plan.percent, plan.percent};
+            else if (weights.isEmpty() || !weights[0] || !weights[1])
                 weights = {1, 1};
             if (targetFirst(side))
                 weights.swapItemsAt(0, 1);
@@ -743,7 +751,19 @@ public:
 
     // Replay the committed branch order, borrowing proportions from this
     // window when available. Off-space previews require no new PTY views.
-    QIcon preview(const QString &side) const { return diagram(window()->palette(), tree, true, this, current, side); }
+    QIcon preview(const QString &side, int percent) const
+    {
+        return diagram(window()->palette(), tree, true, this, current, side, {}, percent);
+    }
+
+    QString bestSplit() const
+    {
+        // Compare capacity in terminals rather than raw pixels. Use the
+        // logical dock cell even when the focused pane is zoomed or floating.
+        const auto cell = regions(tree, this, canvas->rect(), current, {}).value(current);
+        const auto minimum = leaves.value(current)->minimumSizeHint().expandedTo(tileMinimum);
+        return cell.width() / minimum.width() >= cell.height() / minimum.height() ? "right" : "below";
+    }
 
     QList<QRectF> silhouette() const
     {
@@ -751,7 +771,7 @@ public:
     }
 
     static QHash<QString, QRectF> regions(const QJsonObject &tab, const Page *page, const QRectF &bounds,
-                                         const QString &active, const QString &proposed)
+                                         const QString &active, const QString &proposed, int percent = 50)
     {
         QHash<QString, QRectF> cells;
         cells.insert(paneId(tab["root"]), bounds);
@@ -783,19 +803,19 @@ public:
         }
         // Only a drawing cell: no pane identity, reservation or PTY yet.
         if (!proposed.isEmpty())
-            divide(active, {}, proposed, 0.5);
+            divide(active, {}, proposed, (targetFirst(proposed) ? percent : 100 - percent) / 100.0);
         return cells;
     }
 
     static QIcon diagram(const QPalette &colors, const QJsonObject &tab, bool detailed, const Page *page,
-                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {})
+                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {}, int percent = 50)
     {
         QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
                     highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
         map.fill(Qt::transparent);
         QPainter painter(&map);
         const auto active = !highlight.isEmpty() ? highlight : page ? page->current : paneId(tab["root"]);
-        const auto cells = regions(tab, page, map.rect(), active, proposed);
+        const auto cells = regions(tab, page, map.rect(), active, proposed, percent);
         painter.setPen(QPen(colors.base().color(), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
             const auto rect = it.value();
@@ -931,6 +951,8 @@ private:
         }
     }
 
+    static constexpr QSize tileMinimum{340, 156};
+
     QSize measure(QWidget *node)
     {
         auto *split = qobject_cast<QSplitter *>(node);
@@ -943,7 +965,7 @@ private:
             if (dock.isValid())
                 return {};
             ++visibleTiles;
-            return node->minimumSizeHint().expandedTo(QSize(340, 156));
+            return node->minimumSizeHint().expandedTo(tileMinimum);
         }
         const auto a = measure(split->widget(0)), b = measure(split->widget(1));
         if (a.isEmpty())
@@ -1221,6 +1243,11 @@ struct Travel {
     Direction direction;
 };
 
+struct LocalLaunch {
+    QJsonObject result;
+    SplitPlan split;
+};
+
 Ticket locate(const QJsonObject &layout, const QString &pane)
 {
     for (const auto &value : layout["tabs"].toArray()) {
@@ -1393,7 +1420,7 @@ public:
         connect(addSpace, &QPushButton::clicked, this, [this] {
             const auto owner = snapshot["layout"].toObject()["instance"].toObject();
             newSpace(list->window(), owner, [this](const QString &space, const QJsonObject &allocation) {
-                run({"tabs"}, paneId(allocation["target"]), visit, {}, false, space, {}, allocation);
+                run({"tabs"}, paneId(allocation["target"]), visit, {}, false, space, {}, {allocation, {}});
             });
         });
         connect(move, &QPushButton::clicked, this, [this] {
@@ -1626,12 +1653,12 @@ private:
         updateRail();
     }
 
-    void allocate(const QStringList &placement)
+    void allocate(const QStringList &placement, const SplitPlan &plan = {})
     {
         const auto layout = snapshot["layout"].toObject();
         const auto owner = layout["instance"].toObject();
         run(QStringList{"allocate", owner["boot"].toString(), owner["keeper"].toString(),
-                        currentSpace, layout["revision"].toString()} + placement);
+                        currentSpace, layout["revision"].toString()} + placement, {}, 0, {}, false, {}, {}, {{}, plan});
     }
 
     void placement(const QString &selected)
@@ -1650,9 +1677,10 @@ private:
             }
         }
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                    page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
-                    [this, pane = page->current, revision = page->revision](const QString &side) {
-            allocate({pane, side, revision});
+                    page->id, page->current, project, page->bestSplit(),
+                    [page](const QString &side, int percent) { return page->preview(side, percent); },
+                    [this, pane = page->current, revision = page->revision](const QString &side, int percent) {
+            allocate({pane, side, revision}, {pane, side, percent});
         }, selected, *fence.keys);
     }
 
@@ -2151,7 +2179,7 @@ private:
     }
     void run(QStringList args, const QString &select = {}, quint64 intent = 0,
              const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
-             const std::optional<Travel> &route = {}, const QJsonObject &allocation = {},
+             const std::optional<Travel> &route = {}, const LocalLaunch &launch = {},
              const std::optional<PaneTransfer> &transfer = {})
     {
         if (busy)
@@ -2169,7 +2197,7 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
-                issued = visit, style = styleRevision, route, allocation, transfer](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route, launch, transfer](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = navigating = false;
             if (route && (intent != visit || interacting())) {
@@ -2209,7 +2237,7 @@ private:
                 if (target["instance"] != snapshot["layout"].toObject()["instance"] ||
                     paneId(target).isEmpty() || result["operation"].toString().isEmpty())
                     return error("Allocation not confirmed. Check Operations before repeating the request.");
-                run({"tabs"}, paneId(target), issued, {}, false, {}, {}, result);
+                run({"tabs"}, paneId(target), issued, {}, false, {}, {}, {result, launch.split});
                 return;
             }
             const auto data = QJsonDocument::fromJson(out).object();
@@ -2272,7 +2300,7 @@ private:
                 return;
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
-            const auto request = startup ? data["allocation"].toObject() : allocation;
+            const auto request = startup ? data["allocation"].toObject() : launch.result;
             const auto pane = startup ? paneId(request["target"]) : select;
             const auto placement = request.isEmpty() ? Ticket{} : locate(layout, pane);
             const auto space = startup ? layout["space"].toString() : destination.isEmpty() ? currentSpace : destination;
@@ -2282,7 +2310,7 @@ private:
             if (entering)
                 currentSpace = destination;
             const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
-            present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering);
+            present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, launch.split);
             if (transfer) {
                 notice->setText((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
                                 "Operation " + transfer->request["operation"].toString());
@@ -2321,10 +2349,11 @@ private:
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
-    void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
+    void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering,
+                 const SplitPlan &plan = {})
     {
         const bool first = !ready;
-        render(data, select, recovered, entering);
+        render(data, select, recovered, entering, plan);
         if (first || entering || !select.isEmpty())
             remember();
         controls();
@@ -2377,7 +2406,8 @@ private:
         return interrupted;
     }
 
-    void render(const QJsonObject &data, const QString &select, const QString &recovered, bool entering)
+    void render(const QJsonObject &data, const QString &select, const QString &recovered, bool entering,
+                const SplitPlan &plan)
     {
         QScopedValueRollback guard(presenting, true);
         const bool first = !ready;
@@ -2468,7 +2498,7 @@ private:
                         row->setIcon(page->button->icon());
                 });
             }
-            page->updateTree(tab, bindings, detailed, claimAll, select);
+            page->updateTree(tab, bindings, detailed, claimAll, select, plan);
             if (id == recovered) {
                 page->requestWriters();
                 // Recovery selects the tab, not a Search result. Keep its

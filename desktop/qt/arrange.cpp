@@ -12,6 +12,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QSysInfo>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -200,8 +201,8 @@ void moveDivider(QSplitter *branch, int percent)
 }
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
-                 const QString &project, const std::function<QIcon(const QString &)> &preview,
-                 std::function<void(QString)> launch, const QString &selected, const KeyTable &keys)
+                     const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
+                     std::function<void(QString, int)> launch, const QString &selected, const KeyTable &keys)
 {
     auto *dialog = new QDialog(parent->window());
     dialog->setAttribute(Qt::WA_WindowPropagation);
@@ -222,10 +223,29 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     auto *heading = label("Split · Local · " + QSysInfo::machineHostName() + " / " + space);
     heading->setStyleSheet("font-size: 17px; font-weight: 600");
     label("Tab " + tab + "\nPane " + pane)->setObjectName("splitTarget");
-    label("Choose where to open. The + marks the new pane.");
+    auto *options = new QHBoxLayout;
+    box->addLayout(options);
+    auto *fit = new QPushButton("&Best fit · " + best);
+    fit->setObjectName("splitBest");
+    fit->setToolTip("Choose the side with more room for two terminals. Review before opening.");
+    fit->setAutoDefault(false);
+    options->addWidget(fit);
+    options->addStretch();
+    auto *share = new QSpinBox;
+    share->setObjectName("splitShare");
+    share->setRange(10, 90);
+    share->setSuffix("%");
+    share->setValue(50);
+    share->setMinimumWidth(80);
+    share->setAccessibleName("New pane share in this window");
+    auto *name = new QLabel("New pane (+) &share");
+    name->setBuddy(share);
+    options->addWidget(name);
+    options->addWidget(share);
     auto *grid = new QGridLayout;
     box->addLayout(grid);
     auto *group = new QButtonGroup(dialog);
+    label("Share applies in this window. Minimum pane sizes may limit it.");
     auto *choice = label("Select a side to continue.");
     choice->setObjectName("splitChoice");
     auto *actions = new QHBoxLayout;
@@ -251,7 +271,9 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         const auto mapping = keys.shortcut(action);
         item->setText(side.left(1).toUpper() + side.mid(1) + "  ·  " + (mapping.isEmpty() ? "Unbound" : mapping));
         item->setIconSize(QSize(192, 104));
-        item->setIcon(preview(side));
+        item->setIcon(preview(side, share->value()));
+        if (side == best)
+            QObject::connect(fit, &QPushButton::clicked, item, &QToolButton::click);
         deskStyle(item, R"(
             QToolButton { background: palette(button); border: 1px solid palette(mid); border-radius: 8px; padding: 7px; }
             QToolButton:hover { background: palette(midlight); }
@@ -272,10 +294,15 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
             item->setChecked(true);
     }
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
-    QObject::connect(open, &QPushButton::clicked, dialog, [dialog, group, launch = std::move(launch)] {
+    QObject::connect(share, &QSpinBox::valueChanged, parent, [group, preview = std::move(preview)](int percent) {
+        for (auto *button : group->buttons())
+            button->setIcon(preview(button->objectName(), percent));
+    });
+    QObject::connect(open, &QPushButton::clicked, parent, [dialog, group, share, launch = std::move(launch)] {
         const auto side = group->checkedButton()->objectName();
+        const int percent = share->value();
         dialog->accept();
-        launch(side);
+        launch(side, percent);
     });
     dialog->open();
     return dialog;

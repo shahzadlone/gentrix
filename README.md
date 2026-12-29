@@ -339,7 +339,9 @@ python3 -B tests/desktop.py
 target/debug/gentrix-qt
 ```
 
-Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Split** previews all four placements beside the focused pane. Select or change the side, then **Open host shell**. Cancel leaves the layout and jobs alone. **Parked** recovers a held layout. These launch controls currently support host shells only.
+Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Parked** recovers a held layout. These launch controls currently support host shells only.
+
+**Split** previews all four placements beside the focused pane. Pick a side or use **Best fit** to select Right or Below based on room for two terminals. Set the new pane’s share of this pair (10–90%), then choose **Open host shell**. The percentage applies only in this window, subject to minimum pane sizes. Other windows see the same new pane with their own divider sizes. Cancel leaves the layout and jobs alone.
 
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls or a tab for **Balance all splits**. By default these changes do not resize the underlying PTYs.
 

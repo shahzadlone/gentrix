@@ -733,6 +733,19 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(tab['revision'], '3')
         self.assertIsNone(tab.get('hold'))
 
+    def test_requested_split_shares_are_private_and_follow_the_incoming_side(self):
+        source = self.cli('open', '--', '/bin/cat')
+        before = self.status(source)
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-shares', source],
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), cwd=self.root, timeout=30, check=True)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual([(b['anchor'], b['side']) for b in tab['splits']],
+                         [(source, side) for side in ('left', 'above', 'right', 'below')])
+        self.assertEqual(self.status(source)['pid'], before['pid'])
+        self.assertEqual(self.status(source)['grants']['size'], before['grants']['size'])
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+
     def test_stacked_panes_keep_the_original_tree_focus_and_writers(self):
         left = self.cli('open', '--', '/bin/cat')
         top = self.cli('split', left, 'right', '1', '--', '/bin/cat')

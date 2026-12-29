@@ -8,5 +8,5 @@ QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(Q
 void moveDivider(QSplitter *branch, int percent);
 class QDialog;
 QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
-                 const QString &project, const std::function<QIcon(const QString &)> &preview,
-                 std::function<void(QString)> launch, const QString &selected, const class KeyTable &keys);
+                     const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
+                     std::function<void(QString, int)> launch, const QString &selected, const class KeyTable &keys);

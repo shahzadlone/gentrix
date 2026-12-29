@@ -3215,6 +3215,87 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void splitShares()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1840, 620);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *split = desk->findChild<QPushButton *>("splitPane");
+        QTRY_VERIFY(split && split->isEnabled());
+        auto *source = desk->findChild<QWidget *>(panes.last());
+        auto *terminal = source->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "original");
+        QTRY_COMPARE(terminal->document()->firstBlock().text(), "original");
+        const auto share = [](QSplitter *branch, int index) {
+            const auto sizes = branch->sizes();
+            return qRound(100.0 * sizes[index] / (sizes[0] + sizes[1]));
+        };
+        int count = 0;
+        for (const auto &side : {QString("left"), QString("above"), QString("right"), QString("below")}) {
+            const auto horizontal = side == "left" || side == "right";
+            const auto first = side == "left" || side == "above";
+            if (count == 1)
+                desk->resize(2040, 1200);
+            terminal->setFocus();
+            QTRY_VERIFY(terminal->hasFocus() && split->isEnabled());
+            split->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            auto *fit = dialog->findChild<QPushButton *>("splitBest");
+            auto *percent = dialog->findChild<QSpinBox *>("splitShare");
+            auto *apply = dialog->findChild<QPushButton *>("splitOpen");
+            QVERIFY(fit && percent && apply && !apply->isEnabled());
+            fit->click();
+            QVERIFY(apply->isEnabled());
+            if (count < 2)
+                QVERIFY(dialog->findChild<QToolButton *>(count ? "below" : "right")->isChecked());
+            auto *item = dialog->findChild<QToolButton *>(side);
+            item->click();
+            const auto before = item->icon().pixmap(192, 104).toImage();
+            if (!count) {
+                percent->setValue(1);
+                QCOMPARE(percent->value(), 10);
+                percent->setValue(100);
+                QCOMPARE(percent->value(), 90);
+            }
+            const int requested = first ? 36 : 61;
+            percent->setValue(requested);
+            const auto after = item->icon().pixmap(192, 104).toImage();
+            QVERIFY(before != after);
+            if (!count) {
+                QCOMPARE(after.pixelColor(81, 8), desk->palette().shadow().color());
+                QCOMPARE(before.pixelColor(81, 8), desk->palette().link().color());
+            }
+            apply->click();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            ++count;
+            QTRY_COMPARE(desk->findChildren<QSplitter *>().size(), count);
+            auto *pair = qobject_cast<QSplitter *>(source->parentWidget());
+            QVERIFY(pair && pair->widget(first ? 1 : 0) == source);
+            QCOMPARE(pair->orientation(), horizontal ? Qt::Horizontal : Qt::Vertical);
+            QTRY_COMPARE(share(pair, first ? 0 : 1), requested);
+            auto *added = pair->widget(first ? 0 : 1)->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(added->hasFocus() && added->testAttribute(Qt::WA_InputMethodEnabled));
+            QCOMPARE(terminal->document()->firstBlock().text(), "original");
+        }
+        auto *root = desk->findChildren<QSplitter *>().first();
+        desk->resize(590, 640);
+        QTRY_VERIFY(!root->handle(1)->isVisible());
+        desk->resize(2040, 1200);
+        QTRY_VERIFY(root->handle(1)->isVisible());
+        QCOMPARE(share(root, 0), 36);
+        auto observer = makeDesk({}, true);
+        observer->resize(2040, 1200);
+        observer->show();
+        QTRY_COMPARE(observer->findChildren<QSplitter *>().size(), 4);
+        for (auto *pair : observer->findChildren<QSplitter *>())
+            QCOMPARE(share(pair, 0), 50);
+    }
+
     void workspacePath()
     {
         auto desk = makeDesk({}, false);
@@ -3320,6 +3401,8 @@ private slots:
             QVERIFY(item->isChecked() && open->isEnabled());
             QCOMPARE(split->sizes(), resized);
         }
+        dialog->findChild<QSpinBox *>("splitShare")->setValue(32);
+        QCOMPARE(split->sizes(), resized);
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".split.png", "PNG"));
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -3409,6 +3492,7 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
         QTest::mouseClick(dialog->findChild<QToolButton *>("above"), Qt::LeftButton);
+        dialog->findChild<QSpinBox *>("splitShare")->setValue(74);
         QProcess client;
         client.start(QCoreApplication::applicationDirPath() + "/gentrix",
                      {"split", sibling, "above", "3", "--", "/bin/cat"});
@@ -7580,6 +7664,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
+    if (test.panes.size() == 2 && test.panes.first() == "--split-shares")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
