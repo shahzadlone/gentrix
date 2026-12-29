@@ -10,6 +10,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QDir>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1095,6 +1097,99 @@ private slots:
         QCOMPARE(right->document()->firstBlock().text(), "right-side");
         QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
         QVERIFY(!desk->isVisible());
+    }
+
+    void profileReload()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *terminal = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+Space"));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "left");
+        QTRY_VERIFY(terminal->toPlainText().contains("left"));
+        auto save = [](const QString &path, const QByteArray &content) {
+            QSaveFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(content), content.size());
+            QVERIFY(file.commit());
+        };
+        const auto dir = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix";
+        const auto path = dir + "/gentrix.toml";
+        const QByteArray custom = "schema=1\n[navigation]\ntabs='detailed_maps'\n[bindings]\n'ctrl+b'='leader'\n";
+        const QByteArray defaults = "schema=1\n";
+        QVERIFY(!QFile::exists(dir));
+        QVERIFY(QDir().mkpath(dir));
+        save(path, custom);
+        QTRY_COMPARE(tab->iconSize(), QSize(64, 36));
+        QVERIFY(hint->toolTip().contains("Ctrl+B") && terminal->hasFocus());
+        save(path, "schema=1\nsecret='not-a-diagnostic'\n");
+        QTRY_VERIFY(warning->isVisible() && warning->text().contains("line 2"));
+        QVERIFY(!warning->text().contains("not-a-diagnostic"));
+        QCOMPARE(tab->iconSize(), QSize(64, 36));
+        QVERIFY(hint->toolTip().contains("Ctrl+B"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".reload.png", "PNG"));
+
+        QInputMethodEvent preedit("かな", {});
+        QApplication::sendEvent(terminal, &preedit);
+        save(path, defaults);
+        QTest::qWait(350); // cross the debounce while input belongs to the IME
+        QVERIFY(warning->isVisible() && hint->toolTip().contains("Ctrl+B"));
+        QInputMethodEvent commit;
+        commit.setCommitString("日");
+        QApplication::sendEvent(terminal, &commit);
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+Space"));
+        QCOMPARE(tab->iconSize(), QSize(36, 24));
+        QVERIFY(!warning->isVisible());
+        QTRY_VERIFY(terminal->toPlainText().contains("left日"));
+
+        const auto target = QDir::current().absoluteFilePath("managed.toml");
+        save(target, custom);
+        QTest::mouseClick(desk->findChild<QPushButton *>("profileSettings"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *draft = dialog->findChild<QPlainTextEdit *>("profileSource");
+        QTRY_VERIFY(draft && draft->toPlainText() == defaults);
+        draft->setPlainText("schema=1\n# private draft");
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QFile::link(target, path));
+        QTest::qWait(350);
+        QVERIFY(hint->toolTip().contains("Ctrl+Space"));
+        QCOMPARE(draft->toPlainText(), "schema=1\n# private draft");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+B"));
+        save(target, defaults);
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+Space"));
+        QFile direct(target);
+        QVERIFY(direct.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(direct.write(custom), custom.size());
+        direct.close();
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+B"));
+        QVERIFY(QFile::remove(target));
+        QTRY_VERIFY(warning->isVisible() && warning->text().contains("cannot resolve"));
+        QVERIFY(QFile::exists(dir) && QFileInfo(path).isSymbolicLink());
+        save(target, defaults);
+        QTRY_VERIFY(!warning->isVisible() && hint->toolTip().contains("Ctrl+Space"));
+        save(target, custom);
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+B"));
+        QVERIFY(QFile::remove(path));
+        QTRY_VERIFY(warning->isVisible() && warning->text().contains("removed"));
+        QVERIFY(hint->toolTip().contains("Ctrl+B"));
+        save(path, defaults);
+        QTRY_VERIFY(!warning->isVisible() && hint->toolTip().contains("Ctrl+Space"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "right");
+        QTRY_VERIFY(terminal->toPlainText().contains("left日right"));
     }
 
     void profileReview()
@@ -2576,6 +2671,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--reload")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")

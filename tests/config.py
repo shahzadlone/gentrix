@@ -136,6 +136,19 @@ class Config(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), FIRST)
         self.config('rollback', undo['plan'], failure='review again')
 
+    def test_desktop_reload_reports_only_current_presentation(self):
+        self.assertFalse(self.config('desktop')['present'])
+        self.assertFalse(self.path.exists())
+        applied = self.apply(FIRST + b'[bindings]\n"ctrl+b"="leader"\n')
+        self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', keyboard=applied['keyboard']))
+        self.path.write_bytes(b'schema=1\n[navigation]\ntabs="compact"\n')
+        self.config('desktop', failure='line 3')
+        self.assertEqual(self.config('show')['keyboard'], applied['keyboard'])
+        self.path.write_bytes(b'schema=1\n[navigation]\ntabs="detailed_maps"\n')
+        current = self.config('desktop')
+        self.assertEqual(current['tabStyle'], 'detailed_maps')
+        self.assertEqual(current['keyboard']['leader'], 'ctrl+space')
+
     def test_managed_symlink_read_only_and_destination_change(self):
         self.path.parent.mkdir(parents=True)
         a, b = self.home / 'a', self.home / 'b'

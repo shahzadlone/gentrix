@@ -227,6 +227,20 @@ pub fn run(args: &[String]) -> io::Result<()> {
     let file = Source::load(&path)?;
     match (command.as_str(), args) {
         ("show", []) => report(&file, &Active::read(&file)?, None),
+        ("desktop", []) => {
+            // Reload never substitutes the approved backup for a rejected
+            // edit. Each open window keeps its own last working presentation.
+            let resolved = resolve(file.current.as_deref().unwrap_or(MINIMAL))?;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "present":file.current.is_some(),
+                    "tabStyle":resolved.intent["navigation"]["tabs"],
+                    "keyboard":keyboard::desktop(&resolved)
+                })
+            );
+            Ok(())
+        }
         ("init", []) => {
             if file.current.is_some() {
                 return Err(error("profile already exists"));

@@ -275,6 +275,20 @@ os.write(1, b'\r\nkeys-received')
                          b'\x1b[98u' + '語'.encode() + b'\x1b[?0u\x01\x03\x04\x7f\t\x1b[1;5A!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_profile_reload_is_atomic_private_and_keeps_the_original_writer(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', XDG_CONFIG_HOME=str(self.root / 'new settings'))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--reload', pane], env=env, cwd=self.root, timeout=30, check=True)
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (before['target'], before['pid']))
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(current['grants']['size'], before['grants']['size'])
+        self.assertEqual(self.cli('capture', pane), 'left日right')
+        self.assertIn('ctrl+b', (self.root / 'managed.toml').read_text())
+
     def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

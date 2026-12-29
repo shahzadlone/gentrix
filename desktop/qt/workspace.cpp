@@ -624,6 +624,7 @@ public:
         layout->insertWidget(1, notice);
         profileWarning = new QLabel;
         profileWarning->setObjectName("workspaceProfileWarning");
+        profileWarning->setTextFormat(Qt::PlainText);
         profileWarning->setWordWrap(true);
         profileWarning->setStyleSheet("color: #ffd080");
         profileWarning->hide();
@@ -779,20 +780,27 @@ public:
             connect(settings, &QPushButton::clicked, this, [this] {
                 settings->setFocus();
                 openProfile(settings->window(), [this](const QJsonObject &data) {
-                    ++styleRevision;
-                    detailed = data["intent"].toObject()["navigation"].toObject()["tabs"].toString() == "detailed_maps";
-                    this->fence.keys->install(data["keyboard"].toObject());
-                    profileWarning->hide();
-                    for (auto *page : std::as_const(byId))
-                        page->setDetailed(detailed);
-                    updateRail();
+                    applyPresentation(data["intent"].toObject()["navigation"].toObject()["tabs"].toString(),
+                                      data["keyboard"].toObject());
+                    reloadProfile();
                 });
             });
         }
         connect(create, &QPushButton::clicked, this, [this] {
             run({"open", "--space", currentSpace});
         });
+        reloadProfile = watchProfile(this, [this] {
+            return busy || interacting() || this->fence.keys->pending();
+        }, [this](const QJsonObject &data, const QString &error) {
+            if (!data.isEmpty())
+                applyPresentation(data["tabStyle"].toString(), data["keyboard"].toObject());
+            if (!error.isEmpty()) {
+                profileWarning->setText(error);
+                profileWarning->show();
+            }
+        });
         connect(reload, &QPushButton::clicked, this, [this] {
+            reloadProfile();
             if (!ready)
                 return run({"tabs"});
             const auto instance = snapshot["layout"].toObject()["instance"].toObject();
@@ -816,6 +824,20 @@ public:
     }
 
 private:
+    void applyPresentation(const QString &style, const QJsonObject &keyboard)
+    {
+        ++styleRevision;
+        fence.keys->install(keyboard);
+        profileWarning->hide();
+        const bool next = style == "detailed_maps";
+        if (next == detailed)
+            return;
+        detailed = next;
+        for (auto *page : std::as_const(byId))
+            page->setDetailed(detailed);
+        updateRail();
+    }
+
     void placement(const QString &selected)
     {
         auto *page = active();
@@ -1204,17 +1226,18 @@ private:
             }
             keeper = peer;
             revision = next;
-            if (style == styleRevision && data.contains("profileRejected")) {
-                const bool rejected = data["profileRejected"].toBool();
-                if (data["tabStyle"].isString() && (!rejected || !ready)) {
-                    detailed = data["tabStyle"].toString() == "detailed_maps";
-                    fence.keys->install(data["keyboard"].toObject());
+            // Only bootstrap from a layout response. A later layout snapshot
+            // must not overwrite a newer settings apply or a failed reload.
+            if (!ready && style == styleRevision && data.contains("profileRejected")) {
+                if (data["tabStyle"].isString())
+                    applyPresentation(data["tabStyle"].toString(), data["keyboard"].toObject());
+                if (data["profileRejected"].toBool()) {
+                    profileWarning->setText(data["tabStyle"].isString()
+                        ? "Profile rejected · Using the last approved maps and shortcuts."
+                        : "Profile unavailable · No profile shortcuts loaded.");
+                    profileWarning->show();
+                    reloadProfile();
                 }
-                if (rejected)
-                    profileWarning->setText(ready ? "Profile rejected · Kept this window's maps and shortcuts. Repair the file and Refresh."
-                        : data["tabStyle"].isString() ? "Profile rejected · Using the last approved maps and shortcuts."
-                        : "Profile unavailable · No profile shortcuts loaded. Repair the file and Refresh.");
-                profileWarning->setVisible(rejected);
             }
             if (releasing) {
                 releasing->setEnabled(true);
@@ -1363,6 +1386,7 @@ private:
     QHash<QString, Page *> byId, cached;
     Page *releasing = nullptr;
     QLabel *notice, *profileWarning;
+    std::function<void()> reloadProfile;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;

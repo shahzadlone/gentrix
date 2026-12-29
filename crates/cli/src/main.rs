@@ -16,7 +16,7 @@ use std::{
 };
 
 const USAGE: &str = "Gentrix · local runtime\n\
-  gentrix config [--file PATH] init|show|check [--strict] [SOURCE]|explain KEY|export --exact\n\
+  gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
