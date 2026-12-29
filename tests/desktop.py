@@ -315,12 +315,13 @@ with open('input', 'wb', buffering=0) as log:
         self.assertEqual((self.root / 'input').read_bytes(), b'ab')
         changes = [tuple(map(int, row.split())) for row in (self.root / 'sizes').read_text().splitlines()]
         # Linux can merge consecutive SIGWINCH signals from the two keyboard steps.
-        self.assertIn(len(changes), (5, 6), changes)
+        self.assertIn(len(changes), (6, 7), changes)
         self.assertEqual(changes[0], (96, 30))
-        for a, b in zip(changes[1:], changes[2:-1]):
+        for a, b in zip(changes[1:], changes[2:-2]):
             self.assertGreaterEqual(b[0], a[0])
         self.assertGreater(changes[2][0], changes[1][0])
-        self.assertLess(changes[-1][0], changes[-2][0])
+        self.assertLess(changes[-2][0], changes[-3][0])
+        self.assertEqual(changes[-1], changes[-3])  # Undo restores the fitted grid.
         final = self.status(pane)
         self.assertEqual(final['size'], dict(zip(('cols', 'rows'), changes[-1])))
         self.assertEqual(final['grants']['size'], {'generation': '2', 'owner': None})

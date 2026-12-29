@@ -2,6 +2,7 @@
 #include "workspace.h"
 #include "activity.h"
 #include "arrange.h"
+#include "divider_review.h"
 #include "gentrix.h"
 #include "keys.h"
 #include "palette.h"
@@ -201,40 +202,66 @@ public:
                     break;
                 }
         });
-        balance = new QAction("Balance all splits", button);
-        balance->setObjectName("balanceSplits");
-        button->addAction(balance);
+        balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(false); });
+        emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(true); });
+        undoSizes = visibility("undoSizes", "Undo divider sizes", Qt::CTRL | Qt::Key_Z, [this] {
+            if (fence.composing || rebuilding || priorSizes.isEmpty())
+                return;
+            if (!isVisible())
+                button->click();
+            if (!single()) {
+                setDividers(std::exchange(priorSizes, {}));
+                setFocus();
+            }
+        });
         rearrange = new QAction("Arrange existing panes…", button);
         rearrange->setObjectName("arrangePanes");
         rearrange->setShortcut(QKeySequence(Qt::Key_A));
         rearrange->setShortcutContext(Qt::WidgetShortcut);
         rearrange->setAutoRepeat(false);
         button->addAction(rearrange);
-        connect(balance, &QAction::triggered, this, [this] {
-            if (fence.composing || rebuilding || single())
-                return;
-            QHash<QWidget *, QSize> before;
-            for (auto *pane : std::as_const(leaves))
-                before.insert(pane, pane->size());
-            for (auto *split : findChildren<QSplitter *>()) {
-                if (!split->handle(1)->isVisibleTo(this))
-                    continue;
-                const int span = split->orientation() == Qt::Horizontal ? split->width() : split->height();
-                split->setSizes({span, span});
-                if (!savedSizes.isEmpty())
-                    savedSizes[split] = split->sizes();
-            }
-            updateMap();
-            // A leaf can change at every level; submit only its final geometry.
-            for (auto it = before.cbegin(); it != before.cend(); ++it)
-                if (it.key()->isVisibleTo(this) && it.key()->size() != it.value())
-                    commitPaneDivider(it.key());
-        });
         connect(copy, &QAction::triggered, this, [this] {
             const auto task = tasks.value(current);
             if (!task.isEmpty())
                 QApplication::clipboard()->setText("task:" + task);
         });
+    }
+
+    void reviewSizes(bool enlarge)
+    {
+        if (fence.composing || rebuilding || single() || visibleTiles < 2)
+            return;
+        if (!isVisible())
+            button->click();
+        auto *leaf = leaves.value(current);
+        if (single() || (enlarge && floats.contains(leaf)))
+            return;
+        placement = reviewDividers(this, box->itemAt(0)->widget(), leaf, enlarge,
+            [this](const DividerSizes &original, const DividerSizes &proposed) {
+                if (rebuilding || single() || fence.composing)
+                    return;
+                priorSizes = original;
+                setDividers(proposed);
+            });
+    }
+
+    void setDividers(const DividerSizes &sizes)
+    {
+        QHash<QWidget *, QSize> before;
+        for (auto *pane : std::as_const(ordered))
+            if (!floats.contains(pane))
+                before.insert(pane, pane->size());
+        previousEdge.reset();
+        for (const auto &entry : sizes) {
+            entry.split->setSizes(entry.sizes);
+            if (!savedSizes.isEmpty())
+                savedSizes[entry.split] = entry.split->sizes();
+        }
+        updateMap();
+        // A leaf can change at every level; submit only its final geometry.
+        for (auto it = before.cbegin(); it != before.cend(); ++it)
+            if (it.key()->size() != it.value())
+                commitPaneDivider(it.key());
     }
 
     void renameTab()
@@ -479,7 +506,7 @@ public:
         }
         if (ordered.size() < 2)
             return false;
-        if (command == "pane.equalize" && !single()) {
+        if (command == "pane.equalize" && balance->isEnabled()) {
             balance->trigger();
             return true;
         }
@@ -604,6 +631,11 @@ public:
         for (int i = 0; !rewrite && i < old.size(); ++i)
             rewrite = old.at(i) != branches.at(i);
         const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
+        if (changed) {
+            priorSizes.clear();
+            if (placement && placement->isVisible())
+                placement->reject();
+        }
         const bool focused = isAncestorOf(QApplication::focusWidget());
         QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
         if (changed && (single() || partial() || !savedSizes.isEmpty())) {
@@ -662,6 +694,8 @@ public:
                 [this](QSplitter *changed) {
                     if (rebuilding || single() || fence.composing)
                         return;
+                    priorSizes.clear();
+                    undoSizes->setEnabled(false);
                     if (!savedSizes.isEmpty())
                         savedSizes[changed] = changed->sizes();
                     for (auto *pane : std::as_const(leaves))
@@ -857,6 +891,7 @@ public:
     TabButton *button = nullptr;
     QPointer<QAction> rearrange, parkReview, selectTabs, parkOthers, transferPane;
     QPointer<QDialog> placement;
+    QAction *balance = nullptr, *emphasize = nullptr, *undoSizes = nullptr;
 
     QSize minimumSizeHint() const override { return {360, 200}; }
 
@@ -911,6 +946,7 @@ private:
 
     void finishProjection()
     {
+        priorSizes.clear();
         measureVisible();
         explicitZoom = false;
         fit(true);
@@ -1174,13 +1210,15 @@ private:
         moveFloat->setEnabled(!collapsed() && floating && !single());
         resizePair->setEnabled(visibleTiles > 1 && !single() && !floating);
         balance->setEnabled(visibleTiles > 1 && !single());
+        emphasize->setEnabled(balance->isEnabled() && !floating);
+        undoSizes->setEnabled(!priorSizes.isEmpty() && !single());
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
                          (dividers.isEmpty() ? QString() : "\nF floats or docks · Shift+F moves a float") +
                          (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                          (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
-                          "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance");
+                          "\nZ zooms · R resizes · A arranges · B balances · E emphasizes · Ctrl+Z undoes sizes");
         auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
         if (!collapsed())
             description += " · active pane " + current;
@@ -1206,6 +1244,7 @@ private:
     GripHost gripHost{this, revision, leaves, commit, transfer};
     QHash<QString, QSplitter *> dividers;
     QHash<QSplitter *, QList<int>> savedSizes;
+    DividerSizes priorSizes;
     QWidget *canvas, *pager = nullptr;
     QVBoxLayout *box;
     QLabel *position = nullptr;
@@ -1222,7 +1261,7 @@ private:
     bool titlePending = false;
     QJsonObject tree;
     QHash<QString, QString> tasks;
-    QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr, *balance = nullptr;
+    QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr;
     qsizetype outstanding = 0;
     bool failed = false;
     bool rebuilding = false;
@@ -1614,6 +1653,18 @@ private:
             if (current() && active())
                 active()->renameTab();
         }});
+        if (active()) {
+            const auto sizing = [&](QAction *action, const QString &id, const QString &detail, bool bindable = false) {
+                items.append({id, action->text(), detail, bindable ? fence.keys->shortcut(id) : QString(),
+                              action->isEnabled(), bindable, [current, action = QPointer<QAction>(action)] {
+                    if (current() && action && action->isEnabled())
+                        action->trigger();
+                }});
+            };
+            sizing(active()->balance, "pane.equalize", "Review centering visible dividers in this window.", true);
+            sizing(active()->emphasize, "pane.emphasize", "Preview enlarging this tile without hiding its neighbors.");
+            sizing(active()->undoSizes, "pane.undoSizes", "Restore the sizes before the last balance or emphasis in this window.");
+        }
         for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below")}) {
             const auto id = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
             items.append({id, "Split " + side, "Preview a new terminal " + side + " of this pane. Nothing starts until confirmed.",
