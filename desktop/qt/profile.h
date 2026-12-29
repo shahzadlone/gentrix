@@ -1,6 +1,7 @@
 #pragma once
 #include <QPlainTextEdit>
 #include <functional>
+#include <optional>
 
 class QObject;
 class QString;
@@ -11,15 +12,20 @@ class ProfileDraft final : public QPlainTextEdit {
     Q_OBJECT
 public:
     static constexpr int maxBytes = 256 * 1024;
+    ProfileDraft();
+    void load(const QString &text, const QByteArray &bytes);
+    std::optional<QByteArray> bytes() const;
+    quint64 revision() const { return version; }
     void chooseFile(const QString &title, const QString &filter);
 
 signals:
     void failed(const QString &message);
-    void wholePaste(const QByteArray &bytes);
-    void fileReady(const QString &text, const QByteArray &bytes);
+    void fileReady();
 
 private:
     void insertFromMimeData(const QMimeData *data) override;
+    QByteArray original;
+    quint64 version = 0, loaded = 0;
 };
 
 void openProfile(QWidget *parent, std::function<void(const QJsonObject &)> applied);

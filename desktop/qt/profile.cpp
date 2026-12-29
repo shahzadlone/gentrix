@@ -28,8 +28,37 @@
 #include <QVBoxLayout>
 #include <utility>
 
-// Keep exact bytes for whole-document imports. A plain text editor
-// normalizes CRLF; an untouched source must not be re-encoded on Apply.
+ProfileDraft::ProfileDraft()
+{
+    // Observe the document even when a load blocks editor notifications.
+    // Replacing the whole source is a new revision, not a reset to zero.
+    connect(document(), &QTextDocument::contentsChanged, this, [this] { ++version; });
+}
+
+void ProfileDraft::load(const QString &text, const QByteArray &bytes)
+{
+    setPlainText(text);
+    original = bytes;
+    loaded = version;
+}
+
+std::optional<QByteArray> ProfileDraft::bytes() const
+{
+    if (loaded == version)
+        return original;
+    if (document()->characterCount() - 1 > maxBytes)
+        return std::nullopt;
+    // toPlainText also changes nonbreaking spaces to ASCII spaces. That
+    // can silently turn invalid JSON into an accepted shortcut mapping.
+    auto text = document()->toRawText();
+    text.replace(QChar::ParagraphSeparator, '\n');
+    auto encoded = text.toUtf8();
+    if (original.contains("\r\n"))
+        encoded.replace("\n", "\r\n");
+    if (encoded.size() > maxBytes)
+        return std::nullopt;
+    return encoded;
+}
 void ProfileDraft::insertFromMimeData(const QMimeData *data)
 {
     const auto text = data->text();
@@ -43,8 +72,10 @@ void ProfileDraft::insertFromMimeData(const QMimeData *data)
     const auto cursor = textCursor();
     const bool whole = cursor.selectionStart() == 0 && cursor.selectionEnd() == document()->characterCount() - 1;
     insertPlainText(text);
-    if (whole)
-        emit wholePaste(bytes);
+    if (whole) {
+        original = bytes;
+        loaded = version;
+    }
 }
 
 void ProfileDraft::chooseFile(const QString &title, const QString &filter)
@@ -75,7 +106,8 @@ void ProfileDraft::chooseFile(const QString &title, const QString &filter)
             emit failed("File is not valid UTF-8. Draft unchanged.");
             return;
         }
-        emit fileReady(text, bytes);
+        load(text, bytes);
+        emit fileReady();
     });
     picker->open();
 }
@@ -225,9 +257,12 @@ public:
         tools->addWidget(editKeys);
         keyBox->addLayout(tools);
         connect(editKeys, &QPushButton::clicked, this, [this] {
-            const auto bytes = draftBytes();
-            if (!bytes.isNull()) {
-                editShortcuts(this, bytes, [this](const QByteArray &updated) {
+            if (const auto bytes = draftBytes()) {
+                editShortcuts(this, *bytes, [this, base = source->revision()](const QByteArray &updated) {
+                    if (base != source->revision()) {
+                        status->setText("Draft changed · Reopen shortcuts to review the current draft.");
+                        return;
+                    }
                     discardPlan();
                     setDraft(QString::fromUtf8(updated), updated);
                     review();
@@ -256,7 +291,6 @@ public:
 
         connect(search, &QLineEdit::textChanged, this, &Profile::filterKeys);
         connect(source, &QPlainTextEdit::textChanged, this, [this] {
-            ++edits;
             discardPlan();
             status->setText("Draft changed · Review again before applying.");
         });
@@ -264,16 +298,11 @@ public:
             discardPlan();
             status->setText(message);
         });
-        connect(source, &ProfileDraft::wholePaste, this, [this](const QByteArray &bytes) {
-            original = bytes;
-            edits = 0;
-        });
         connect(importFile, &QPushButton::clicked, this, [this] {
             source->chooseFile("Import a profile into the draft", "TOML profiles (*.toml);;All files (*)");
         });
-        connect(source, &ProfileDraft::fileReady, this, [this](const QString &text, const QByteArray &bytes) {
+        connect(source, &ProfileDraft::fileReady, this, [this] {
             discardPlan();
-            setDraft(text, bytes);
             status->setText("Imported into draft only · Review before applying.");
         });
         connect(plan, &QPushButton::clicked, this, &Profile::review);
@@ -442,39 +471,21 @@ private:
     void setDraft(const QString &text, const QByteArray &bytes)
     {
         const QSignalBlocker blocker(source);
-        source->setPlainText(text);
-        original = bytes;
-        edits = 0;
+        source->load(text, bytes);
     }
 
-    QByteArray draftBytes()
+    std::optional<QByteArray> draftBytes()
     {
-        // QTextDocument normalizes line endings. Keep the untouched input, and
-        // keep CRLF for edits to a CRLF profile. Never re-encode on Apply.
-        auto bytes = original;
-        if (edits) {
-            if (source->document()->characterCount() - 1 > maxBytes) {
-                status->setText("Draft exceeds 256 KiB.");
-                return {};
-            }
-            auto text = source->document()->toRawText();
-            text.replace(QChar::ParagraphSeparator, '\n');
-            bytes = text.toUtf8();
-            if (original.contains("\r\n"))
-                bytes.replace("\n", "\r\n");
-        }
-        if (bytes.size() > maxBytes) {
+        const auto bytes = source->bytes();
+        if (!bytes)
             status->setText("Draft exceeds 256 KiB.");
-            return {};
-        }
         return bytes;
     }
 
     void review()
     {
-        const auto bytes = draftBytes();
-        if (!bytes.isNull())
-            run({"plan", "-"}, bytes);
+        if (const auto bytes = draftBytes())
+            run({"plan", "-"}, *bytes);
     }
 
     void fail(const QString &message)
@@ -506,7 +517,7 @@ private:
                 proc->deleteLater();
             }
         });
-        connect(proc, &QProcess::finished, this, [this, proc, planning, restore, input, revision = edits]
+        connect(proc, &QProcess::finished, this, [this, proc, planning, restore, input, revision = source->revision()]
                 (int code, QProcess::ExitStatus result) {
             proc->deleteLater();
             if (code || result != QProcess::NormalExit) {
@@ -530,7 +541,7 @@ private:
                 fail("Profile changed outside Settings. Copy your draft and reopen Settings before reviewing.");
                 return;
             }
-            if (planning && edits != revision) {
+            if (planning && source->revision() != revision) {
                 fail("Draft changed · Review again before applying.");
                 return;
             }
@@ -582,9 +593,8 @@ private:
                                    {"Physical sequence", "Action", "Status", "Origin"});
     QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
     QJsonObject current;
-    QByteArray original, reviewed;
+    QByteArray reviewed;
     QString token;
-    quint64 edits = 0;
     bool busy = false, saving = false;
 };
 

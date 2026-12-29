@@ -15,7 +15,6 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QTextDocument>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -65,7 +64,8 @@ public:
             format->addItem(f.name);
         heading->addWidget(format);
         example = button(heading, "shortcutStarter", "Load starter", [this] {
-            source->setPlainText(formats[format->currentIndex()].example);
+            const QByteArray bytes = formats[format->currentIndex()].example;
+            source->load(QString::fromUtf8(bytes), bytes);
         });
         file = button(heading, "shortcutFile", "Open file…", [this] {
             source->chooseFile("Open a shortcut excerpt", "All files (*)");
@@ -155,7 +155,6 @@ public:
         });
         connect(source, &ProfileDraft::textChanged, this, [this] { clear(); });
         connect(source, &ProfileDraft::failed, status, &QLabel::setText);
-        connect(source, &ProfileDraft::fileReady, this, [this](const QString &text) { source->setPlainText(text); });
         source->hide();
         file->setEnabled(false);
         example->setEnabled(false);
@@ -225,16 +224,12 @@ private:
     void read()
     {
         const auto index = format->currentIndex();
-        if (index && source->document()->characterCount() - 1 > ProfileDraft::maxBytes) {
+        const auto bytes = index ? source->bytes() : std::optional(base);
+        if (!bytes) {
             status->setText("Excerpt exceeds 256 KiB.");
             return;
         }
-        const auto bytes = index ? source->toPlainText().toUtf8() : base;
-        if (bytes.size() > ProfileDraft::maxBytes) {
-            status->setText("Excerpt exceeds 256 KiB.");
-            return;
-        }
-        run({"read", formats[index].id, "-"}, bytes);
+        run({"read", formats[index].id, "-"}, *bytes);
     }
 
     void review()
@@ -312,10 +307,16 @@ private:
             if (error == QProcess::FailedToStart) finish({}, staging, "Cannot start the adjacent gentrix client.");
         });
         connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-        connect(proc, &QProcess::finished, this, [this, staging, proc](int code, QProcess::ExitStatus state) {
-            if (isVisible())
-                finish(!code && state == QProcess::NormalExit ? QJsonDocument::fromJson(proc->readAllStandardOutput()).object() : QJsonObject(),
-                       staging, QString::fromUtf8(proc->readAllStandardError()).trimmed());
+        connect(proc, &QProcess::finished, this, [this, staging, proc, revision = source->revision()]
+                (int code, QProcess::ExitStatus state) {
+            if (!isVisible())
+                return;
+            if (source->revision() != revision) {
+                finish({}, staging, "Excerpt changed · Read mappings again.");
+                return;
+            }
+            finish(!code && state == QProcess::NormalExit ? QJsonDocument::fromJson(proc->readAllStandardOutput()).object() : QJsonObject(),
+                   staging, QString::fromUtf8(proc->readAllStandardError()).trimmed());
         });
         QTimer::singleShot(5000, proc, &QProcess::kill);
         args.prepend("shortcuts");

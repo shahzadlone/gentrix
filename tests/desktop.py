@@ -513,7 +513,10 @@ os.write(1, b'\r\nkeys-received')
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
         managed = self.root / 'managed.toml'
-        prefix = b'schema=1\r\n[navigation]\r\npark_seconds=99 # retain\r\n[bindings]\r\n'
+        (self.root / 'invalid-utf8.json').write_bytes(b'[\xff]')
+        (self.root / 'not-whitespace.json').write_bytes(
+            b'[\xc2\xa0{"key":"mod+g","command":"terminal.toggle"}]\r\n')
+        prefix = b'schema=1\r\n[navigation]\r\npark_seconds=99 # retain\xc2\xa0space\r\n[bindings]\r\n'
         managed.write_bytes(prefix + b'"alt+l" = "pane.right"\r\n')
         path.symlink_to(managed)
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFileDialog>
 #include <QDir>
 #include <QSaveFile>
 #include <QJsonArray>
@@ -2165,7 +2166,48 @@ private slots:
         QTRY_VERIFY(format->isEnabled() && rules->topLevelItemCount() == 1);
         QCOMPARE(mode->currentData().toString(), "replace");
         format->setCurrentText("T3");
-        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutStarter"), Qt::LeftButton);
+        auto paste = [&](const QString &text) {
+            QApplication::clipboard()->setText(text);
+            input->setFocus();
+            QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+        };
+        auto rejected = [&] {
+            QTest::mouseClick(read, Qt::LeftButton);
+            QTRY_VERIFY(read->isEnabled() && status->text().contains("Invalid JSON"));
+            QCOMPARE(rules->topLevelItemCount(), 0);
+            QVERIFY(!stage->isEnabled());
+        };
+        // NBSP is not JSON whitespace. Neither an import nor a later edit
+        // may change it into a valid mapping before the CLI sees it.
+        const QString invalid = "[\u00a0{\"key\":\"mod+g\",\"command\":\"terminal.toggle\"}]\r\n";
+        paste(invalid);
+        rejected();
+        input->moveCursor(QTextCursor::End);
+        QTest::keyClicks(input, " ");
+        rejected();
+        paste(QString(131073, QChar(0x00e9)));
+        QVERIFY(status->text().contains("256 KiB"));
+        rejected();
+        auto openFile = [&](const QString &name) {
+            QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutFile"), Qt::LeftButton);
+            QTRY_VERIFY(qobject_cast<QFileDialog *>(QApplication::activeModalWidget()));
+            auto *picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            picker->selectFile(QDir::current().absoluteFilePath(name));
+            static_cast<QDialog *>(picker)->accept();
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        };
+        openFile("invalid-utf8.json");
+        QVERIFY(status->text().contains("not valid UTF-8"));
+        openFile("not-whitespace.json");
+        rejected();
+        auto *starter = dialog->findChild<QPushButton *>("shortcutStarter");
+        QTest::mouseClick(starter, Qt::LeftButton);
+        QTest::mouseClick(read, Qt::LeftButton);
+        input->setPlainText(invalid);
+        QTRY_VERIFY(read->isEnabled() && status->text().contains("Excerpt changed"));
+        QCOMPARE(rules->topLevelItemCount(), 0);
+        QTest::mouseClick(starter, Qt::LeftButton);
         QTest::mouseClick(read, Qt::LeftButton);
         QTRY_VERIFY(read->isEnabled() && rules->topLevelItemCount() == 2);
         QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutNone"), Qt::LeftButton);
@@ -2206,6 +2248,18 @@ private slots:
         QTest::mouseClick(apply, Qt::LeftButton);
         QTRY_VERIFY(edit->isEnabled() && hint->toolTip().contains("Ctrl+B"));
         tabs->setCurrentIndex(2);
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() != profile);
+        dialog = QApplication::activeModalWidget();
+        mode = dialog->findChild<QComboBox *>("shortcutMode");
+        QTRY_VERIFY(mode->isEnabled());
+        mode->setCurrentText("Reset shortcuts");
+        source->appendPlainText("# newer draft");
+        QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutStage"), Qt::LeftButton);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QTRY_VERIFY(profile->findChild<QLabel *>("profileStatus")->text().contains("Draft changed"));
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(source->toPlainText().endsWith("# newer draft"));
         QTest::mouseClick(edit, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget() != profile);
         dialog = QApplication::activeModalWidget();
