@@ -169,6 +169,62 @@ class Runtime(LocalDesk):
         self.assertEqual(self.cli('open', '--operation', OP, '--', '/bin/sh', '-c', command), pane)
         self.assertEqual((self.root / 'arrivals').read_text(), f"{self.status(pane)['pid']}\n")
 
+    def test_task_reference_is_not_the_label_or_the_selected_pane(self):
+        label = 'Private build Ω'
+        directory = self.root / 'work tree'
+        directory.mkdir()
+        args = ('open', '--operation', OP, '--purpose', label, '--cwd', directory.name,
+                '--', '/bin/sh', '-c', 'pwd; echo "$GENTRIX_TASK"; exec cat')
+        pane = self.cli(*args)
+        one = json.loads(self.cli('address', 'label:' + label))
+        ref = 'task:' + one['task']
+        self.assertEqual(one['target'], self.status(pane)['target'])
+        self.assertNotIn(one['task'], (pane, one['target']['run'], OP))
+        self.assertEqual(self.cli(*args), pane)
+        self.cli('open', '--operation', OP, '--purpose', 'Other', *args[5:], failure='Conflict')
+        sibling = self.cli('split', ref, 'right', '1', '--purpose', label, '--', '/bin/cat')
+        self.cli('address', 'label:' + label, failure='Ambiguous')
+        self.cli('address', 'label:Private', failure='Missing')
+        self.cli('address', ref[:-1], failure='invalid TaskId')
+        self.cli('send', 'label:' + label, data=b'wrong', failure='address first')
+        with ThreadPoolExecutor(6) as workers:
+            lookups = list(workers.map(lambda p: json.loads(self.cli('address', p)),
+                                       [ref, sibling] * 6))
+        for original, other in zip(lookups[::2], lookups[1::2]):
+            self.assertEqual(original, dict(one, tabRevision='2'))
+            self.assertEqual(other['target']['pane'], sibling)
+            self.assertNotEqual(other['task'], one['task'])
+        fd, reader = self.attach(ref, '--read-only')
+        until(fd, ref.encode())
+        os.write(fd, b'\x1d')
+        self.assertEqual(reader.wait(timeout=4), 0)
+        self.assertEqual(self.cli('capture', ref), f'{directory}\n{ref}')
+        self.assertEqual(self.cli('capture', sibling), '')
+        self.cli('park', one['tab'], '2', 'unlimited')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertTrue(json.loads(self.cli('address', ref))['parked'])
+        self.cli('send', ref, data=b'wrong', failure='Busy')
+        stop(self.node)
+        stop(self.keeper)
+        for path in (self.root / 'state').rglob('*'):
+            if path.is_file():
+                self.assertNotIn(label.encode(), path.read_bytes())
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('address', ref, failure='Missing')
+        saved = json.loads(self.cli('saved'))['checkpoint']['layout']['tasks']
+        self.assertIn(dict(task=one['task'], run=one['target']['run']), saved)
+
+    def test_launch_limits_and_failed_first_use(self):
+        for invalid in ('', ' ', 'p\nq', 'a' * 257):
+            self.cli('open', '--purpose', invalid, failure='Invalid')
+        self.cli('open', '--cwd', 'nonexistent', '--', '/bin/sh', failure='LaunchFailed')
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
+        longest = 'é' * 128
+        pane = self.cli('open', '--purpose', longest, '--', '/bin/true')
+        self.assertEqual(json.loads(self.cli('address', 'label:' + longest))['target']['pane'], pane)
+
     def test_distinct_jobs_and_independent_window_size(self):
         a = self.cli('open', '--', '/bin/cat')
         b = self.cli('open', '--', '/bin/cat')

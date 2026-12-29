@@ -2,6 +2,7 @@
 #include "terminal.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -50,12 +51,30 @@ public:
         });
     }
 
-    void updateTree(const QJsonObject &tab)
+    void bindButton(QPushButton *tab)
+    {
+        button = tab;
+        button->setContextMenuPolicy(Qt::ActionsContextMenu);
+        copy = new QAction("Copy task reference", button);
+        copy->setShortcut(QKeySequence::Copy);
+        copy->setShortcutContext(Qt::WidgetShortcut);
+        button->addAction(copy);
+        connect(copy, &QAction::triggered, this, [this] {
+            const auto task = tasks.value(current);
+            if (!task.isEmpty())
+                QApplication::clipboard()->setText("task:" + task);
+        });
+    }
+
+    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings)
     {
         revision = tab["revision"].toString();
+        const auto root = tab["root"].toObject();
+        tasks.insert(paneId(root), bindings.value(root["run"].toString()));
         for (const auto &value : tab["splits"].toArray()) {
             const auto branch = value.toObject();
             const auto child = paneId(branch["target"]);
+            tasks.insert(child, bindings.value(branch["target"].toObject()["run"].toString()));
             if (leaves.contains(child))
                 continue;
             const auto anchor = branch["anchor"].toString();
@@ -144,12 +163,18 @@ private:
         button->setIcon(QIcon(map));
         button->setIconSize(map.size());
         button->setText("Terminal · " + id.left(6));
+        const auto task = tasks.value(current);
+        copy->setEnabled(!task.isEmpty());
+        button->setToolTip("Local · Tab " + id + "\nPane " + current +
+                           (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy"));
         button->setAccessibleDescription(QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current));
     }
 
     InputFence &fence;
     bool readOnly;
     QHash<QString, QWidget *> leaves;
+    QHash<QString, QString> tasks;
+    QAction *copy = nullptr;
 };
 
 // Layout commands use the installed sibling CLI asynchronously. The terminal
@@ -275,6 +300,11 @@ private:
         auto *menu = parked->menu();
         menu->clear();
         QSet<QString> activeIds;
+        QHash<QString, QString> bindings;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto binding = v.toObject();
+            bindings.insert(binding["run"].toString(), binding["task"].toString());
+        }
         for (const auto &v : layout["tabs"].toArray()) {
             const auto tab = v.toObject();
             const auto id = tab["id"].toString();
@@ -292,9 +322,9 @@ private:
             if (!page) {
                 page = new Page(pages, fence, readOnly, tab);
                 byId.insert(id, page);
-                page->button = strip.add(id, page);
+                page->bindButton(strip.add(id, page));
             }
-            page->updateTree(tab);
+            page->updateTree(tab, bindings);
             if (!select.isEmpty())
                 page->select(select);
         }

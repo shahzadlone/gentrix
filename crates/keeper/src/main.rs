@@ -2,6 +2,7 @@ mod desk;
 use desk::State;
 mod end;
 mod job;
+mod process;
 mod pty;
 use gentrix_core::{Phase, Reservation};
 use gentrix_local::{Channel, Listener, Service, digest, nonce};
@@ -28,6 +29,7 @@ fn result(phase: Phase) -> Result<Outcome, Refusal> {
 impl Keeper {
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
         let fingerprint = digest(&action);
+        let initial = matches!(action, Action::Initialize(_));
         let (launch, placement) = match action {
             Action::Open(launch) | Action::Initialize(launch) => (launch, None),
             Action::Split { launch, placement } => (launch, Some(placement)),
@@ -39,6 +41,7 @@ impl Keeper {
         }
         let operation = launch.operation;
         let id = || nonce().map_err(|_| Refusal::Offline);
+        let task = TaskId::new(id()?).unwrap();
         let target = Target {
             instance: self.instance,
             pane: PaneId::new(id()?).unwrap(),
@@ -55,6 +58,9 @@ impl Keeper {
             if let Some(prior) = state.previous(operation, Some(fingerprint)) {
                 return prior;
             }
+            if initial && !state.operations.is_empty() {
+                return Err(Refusal::Conflict);
+            }
             if state.jobs.contains_key(&target.pane) {
                 return Err(Refusal::Conflict);
             }
@@ -68,7 +74,7 @@ impl Keeper {
             }
         }
         // No global lock spans exec, PTY setup, or terminal communication.
-        let job = Job::start(target, launch, parked);
+        let job = Job::start(target, task, launch, parked);
         let mut state = self.state.lock().unwrap();
         state.release(tab);
         state
@@ -151,6 +157,14 @@ impl Keeper {
                     .ok_or(Refusal::Missing)?
                     .cancel()?;
                 return Ok(Outcome::Accepted {});
+            }
+            Action::Resolve(selector) => {
+                let location = self.state.lock().unwrap().resolve(selector)?;
+                return Ok(Outcome::Located(Box::new(location)));
+            }
+            Action::Processes { target } => {
+                let job = self.job(target)?;
+                return process::observe(&job).map(Box::new).map(Outcome::Processes);
             }
             Action::List {} => {
                 let jobs: Vec<_> = self.state.lock().unwrap().jobs.values().cloned().collect();

@@ -9,6 +9,7 @@ pub const MAX_SECONDS: u32 = i32::MAX as u32;
 pub fn validate(layout: &Layout) -> Result<(), Refusal> {
     let mut tabs = BTreeSet::new();
     let mut panes = BTreeSet::new();
+    let mut runs = BTreeSet::new();
     let mut revisions = 0u64;
     for tab in &layout.tabs {
         if !tabs.insert(tab.id) || tab.revision.0 <= tab.splits.len() as u64 {
@@ -18,6 +19,7 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
             if target.instance != layout.instance
                 || target.occupant.0 == 0
                 || !panes.insert(target.pane)
+                || !runs.insert(target.run)
                 || panes.len() > MAX_PANES
             {
                 return Err(Refusal::Invalid);
@@ -41,6 +43,17 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
         revisions = revisions
             .checked_add(tab.revision.0)
             .ok_or(Refusal::Invalid)?;
+    }
+    if !layout.tasks.is_empty() {
+        let mut tasks = BTreeSet::new();
+        if layout.tasks.len() != runs.len()
+            || layout
+                .tasks
+                .iter()
+                .any(|binding| !runs.remove(&binding.run) || !tasks.insert(binding.task))
+        {
+            return Err(Refusal::Invalid);
+        }
     }
     if layout.revision.0 != revisions {
         return Err(Refusal::Invalid);

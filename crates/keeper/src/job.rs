@@ -24,6 +24,8 @@ struct Progress {
 type Watch = (Mutex<Progress>, Condvar);
 pub struct Job {
     pub target: Target,
+    pub task: TaskId,
+    pub purpose: Option<String>,
     pub parked: crate::desk::Gate,
     tx: mpsc::SyncSender<Command>,
     wake: UnixStream,
@@ -39,7 +41,13 @@ struct Command {
     reply: mpsc::Sender<Outcome>,
 }
 impl Job {
-    pub fn start(target: Target, launch: Launch, parked: crate::desk::Gate) -> io::Result<Self> {
+    pub fn start(
+        target: Target,
+        task: TaskId,
+        mut launch: Launch,
+        parked: crate::desk::Gate,
+    ) -> io::Result<Self> {
+        let purpose = launch.purpose.take();
         let (wake, reader) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         reader.set_nonblocking(true)?;
@@ -50,7 +58,7 @@ impl Job {
         thread::Builder::new()
             .name("pty-owner".into())
             .spawn(move || {
-                let mut owner = match Owner::new(target, launch) {
+                let mut owner = match Owner::new(target, task, launch) {
                     Ok(owner) => owner,
                     Err(e) => {
                         let _ = ready.send(Err(e));
@@ -66,6 +74,8 @@ impl Job {
             .map_err(|_| io::Error::other("owner stopped during launch"))??;
         Ok(Self {
             target,
+            task,
+            purpose,
             parked,
             tx,
             wake,
@@ -171,13 +181,14 @@ struct Owner {
     reply_gap: bool,
 }
 impl Owner {
-    fn new(target: Target, launch: Launch) -> io::Result<Self> {
+    fn new(target: Target, task: TaskId, launch: Launch) -> io::Result<Self> {
         let size = launch.size;
         let terminal = Terminal::new(size.cols, size.rows)?;
         let pty = Pty::spawn(
             &launch.program,
             &launch.args,
             launch.cwd.as_ref(),
+            task,
             size.cols,
             size.rows,
         )?;

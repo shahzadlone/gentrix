@@ -76,6 +76,9 @@ pub struct Layout {
     pub space: SpaceId,
     pub revision: Revision,
     pub tabs: Vec<Tab>,
+    /// Pre-addressing checkpoints contain no bindings and remain evidence only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<Binding>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

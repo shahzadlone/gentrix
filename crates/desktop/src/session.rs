@@ -1,7 +1,7 @@
 //! Each worker owns its connection. The target is resolved once, never on a retry.
 use super::{GX_ERROR, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, Snapshot, View};
-use gentrix_protocol::{PaneId, Right, Target};
+use gentrix_protocol::{PaneId, Right, Selector, Target};
 use std::{io, panic, sync::Arc, thread};
 
 pub(super) fn start(mailbox: Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()> {
@@ -27,7 +27,7 @@ fn observe(mailbox: &Arc<Mailbox>, pane: PaneId, writer: bool) -> io::Result<()>
     if !mailbox.active() {
         return Ok(());
     }
-    let target = reader.resolve(pane)?.target;
+    let target = reader.resolve(Selector::Pane(pane))?.target;
     let mut after = None;
     // A quiet watch expires in five seconds. Only this reader can outlive an
     // idle view for that interval; it holds no grant or borrowed UI data.

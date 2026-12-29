@@ -315,6 +315,8 @@ pub const METHODS: &[&str] = &[
     "tab.end",
     "layout.saved",
     "run.inspect",
+    "task.resolve",
+    "run.processes",
     "view.attach",
     "terminal.input",
     "terminal.resize",
@@ -337,6 +339,8 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
+        Action::Resolve(_) => "task.resolve",
+        Action::Processes { .. } => "run.processes",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::History { .. } => "pane.history",
@@ -447,7 +451,14 @@ impl Channel {
         self.stream.set_read_timeout(None)?;
         Ok((req, bytes))
     }
-    pub fn respond(&mut self, call_id: Revision, outcome: Outcome) -> io::Result<()> {
+    pub fn respond(&mut self, call_id: Revision, mut outcome: Outcome) -> io::Result<()> {
+        if !self.methods.iter().any(|m| m == "task.resolve") {
+            match &mut outcome {
+                Outcome::Tabs { layout, .. } => layout.tasks.clear(),
+                Outcome::Saved(Some(saved)) => saved.layout.tasks.clear(),
+                _ => (),
+            }
+        }
         match self.send(&Response { call_id, outcome }) {
             Err(e) if e.kind() == io::ErrorKind::FileTooLarge => self.send(&Response {
                 call_id,

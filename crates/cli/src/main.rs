@@ -11,9 +11,10 @@ use std::{
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix start                    (start or verify local services)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
-  gentrix open [--operation ID] [-- /absolute/program args...]\n\
+  gentrix open [--operation ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
   gentrix tabs | parked | saved\n\
-  gentrix split PANE left|right|above|below REV [--operation ID] [-- /absolute/program args...]\n\
+  gentrix split PANE left|right|above|below REV [same options as open]\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
@@ -22,7 +23,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix history PANE [FRAME START COUNT]\n\
   gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS\n\
-Open starts missing services. Closing this client never ends a job.";
+Use a full pane ID or task:ID for PANE. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
 }
@@ -43,6 +44,55 @@ fn operation(args: &[String]) -> io::Result<(OperationId, &[String])> {
         _ => Ok((Client::operation_id()?, args)),
     }
 }
+fn selector(value: &str, allow_label: bool) -> io::Result<Selector> {
+    if let Some(id) = value.strip_prefix("task:") {
+        return Ok(Selector::Task(id.parse().map_err(io::Error::other)?));
+    }
+    if let Some(label) = value.strip_prefix("label:") {
+        if !allow_label {
+            return Err(io::Error::other(
+                "resolve the label with address first; use task:ID",
+            ));
+        }
+        return Ok(Selector::Purpose(label.into()));
+    }
+    Ok(Selector::Pane(value.parse().map_err(io::Error::other)?))
+}
+
+fn launch(instance: Instance, args: &[String]) -> io::Result<Launch> {
+    let (operation, mut args) = operation(args)?;
+    let (mut purpose, mut cwd) = (None, None);
+    while let [flag, value, rest @ ..] = args {
+        match flag.as_str() {
+            "--purpose" if purpose.is_none() => purpose = Some(value.clone()),
+            "--cwd" if cwd.is_none() => cwd = Some(std::path::absolute(value)?),
+            _ => break,
+        }
+        args = rest;
+    }
+    let cwd = match cwd {
+        Some(path) => path,
+        None => env::current_dir()?,
+    };
+    let (program, args) = match args {
+        [] => (
+            env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
+            Vec::new(),
+        ),
+        [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
+        _ => return Err(invalid()),
+    };
+    Ok(Launch {
+        operation,
+        instance,
+        program,
+        args,
+        purpose,
+        cwd: cwd.into_os_string().into_string().map_err(|_| invalid())?,
+        size: Size { cols: 80, rows: 24 },
+    })
+}
+
 fn run() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
@@ -75,37 +125,9 @@ fn run() -> io::Result<()> {
                 ),
                 _ => return Err(invalid()),
             };
-            let (operation, args) = operation(args)?;
-            let (program, args) = match args {
-                [] => (
-                    env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
-                    vec![],
-                ),
-                [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
-                _ => return Err(invalid()),
-            };
-            eprintln!("operation {operation}");
-            let cwd = env::current_dir()?;
-            let size = Size { cols: 80, rows: 24 };
-            let t = if let Some(placement) = placement {
-                let launch = Launch {
-                    operation,
-                    program,
-                    args,
-                    cwd: cwd.to_str().ok_or_else(invalid)?.into(),
-                    size,
-                    instance: client.instance(),
-                };
-                let Outcome::Opened(t) =
-                    tabs::checked(&mut client, Action::Split { launch, placement })?
-                else {
-                    return Err(invalid());
-                };
-                t
-            } else {
-                client.open(operation, program, args, &cwd, size)?
-            };
-            println!("{}", t.pane);
+            let launch = launch(client.instance(), args)?;
+            eprintln!("operation {}", launch.operation);
+            println!("{}", client.open(launch, placement)?.pane);
         }
         ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
         ("inspect" | "cancel", [op]) => {
@@ -121,11 +143,21 @@ fn run() -> io::Result<()> {
                 return Err(io::Error::other(format!("{reason:?}")));
             }
         }
+        ("address", [value]) => {
+            let location = client.resolve(selector(value, true)?)?;
+            println!("{}", serde_json::to_string(&location)?);
+        }
         (_, [pane, options @ ..]) => {
-            let target = client
-                .resolve(pane.parse().map_err(io::Error::other)?)?
-                .target;
+            let target = client.resolve(selector(pane, false)?)?.target;
             match (command.as_str(), options) {
+                ("jobs", []) => {
+                    let Outcome::Processes(tree) =
+                        tabs::checked(&mut client, Action::Processes { target })?
+                    else {
+                        return Err(invalid());
+                    };
+                    println!("{}", serde_json::to_string(&tree)?);
+                }
                 ("history", args) => {
                     let (frame, start, count) = match args {
                         [] => (None, 0, 64),

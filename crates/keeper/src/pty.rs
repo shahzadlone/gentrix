@@ -1,3 +1,4 @@
+use gentrix_protocol::TaskId;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
@@ -18,6 +19,7 @@ impl Pty {
         program: &str,
         args: &[String],
         cwd: &Path,
+        task: TaskId,
         cols: u16,
         rows: u16,
     ) -> io::Result<Self> {
@@ -35,6 +37,7 @@ impl Pty {
         command
             .args(args)
             .current_dir(cwd)
+            .env("GENTRIX_TASK", format!("task:{task}"))
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .env_remove("LINES")
@@ -234,6 +237,7 @@ mod tests {
             "/bin/sh",
             &["-c".into(), script.into()],
             Path::new("/"),
+            TaskId::new(1).unwrap(),
             91,
             27,
         )
@@ -286,7 +290,14 @@ mod tests {
 
     #[test]
     fn failed_exec_is_not_an_immediate_exit() {
-        let failure = Pty::spawn("/dev/null/not-a-program", &[], Path::new("/"), 80, 24);
+        let failure = Pty::spawn(
+            "/dev/null/not-a-program",
+            &[],
+            Path::new("/"),
+            TaskId::new(1).unwrap(),
+            80,
+            24,
+        );
         assert_eq!(failure.err().unwrap().raw_os_error(), Some(libc::ENOTDIR));
         let mut pty = shell("exit 127");
         let status = exit(&mut pty);

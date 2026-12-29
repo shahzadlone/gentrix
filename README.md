@@ -68,6 +68,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### Identify the right job
+
+`gentrix open --purpose "Build server" --cwd ./server -- /bin/sh -i` starts in the chosen directory. `gentrix address "label:Build server"` resolves an exact, unique purpose to a task, space, tab, pane and execution. Duplicate labels are ambiguous, including parked and retained jobs. Use `gentrix address PANE` to disambiguate. Purpose is live metadata, not saved text.
+
+Use `task:ID` instead of a pane ID for subsequent CLI operations. The child receives its own reference as `$GENTRIX_TASK`, independent of the selected window. In the desktop workspace, right-click a tab or focus it with F6 and press Ctrl+C to copy the reference of its selected pane. A copied reference grants no control. Saved layouts keep the task and run IDs; they do not turn interrupted tasks back into live jobs.
+
+`gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
+
 ### Split and park a tab
 
 `gentrix tabs` lists the live layout with tab IDs and revisions. Each `open` creates a new tab. `gentrix split PANE right REV -- /bin/sh -i` adds a real terminal to that tab (also `left`, `above`, `below`). Supply the tab's current revision, not a pane or frame number. `--operation ID` before `--` lets a script recover a split receipt.

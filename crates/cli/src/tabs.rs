@@ -116,6 +116,7 @@ pub fn desk(client: &mut Client) -> io::Result<()> {
         program: env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
         cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
         args: Vec::new(),
+        purpose: None,
         size: Size { cols: 80, rows: 24 },
     };
     eprintln!("startup operation {operation}");
@@ -170,7 +171,7 @@ pub fn placement(
     side: &str,
     revision: &str,
 ) -> io::Result<Placement> {
-    let pane: PaneId = pane.parse().map_err(io::Error::other)?;
+    let location = client.resolve(selector(pane, false)?)?;
     let side = match side {
         "left" => Side::Left,
         "right" => Side::Right,
@@ -179,18 +180,12 @@ pub fn placement(
         _ => return Err(invalid()),
     };
     let expected = Revision(revision.parse().map_err(|_| invalid())?);
-    let (layout, _) = tabs(client)?;
-    for t in &layout.tabs {
-        if let Some(anchor) = t.targets().find(|a| a.pane == pane) {
-            return Ok(Placement {
-                tab: t.id,
-                expected,
-                anchor,
-                side,
-            });
-        }
-    }
-    Err(io::Error::other("split anchor unavailable"))
+    Ok(Placement {
+        tab: location.tab,
+        expected,
+        anchor: location.target,
+        side,
+    })
 }
 fn confirm(
     client: &mut Client,

@@ -159,9 +159,17 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(child->hasFocus());
-        QTest::keyClicks(child, "echo hello");
+        QTest::keyClick(child, Qt::Key_F6);
+        auto *tab = qobject_cast<QPushButton *>(QApplication::focusWidget());
+        QVERIFY(tab && tab->isChecked());
+        QTest::keyClick(tab, Qt::Key_C, Qt::ControlModifier);
+        const auto ref = QApplication::clipboard()->text();
+        QVERIFY(ref.startsWith("task:") && ref.size() == 37);
+        QTest::keyClick(tab, Qt::Key_Escape);
+        QVERIFY(child->hasFocus());
+        QTest::keyClicks(child, "echo hello $GENTRIX_TASK");
         QTest::keyClick(child, Qt::Key_Return);
-        QTRY_VERIFY(child->toPlainText().contains("\nhello\n"));
+        QTRY_VERIFY(child->toPlainText().contains("\nhello " + ref + "\n"));
         QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
         QVERIFY(!desk->isVisible());
     }

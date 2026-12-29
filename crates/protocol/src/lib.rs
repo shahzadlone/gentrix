@@ -38,6 +38,7 @@ identity!(
     KeeperId,
     BootId,
     PaneId,
+    TaskId,
     RunId,
     AttemptId,
     ViewId,
@@ -75,7 +76,9 @@ macro_rules! record {
     };
 }
 mod layout;
+mod task;
 pub use layout::*;
+pub use task::*;
 record!(Instance {
     boot: BootId,
     keeper: KeeperId
@@ -126,6 +129,7 @@ pub enum Refusal {
     Unsupported,
     Denied,
     Missing,
+    Ambiguous,
     Stale,
     Busy,
     Conflict,
@@ -176,10 +180,15 @@ pub struct Launch {
     pub args: Vec<String>,
     pub cwd: String,
     pub size: Size,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 impl Launch {
     pub fn validate(&self) -> Result<(), Refusal> {
         self.size.validate()?;
+        if let Some(label) = &self.purpose {
+            validate_purpose(label)?;
+        }
         if !self.program.starts_with('/')
             || !self.cwd.starts_with('/')
             || self.args.len() > 256
@@ -205,6 +214,10 @@ pub struct HistoryRow {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
+    Resolve(Selector),
+    Processes {
+        target: Target,
+    },
     Open(Launch),
     Initialize(Launch),
     Split {
@@ -300,6 +313,8 @@ pub enum Outcome {
     },
     Status(Status),
     Inventory(Vec<Status>),
+    Located(Box<Location>),
+    Processes(Box<ProcessTree>),
     Snapshot {
         frame: Revision,
         text: String,

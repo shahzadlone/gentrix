@@ -40,6 +40,7 @@ impl State {
                 space,
                 revision: Revision(0),
                 tabs: Vec::new(),
+                tasks: Vec::new(),
             },
             pending: BTreeSet::new(),
             launching: 0,
@@ -66,6 +67,45 @@ impl State {
             None => result(r.inspect()),
         })
     }
+    pub fn resolve(&self, selector: Selector) -> Result<Location, Refusal> {
+        let job = match selector {
+            Selector::Pane(id) => self.jobs.get(&id).ok_or(Refusal::Missing)?,
+            Selector::Task(id) => self
+                .jobs
+                .values()
+                .find(|j| j.task == id)
+                .ok_or(Refusal::Missing)?,
+            Selector::Purpose(label) => {
+                validate_purpose(&label)?;
+                let mut matches = self
+                    .jobs
+                    .values()
+                    .filter(|j| j.purpose.as_ref() == Some(&label));
+                let job = matches.next().ok_or(Refusal::Missing)?;
+                if matches.next().is_some() {
+                    return Err(Refusal::Ambiguous);
+                }
+                job
+            }
+        };
+        let tab = self
+            .layout
+            .tabs
+            .iter()
+            .find(|t| t.targets().any(|target| target == job.target))
+            .ok_or(Refusal::Stale)?;
+        Ok(Location {
+            task: job.task,
+            purpose: job.purpose.clone(),
+            space: self.layout.space,
+            tab: tab.id,
+            tab_revision: tab.revision,
+            target: job.target,
+            parked: tab.hold.is_some(),
+            ended: tab.end.is_some(),
+        })
+    }
+
     fn capacity(&self) -> Result<(), Refusal> {
         if self.operations.len() + self.decisions.len() + self.editing.len() >= 1024 {
             return Err(Refusal::Exhausted);
@@ -140,6 +180,10 @@ impl State {
                 end: None,
             });
         }
+        self.layout.tasks.push(Binding {
+            task: job.task,
+            run: target.run,
+        });
         self.jobs.insert(target.pane, Arc::new(job));
         self.layout.revision.0 += 1;
     }
