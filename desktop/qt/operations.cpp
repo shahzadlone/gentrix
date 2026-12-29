@@ -3,14 +3,17 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
 #include <QHash>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSysInfo>
 #include <QVBoxLayout>
 #include <utility>
@@ -36,6 +39,7 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
     const auto created = data["created_space"].toObject();
     if (opened["instance"] == instance)
         return "Launch recorded. Check the live desk for current status.\nPane: " + opened["pane"].toString() +
+               " · Occupant " + opened["occupant"].toString() +
                "\nRun: " + opened["run"].toString() + "\nAttempt: " + opened["attempt"].toString();
     if (created["instance"] == instance)
         return "Space creation recorded.\nSpace: " + created["space"].toString() + "\nLayout revision: " + created["revision"].toString();
@@ -59,12 +63,12 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance)
 
 class Operations final : public QDialog {
 public:
-    Operations(QWidget *parent, QJsonObject instance) : QDialog(parent), instance(std::move(instance))
+    Operations(QWidget *parent, QJsonObject instance, bool blocked) : QDialog(parent), instance(std::move(instance)), blocked(blocked)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("operationsDialog");
         setWindowTitle("Operations · Local · " + QSysInfo::machineHostName());
-        resize(720, 480);
+        resize(800, 585);
         setStyleSheet(R"(
             QListWidget, QLineEdit { background: #0b0b0b; border: 1px solid #393939; padding: 6px;
                 selection-background-color: #216539; selection-color: white; }
@@ -82,10 +86,10 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Reservations without published receipts, oldest first");
+        rows->setAccessibleName("Private launch reminders and pending reservations");
         box->addWidget(rows, 1);
-        auto *note = new QLabel("Pending does not prove a job started or failed. Inspect can record an existing result. "
-                               "It never launches a job, takes control or changes tabs.");
+        auto *note = new QLabel("A reminder is saved before sending. Pending means a reservation had no published receipt. "
+                               "Neither proves a launch or failure. Inspect can record an existing result, never retry it.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *line = new QHBoxLayout;
@@ -104,9 +108,16 @@ public:
         details->setAccessibleName("Authority and receipt");
         details->setReadOnly(true);
         box->addWidget(details, 2);
+        auto *footer = new QHBoxLayout;
+        dismiss->setObjectName("dismissReminder");
+        dismiss->setAutoDefault(false);
+        footer->addWidget(dismiss);
+        footer->addStretch();
         auto *close = new QPushButton("Close");
         close->setDefault(true);
-        box->addWidget(close, 0, Qt::AlignRight);
+        footer->addWidget(close);
+        box->addLayout(footer);
+        connect(dismiss, &QPushButton::clicked, this, &Operations::forget);
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         connect(reload, &QPushButton::clicked, this, &Operations::load);
         connect(rows, &QListWidget::currentTextChanged, this, [this] {
@@ -138,36 +149,66 @@ private:
     void load()
     {
         busy(true);
-        summary->setText("Reading reservations…");
-        fetch(this, QStringList{"pending"} + guard(), [this](const QJsonObject &data) {
-            if (!data["pending"].isArray()) {
-                summary->setText("Refresh unavailable. Check the node, keeper and private storage. Previous entries may be stale.");
-            } else {
-                rows->clear();
-                owners.clear();
-                const auto items = data["pending"].toArray();
-                for (const auto &value : items) {
-                    const auto entry = value.toObject();
-                    const auto owner = entry["instance"].toObject();
-                    const auto operation = entry["operation"].toString();
-                    owners.insert(operation, owner);
-                    auto *row = new QListWidgetItem(operation + (owner == instance ? "   ·   Current keeper" :
-                                                                   "   ·   Earlier keeper"), rows);
-                    row->setData(Qt::UserRole, operation);
-                    if (id->text() == operation)
-                        rows->setCurrentItem(row);
-                }
-                summary->setText(items.isEmpty() ? QString("No pending reservations. You can still look up a lost reply.") :
-                    QString("Pending at last refresh: %1 · Oldest first").arg(items.size()));
-                if (id->text().isEmpty() && !items.isEmpty())
-                    rows->setCurrentRow(0);
-            }
-            busy(false);
-            if (rows->currentItem())
-                rows->setFocus();
-            else
-                id->setFocus();
+        summary->setText("Reading private reminders and reservations…");
+        fetch(this, {"reminders"}, [this](const QJsonObject &local) {
+            if (blocked)
+                return populate(local, {});
+            fetch(this, QStringList{"pending"} + guard(), [this, local](const QJsonObject &data) {
+                populate(local, data);
+            });
         });
+    }
+
+    void populate(const QJsonObject &local, const QJsonObject &data)
+    {
+        const bool known = local["reminders"].isArray();
+        const bool live = data["pending"].isArray();
+        if (known)
+            reminders = local["reminders"].toArray();
+        if (live)
+            pending = data["pending"].toArray();
+        rows->clear();
+        owners.clear();
+        tickets.clear();
+        unresolved.clear();
+        for (const auto &value : reminders) {
+            const auto entry = value.toObject();
+            tickets.insert(entry["operation"].toString(), entry);
+        }
+        const auto add = [this](const QJsonObject &entry, bool reserved) {
+            const auto operation = entry["operation"].toString();
+            const auto owner = entry["instance"].toObject();
+            if (owners.contains(operation))
+                return;
+            owners.insert(operation, owner);
+            if (reserved)
+                unresolved.insert(operation);
+            const QString kind = reserved ? (tickets.contains(operation) ? "Reminder + pending" : "Pending") :
+                                 entry["placement"].isObject() ? "Split reminder" : "New tab reminder";
+            auto *row = new QListWidgetItem(operation + "   ·   " + kind +
+                (owner == instance ? "   ·   Current keeper" : "   ·   Earlier keeper"), rows);
+            row->setData(Qt::UserRole, operation);
+            if (id->text() == operation)
+                rows->setCurrentItem(row);
+        };
+        for (const auto &value : pending)
+            add(value.toObject(), true);
+        for (const auto &value : reminders)
+            add(value.toObject(), false);
+        const auto saved = known ? QString("Private reminders: %1").arg(reminders.size()) :
+                                   QString("Private reminders unavailable");
+        const auto catalog = blocked ? QString("Storage blocked · Local reminders only") :
+                             !live ? QString("Pending list unavailable · Previous entries may be stale") :
+                             pending.isEmpty() ? QString("No pending reservations") :
+                             QString("Pending at last refresh: %1 · Oldest first").arg(pending.size());
+        summary->setText(saved + "   ·   " + catalog);
+        if (id->text().isEmpty() && rows->count())
+            rows->setCurrentRow(0);
+        busy(false);
+        if (rows->currentItem())
+            rows->setFocus();
+        else
+            id->setFocus();
     }
 
     void describe()
@@ -176,13 +217,61 @@ private:
         static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
         const bool valid = pattern.match(operation).hasMatch() && operation != QString(32, '0');
         const auto owner = owners.value(operation, instance);
-        inspect->setEnabled(valid && owner == instance && id->isEnabled());
+        const auto ticket = tickets.value(operation);
+        const bool conflict = !ticket.isEmpty() && ticket["instance"] != owner;
+        inspect->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
         copy->setEnabled(valid);
-        authority = "Keeper: " + owner["keeper"].toString() + "\nBoot: " + owner["boot"].toString() + "\n\n";
-        details->setPlainText(authority + (owner != instance ? "Earlier keeper. This desk cannot reconcile that operation. Do not replay it." :
+        dismiss->setEnabled(!ticket.isEmpty() && !conflict && id->isEnabled());
+        authority = "Keeper: " + owner["keeper"].toString() + "\nBoot: " + owner["boot"].toString() + "\n";
+        if (!ticket.isEmpty()) {
+            const auto placement = ticket["placement"].toObject();
+            authority += "Original space: " + ticket["space"].toString() + " · Layout " + ticket["layout"].toString() + "\n";
+            if (!placement.isEmpty()) {
+                const auto target = placement["anchor"].toObject();
+                authority += "Split " + placement["side"].toString() + " · Tab " + placement["tab"].toString()
+                    + " · Revision " + placement["expected"].toString() + "\nAnchor: " + target["pane"].toString()
+                    + " · Occupant " + target["occupant"].toString() + "\nOriginal run: " + target["run"].toString()
+                    + "\nOriginal attempt: " + target["attempt"].toString() + "\n";
+            } else {
+                authority += "New tab\n";
+            }
+            if (ticket["project"].isString())
+                authority += "Project: " + ticket["project"].toString() + "\n";
+        }
+        authority += "\n";
+        details->setPlainText(authority + (conflict ? "Conflicting identities. No receipt can be attributed to this reminder." :
+            owner != instance ? "Earlier keeper. This desk cannot reconcile that operation. Do not replay it." :
             !valid ? "Use the full 32-character lowercase, nonzero hexadecimal ID." :
-            owners.contains(operation) ? "No published receipt at last refresh. The request may still be running." :
+            blocked ? "Private storage blocked. Receipt lookup unavailable." :
+            unresolved.contains(operation) ? "No published receipt at last refresh. The request may still be running." :
             "Inspect the exact operation on this desk. A missing entry is not a result."));
+    }
+
+    void forget()
+    {
+        const auto operation = id->text();
+        const auto owner = owners.value(operation);
+        auto *confirm = new QMessageBox(QMessageBox::Question, "Dismiss private reminder?",
+            operation + "\nForget this reminder on this device only. The job, reservation and receipt will not change. "
+            "Keep the ID if you may need it later.", QMessageBox::Cancel, this);
+        confirm->setObjectName("dismissReview");
+        confirm->setAttribute(Qt::WA_DeleteOnClose);
+        auto *ok = confirm->addButton("Dismiss reminder", QMessageBox::AcceptRole);
+        ok->setObjectName("dismissConfirm");
+        confirm->setDefaultButton(QMessageBox::Cancel);
+        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, owner] {
+            if (confirm->clickedButton() != ok)
+                return;
+            busy(true);
+            fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
+                  [this, operation](const QJsonObject &data) {
+                if (data["dismissed"].toString() == operation)
+                    return load();
+                busy(false);
+                summary->setText("Dismissal not confirmed. Refresh to check the private list.");
+            });
+        });
+        confirm->open();
     }
 
     void lookup()
@@ -196,7 +285,11 @@ private:
     }
 
     const QJsonObject instance;
-    QHash<QString, QJsonObject> owners;
+    const bool blocked;
+    QJsonArray pending, reminders;
+    QHash<QString, QJsonObject> owners, tickets;
+    QSet<QString> unresolved;
+    QPushButton *dismiss = new QPushButton("Dismiss reminder…");
     QString authority;
     QListWidget *rows = new QListWidget;
     QLineEdit *id = new QLineEdit;
@@ -208,7 +301,7 @@ private:
 };
 } // namespace
 
-void inspectOperations(QWidget *parent, const QJsonObject &instance)
+void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked)
 {
-    new Operations(parent, instance);
+    new Operations(parent, instance, blocked);
 }

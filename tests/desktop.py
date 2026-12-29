@@ -12,6 +12,60 @@ from storage import ReceiptDesk
 
 
 class OperationDesk(ReceiptDesk):
+    def test_desktop_split_lost_reply_reminder_outlives_window(self):
+        anchor = self.cli('open', '--purpose', 'private purpose', '--', '/bin/sh', '-i')
+        initial = self.status(anchor)
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, = layout['tabs']
+        shell = self.root / 'shell'
+        shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')
+        shell.chmod(0o700)
+        os.mkfifo(self.root / 'started')
+        fd = os.open(self.root / 'started', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', SHELL=str(shell))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        cmd = [self.bin / 'gentrix-qt-test', '--reminder']
+        ui = sp.Popen([*cmd, 'interrupt', anchor, tab['id'], '', ''], env=env, cwd=self.root,
+                      stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(ui.stdin.close)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'awaiting-reply')
+        runtime.until(fd, b'started')
+        runtime.stop(ui)
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(ticket['placement'], dict(anchor=initial['target'], tab=tab['id'], side='below', expected='1'))
+        self.assertEqual(ticket['space'], layout['space'])
+        self.assertEqual(ticket['layout'], layout['revision'])
+        issued = json.loads(self.cli('tabs'))['layout']['tabs'][0]['splits'][0]['target']
+        child = self.status(issued['pane'])
+        self.assertEqual(child['grants']['writer']['generation'], '0')
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        sp.run([*cmd, 'review', anchor, tab['id'], issued['pane'], issued['attempt']],
+               env=env, cwd=self.root, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+        self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), {'opened': issued})
+        self.assertEqual(self.status(issued['pane'])['grants'], child['grants'])
+        self.assertEqual((self.root / 'launches').read_text(), f"{child['pid']}\n")
+        self.assertEqual(self.status(anchor)['pid'], initial['pid'])
+        self.cli('send', anchor, data=b'-after >> proof\nexit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', anchor, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'proof').read_text(), 'retained-after\n')
+
+    def test_newer_typing_keeps_tab_and_unseen_reminder(self):
+        anchor = self.cli('open', '--', '/bin/sh', '-i')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        sp.run([self.bin / 'gentrix-qt-test', '--reminder', 'newer', anchor, '', '', ''],
+               env=env, cwd=self.root, timeout=20, check=True)
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertIsNone(ticket['placement'])
+        opened = json.loads(self.cli('inspect', ticket['operation']))['opened']
+        self.assertNotEqual(opened['pane'], anchor)
+        self.assertEqual(self.status(opened['pane'])['grants']['writer']['generation'], '0')
+        self.assertEqual((self.root / 'proof').read_text(), 'retained-here\n')
+
     def exercise(self, mode):
         first = self.cli('open', '--', '/bin/sh', '-i')
         original = self.status(first)
@@ -870,6 +924,7 @@ os.write(1, b'\r\nmodes confirmed')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([binary, *panes, sibling, probe, shell], cwd=self.root, env=env, timeout=45, check=True)
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
         self.assertEqual((self.root / 'inserted').read_text(), 'first\nsecond\n')
         self.assertIn('modes confirmed', self.cli('capture', probe))
         self.assertIn('right-side', self.cli('capture', sibling))

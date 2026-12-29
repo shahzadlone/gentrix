@@ -7,6 +7,7 @@
 #include "projects.h"
 #include "rail_width.h"
 #include "rearrange.h"
+#include "fetch.h"
 #include "recovery.h"
 #include "search.h"
 #include "shelf.h"
@@ -954,10 +955,10 @@ public:
         operations->setFocusPolicy(Qt::TabFocus);
         connect(operations, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing)
-                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject());
+                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(), storageBlocked);
         });
         connect(create, &QPushButton::clicked, this, [this] {
-            run({"open", "--space", currentSpace});
+            allocate({});
         });
         reloadProfile = watchProfile(this, [this] {
             return busy || interacting() || this->fence.keys->pending();
@@ -1006,6 +1007,14 @@ private:
         updateRail();
     }
 
+    void allocate(const QStringList &splitArgs)
+    {
+        const auto layout = snapshot["layout"].toObject();
+        const auto owner = layout["instance"].toObject();
+        run(QStringList{"allocate", owner["boot"].toString(), owner["keeper"].toString(),
+                        currentSpace, layout["revision"].toString()} + splitArgs);
+    }
+
     void placement(const QString &selected)
     {
         auto *page = active();
@@ -1024,7 +1033,7 @@ private:
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
                     page->id, page->current, project, [page](const QString &side) { return page->preview(side); },
                     [this, pane = page->current, revision = page->revision](const QString &side) {
-            run({"split", pane, side, revision});
+            allocate({pane, side, revision});
         }, selected, *fence.keys);
     }
 
@@ -1195,7 +1204,7 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
-        operations->setEnabled(ready && !busy && !storageBlocked);
+        operations->setEnabled(ready && !busy);
         create->setEnabled(canEdit);
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
@@ -1414,7 +1423,7 @@ private:
     }
     void run(const QStringList &args, const QString &select = {}, quint64 intent = 0,
              const QString &recovered = {}, bool automatic = false, const QString &destination = {},
-             const std::optional<Travel> &route = {})
+             const std::optional<Travel> &route = {}, const QJsonObject &allocation = {})
     {
         if (busy)
             return;
@@ -1430,7 +1439,7 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, recovered, automatic, destination,
-                issued = visit, style = styleRevision, route](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route, allocation](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = navigating = false;
             if (route && (intent != visit || interacting())) {
@@ -1451,8 +1460,13 @@ private:
                 run({"tabs"}, select, issued, args[0] == "recover" ? args[1] : QString(), false, destination);
                 return;
             }
-            if (args[0] == "open" || args[0] == "split") {
-                run({"tabs"}, QString::fromUtf8(out.trimmed()), issued);
+            if (args[0] == "allocate") {
+                const auto result = QJsonDocument::fromJson(out).object();
+                const auto target = result["target"].toObject();
+                if (target["instance"] != snapshot["layout"].toObject()["instance"] ||
+                    paneId(target).isEmpty() || result["operation"].toString().isEmpty())
+                    return error("Allocation not confirmed. Check Operations before repeating the request.");
+                run({"tabs"}, paneId(target), issued, {}, false, {}, {}, result);
                 return;
             }
             const auto data = QJsonDocument::fromJson(out).object();
@@ -1509,7 +1523,21 @@ private:
             const bool entering = !destination.isEmpty() && intent == visit;
             if (entering)
                 currentSpace = destination;
-            present(snapshot, intent == visit ? select : QString(), intent == visit ? recovered : QString(), entering);
+            const bool reflect = !allocation.isEmpty() && intent == visit && !interacting() &&
+                locate(layout, select).target == allocation["target"];
+            const auto chosen = (allocation.isEmpty() ? intent == visit : reflect) ? select : QString();
+            present(snapshot, chosen, intent == visit ? recovered : QString(), entering);
+            // A reply alone is not delivery. A newer gesture, another space
+            // or a different occupant must leave the original reminder intact.
+            if (reflect && active() && active()->current == select && active()->isVisible()) {
+                const auto owner = layout["instance"].toObject();
+                const auto operation = allocation["operation"].toString();
+                fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
+                      [this, operation](const QJsonObject &answer) {
+                    if (answer["dismissed"].toString() != operation)
+                        operations->setToolTip("Reminder cleanup not confirmed. Check Operations.");
+                });
+            }
             if (args[0] == "reconnect") {
                 for (auto *page : std::as_const(byId))
                     page->reconnectViews();

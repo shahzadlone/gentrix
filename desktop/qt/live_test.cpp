@@ -3751,6 +3751,87 @@ private slots:
         QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 
+    void allocationReminder()
+    {
+        const bool review = panes[0] == "review";
+        auto desk = makeDesk({}, review);
+        desk->resize(1560, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *show = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(show && show->isVisible() && show->isEnabled());
+        auto *anchor = desk->findChild<QWidget *>(panes[1]);
+        QVERIFY(anchor);
+        auto *terminal = anchor->findChild<QPlainTextEdit *>();
+        QVERIFY(terminal);
+        terminal->setFocus();
+        if (review) {
+            QTest::mouseClick(show, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
+            QTRY_COMPARE(rows->count(), 1);
+            auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+            auto *dismiss = dialog->findChild<QPushButton *>("dismissReminder");
+            auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+            QVERIFY(rows->item(0)->text().contains("Split reminder"));
+            QVERIFY(details->toPlainText().contains("Split below"));
+            QVERIFY(details->toPlainText().contains("Anchor: " + panes[1]));
+            QVERIFY(details->toPlainText().contains(panes[2]));
+            QTest::mouseClick(inspect, Qt::LeftButton);
+            QTRY_VERIFY(details->toPlainText().contains("Pane: " + panes[3]));
+            QVERIFY(details->toPlainText().contains("Anchor: " + panes[1]));
+            QVERIFY(details->toPlainText().contains(panes[4]));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".reminder.png", "PNG"));
+            QTest::mouseClick(dismiss, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+            QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(rows->count(), 1);
+            QTest::mouseClick(dismiss, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+            QTest::mouseClick(QApplication::activeModalWidget()->findChild<QPushButton *>("dismissConfirm"), Qt::LeftButton);
+            QTRY_COMPARE(rows->count(), 0);
+            QVERIFY(!dismiss->isEnabled());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(terminal->hasFocus());
+            return;
+        }
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "echo retained");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo retained"));
+        if (panes[0] == "newer") {
+            QPushButton *create = nullptr;
+            for (auto *button : desk->findChildren<QPushButton *>())
+                if (button->accessibleName() == "New tab")
+                    create = button;
+            QVERIFY(create && create->isEnabled());
+            QTest::mouseClick(create, Qt::LeftButton);
+            terminal->setFocus();
+            QTest::keyClicks(terminal, "-here >> proof");
+            QTRY_VERIFY(show->isEnabled());
+            QVERIFY(terminal->hasFocus() && terminal->isVisible());
+            QTest::keyClick(terminal, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("proof"));
+            return;
+        }
+        QTest::mouseClick(desk->findChild<QPushButton *>("splitPane"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QTest::mouseClick(dialog->findChild<QToolButton *>("below"), Qt::LeftButton);
+        QTest::mouseClick(dialog->findChild<QPushButton *>("splitOpen"), Qt::LeftButton);
+        // Stop consuming Qt events before the adjacent process can deliver
+        // its reply. The driver kills this window once the guest proves exec.
+        puts("awaiting-reply");
+        fflush(stdout);
+        getchar();
+        QFAIL("Expected client termination before consuming the reply");
+    }
+
     void inspectOperations()
     {
         const bool cold = panes[0] == "cold", offline = panes[0] == "offline";
@@ -3917,7 +3998,17 @@ private slots:
             if (!button->isEnabled())
                 disabled.append(button->accessibleName());
         QVERIFY(disabled.contains("New tab") && disabled.contains("Split") && disabled.contains("Park tab"));
-        QVERIFY(disabled.contains("Operations"));
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QVERIFY(operations && operations->isEnabled());
+        operations->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *operationsDialog = QApplication::activeModalWidget();
+        QTRY_VERIFY(operationsDialog->findChild<QLabel *>("operationSummary")->text().contains("Storage blocked"));
+        QTest::keyClicks(operationsDialog->findChild<QLineEdit *>("operationId"), QString(32, '1'));
+        QVERIFY(!operationsDialog->findChild<QPushButton *>("inspectOperation")->isEnabled());
+        QTest::keyClick(operationsDialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         bool warning = false;
         for (auto *label : desk->findChildren<QLabel *>())
             warning |= label->isVisible() && label->text().contains("Private storage blocked (access)");
@@ -3939,6 +4030,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 6 && test.panes.first() == "--reminder") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
+    }
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "inspectOperations"});

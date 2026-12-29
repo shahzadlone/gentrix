@@ -1,0 +1,284 @@
+//! Device-local bookmarks, not a second operation journal. Nothing read here
+//! can authorize a dispatch, reconstruct a command or establish a job outcome.
+use super::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, Write},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::PathBuf,
+};
+
+const LIMIT: usize = 128;
+const BYTES: u64 = 128 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Reminder {
+    operation: OperationId,
+    instance: Instance,
+    space: SpaceId,
+    layout: Revision,
+    placement: Option<Placement>,
+    project: Option<ProjectId>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Book {
+    v1: Vec<Reminder>,
+}
+
+fn damaged() -> io::Error {
+    io::Error::other("Private reminders are damaged or unsupported; no changes made")
+}
+
+struct Store {
+    dir: File,
+    root: PathBuf,
+    book: Book,
+}
+
+impl Store {
+    fn open() -> io::Result<Self> {
+        let path = env::var_os("XDG_STATE_HOME")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+            .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
+            .join("gentrix-desktop");
+        gentrix_local::private_dir(&path)?;
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(path)?;
+        dir.lock()?;
+        let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+        let meta = dir.metadata()?;
+        // SAFETY: geteuid has no preconditions.
+        if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+            return Err(damaged());
+        }
+        let book = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(root.join("reminders"))
+        {
+            Err(e) if e.kind() == ErrorKind::NotFound => Book { v1: Vec::new() },
+            Err(e) => return Err(e),
+            Ok(file) => {
+                let stat = file.metadata()?;
+                if !stat.is_file()
+                    || stat.uid() != meta.uid()
+                    || stat.mode() & 0o077 != 0
+                    || stat.nlink() != 1
+                    || stat.len() > BYTES
+                {
+                    return Err(damaged());
+                }
+                let mut bytes = Vec::with_capacity(stat.len() as usize);
+                file.take(BYTES + 1).read_to_end(&mut bytes)?;
+                let (seal, body) = bytes.split_at_checked(32).ok_or_else(damaged)?;
+                if bytes.len() as u64 > BYTES || Sha256::digest(body)[..] != *seal {
+                    return Err(damaged());
+                }
+                let book: Book = serde_json::from_slice(body).map_err(|_| damaged())?;
+                let mut seen = HashSet::new();
+                if book.v1.len() > LIMIT
+                    || book.v1.iter().any(|r| {
+                        !seen.insert(r.operation)
+                            || r.placement.is_some_and(|p| p.anchor.instance != r.instance)
+                    })
+                {
+                    return Err(damaged());
+                }
+                book
+            }
+        };
+        Ok(Self { dir, root, book })
+    }
+
+    fn publish(&self) -> io::Result<()> {
+        let stage = self.root.join("reminders.stage");
+        // A crash before rename cannot have sent the request. Under the
+        // directory lock this file never belongs to another live writer.
+        match fs::remove_file(&stage) {
+            Ok(()) => (),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        let body = serde_json::to_vec(&self.book)?;
+        if body.len() as u64 + 32 > BYTES {
+            return Err(damaged());
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&stage)?;
+        file.write_all(&Sha256::digest(&body))?;
+        file.write_all(&body)?;
+        file.sync_all()?;
+        fs::rename(stage, self.root.join("reminders"))?;
+        self.dir.sync_all()?;
+        File::open(self.root.join(".."))?.sync_all()
+    }
+
+    fn save(reminder: Reminder) -> io::Result<()> {
+        let mut store = Self::open()?;
+        if store.book.v1.len() == LIMIT {
+            return Err(io::Error::other(
+                "Private reminders full. Review Operations before opening another terminal.",
+            ));
+        }
+        if store
+            .book
+            .v1
+            .iter()
+            .any(|r| r.operation == reminder.operation)
+        {
+            return Err(io::Error::other("Duplicate operation"));
+        }
+        store.book.v1.push(reminder);
+        store.publish()
+    }
+}
+
+pub(super) fn local(args: &[String]) -> io::Result<()> {
+    match args {
+        [] => {
+            let book = Store::open()?.book;
+            println!("{}", serde_json::json!({"reminders":book.v1}));
+        }
+        [command, id, boot, keeper] if command == "dismiss" => {
+            let operation: OperationId = id.parse().map_err(io::Error::other)?;
+            let instance = Instance {
+                boot: boot.parse().map_err(io::Error::other)?,
+                keeper: keeper.parse().map_err(io::Error::other)?,
+            };
+            let mut store = Store::open()?;
+            let Some(index) = store
+                .book
+                .v1
+                .iter()
+                .position(|r| r.operation == operation && r.instance == instance)
+            else {
+                return Err(io::Error::other("No matching reminder"));
+            };
+            store.book.v1.remove(index);
+            store.publish()?;
+            drop(store);
+            println!("{}", serde_json::json!({"dismissed":operation}));
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(())
+}
+
+pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [boot, keeper, space, revision, rest @ ..] = args else {
+        return Err(invalid());
+    };
+    let instance = Instance {
+        boot: boot.parse().map_err(io::Error::other)?,
+        keeper: keeper.parse().map_err(io::Error::other)?,
+    };
+    let space: SpaceId = space.parse().map_err(io::Error::other)?;
+    let stale = || io::Error::other("Stale desktop placement. Refresh before opening a terminal.");
+    let matches_revision = |actual: Revision, text: &str| {
+        !text.starts_with('+')
+            && (text.len() == 1 || !text.starts_with('0'))
+            && text.parse() == Ok(actual.0)
+    };
+    if client.instance() != instance {
+        return Err(stale());
+    }
+    let (layout, _) = tabs::tabs(client)?;
+    if layout.instance != instance
+        || !matches_revision(layout.revision, revision)
+        || (layout.space != space && !layout.spaces.iter().any(|s| s.id == space))
+    {
+        return Err(stale());
+    }
+    let (placement, project) = match rest {
+        [] => (None, None),
+        [pane, side, expected] => {
+            let pane: PaneId = pane.parse().map_err(io::Error::other)?;
+            let (tab, anchor) = layout
+                .tabs
+                .iter()
+                .find_map(|t| {
+                    t.targets()
+                        .find(|target| target.pane == pane)
+                        .map(|target| (t, target))
+                })
+                .ok_or_else(stale)?;
+            if tab.space.unwrap_or(layout.space) != space
+                || tab.hold.is_some()
+                || tab.end.is_some()
+                || !matches_revision(tab.revision, expected)
+                || anchor.instance != instance
+            {
+                return Err(stale());
+            }
+            let binding = layout
+                .tasks
+                .iter()
+                .find(|b| b.run == anchor.run)
+                .ok_or_else(stale)?;
+            (
+                Some(Placement {
+                    tab: tab.id,
+                    anchor,
+                    expected: tab.revision,
+                    side: tabs::side(side)?,
+                }),
+                binding.project,
+            )
+        }
+        _ => return Err(invalid()),
+    };
+    let mut launch = tabs::home_shell(instance)?;
+    let operation = launch.operation;
+    let action = match (placement, project) {
+        (Some(placement), Some(id)) => {
+            let project = projects::resolve(client, id)?;
+            launch.cwd.clone_from(&project.root);
+            Action::SplitProject {
+                launch,
+                placement,
+                project,
+            }
+        }
+        (Some(placement), None) => Action::Split { launch, placement },
+        (None, _) => Action::OpenIn { launch, space },
+    };
+    Store::save(Reminder {
+        operation,
+        instance,
+        space,
+        layout: layout.revision,
+        placement,
+        project,
+    })
+    .map_err(|e| {
+        io::Error::other(format!(
+            "Cannot save private reminder. Nothing started. {e}"
+        ))
+    })?;
+    eprintln!("operation {operation} · Check Operations before repeating this request.");
+    let target = opened(client, action)?;
+    if target.instance != instance {
+        return Err(stale());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"operation":operation,"target":target})
+    );
+    Ok(())
+}

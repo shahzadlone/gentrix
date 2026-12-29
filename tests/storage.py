@@ -2,6 +2,7 @@
 import ctypes as c
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -51,6 +52,83 @@ class ReceiptDesk(LocalDesk):
         new, = (job for job in running if job['target']['pane'] not in prior)
         self.cli('wait-output', new['target']['pane'], '3', '--screen', 'recovery>')
         return new
+
+
+class Reminders(LocalDesk):
+    def setUp(self):
+        super().setUp()
+        self.anchor = self.cli('open', '--purpose', 'not stored', '--', '/bin/cat')
+        self.layout = json.loads(self.cli('tabs'))['layout']
+        self.owner = self.layout['instance']
+        self.scope = ('allocate', self.owner['boot'], self.owner['keeper'],
+                      self.layout['space'], self.layout['revision'])
+        self.path = self.root / 'state/gentrix-desktop/reminders'
+
+    def test_private_scope_is_checked_before_dispatch(self):
+        boot, keeper, space, rev = self.scope[1:]
+        for args in [('2' * 32, keeper, space, rev), (boot, '2' * 32, space, rev),
+                     (boot, keeper, '2' * 32, rev), (boot, keeper, space, '0'),
+                     (*self.scope[1:], self.anchor, 'right', '2')]:
+            self.cli('allocate', *args, failure='Stale')
+        self.assertFalse(self.path.exists())
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.cli('send', self.anchor, data=b'secret-draft')
+        launch = json.loads(self.cli(*self.scope, self.anchor, 'below', '1'))
+        op = launch['operation']
+        self.assertEqual(json.loads(self.cli('inspect', op))['opened'], launch['target'])
+        self.cli('reminders', 'dismiss', op, boot, '2' * 32, failure='No matching reminder')
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+        for value in [b'not stored', b'/bin/', b'secret-draft', bytes(self.root)]:
+            self.assertNotIn(value, self.path.read_bytes())
+        stop(self.node)
+        saved, = json.loads(self.cli('reminders'))['reminders']
+        tab, = self.layout['tabs']
+        self.assertEqual(saved, dict(operation=op, instance=self.owner, space=space, layout=rev, project=None,
+                                     placement=dict(tab=tab['id'], anchor=tab['root'], expected='1', side='below')))
+        self.cli('reminders', 'dismiss', op, boot, keeper)
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('inspect', op)), {'opened': launch['target']})
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
+    def test_private_failure_never_sends_an_untracked_request(self):
+        for syscall in [b'fsync', b'rename']:
+            failed = sp.run([BIN / 'gentrix', *self.scope], env=self.env, cwd=self.root, capture_output=True,
+                            timeout=10, preexec_fn=lambda: no_space(syscall))
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b'Cannot save private reminder', failed.stderr)
+            self.assertFalse(self.path.exists())
+        self.path.symlink_to(self.root / 'unrelated')
+        self.cli(*self.scope, failure='Cannot save private reminder')
+        self.assertTrue(self.path.is_symlink())
+        self.path.unlink()
+        self.path.write_bytes(b'torn')
+        self.path.chmod(0o600)
+        self.cli('reminders', failure='damaged')
+        self.cli(*self.scope, failure='damaged')
+        self.assertEqual(self.path.read_bytes(), b'torn')
+        self.path.unlink()
+        self.path.parent.chmod(0o750)
+        self.cli(*self.scope, failure='private directory')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
+
+    def test_full_private_book_never_evicts_or_replays(self):
+        self.path.parent.mkdir(mode=0o700)
+        entries = [dict(operation=f'{n:032x}', instance=self.owner, space=self.layout['space'],
+                        layout=self.layout['revision'], placement=None, project=None) for n in range(1, 129)]
+        body = json.dumps(dict(v1=entries)).encode()
+        self.path.write_bytes(hashlib.sha256(body).digest() + body)
+        self.path.chmod(0o600)
+        self.cli(*self.scope, failure='reminders full')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], entries)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.cli('reminders', 'dismiss', entries[0]['operation'], *self.scope[1:3])
+        launch = json.loads(self.cli(*self.scope))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'],
+                         entries[1:] + [dict(entries[0], operation=launch['operation'])])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
 
 class Storage(ReceiptDesk):

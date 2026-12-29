@@ -3,6 +3,7 @@ mod config;
 mod events;
 mod output;
 mod projects;
+mod reminders;
 mod screen;
 mod search;
 mod spaces;
@@ -51,6 +52,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
+  gentrix reminders [dismiss OPERATION BOOT KEEPER]\n\
+  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [PANE SIDE TAB_REV]  (home shell with private reminder)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
@@ -203,6 +206,9 @@ fn run() -> io::Result<()> {
     if command == "config" {
         return config::run(rest);
     }
+    if command == "reminders" {
+        return reminders::local(rest);
+    }
     if command == "reconnect" {
         let [boot, keeper] = rest else {
             return Err(invalid());
@@ -213,7 +219,10 @@ fn run() -> io::Result<()> {
         })?;
         return tabs::list(&mut client, tabs::Listing::Tabs);
     }
-    if matches!(command.as_str(), "open" | "split" | "project-open") {
+    if matches!(
+        command.as_str(),
+        "open" | "split" | "project-open" | "allocate"
+    ) {
         config::check_host(false)?;
     }
     let mut client = if matches!(
@@ -249,6 +258,7 @@ fn run() -> io::Result<()> {
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk)?,
+        ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("describe", []) => {
             let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
             else {

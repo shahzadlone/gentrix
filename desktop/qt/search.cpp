@@ -1,6 +1,7 @@
 #include "search.h"
 
 #include "fetch.h"
+#include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
