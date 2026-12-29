@@ -20,7 +20,7 @@ struct Effect {
     QString example = {};
 };
 
-Effect effect(const QString &id, bool setting, const ActionScope &scope)
+Effect effect(const QString &id, bool setting, const ActionScope &scope, const QJsonObject &inactive)
 {
     const auto &t = scope.ticket;
     const auto pane = t.task.isEmpty() ? QString("No active pane") : "Pane " + t.pane();
@@ -55,10 +55,22 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope)
     if (id == "refresh")
         return {"This desk and its profile", {"tab.inspect"}, "No shared layout edit. A refresh may reconnect views.",
                 "No automatic rollback. Refresh does not replay requests."};
-    if (id == "task.last" || id.startsWith("navigation."))
+    if (id == "task.last" || id.startsWith("navigation.")) {
+        if (!inactive.isEmpty()) {
+            const auto state = inactive.begin().key();
+            const auto operation = inactive.begin().value().toString();
+            const auto placement = state == "removed" ? "Pane removed · Original placement" :
+                                   state == "ended" ? "Tab ended" : "Tab parked";
+            return {pane + " · " + placement + "\nOperation " + operation,
+                    {"pane.capture", "pane.history"},
+                    "No new event. Returning opens read-only retained output if available, not a live tab or a replacement job.",
+                    state == "parked" ? "Close the reader. Recovering the tab requires its exact hold in Parked." :
+                    "Close the reader. The original action is irreversible. No program restarts.", "pane.capture"};
+        }
         return {t.space.isEmpty() ? "No saved destination" : t.task.isEmpty() ? "Empty " + space : "Destination: " + pane,
                 {"tab.inspect"}, "No shared layout edit. The destination is checked again before jumping.",
                 id == "navigation.back" ? "Use Forward if still available." : "Use Back if still available."};
+    }
     if (id == "space.new")
         return {"Local keeper · New name pending", {"space.create", "space.open"},
                 "space_created after creation. An optional shell has a separate opened event and operation.",
@@ -114,7 +126,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope)
 class Explanation final : public QDialog {
 public:
     Explanation(QWidget *parent, const DeskCommand &command, bool setting, ActionScope scope)
-        : QDialog(parent), scope(std::move(scope)), route(effect(command.id, setting, this->scope))
+        : QDialog(parent), scope(std::move(scope)), id(command.id), setting(setting)
     {
         setObjectName("actionExplanation");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -172,13 +184,18 @@ private:
             refresh->setEnabled(true);
             const auto cut = data["scope"].toObject();
             const auto &ticket = scope.ticket;
-            if (data.isEmpty() || (!ticket.space.isEmpty() && (cut["layoutRevision"] != scope.layoutRevision ||
-                !(ticket.task.isEmpty() ? cut["empty"] : cut["active"]).toBool()))) {
+            const auto inactive = cut["inactive"].toObject();
+            const bool retained = !setting && (id == "task.last" || id.startsWith("navigation.")) &&
+                cut["active"] == false && inactive.size() == 1 &&
+                (inactive["parked"].isString() || inactive["ended"].isString() || inactive["removed"].isString());
+            const bool verified = ticket.task.isEmpty() ? cut["empty"].toBool() : cut["active"].toBool() || retained;
+            if (data.isEmpty() || (!ticket.space.isEmpty() && (cut["layoutRevision"] != scope.layoutRevision || !verified))) {
                 status->setText("Scope unavailable. The host, layout or destination may have changed. Close and reopen Actions to select a fresh target.");
                 return;
             }
             const auto info = data["description"].toObject();
             const auto methods = info["methods"].toArray();
+            const auto route = effect(id, setting, scope, inactive);
             QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
             if (!route.methods.isEmpty()) {
                 text += "\n\nRelated operations · Checked separately for each choice";
@@ -224,7 +241,8 @@ private:
     }
 
     const ActionScope scope;
-    const Effect route;
+    const QString id;
+    const bool setting;
     QString example;
     QLabel *status = new QLabel;
     QPlainTextEdit *details = new QPlainTextEdit;

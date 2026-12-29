@@ -2083,8 +2083,19 @@ private:
                     target = *destination;
                     if (!target.task.isEmpty()) {
                         const auto now = locate(layout, target.pane());
-                        if (now.target == target.target && now.task == target.task)
+                        if (now.target == target.target && now.task == target.task) {
                             target = now;
+                        } else {
+                            for (const auto &v : layout["closed"].toArray()) {
+                                const auto removed = v.toObject();
+                                if (removed["target"] != target.target)
+                                    continue;
+                                target.space = removed["space"].toString();
+                                target.tab = removed["tab"].toString();
+                                target.revision = removed["revision"].toString();
+                                break;
+                            }
+                        }
                     }
                 } else if (id.startsWith("split.") && !target.task.isEmpty()) {
                     for (const auto &v : layout["tasks"].toArray()) {

@@ -16,6 +16,14 @@ enum Scope {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+enum Inactive {
+    Parked(OperationId),
+    Ended(OperationId),
+    Removed(OperationId),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TaskScope {
     task: TaskId,
     target: Target,
@@ -25,6 +33,8 @@ struct TaskScope {
     layout_revision: Revision,
     active: bool,
     split: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inactive: Option<Inactive>,
 }
 
 fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
@@ -68,11 +78,30 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
     {
         return Err(stale());
     }
+    // A removed pane outlives its tab. Use the removal placement, never
+    // the surviving root, even if the tab has since moved or retired.
+    if let Some(pane) = layout.closed.iter().find(|p| p.target == target) {
+        return Ok(Scope::Task(TaskScope {
+            task,
+            target,
+            space: pane.space,
+            tab: pane.tab,
+            tab_revision: pane.revision,
+            layout_revision: layout.revision,
+            active: false,
+            split: false,
+            inactive: Some(Inactive::Removed(pane.operation)),
+        }));
+    }
     let tab = layout
         .tabs
         .iter()
         .find(|t| t.targets().any(|t| t == target))
         .ok_or_else(stale)?;
+    let inactive = tab
+        .end
+        .map(Inactive::Ended)
+        .or_else(|| tab.hold.map(|hold| Inactive::Parked(hold.operation)));
     Ok(Scope::Task(TaskScope {
         task,
         target,
@@ -80,8 +109,9 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
         tab: tab.id,
         tab_revision: tab.revision,
         layout_revision: layout.revision,
-        active: tab.hold.is_none() && tab.end.is_none(),
+        active: inactive.is_none(),
         split: !tab.splits.is_empty(),
+        inactive,
     }))
 }
 
@@ -125,6 +155,11 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             "Lists private temporary sessions. No shell starts.",
         ),
         "events.subscribe" => {
+            // The original tab may no longer exist. Never widen to a
+            // keeper-wide subscription or watch an unrelated survivor.
+            if scope.is_some_and(|s| matches!(s.inactive, Some(Inactive::Removed(_)))) {
+                return None;
+            }
             let filter = scope.map_or_else(String::new, |s| format!("--tab {} ", s.tab));
             (
                 format!("events {filter}{owner}"),

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import pty
+import shlex
 import socket
 import subprocess as sp
 import time
@@ -1446,6 +1447,23 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('wait-close', '--pane', done, '0')), expected)
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['closed'], [closed])
         self.assertEqual(json.loads(self.cli('address', task)), dict(location, tabRevision='3', closed=OP))
+        pin = json.dumps(location['target'])
+        sample = json.loads(self.cli('describe', '--examples', task, '--target', pin))
+        scope = sample['scope']
+        self.assertEqual(scope['inactive'], {'removed': OP})
+        self.assertFalse(scope['active'] or scope['split'])
+        self.assertEqual((scope['tab'], scope['tabRevision'], scope['space']), (tab['id'], '3', location['space']))
+        self.assertEqual(scope['target'], location['target'])
+        self.assertNotIn('final', json.dumps(scope))
+        self.assertNotIn(sibling, json.dumps(sample['examples']))
+        self.assertTrue({'events.subscribe', 'tab.inspect', 'pane.transfer'}.isdisjoint(sample['examples']))
+        self.assertIn('pane.capture', sample['examples'])
+        for example in sample['examples'].values():
+            _, *command = shlex.split(example['command'])
+            if '--target' in command:
+                self.assertEqual(json.loads(command[-1]), location['target'])
+                self.cli(*command)
+        self.cli('describe', '--examples', task, '--target', json.dumps(self.status(sibling)['target']), failure='Stale')
         self.assertEqual(self.cli('capture', task), 'final')
         cut = json.loads(self.cli('evidence', task, '--target', json.dumps(location['target'])))
         self.assertEqual((cut['closed'], cut['exit'], cut['eof'], cut['finished']), (OP, 19, True, True))
@@ -1657,6 +1675,11 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], -15)
         self.assertEqual(self.status(right)['exit'], 23)
         self.assertEqual(self.cli('capture', right), 'final')
+        address = json.loads(self.cli('address', right))
+        sample = json.loads(self.cli('describe', '--examples', 'task:' + address['task'], '--target', json.dumps(address['target'])))
+        self.assertEqual(sample['scope']['inactive'], {'ended': self.tabs()[0]['end']})
+        self.assertFalse(sample['scope']['active'])
+        self.assertNotIn('pane.transfer', sample['examples'])
         self.assertEqual(self.tabs('parked'), [])
         self.cli('recover', tab['id'], '6', tab['hold']['operation'], failure='Exited')
 

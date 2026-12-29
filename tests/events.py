@@ -140,9 +140,10 @@ class Events(LocalDesk):
         self.cli('describe', '--examples', task, '--target', json.dumps(dict(target, occupant='2')), failure='Stale')
         self.cli('describe', '--examples', 'task:' + json.loads(self.cli('address', other))['task'],
                  '--target', json.dumps(target), failure='Stale')
-        self.cli('park', address['tab'], '2', 'unlimited')
+        parked = json.loads(self.cli('park', address['tab'], '2', 'unlimited'))['changed']
         held = json.loads(self.cli(*args))
         self.assertFalse(held['scope']['active'])
+        self.assertEqual(held['scope']['inactive'], {'parked': parked['hold']['operation']})
         self.assertNotIn('pane.transfer', held['examples'])
         self.cli(*shlex.split(examples['tab.inspect']['command'])[1:], failure='Stale')
         (self.root / 'state/gentrix/layouts').chmod(0o750)

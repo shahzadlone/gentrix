@@ -7395,6 +7395,37 @@ private slots:
         }
     }
 
+    static void explainUnavailableBack(QWidget *desk, const QString &pane, const QString &reason, const QString &privateText)
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = modal();
+        auto *query = palette->findChild<QLineEdit *>("paletteQuery");
+        query->setText("navigation.back");
+        QTest::keyClick(query, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *dialog = modal();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("explainRefresh")->isEnabled());
+        const auto text = dialog->findChild<QPlainTextEdit *>("explainDetails")->toPlainText();
+        QVERIFY2(text.contains(reason), qPrintable(text + dialog->findChild<QLabel *>("explainStatus")->text()));
+        QVERIFY(text.contains(pane) && text.contains("Operation ") && text.contains("read-only retained output"));
+        QVERIFY(!text.contains(privateText) && !text.contains("park-review"));
+        QVERIFY(dialog->findChild<QPushButton *>("explainCopy")->isEnabled() && text.contains("gentrix evidence task:"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), palette);
+        QTest::keyClick(palette, Qt::Key_Escape);
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QTRY_VERIFY(back->isEnabled());
+    }
+
     void removeSplit()
     {
         auto desk = makeDesk({}, false);
@@ -7479,7 +7510,7 @@ private slots:
         QVERIFY(!shell->hasFocus());
         QCOMPARE(left, desk->findChild<QWidget *>(panes[0]));
         QVERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
-        QTRY_VERIFY(back->isEnabled());
+        explainUnavailableBack(desk.get(), panes[1], "Pane removed", "unchanged");
         back->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -8400,6 +8431,9 @@ private slots:
         client.start();
         QTRY_COMPARE(client.state(), QProcess::NotRunning);
         QCOMPARE(client.exitCode(), 0);
+        QTRY_VERIFY(desk->findChild<QPushButton *>("parkedShelf")->isEnabled());
+        if (mode == "mixed")
+            explainUnavailableBack(desk.get(), panes[2], "Tab parked", "EdgeMatch");
         QTRY_VERIFY(back->isEnabled());
         back->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
