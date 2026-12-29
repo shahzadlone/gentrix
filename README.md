@@ -114,6 +114,14 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.
 
+### Adopt an existing directory
+
+**Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.
+
+Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with the exact `review` value. `gentrix projects` lists saved IDs, full paths and availability. **Open shell** or `gentrix project-open PROJECT SPACE` is a separate launch. It checks the saved directory identity and opens the shell there, not at a replacement directory or at home. A missing root stays listed. Directory adoption requires a filesystem that reports creation time.
+
+Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
+
 ### Organize local spaces
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.

@@ -1,0 +1,258 @@
+"""Machine-local directory adoption and explicit shell launch through real services."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import subprocess as sp
+import unittest
+
+from runtime import BIN, LocalDesk, OP, stop
+
+
+class Projects(LocalDesk):
+    def invoke(self, *args):
+        return sp.run([BIN / 'gentrix', *args], cwd=self.root, env=self.env,
+                      stdin=sp.DEVNULL, capture_output=True, text=True, timeout=10)
+
+    def review(self, path):
+        return json.loads(self.cli('project-review', path))
+
+    def add(self, path):
+        return self.cli('project-add', path, self.review(path)['review'])
+
+    def projects(self):
+        return json.loads(self.cli('projects'))
+
+    def layout(self):
+        return json.loads(self.cli('tabs'))['layout']
+
+    def restart(self, cold=False):
+        stop(self.node)
+        if cold:
+            stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+
+    def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):
+        initial = self.layout()
+        first = self.root / 'one/work'
+        second = self.root / 'two/work'
+        for root in first, second:
+            root.mkdir(parents=True)
+        alias = self.root / 'link to work'
+        alias.symlink_to(first)
+        review = self.review(alias.name)
+        token = review['review']
+        self.assertRegex(token, '^[0-9a-f]{64}$')
+        self.assertEqual(review, dict(source=str(alias), root=str(first), name='work',
+                                      review=token, existing=None))
+        self.assertEqual(self.review('/')['name'], '/')
+        self.assertEqual(self.projects(), [])
+        add = ('project-add', alias.name, token, '--operation', OP)
+        result = self.invoke(*add)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, f'operation {OP}\n')
+        project = result.stdout.strip()
+        self.assertRegex(project, '^[0-9a-f]{32}$')
+        self.assertEqual(self.cli(*add), project)
+        for duplicate in first, alias:
+            current = self.review(duplicate)
+            self.assertEqual(current['existing'], project)
+            self.cli('project-add', duplicate, current['review'], failure='Conflict')
+        self.cli('project-add', second, self.review(second)['review'], '--operation', OP,
+                 failure='Conflict')
+        other = self.add(second)
+        self.assertNotEqual(other, project)
+        expected = [dict(id=i, root=str(root), name='work', state='available')
+                    for i, root in [(project, first), (other, second)]]
+        self.assertCountEqual(self.projects(), expected)
+        self.assertEqual(self.layout(), initial)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.restart()
+        self.assertEqual(self.cli(*add), project)
+        self.assertCountEqual(self.projects(), expected)
+        self.restart(cold=True)
+        self.assertCountEqual(self.projects(), expected)
+        self.assertEqual(self.review(first)['existing'], project)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_only_explicit_host_shell_runs_at_literal_root_and_moves_with_task(self):
+        root = self.root / 'Équipe $(touch injected); $HOME'
+        root.mkdir()
+        marker = self.root / 'setup-ran'
+        for name in ('setup.sh', '.envrc', '.git/hooks/post-checkout'):
+            script = root / name
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(f'#!/bin/sh\ntouch {marker}\n')
+            script.chmod(0o700)
+        source = self.cli('space-new', 'Source')
+        dest = self.cli('space-new', 'Destination')
+        before = self.layout()
+        project = self.add(root.name)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertFalse(marker.exists())
+        self.cli('project-open', 'f' * 32, source, failure='Missing')
+        self.cli('project-open', project, 'f' * 32, failure='Stale')
+        for override in [('--cwd', '/'), ('--', '/usr/bin/touch', marker)]:
+            refused = self.invoke('project-open', project, source, *override)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertFalse(refused.stdout)
+        self.assertEqual(self.layout(), before)
+        launch = ('project-open', project, source, '--operation', OP)
+        opened = self.invoke(*launch)
+        self.assertEqual(opened.returncode, 0, opened.stderr)
+        self.assertEqual(opened.stderr, f'operation {OP}\n')
+        pane = opened.stdout.strip()
+        self.assertRegex(pane, '^[0-9a-f]{32}$')
+        location = json.loads(self.cli('address', pane))
+        self.assertEqual((location['project'], location['space']), (project, source))
+        task = 'task:' + location['task']
+        self.assertEqual(json.loads(self.cli('address', task)), location)
+        pid = self.status(pane)['pid']
+        self.restart()
+        self.assertEqual(self.cli(*launch), pane)
+        self.cli('project-open', project, dest, '--operation', OP, failure='Conflict')
+        move = json.loads(self.cli('move-review', location['tab'], location['tabRevision'], dest))
+        self.assertEqual(move['project'], dict(id=project, root=str(root)))
+        self.cli('move', location['tab'], location['tabRevision'], source, dest,
+                 self.layout()['revision'])
+        after = json.loads(self.cli('address', task))
+        self.assertEqual(after, dict(location, space=dest, tabRevision='2'))
+        self.assertEqual(self.status(pane)['pid'], pid)
+        split = ('split', pane, 'right', after['tabRevision'])
+        self.cli(*split, '--cwd', '/', failure='inherits')
+        other = self.cli(*split, '--', '/bin/sh', '-i')
+        child = json.loads(self.cli('address', other))
+        self.assertEqual((child['project'], child['space'], child['tab']),
+                         (project, dest, location['tab']))
+        self.assertNotEqual(child['task'], location['task'])
+        self.cli('send', other, data=b'pwd -P > split-directory; exit 19\n')
+        self.assertEqual(json.loads(self.cli('wait', other, '3'))['exit'], 19)
+        self.assertEqual((root / 'split-directory').read_text(), f'{root}\n')
+        self.cli('send', pane, data=b'pwd -P > actual-directory; exit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 17)
+        self.assertEqual((root / 'actual-directory').read_text(), f'{root}\n')
+        self.assertFalse(marker.exists())
+        self.assertFalse((self.root / 'injected').exists())
+        self.assertFalse((root / 'injected').exists())
+
+    def test_reject_invalid_and_stale_reviews_before_adding(self):
+        root = self.root / 'candidate'
+        self.cli('project-review', root, failure='Missing')
+        root.touch()
+        self.cli('project-review', root, failure='Invalid')
+        root.unlink()
+        root.mkdir()
+        control = self.root / 'unsafe\nname'
+        control.mkdir()
+        self.cli('project-review', control, failure='Invalid')
+        review = self.review(root)['review']
+        for token in ('unreviewed', '0' * 64):
+            self.cli('project-add', root, token, failure='Stale')
+        original = root.rename(self.root / 'original')
+        self.cli('project-add', root, review, failure='Stale')
+        root.mkdir()
+        self.cli('project-add', root, review, failure='Stale')
+        alias = self.root / 'choice'
+        alias.symlink_to(original)
+        token = self.review(alias)['review']
+        self.cli('project-add', original, token, failure='Stale')
+        alias.unlink()
+        alias.symlink_to(root)
+        self.cli('project-add', alias, token, failure='Stale')
+        self.assertEqual(self.projects(), [])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_open_never_redirects_but_replay_still_returns_prior_receipt(self):
+        root = self.root / 'project'
+        root.mkdir()
+        project = self.add(root)
+        space = self.layout()['space']
+        launch = ('project-open', project, space)
+        replay = (*launch, '--operation', OP)
+        pane = self.cli(*replay)
+        pid = self.status(pane)['pid']
+        layout = self.layout()
+        original = root.rename(self.root / 'displaced')
+        root.symlink_to(root)
+        self.assertEqual(self.projects()[0]['state'], 'unavailable')
+        root.unlink()
+        for state in ('missing', 'changed'):
+            if state == 'changed':
+                root.mkdir()
+            self.assertEqual(self.projects(), [dict(id=project, root=str(root),
+                                                     name=root.name, state=state)])
+            refused = self.invoke(*launch)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertRegex(refused.stderr, r'gentrix: (LaunchFailed|Stale)')
+            self.assertFalse(refused.stdout)
+            self.assertEqual(self.cli(*replay), pane)
+            self.assertEqual(self.status(pane)['pid'], pid)
+            self.assertEqual(self.layout(), layout)
+            self.assertEqual([s['target']['pane'] for s in json.loads(self.cli('list'))], [pane])
+        root.rmdir()
+        original.rename(root)
+        self.assertEqual(self.projects()[0]['state'], 'available')
+        self.assertNotEqual(self.cli(*launch), pane)
+
+    def test_competing_aliases_add_one_project(self):
+        root = self.root / 'repository'
+        root.mkdir()
+        alias = self.root / 'alias'
+        alias.symlink_to(root)
+        requests = [(path, self.review(path)['review']) for path in (root, alias)]
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda args: self.invoke('project-add', *args), requests))
+        winner, = [p for p in results if not p.returncode]
+        loser, = [p for p in results if p.returncode]
+        self.assertIn('gentrix: Conflict', loser.stderr)
+        for result in results:
+            self.assertRegex(result.stderr, r'^operation [0-9a-f]{32}\n')
+        self.assertEqual(self.projects(), [dict(id=winner.stdout.strip(), root=str(root),
+                                                name=root.name, state='available')])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_concurrent_distinct_additions_survive_restart(self):
+        roots = [self.root / name for name in ('red', 'green', 'blue')]
+        for root in roots:
+            root.mkdir()
+        with ThreadPoolExecutor(len(roots)) as pool:
+            ids = list(pool.map(self.add, roots))
+        self.assertEqual(len(set(ids)), len(roots))
+        self.restart(cold=True)
+        self.assertCountEqual(self.projects(), [
+            dict(id=i, name=root.name, root=str(root), state='available')
+            for i, root in zip(ids, roots)
+        ])
+
+    def test_host_profile_and_blocked_storage_refuse_without_launch(self):
+        root = self.root / 'project'
+        root.mkdir()
+        space = self.layout()['space']
+        profile = b'schema=1\n[workspace]\nenvironment="Bay"\n'
+        plan = json.loads(self.cli('config', 'plan', '-', data=profile))
+        self.cli('config', 'apply', '-', plan['plan'], data=profile)
+        project = self.add(root)
+        launch = ('project-open', project, space)
+        self.cli(*launch, failure='not supported')
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.write_text('schema = [')
+        self.cli(*launch, failure='Profile rejected')
+        path.write_text('schema = 1\n')
+        other = self.root / 'another'
+        other.mkdir()
+        token = self.review(other)['review']
+        catalog = self.root / 'state/gentrix/catalog'
+        stop(self.node)
+        catalog.chmod(0o750)
+        self.restart()
+        self.cli('projects', failure='StorageBlocked')
+        self.cli('project-add', other, token, failure='StorageBlocked')
+        self.cli(*launch, failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        catalog.chmod(0o700)
+        self.restart()
+        self.assertEqual([p['id'] for p in self.projects()], [project])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -19,6 +19,7 @@ pub(super) struct Storage {
     root: PathBuf,
     identity: [(u64, u64); 3],
     pub head: Option<Revision>,
+    pub projects: Vec<Project>,
 }
 
 fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
@@ -96,6 +97,7 @@ pub(super) fn open(
     let checkpoint = saved(&store)?;
     let mut missing: HashMap<_, _> = operations.into_iter().collect();
     let mut needs_checkpoint = false;
+    let mut projects = Vec::new();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent: Intent = decode(record.intent.as_bytes()).map_err(|_| damaged())?;
         if intent.version != VERSION {
@@ -111,14 +113,30 @@ pub(super) fn open(
             return Err(damaged());
         }
         if let Some(body) = record.receipt {
-            needs_checkpoint |=
-                !matches!(decode_receipt(&body, intent.instance)?, Outcome::Refused(_));
+            match decode_receipt(&body, &intent)? {
+                Outcome::Adopted(p) => {
+                    projects::check(&projects, &p).map_err(|_| damaged())?;
+                    projects.push(p);
+                }
+                Outcome::Refused(_) => (),
+                _ => needs_checkpoint = true,
+            }
+        } else if intent.adoption.is_some() {
+            return Err(damaged());
         }
         Ok(())
     })?;
     if !missing.is_empty()
         || (needs_checkpoint && checkpoint.is_none())
         || (checkpoint.is_some() && !db.has_operations())
+        || checkpoint.as_ref().is_some_and(|saved| {
+            saved
+                .layout
+                .tasks
+                .iter()
+                .filter_map(|t| t.project)
+                .any(|id| !projects.iter().any(|p| p.id == id))
+        })
     {
         return Err(damaged());
     }
@@ -128,5 +146,6 @@ pub(super) fn open(
         identity: identity(&dir)?,
         root: dir,
         head: checkpoint.map(|c| c.serial),
+        projects,
     })
 }

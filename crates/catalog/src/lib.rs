@@ -89,12 +89,26 @@ impl Catalog {
     /// Returns true only to the first successful caller. False means inspect
     /// the original operation, never dispatch again, even if no receipt exists.
     pub fn reserve(&mut self, operation: &str, intent: &str) -> io::Result<bool> {
+        self.insert(operation, intent, "")
+    }
+
+    /// A catalog-only decision has no external dispatch window. Publish it
+    /// with its operation in a single transaction, never as a pending launch.
+    pub fn decide(&mut self, operation: &str, intent: &str, receipt: &str) -> io::Result<bool> {
+        payload::validate(receipt)?;
+        self.insert(operation, intent, receipt)
+    }
+
+    fn insert(&mut self, operation: &str, intent: &str, receipt: &str) -> io::Result<bool> {
         let id = key(operation)?;
         payload::validate(intent)?;
         let tx = self.node.begin(false)?;
         if let Some(row) = lookup(&tx, operation, self.keys.contains(&id))? {
             tx.rollback()?;
             same(&row.intent, intent)?;
+            if !receipt.is_empty() {
+                same(&row.receipt, receipt)?;
+            }
             return Ok(false);
         }
         if self.keys.len() >= CAPACITY {
@@ -108,15 +122,17 @@ impl Catalog {
             operation: &'a str,
             ordinal: usize,
             intent: &'a str,
+            receipt: &'a str,
         }
         let ordinal = self.keys.len() + 1;
         let vars = variables(&Reservation {
             operation,
             ordinal,
             intent,
+            receipt,
         })?;
-        let rows: Rows = tx.request(c"mutation($operation: String!, $ordinal: Int!, $intent: String!) {
-            add_OperationV1(input: {operation: $operation, ordinal: $ordinal, intent: $intent, receipt: \"\"}) {
+        let rows: Rows = tx.request(c"mutation($operation: String!, $ordinal: Int!, $intent: String!, $receipt: String!) {
+            add_OperationV1(input: {operation: $operation, ordinal: $ordinal, intent: $intent, receipt: $receipt}) {
                 _docID operation ordinal intent receipt
             }
         }", Some(&vars))?;
@@ -124,7 +140,7 @@ impl Catalog {
         if saved.operation != operation
             || saved.ordinal != ordinal
             || saved.intent != intent
-            || !saved.receipt.is_empty()
+            || saved.receipt != receipt
         {
             return Err(invalid_store());
         }

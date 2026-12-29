@@ -72,14 +72,21 @@ pub fn review(client: &mut Client, id: &str, revision: &str, destination: &str) 
         .iter()
         .any(|t| t.id != id && t.space == tab.space && t.hold.is_none() && t.end.is_none());
     let panes: Vec<_> = tab.targets().map(|target| target.pane).collect();
-    println!(
-        "{}",
-        serde_json::json!({
-            "instance":layout.instance, "layout":layout.revision, "tab":id, "revision":expected,
-            "source":source, "destination":destination, "sourceName":name(source)?,
-            "destinationName":name(destination)?, "emptiesSource":empties_source, "panes":panes
-        })
-    );
+    let mut review = serde_json::json!({
+        "instance":layout.instance, "layout":layout.revision, "tab":id, "revision":expected,
+        "source":source, "destination":destination, "sourceName":name(source)?,
+        "destinationName":name(destination)?, "emptiesSource":empties_source, "panes":panes
+    });
+    if let Some(id) = layout
+        .tasks
+        .iter()
+        .find(|b| b.run == tab.root.run)
+        .and_then(|b| b.project)
+    {
+        let project = projects::resolve(client, id)?;
+        review["project"] = serde_json::json!({"id":id, "root":project.root});
+    }
+    println!("{review}");
     Ok(())
 }
 

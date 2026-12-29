@@ -475,6 +475,78 @@ private slots:
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void projectAdoption()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QVERIFY(projects);
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "private draft");
+        QTRY_VERIFY(origin->toPlainText().contains("private draft"));
+        QTest::mouseClick(projects, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->objectName(), "projectsDialog");
+        auto *add = dialog->findChild<QPushButton *>("projectAdd");
+        auto *path = dialog->findChild<QLineEdit *>("projectPath");
+        auto *review = dialog->findChild<QPushButton *>("projectReview");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("projectPreview");
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        auto *list = dialog->findChild<QTreeWidget *>("projectList");
+        auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+        QVERIFY(add && path && review && preview && save && list && launch);
+        QTRY_VERIFY(add->isEnabled());
+        QTest::mouseClick(add, Qt::LeftButton);
+        path->setText("alias");
+        QTest::mouseClick(review, Qt::LeftButton);
+        QTRY_VERIFY(save->isEnabled());
+        QVERIFY(preview->toPlainText().contains("/alias"));
+        QVERIFY(preview->toPlainText().contains("/Tree A/work"));
+        path->setText("Tree B/work");
+        QVERIFY(!save->isEnabled() && preview->toPlainText().isEmpty());
+        QTest::mouseClick(review, Qt::LeftButton);
+        QTRY_VERIFY(save->isEnabled());
+        QVERIFY(preview->toPlainText().contains("/Tree B/work"));
+        QTest::mouseClick(save, Qt::LeftButton);
+        QTRY_COMPARE(list->topLevelItemCount(), 1);
+        QTRY_VERIFY(launch->isEnabled());
+        QCOMPARE(list->currentItem()->text(2), "available");
+        QTest::mouseClick(add, Qt::LeftButton);
+        path->setText("alias");
+        QTest::mouseClick(review, Qt::LeftButton);
+        QTRY_VERIFY(save->isEnabled());
+        QTest::mouseClick(save, Qt::LeftButton);
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        QTRY_VERIFY(launch->isEnabled());
+        QVERIFY(list->currentItem()->text(1).endsWith("/Tree A/work"));
+        QCOMPARE(list->topLevelItem(0)->text(0), list->topLevelItem(1)->text(0));
+        QVERIFY(list->topLevelItem(0)->text(3) != list->topLevelItem(1)->text(3));
+        QVERIFY(origin->isVisible());
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"list"});
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(QJsonDocument::fromJson(client.readAllStandardOutput()).array().size(), 1);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
+        QTest::mouseClick(launch, Qt::LeftButton);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(!origin->isVisible());
+        auto *shell = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
+        QVERIFY(shell && shell != origin);
+        QTRY_VERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(shell, "pwd -P > here");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("Tree A/work/here"));
+    }
+
     void spaceNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -677,6 +749,8 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 2 && test.panes.first() == "--projects")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if (test.panes.size() == 3 && test.panes.first() == "--spaces") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceNavigation"});

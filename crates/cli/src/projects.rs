@@ -1,0 +1,103 @@
+use super::*;
+use gentrix_local::project;
+use serde::Serializer;
+use std::io::Write;
+
+fn source(path: &str) -> io::Result<String> {
+    if path.is_empty() {
+        return Err(io::Error::other("Invalid"));
+    }
+    std::path::absolute(path)?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| io::Error::other("Invalid"))
+}
+
+pub fn review(client: &mut Client, path: &str) -> io::Result<()> {
+    let action = Action::ReviewProject {
+        path: source(path)?,
+    };
+    let Outcome::ProjectReview(review) = tabs::checked(client, action)? else {
+        return Err(invalid());
+    };
+    println!("{}", serde_json::to_string(&review)?);
+    Ok(())
+}
+
+pub fn add(client: &mut Client, path: &str, review: &str, options: &[String]) -> io::Result<()> {
+    let (operation, []) = operation(options)? else {
+        return Err(invalid());
+    };
+    let action = Action::AdoptProject {
+        operation,
+        path: source(path)?,
+        review: review.into(),
+    };
+    eprintln!("operation {operation}");
+    let Outcome::Adopted(project) = tabs::checked(client, action)? else {
+        return Err(invalid());
+    };
+    println!("{}", project.id);
+    Ok(())
+}
+
+fn catalog(client: &mut Client) -> io::Result<Vec<Project>> {
+    let Outcome::Projects(projects) = tabs::checked(client, Action::Projects {})? else {
+        return Err(invalid());
+    };
+    Ok(projects)
+}
+
+pub fn list(client: &mut Client) -> io::Result<()> {
+    #[derive(serde::Serialize)]
+    struct Entry<'a> {
+        id: ProjectId,
+        root: &'a str,
+        name: &'a str,
+        state: &'static str,
+    }
+    let projects = catalog(client)?;
+    let entries = projects.iter().map(|p| Entry {
+        id: p.id,
+        root: &p.root,
+        name: project::name(&p.root),
+        state: project::state(p),
+    });
+    let mut out = io::stdout().lock();
+    serde_json::Serializer::new(&mut out).collect_seq(entries)?;
+    writeln!(out)
+}
+
+pub fn resolve(client: &mut Client, id: ProjectId) -> io::Result<Project> {
+    // Do not gate a replay on the current state of the directory.
+    catalog(client)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| io::Error::other("Missing"))
+}
+
+pub fn open(client: &mut Client, id: &str, space: &str, options: &[String]) -> io::Result<()> {
+    let (operation, []) = operation(options)? else {
+        return Err(invalid());
+    };
+    let id: ProjectId = id.parse().map_err(io::Error::other)?;
+    let space = space.parse().map_err(io::Error::other)?;
+    let project = resolve(client, id)?;
+    let launch = Launch {
+        operation,
+        instance: client.instance(),
+        program: shell(),
+        args: Vec::new(),
+        purpose: None,
+        cwd: project.root.clone(),
+        size: Size { cols: 80, rows: 24 },
+    };
+    let action = Action::OpenProject {
+        launch,
+        space,
+        project,
+    };
+    eprintln!("operation {operation}");
+    println!("{}", opened(client, action)?.pane);
+    Ok(())
+}

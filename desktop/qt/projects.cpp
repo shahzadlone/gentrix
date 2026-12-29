@@ -1,0 +1,446 @@
+#include "projects.h"
+
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDir>
+#include <QFileDialog>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStackedWidget>
+#include <QSysInfo>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace {
+
+QLabel *note(const QString &text)
+{
+    auto *label = new QLabel;
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    label->setText(text);
+    return label;
+}
+
+QPushButton *button(const QString &name, const QString &text)
+{
+    auto *action = new QPushButton(text);
+    action->setObjectName(name);
+    action->setAutoDefault(false);
+    return action;
+}
+
+bool validId(const QString &id)
+{
+    static const QRegularExpression pattern("\\A(?!0{32})[0-9a-f]{32}\\z");
+    return pattern.match(id).hasMatch();
+}
+
+bool validRoot(const QString &root, const QString &name)
+{
+    return root.startsWith('/') && !root.contains(QChar::Null) && root == QDir::cleanPath(root)
+        && name == (root == "/" ? root : root.section('/', -1));
+}
+
+// The CLI makes the source absolute but must not fold '..' across a symlink.
+QStringList components(const QString &path)
+{
+    auto parts = path.split('/', Qt::SkipEmptyParts);
+    parts.removeAll(".");
+    return parts;
+}
+
+struct Reply {
+    bool success;
+    QByteArray output;
+    QString detail;
+    QString refusal;
+};
+
+class ProjectsDialog final : public QDialog {
+public:
+    ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
+                   bool writable, std::function<void(QString)> opened)
+        : QDialog(parent), space(space), writable(writable), opened(std::move(opened))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("projectsDialog");
+        resize(840, 440);
+        setStyleSheet(R"(
+            QTreeWidget, QLineEdit, QPlainTextEdit { background: #0b0b0b; border: 1px solid #393939;
+                padding: 5px; selection-background-color: #216539; selection-color: white; }
+            QTreeWidget:focus, QLineEdit:focus, QPlainTextEdit:focus { border-color: #39e265; }
+            QHeaderView::section { background: #1c1c1c; padding: 6px; border: none; }
+            QPushButton#projectSave:enabled, QPushButton#projectOpen:enabled { background: #10271a; color: #39e265; }
+        )");
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(16, 14, 16, 14);
+        auto *machine = note("Machine: Local · " + QSysInfo::machineHostName());
+        machine->setObjectName("projectsMachine");
+        box->addWidget(machine);
+        box->addWidget(pages, 1);
+        auto *catalog = new QWidget;
+        pages->addWidget(catalog);
+        auto *items = new QVBoxLayout(catalog);
+        items->setContentsMargins(0, 0, 0, 0);
+        list->setObjectName("projectList");
+        list->setAccessibleName("Local projects");
+        list->setHeaderLabels({"Name", "Root", "Status", "Project ID"});
+        list->setRootIsDecorated(false);
+        list->setUniformRowHeights(true);
+        list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        list->header()->setStretchLastSection(false);
+        list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        items->addWidget(list, 1);
+        auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
+                                 + spaceName + " · Space ID: " + space);
+        destination->setObjectName("projectsSpace");
+        items->addWidget(destination);
+
+        pages->addWidget(form);
+        auto *fields = new QVBoxLayout(form);
+        fields->setContentsMargins(0, 0, 0, 0);
+        fields->addWidget(note("Existing directory · relative paths start at " + QDir::homePath()));
+        auto *input = new QHBoxLayout;
+        path->setObjectName("projectPath");
+        path->setAccessibleName("Directory path");
+        input->addWidget(path, 1);
+        auto *browse = button("projectBrowse", "Browse…");
+        input->addWidget(browse);
+        input->addWidget(review);
+        fields->addLayout(input);
+        preview->setObjectName("projectPreview");
+        preview->setAccessibleName("Project review");
+        preview->setReadOnly(true);
+        fields->addWidget(preview, 1);
+        fields->addWidget(note("Saving records this root in your private catalog on this machine. "
+                               "It does not modify the directory, run setup or launch a shell."));
+        status->setObjectName("projectsStatus");
+        box->addWidget(status);
+        auto *row = new QHBoxLayout;
+        row->addWidget(add);
+        row->addWidget(refresh);
+        row->addStretch();
+        cancel->setDefault(true);
+        row->addWidget(cancel);
+        row->addWidget(launch);
+        row->addWidget(save);
+        box->addLayout(row);
+
+        connect(cancel, &QPushButton::clicked, this, &ProjectsDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, [this] { load(selectedId()); });
+        connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
+        connect(add, &QPushButton::clicked, this, [this] {
+            setAdding(true);
+            path->clear();
+            invalidateReview();
+            path->setFocus();
+        });
+        connect(browse, &QPushButton::clicked, this, [this] {
+            auto *picker = new QFileDialog(this, "Choose an existing directory", QDir::homePath());
+            picker->setAttribute(Qt::WA_DeleteOnClose);
+            picker->setFileMode(QFileDialog::Directory);
+            picker->setOption(QFileDialog::ShowDirsOnly);
+            picker->setOption(QFileDialog::ReadOnly);
+            picker->setOption(QFileDialog::DontResolveSymlinks);
+            connect(picker, &QFileDialog::fileSelected, path, &QLineEdit::setText);
+            picker->open();
+        });
+        connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
+        connect(review, &QPushButton::clicked, this, &ProjectsDialog::reviewPath);
+        connect(save, &QPushButton::clicked, this, [this] {
+            mutate({"project-add", reviewedPath, digest});
+        });
+        connect(launch, &QPushButton::clicked, this, [this] {
+            mutate({"project-open", selectedId(), this->space});
+        });
+        setAdding(false);
+        cancel->setFocus();
+        open();
+        load({});
+    }
+
+private:
+    void setAdding(bool adding)
+    {
+        setWindowTitle(adding ? "Add project" : "Projects");
+        launch->setEnabled(false);
+        save->setEnabled(false);
+        pages->setCurrentIndex(adding ? 1 : 0);
+        add->setVisible(!adding);
+        refresh->setVisible(!adding);
+        launch->setVisible(!adding);
+        save->setVisible(adding);
+        cancel->setText(adding ? "Cancel" : "Close");
+    }
+
+    void reject() override
+    {
+        if (pending)
+            return;
+        if (pages->currentWidget() == form && pages->isEnabled()) {
+            invalidateReview();
+            setAdding(false);
+            cancel->setFocus();
+            load(selectedId());
+            return;
+        }
+        QDialog::reject();
+    }
+
+    QString selectedId() const
+    {
+        const auto *item = list->currentItem();
+        return item && item->isSelected() ? item->text(3) : QString();
+    }
+
+    void selectionChanged()
+    {
+        const bool selected = !selectedId().isEmpty();
+        const bool available = selected && list->currentItem()->text(2) == "available";
+        launch->setEnabled(writable && validId(space) && available);
+        if (!writable)
+            status->setText("Read-only · Adding projects and opening shells are disabled.");
+        else if (!selected)
+            status->setText(list->topLevelItemCount() ? "Select a project to open a shell."
+                                                      : "No projects yet. Add an existing directory.");
+        else if (!available)
+            status->setText("Root is " + list->currentItem()->text(2) + ". Restore the original directory and refresh. "
+                            "No other directory will be used.");
+        else
+            status->setText("Project available · Opening a shell is a separate action.");
+    }
+
+    bool present(const QJsonDocument &data, const QString &selection)
+    {
+        if (!data.isArray())
+            return false;
+        QSet<QString> ids;
+        QTreeWidgetItem *selected = nullptr;
+        for (const auto &value : data.array()) {
+            const auto entry = value.toObject();
+            const auto id = entry["id"].toString(), root = entry["root"].toString();
+            const auto name = entry["name"].toString(), state = entry["state"].toString();
+            if (!validId(id) || ids.contains(id) || !validRoot(root, name)
+                || (state != "available" && state != "missing" && state != "changed" && state != "unavailable"))
+                return false;
+            ids.insert(id);
+            auto *item = new QTreeWidgetItem(list, {name, root, state, id});
+            if (id == selection)
+                selected = item;
+        }
+        if (selected)
+            list->setCurrentItem(selected);
+        return true;
+    }
+
+    void load(const QString &selection, const QString &receipt = {})
+    {
+        list->clear();
+        launch->setEnabled(false);
+        add->setEnabled(writable);
+        refresh->setEnabled(false);
+        status->setText(receipt + "Checking local project roots…");
+        run({"projects"}, [this, selection, receipt](const Reply &reply) {
+            refresh->setEnabled(true);
+            if (!reply.success || !present(QJsonDocument::fromJson(reply.output), selection)) {
+                list->clear();
+                status->setText(receipt + "Project catalog unavailable. Refresh to try again.\n" + reply.detail);
+                return;
+            }
+            list->setEnabled(true);
+            selectionChanged();
+            if (!receipt.isEmpty())
+                status->setText(receipt + status->text());
+        });
+    }
+
+    void invalidateReview()
+    {
+        if (pending || pages->currentWidget() != form || !pages->isEnabled())
+            return;
+        // Even returning to the same spelling requires a fresh directory observation.
+        if (active)
+            std::exchange(active, nullptr)->kill();
+        reviewedPath.clear();
+        digest.clear();
+        preview->clear();
+        save->setEnabled(false);
+        review->setEnabled(!path->text().isEmpty() && !path->text().contains(QChar::Null));
+        status->setText("Review the directory before saving.");
+    }
+
+    void reviewPath()
+    {
+        invalidateReview();
+        review->setEnabled(false);
+        status->setText("Checking the directory…");
+        const auto input = path->text();
+        const auto source = input.startsWith('/') ? input : QDir::homePath() + '/' + input;
+        run({"project-review", source}, [this, source](const Reply &reply) {
+            review->setEnabled(true);
+            const auto data = QJsonDocument::fromJson(reply.output).object();
+            const auto from = data["source"].toString(), root = data["root"].toString();
+            const auto name = data["name"].toString(), token = data["review"].toString();
+            const auto existing = data["existing"];
+            static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
+            if (!reply.success || !from.startsWith('/') || components(from) != components(source)
+                || !validRoot(root, name) || !hash.match(token).hasMatch()
+                || (!existing.isNull() && !validId(existing.toString()))) {
+                status->setText("Review unavailable. Check that the directory exists and is accessible.\n" + reply.detail);
+                return;
+            }
+            preview->setPlainText("Source: " + from + "\nCanonical root: " + root + "\nName: " + name);
+            if (!existing.isNull()) {
+                status->setText("Already added · Project ID: " + existing.toString());
+                return;
+            }
+            reviewedPath = source;
+            digest = token;
+            save->setEnabled(true);
+            status->setText("Ready to save this project.");
+        });
+    }
+
+    void mutate(const QStringList &args)
+    {
+        const bool adding = pages->currentWidget() == form;
+        pending = true;
+        pages->setEnabled(false);
+        for (auto *action : {add, refresh, cancel, launch, save})
+            action->setEnabled(false);
+        status->setText(adding ? "Saving the project…" : "Opening a Host shell…");
+        run(args, [this, adding](const Reply &reply) {
+            pending = false;
+            cancel->setEnabled(true);
+            cancel->setFocus();
+            auto id = QString::fromLatin1(reply.output);
+            if (id.endsWith('\n'))
+                id.chop(1);
+            if (reply.success && validId(id)) {
+                if (adding) {
+                    pages->setEnabled(true);
+                    setAdding(false);
+                    load(id, "Project saved · Project ID: " + id + "\n");
+                    return;
+                }
+                auto done = std::move(opened);
+                accept();
+                done(id);
+                return;
+            }
+            if (reply.refusal.isEmpty()) {
+                cancel->setText("Close");
+                status->setText((adding ? QString("Result unknown. Check Projects before trying again.\n")
+                                        : QString("Result unknown. Check the current space before trying again.\n"))
+                                + reply.detail);
+                return;
+            }
+            pages->setEnabled(true);
+            if (adding) {
+                invalidateReview();
+                status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
+                    : "Save refused. Check the directory and review again.\n" + reply.detail);
+            } else {
+                list->setEnabled(false);
+                add->setEnabled(true);
+                refresh->setEnabled(true);
+                status->setText("Open refused. Refresh Projects and check the root and space.\n" + reply.detail);
+            }
+        });
+    }
+
+    void run(const QStringList &args, std::function<void(const Reply &)> receive)
+    {
+        // The application owns cancelled readers so closing the dialog never waits on a child.
+        auto *proc = new QProcess(QCoreApplication::instance());
+        active = proc;
+        output.clear();
+        errors.clear();
+        incomplete = false;
+        proc->setWorkingDirectory(QDir::homePath());
+        proc->setStandardInputFile(QProcess::nullDevice());
+        connect(this, &QObject::destroyed, proc, &QProcess::kill);
+        const auto collect = [this, proc] {
+            if (active != proc)
+                return;
+            const auto out = proc->readAllStandardOutput(), err = proc->readAllStandardError();
+            if (output.size() + out.size() > 512 * 1024 || errors.size() + err.size() > 4096) {
+                incomplete = true;
+                proc->kill();
+                return;
+            }
+            output += out;
+            errors += err;
+        };
+        connect(proc, &QProcess::readyReadStandardOutput, this, collect);
+        connect(proc, &QProcess::readyReadStandardError, this, collect);
+        const auto finish = [this, proc, collect, receive = std::move(receive)](int code, QProcess::ExitStatus result) {
+            if (active != proc)
+                return;
+            collect();
+            active = nullptr;
+            const bool complete = result == QProcess::NormalExit && !incomplete;
+            const auto detail = QString::fromUtf8(errors).trimmed();
+            static const QRegularExpression refused("\\Agentrix: (Stale|Conflict|Missing|Invalid|Exhausted|Denied|StorageBlocked|LaunchFailed|Unsupported)\\z");
+            const auto reason = complete && code && output.isEmpty()
+                ? refused.match(detail.section('\n', -1)).captured(1) : QString();
+            receive({complete && !code, output, detail.left(512), reason});
+        };
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        connect(proc, &QProcess::finished, this, finish);
+        connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                proc->deleteLater();
+        });
+        connect(proc, &QProcess::errorOccurred, this, [this, proc, finish](QProcess::ProcessError error) {
+            if (active != proc)
+                return;
+            incomplete = true;
+            if (error == QProcess::FailedToStart)
+                finish(-1, QProcess::CrashExit);
+        });
+        QTimer::singleShot(10000, proc, &QProcess::kill);
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+    }
+
+    const QString space;
+    const bool writable;
+    std::function<void(QString)> opened;
+    QStackedWidget *pages = new QStackedWidget;
+    QWidget *form = new QWidget;
+    QTreeWidget *list = new QTreeWidget;
+    QLineEdit *path = new QLineEdit;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+    QLabel *status = note({});
+    QPushButton *refresh = button("projectsRefresh", "Refresh");
+    QPushButton *add = button("projectAdd", "Add project");
+    QPushButton *review = button("projectReview", "Review");
+    QPushButton *save = button("projectSave", "Save project");
+    QPushButton *launch = button("projectOpen", "Open shell");
+    QPushButton *cancel = button("projectsClose", "Close");
+    QString reviewedPath, digest;
+    QProcess *active = nullptr;
+    QByteArray output, errors;
+    bool incomplete = false;
+    bool pending = false;
+};
+
+} // namespace
+
+void openProjects(QWidget *parent, const QString &space, const QString &spaceName,
+                  bool writable, std::function<void(QString)> opened)
+{
+    new ProjectsDialog(parent, space, spaceName, writable, std::move(opened));
+}

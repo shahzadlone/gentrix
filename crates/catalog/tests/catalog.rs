@@ -86,6 +86,30 @@ fn publication_is_immutable_and_queries_use_exact_bytes() {
 }
 
 #[test]
+fn catalog_only_decisions_cannot_replace_a_pending_or_committed_effect() {
+    let dir = Private::new();
+    let mut catalog = Catalog::open(&dir.0).unwrap();
+    catalog.reserve(FIRST, INTENT).unwrap();
+    assert_eq!(
+        catalog.decide(FIRST, INTENT, RECEIPT).unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert!(catalog.decide(SECOND, INTENT, RECEIPT).unwrap());
+    drop(catalog);
+    let mut catalog = Catalog::open(&dir.0).unwrap();
+    assert!(!catalog.decide(SECOND, INTENT, RECEIPT).unwrap());
+    assert_eq!(
+        catalog.decide(SECOND, INTENT, "{}").unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(catalog.inspect(FIRST).unwrap().unwrap().receipt, None);
+    assert_eq!(
+        catalog.inspect(SECOND).unwrap().unwrap().receipt.as_deref(),
+        Some(RECEIPT)
+    );
+}
+
+#[test]
 fn one_writer_and_no_redispatch_after_process_exit() {
     const CHILD: &str = "GENTRIX_CATALOG_TEST_CHILD";
     if let Some(path) = env::var_os(CHILD) {

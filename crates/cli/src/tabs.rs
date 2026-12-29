@@ -115,7 +115,7 @@ pub fn placement(
     pane: &str,
     side: &str,
     revision: &str,
-) -> io::Result<Placement> {
+) -> io::Result<(Placement, Option<ProjectId>)> {
     let location = client.resolve(selector(pane, false)?)?;
     let side = match side {
         "left" => Side::Left,
@@ -125,12 +125,15 @@ pub fn placement(
         _ => return Err(invalid()),
     };
     let expected = Revision(revision.parse().map_err(|_| invalid())?);
-    Ok(Placement {
-        tab: location.tab,
-        expected,
-        anchor: location.target,
-        side,
-    })
+    Ok((
+        Placement {
+            tab: location.tab,
+            expected,
+            anchor: location.target,
+            side,
+        },
+        location.project,
+    ))
 }
 #[derive(serde::Serialize)]
 struct Child {

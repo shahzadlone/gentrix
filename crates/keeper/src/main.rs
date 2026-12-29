@@ -34,10 +34,20 @@ impl Keeper {
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
-        let (launch, placement, destination) = match action {
-            Action::Open(launch) | Action::Initialize(launch) => (launch, None, None),
-            Action::OpenIn { launch, space } => (launch, None, Some(space)),
-            Action::Split { launch, placement } => (launch, Some(placement), None),
+        let (mut launch, placement, destination, project) = match action {
+            Action::Open(launch) | Action::Initialize(launch) => (launch, None, None, None),
+            Action::OpenIn { launch, space } => (launch, None, Some(space), None),
+            Action::OpenProject {
+                launch,
+                space,
+                project,
+            } => (launch, None, Some(space), Some(project)),
+            Action::Split { launch, placement } => (launch, Some(placement), None, None),
+            Action::SplitProject {
+                launch,
+                placement,
+                project,
+            } => (launch, Some(placement), None, Some(project)),
             _ => unreachable!(),
         };
         launch.validate()?;
@@ -69,7 +79,14 @@ impl Keeper {
             if state.jobs.contains_key(&target.pane) {
                 return Err(Refusal::Conflict);
             }
-            state.reserve(operation, fingerprint, tab, placement, destination)?
+            state.reserve(
+                operation,
+                fingerprint,
+                tab,
+                placement,
+                destination,
+                project.as_ref().map(|p| p.id),
+            )?
         };
         {
             let mut state = self.state.lock().unwrap();
@@ -80,7 +97,19 @@ impl Keeper {
         }
         // No global lock spans exec, PTY setup, or terminal communication.
         let size = launch.size;
-        let job = Job::start(target, task, launch, parked, self.feed.clone());
+        let job = (|| {
+            // Keep the exact directory open until the child has crossed exec.
+            // A rename after verification cannot redirect current_dir.
+            let pinned = project
+                .as_ref()
+                .map(gentrix_local::project::pin)
+                .transpose()
+                .map_err(|_| io::Error::other("project directory changed or unavailable"))?;
+            if let Some(file) = &pinned {
+                launch.cwd = gentrix_local::project::descriptor(file);
+            }
+            Job::start(target, task, launch, parked, self.feed.clone())
+        })();
         let mut state = self.state.lock().unwrap();
         state.release(tab);
         state
@@ -89,7 +118,7 @@ impl Keeper {
             .unwrap()
             .finish(job.is_ok().then_some(target))?;
         if let Ok((job, start)) = job {
-            state.place(tab, placement, space, job);
+            state.place(tab, placement, space, project.map(|p| p.id), job);
             self.feed.publish(
                 tab,
                 Activity::Opened {
@@ -144,12 +173,17 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
-            Action::Describe {} => return Err(Refusal::Unsupported),
+            Action::Describe {}
+            | Action::Projects {}
+            | Action::ReviewProject { .. }
+            | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
             Action::CreateSpace { .. } => return self.create(action),
             Action::Open(_)
             | Action::OpenIn { .. }
+            | Action::OpenProject { .. }
+            | Action::SplitProject { .. }
             | Action::Initialize(_)
             | Action::Split { .. } => {
                 return self.open(action);

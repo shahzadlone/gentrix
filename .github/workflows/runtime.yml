@@ -16,6 +16,7 @@ on:
       - tests/paste.py
       - tests/layout.py
       - tests/spaces.py
+      - tests/projects.py
       - tests/storage.py
       - tests/events.py
       - tests/config.py
@@ -50,6 +51,7 @@ jobs:
       - run: python3 -B tests/paste.py
       - run: python3 -B tests/layout.py
       - run: python3 -B tests/spaces.py
+      - run: python3 -B tests/projects.py
       - run: python3 -B tests/storage.py
       - run: python3 -B tests/events.py
       - run: python3 -B tests/config.py

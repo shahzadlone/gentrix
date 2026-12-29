@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod admission;
+mod projects;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +20,8 @@ struct Intent {
     version: u16,
     instance: Instance,
     digest: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    adoption: Option<[u8; 32]>,
 }
 
 enum Transaction {
@@ -26,7 +29,11 @@ enum Transaction {
         operation: OperationId,
         digest: [u8; 32],
         initial: bool,
+        project: Option<(ProjectId, [u8; 32])>,
     },
+    Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
+    Review(Box<ProjectReview>, DirectoryIdentity),
+    Projects,
     Inspect(OperationId),
     Saved,
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
@@ -48,20 +55,31 @@ fn lookup(
     };
     let intent: Intent =
         decode(record.intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
-    if intent.version != VERSION || intent.instance != instance {
+    if intent.version != VERSION || (intent.instance != instance && intent.adoption.is_none()) {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
     }
     if expected.is_some_and(|value| value != &intent) {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
     }
     if let Some(receipt) = record.receipt {
-        Ok(Decision::Known(decode_receipt(&receipt, instance)?))
+        Ok(Decision::Known(decode_receipt(&receipt, &intent)?))
     } else {
         Ok(Decision::Reconcile(operation, record.intent))
     }
 }
-fn decode_receipt(receipt: &str, instance: Instance) -> io::Result<Outcome> {
+fn decode_receipt(receipt: &str, intent: &Intent) -> io::Result<Outcome> {
     let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+    if let Some(expected) = intent.adoption {
+        return match &result {
+            Outcome::Adopted(project)
+                if gentrix_local::project::fingerprint(project) == expected =>
+            {
+                Ok(result)
+            }
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        };
+    }
+    let instance = intent.instance;
     match &result {
         Outcome::Opened(t) if t.instance == instance => (),
         Outcome::CreatedSpace(c) if c.instance == instance && c.revision.0 > 0 => (),
@@ -110,11 +128,28 @@ fn transact(
     storage.check()?;
     match tx {
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
+        Transaction::Projects => Ok(Decision::Known(Outcome::Projects(storage.projects.clone()))),
+        Transaction::Review(mut review, identity) => {
+            review.existing = projects::existing(&storage.projects, &review.root, identity);
+            Ok(Decision::Known(Outcome::ProjectReview(review)))
+        }
+        Transaction::Adopt(operation, digest, candidate) => {
+            projects::adopt(storage, instance, operation, digest, candidate)
+        }
         Transaction::Reserve {
             operation,
             digest,
             initial,
+            project,
         } => {
+            if let Some((id, hash)) = project
+                && !storage
+                    .projects
+                    .iter()
+                    .any(|p| p.id == id && gentrix_local::project::fingerprint(p) == hash)
+            {
+                return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
+            }
             // A failure here is known to precede dispatch. Recheck the
             // checkpoint inventory even for explicit opens and tab changes.
             let checkpoint = storage.snapshot()?;
@@ -126,6 +161,7 @@ fn transact(
                 version: VERSION,
                 instance,
                 digest,
+                adoption: None,
             };
             let json = serde_json::to_string(&intent)?;
             match db.reserve(&operation.to_string(), &json) {
@@ -225,6 +261,7 @@ impl Writer {
         if self.fault.get().is_some() {
             return Err(Refusal::StorageBlocked);
         }
+        let deciding = matches!(txn, Transaction::Adopt(..));
         let (reply, rx) = mpsc::channel();
         self.queue
             .try_send(Work { txn, reply })
@@ -237,6 +274,7 @@ impl Writer {
             })?;
         match rx.recv_timeout(Duration::from_secs(3)) {
             Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(_)) if deciding => Err(Refusal::Unknown),
             Ok(Err(_)) => Err(Refusal::StorageBlocked),
             Err(_) => {
                 let _ = self.fault.set(StorageFault::Unavailable);
@@ -248,6 +286,32 @@ impl Writer {
         let call = |peer: &mut Peer, action, bytes: &[u8]| {
             peer.call(action, bytes).map_err(|_| Refusal::Unknown)
         };
+        let catalog_only = |txn| match self.apply(txn)? {
+            Decision::Known(outcome) => Ok(outcome),
+            _ => unreachable!(),
+        };
+        match action {
+            Action::Projects {} => return catalog_only(Transaction::Projects),
+            Action::Saved {} => return catalog_only(Transaction::Saved),
+            Action::ReviewProject { path } => {
+                let (review, identity) = gentrix_local::project::review(path)?;
+                return catalog_only(Transaction::Review(Box::new(review), identity));
+            }
+            Action::AdoptProject { .. } => {
+                let hash = digest(&action);
+                let Action::AdoptProject {
+                    operation,
+                    path,
+                    review,
+                } = action
+                else {
+                    unreachable!()
+                };
+                let candidate = projects::candidate(path, &review);
+                return catalog_only(Transaction::Adopt(operation, hash, candidate));
+            }
+            _ => (),
+        }
         let (op, txn) = match &action {
             Action::Storage {} => {
                 return Ok(Outcome::Storage {
@@ -260,6 +324,8 @@ impl Writer {
             }
             Action::Open(launch)
             | Action::OpenIn { launch, .. }
+            | Action::OpenProject { launch, .. }
+            | Action::SplitProject { launch, .. }
             | Action::Initialize(launch)
             | Action::Split { launch, .. } => {
                 launch.validate()?;
@@ -272,6 +338,16 @@ impl Writer {
                         operation: launch.operation,
                         digest: digest(&action),
                         initial: matches!(action, Action::Initialize(_)),
+                        project: match &action {
+                            Action::OpenProject { project, .. }
+                            | Action::SplitProject { project, .. } => {
+                                if launch.cwd != project.root {
+                                    return Err(Refusal::Invalid);
+                                }
+                                Some((project.id, gentrix_local::project::fingerprint(project)))
+                            }
+                            _ => None,
+                        },
                     },
                 )
             }
@@ -294,16 +370,11 @@ impl Writer {
                         operation: *operation,
                         digest: digest(&action),
                         initial: false,
+                        project: None,
                     },
                 )
             }
             Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),
-            Action::Saved {} => {
-                return match self.apply(Transaction::Saved)? {
-                    Decision::Known(outcome) => Ok(outcome),
-                    _ => unreachable!(),
-                };
-            }
             _ => return call(peer, action, bytes),
         };
         let (intent, outcome) = match self.apply(txn)? {

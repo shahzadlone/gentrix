@@ -123,6 +123,12 @@ impl State {
             .ok_or(Refusal::Stale)?;
         Ok(Location {
             task: job.task,
+            project: self
+                .layout
+                .tasks
+                .iter()
+                .find(|b| b.run == job.target.run)
+                .and_then(|b| b.project),
             purpose: job.purpose.clone(),
             space: tab.space.unwrap_or(self.layout.space),
             tab: tab.id,
@@ -153,6 +159,7 @@ impl State {
         id: TabId,
         placement: Option<Placement>,
         destination: Option<SpaceId>,
+        project: Option<ProjectId>,
     ) -> Result<(Gate, Option<SpaceId>), Refusal> {
         self.capacity()?;
         let gate = (|| {
@@ -162,6 +169,14 @@ impl State {
             let binding = if let Some(p) = placement {
                 let tab = self.tab(id)?;
                 check_split(tab, p)?;
+                if !self
+                    .layout
+                    .tasks
+                    .iter()
+                    .any(|b| b.run == p.anchor.run && b.project == project)
+                {
+                    return Err(Refusal::Stale);
+                }
                 (self.jobs[&p.anchor.pane].parked.clone(), tab.space)
             } else {
                 if self.tab(id).is_ok() {
@@ -200,6 +215,7 @@ impl State {
         id: TabId,
         placement: Option<Placement>,
         space: Option<SpaceId>,
+        project: Option<ProjectId>,
         job: Job,
     ) {
         let target = job.target;
@@ -225,6 +241,7 @@ impl State {
         self.layout.tasks.push(Binding {
             task: job.task,
             run: target.run,
+            project,
         });
         self.jobs.insert(target.pane, Arc::new(job));
         self.layout.revision.0 += 1;

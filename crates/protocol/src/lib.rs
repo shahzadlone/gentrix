@@ -39,6 +39,7 @@ identity!(
     BootId,
     PaneId,
     TaskId,
+    ProjectId,
     RunId,
     AttemptId,
     ViewId,
@@ -77,10 +78,12 @@ macro_rules! record {
 }
 mod events;
 mod layout;
+mod project;
 mod task;
 mod viewport;
 pub use events::*;
 pub use layout::*;
+pub use project::*;
 pub use task::*;
 pub use viewport::*;
 record!(Instance {
@@ -272,6 +275,25 @@ pub enum Action {
         target: Target,
     },
     Open(Launch),
+    ReviewProject {
+        path: String,
+    },
+    AdoptProject {
+        operation: OperationId,
+        path: String,
+        review: String,
+    },
+    Projects {},
+    OpenProject {
+        launch: Launch,
+        space: SpaceId,
+        project: Project,
+    },
+    SplitProject {
+        launch: Launch,
+        placement: Placement,
+        project: Project,
+    },
     OpenIn {
         launch: Launch,
         space: SpaceId,
@@ -373,6 +395,9 @@ pub enum Outcome {
     },
     Refused(Refusal),
     Opened(Target),
+    ProjectReview(Box<ProjectReview>),
+    Adopted(Project),
+    Projects(Vec<Project>),
     CreatedSpace(CreatedSpace),
     Tabs {
         layout: Layout,

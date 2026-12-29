@@ -229,6 +229,9 @@ public:
             source = entry["space"].toString(home);
             revision = entry["revision"].toString();
             panes.append(entry["root"].toObject()["pane"].toString());
+            for (const auto &binding : layout["tasks"].toArray())
+                if (binding.toObject()["run"] == entry["root"].toObject()["run"])
+                    project = binding.toObject()["project"].toString();
             for (const auto &branch : entry["splits"].toArray())
                 panes.append(branch.toObject()["target"].toObject()["pane"].toString());
             break;
@@ -293,6 +296,8 @@ private:
                 || data["tab"].toString() != tab || revision.isEmpty() || data["revision"].toString() != revision
                 || sourceName.isEmpty() || data["sourceName"].toString() != sourceName || data["source"].toString() != source
                 || data["destinationName"].toString() != name || data["destination"].toString() != target
+                || data["project"].toObject()["id"].toString() != project
+                || (!project.isEmpty() && data["project"].toObject()["root"].toString().isEmpty())
                 || !data["emptiesSource"].isBool() || panes.isEmpty() || data["panes"] != panes) {
                 status->setText("Review unavailable or layout changed. Refresh the layout and review again.");
                 return;
@@ -301,6 +306,8 @@ private:
                 + "\nTab: " + tab + "\nTab revision: " + revision + " · Layout revision: " + layoutRevision + "\nPanes:";
             for (const auto &pane : std::as_const(panes))
                 text += '\n' + pane.toString();
+            if (!project.isEmpty())
+                text += "\nProject stays attached: " + data["project"].toObject()["root"].toString() + "\nProject ID: " + project;
             preview->setPlainText(text);
             status->setText(data["emptiesSource"].toBool() ? "This will leave the source space empty."
                                                           : "Other tabs stay in the source space.");
@@ -310,7 +317,7 @@ private:
 
     QString tab;
     QJsonObject instance;
-    QString layoutRevision, source, sourceName, revision;
+    QString layoutRevision, source, sourceName, revision, project;
     QJsonArray panes;
     QComboBox *destination = new QComboBox;
     QPlainTextEdit *preview = new QPlainTextEdit;

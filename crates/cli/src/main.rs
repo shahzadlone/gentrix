@@ -1,5 +1,6 @@
 mod config;
 mod events;
+mod projects;
 mod screen;
 mod spaces;
 mod tabs;
@@ -17,6 +18,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix start                    (start or verify local services)\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
+  gentrix projects | project-review PATH\n\
+  gentrix project-add PATH REVIEW [--operation ID]\n\
+  gentrix project-open PROJECT_ID SPACE_ID [--operation ID]\n\
   gentrix open [--operation ID] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
   gentrix tabs | parked | saved | storage | describe\n\
@@ -72,13 +76,27 @@ fn selector(value: &str, allow_label: bool) -> io::Result<Selector> {
     Ok(Selector::Pane(value.parse().map_err(io::Error::other)?))
 }
 
-fn launch(instance: Instance, args: &[String]) -> io::Result<(Launch, Option<SpaceId>)> {
+fn shell() -> String {
+    env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+}
+
+fn launch(
+    instance: Instance,
+    args: &[String],
+    project: Option<&Project>,
+) -> io::Result<(Launch, Option<SpaceId>)> {
     let (operation, mut args) = operation(args)?;
-    let (mut purpose, mut cwd, mut space) = (None, None, None);
+    let (mut purpose, mut space) = (None, None);
+    let mut cwd = project.map(|p| std::path::PathBuf::from(&p.root));
     while let [flag, value, rest @ ..] = args {
         match flag.as_str() {
             "--space" if space.is_none() => space = Some(value.parse().map_err(io::Error::other)?),
             "--purpose" if purpose.is_none() => purpose = Some(value.clone()),
+            "--cwd" if project.is_some() => {
+                return Err(io::Error::other(
+                    "A project split inherits its project root",
+                ));
+            }
             "--cwd" if cwd.is_none() => cwd = Some(std::path::absolute(value)?),
             _ => break,
         }
@@ -89,10 +107,7 @@ fn launch(instance: Instance, args: &[String]) -> io::Result<(Launch, Option<Spa
         None => env::current_dir()?,
     };
     let (program, args) = match args {
-        [] => (
-            env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
-            Vec::new(),
-        ),
+        [] => (shell(), Vec::new()),
         [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
         _ => return Err(invalid()),
     };
@@ -108,6 +123,13 @@ fn launch(instance: Instance, args: &[String]) -> io::Result<(Launch, Option<Spa
     Ok((launch, space))
 }
 
+fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
+    let Outcome::Opened(target) = tabs::checked(client, action)? else {
+        return Err(invalid());
+    };
+    Ok(target)
+}
+
 fn run() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
@@ -121,11 +143,14 @@ fn run() -> io::Result<()> {
     if command == "config" {
         return config::run(rest);
     }
-    if command == "open" || command == "split" {
+    if matches!(command.as_str(), "open" | "split" | "project-open") {
         config::check_host(false)?;
     }
-    let mut client = if matches!(command.as_str(), "open" | "space-new")
-        || (matches!(command.as_str(), "start" | "desk") && rest.is_empty())
+    let mut client = if matches!(
+        command.as_str(),
+        "open" | "space-new" | "project-review" | "project-add" | "project-open"
+    ) || (matches!(command.as_str(), "start" | "desk" | "projects")
+        && rest.is_empty())
     {
         Client::start()
     } else {
@@ -147,6 +172,14 @@ fn run() -> io::Result<()> {
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("spaces", []) => spaces::list(&mut client)?,
         ("space-new", args) => spaces::create(&mut client, args)?,
+        ("projects", []) => projects::list(&mut client)?,
+        ("project-review", [path]) => projects::review(&mut client, path)?,
+        ("project-add", [path, review, options @ ..]) => {
+            projects::add(&mut client, path, review, options)?
+        }
+        ("project-open", [project, space, options @ ..]) => {
+            projects::open(&mut client, project, space, options)?
+        }
         ("move-review", [tab, revision, destination]) => {
             spaces::review(&mut client, tab, revision, destination)?
         }
@@ -158,26 +191,33 @@ fn run() -> io::Result<()> {
         ),
         ("park" | "recover" | "end" | "move", args) => tabs::change(&mut client, command, args)?,
         ("open" | "split", args) => {
-            let (placement, args) = match (command.as_str(), args) {
-                ("open", args) => (None, args),
-                ("split", [pane, side, revision, args @ ..]) => (
-                    Some(tabs::placement(&mut client, pane, side, revision)?),
-                    args,
-                ),
+            let (placement, project, args) = match (command.as_str(), args) {
+                ("open", args) => (None, None, args),
+                ("split", [pane, side, revision, args @ ..]) => {
+                    let (placement, project) = tabs::placement(&mut client, pane, side, revision)?;
+                    let project = project
+                        .map(|id| projects::resolve(&mut client, id))
+                        .transpose()?;
+                    (Some(placement), project, args)
+                }
                 _ => return Err(invalid()),
             };
-            let (launch, space) = launch(client.instance(), args)?;
+            let (launch, space) = launch(client.instance(), args, project.as_ref())?;
             if space.is_some() && placement.is_some() {
                 return Err(io::Error::other("A split inherits its tab's space"));
             }
             eprintln!("operation {}", launch.operation);
             let target = if let Some(space) = space {
-                let Outcome::Opened(target) =
-                    tabs::checked(&mut client, Action::OpenIn { launch, space })?
-                else {
-                    return Err(invalid());
-                };
-                target
+                opened(&mut client, Action::OpenIn { launch, space })?
+            } else if let (Some(placement), Some(project)) = (placement, project) {
+                opened(
+                    &mut client,
+                    Action::SplitProject {
+                        launch,
+                        placement,
+                        project,
+                    },
+                )?
             } else {
                 client.open(launch, placement)?
             };

@@ -2,6 +2,7 @@
 #include "gentrix.h"
 #include "park.h"
 #include "profile.h"
+#include "projects.h"
 #include "spaces.h"
 #include "terminal.h"
 
@@ -357,6 +358,13 @@ public:
             header->addWidget(b);
             return b;
         };
+        projects = button("Projects");
+        projects->setObjectName("projects");
+        connect(projects, &QPushButton::clicked, this, [this] {
+            const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
+            openProjects(projects->window(), currentSpace, name, !this->readOnly && !storageBlocked,
+                [this](const QString &pane) { run({"tabs"}, pane, visit); });
+        });
         create = button("New tab");
         create->setToolTip("Open a plain shell on this host");
         split = button("Split");
@@ -506,6 +514,7 @@ private:
     {
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
+        projects->setEnabled(ready && !busy && !storageBlocked);
         create->setEnabled(canEdit);
         list->setEnabled(ready && !busy);
         addSpace->setEnabled(canEdit);
@@ -537,6 +546,7 @@ private:
             if (!row) {
                 row = new QListWidgetItem(list);
                 row->setData(Qt::UserRole, id);
+                row->setData(Qt::UserRole + 1, name);
                 row->setToolTip(("Local · " + name + "\nSpace " + id).toHtmlEscaped());
             }
             const auto count = counts.value(id);
@@ -798,7 +808,7 @@ private:
     QHash<QString, Page *> byId, cached;
     Page *releasing = nullptr;
     QLabel *notice;
-    QPushButton *create, *split, *park, *parked, *reload;
+    QPushButton *projects, *create, *split, *park, *parked, *reload;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;
     quint64 revision = 0;

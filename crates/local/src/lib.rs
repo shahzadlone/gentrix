@@ -313,6 +313,7 @@ impl Listener {
 }
 
 mod methods;
+pub mod project;
 pub use methods::METHODS;
 fn method(action: &Action) -> &'static str {
     match action {
@@ -320,6 +321,9 @@ fn method(action: &Action) -> &'static str {
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::WaitExit { .. } => "program.exit",
         Action::Open(_) => "run.open",
+        Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
+        Action::AdoptProject { .. } => "project.adopt",
+        Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
         Action::CreateSpace { .. } => "space.create",
         Action::Edit(Edit {
@@ -459,6 +463,29 @@ impl Channel {
                 Outcome::Tabs { layout, .. } => layout.tasks.clear(),
                 Outcome::Saved(Some(saved)) => saved.layout.tasks.clear(),
                 _ => (),
+            }
+        }
+        if !self.methods.iter().any(|m| m == "project.inspect") {
+            // Prior clients can navigate by task without knowing its optional
+            // launch provenance. Do not disclose catalog paths via inspect.
+            let bindings = match &mut outcome {
+                Outcome::Tabs { layout, .. } => Some(&mut layout.tasks),
+                Outcome::Saved(Some(s)) => Some(&mut s.layout.tasks),
+                Outcome::Observation(s) => Some(&mut s.layout.tasks),
+                Outcome::Located(l) => {
+                    l.project = None;
+                    None
+                }
+                Outcome::Adopted(_) if !self.methods.iter().any(|m| m == "project.adopt") => {
+                    outcome = Outcome::Refused(Refusal::Unsupported);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(bindings) = bindings {
+                for binding in bindings {
+                    binding.project = None;
+                }
             }
         }
         // Never flatten a multi-space desk into the old single-space schema.

@@ -113,6 +113,34 @@ class Events(LocalDesk):
         self.assertEqual(self.status(left)['grants'], before)
         self.assertEqual(self.events('--after', cut['resume']), batch)
 
+    def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
+        root = self.root / 'adopted'
+        root.mkdir()
+        review = json.loads(self.cli('project-review', root))
+        project = self.cli('project-add', root, review['review'], '--operation', OP)
+        legacy = self.connect(['tab.inspect', 'run.inspect', 'task.resolve', 'pane.split'])
+        rpc = self.connect(['project.inspect', 'project.open'])
+        record, = rpc(projects={})['projects']
+        self.assertEqual(record['id'], project)
+        self.assertEqual(legacy(inspect=dict(operation=OP)), {'refused': 'unsupported'})
+        layout = legacy(tabs={})['tabs']['layout']
+        launch = dict(operation='2' * 32, instance=layout['instance'], program='/bin/sh', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        forged = dict(record, root=str(self.root))
+        self.assertEqual(rpc(open_project=dict(launch=launch, project=forged, space=layout['space'])),
+                         {'refused': 'stale'})
+        self.assertEqual(json.loads(self.cli('list')), [])
+        pane = self.cli('project-open', project, layout['space'])
+        self.assertNotIn('project', legacy(resolve=dict(pane=pane))['located'])
+        before = legacy(tabs={})['tabs']['layout']
+        self.assertNotIn('project', before['tasks'][0])
+        tab, = before['tabs']
+        placement = dict(tab=tab['id'], expected='1', anchor=tab['root'], side='right')
+        launch['operation'] = '3' * 32
+        self.assertEqual(legacy(split=dict(launch=launch, placement=placement)), {'refused': 'stale'})
+        self.assertEqual(legacy(tabs={})['tabs']['layout'], before)
+        self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
+
     def test_space_creation_and_tab_move_have_distinct_scopes(self):
         legacy = self.connect(['events.subscribe', 'run.inspect', 'tab.inspect'])
         pane = self.cli('open', '--', '/bin/cat')

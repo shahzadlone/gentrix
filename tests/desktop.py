@@ -10,6 +10,26 @@ import runtime
 
 class Desktop(runtime.LocalDesk):
 
+    def test_adopt_only_launches_the_selected_project_on_request(self):
+        active = self.cli('open', '--', '/bin/cat')
+        first, second = (self.root / f'Tree {label}/work' for label in 'AB')
+        for path in first, second:
+            path.mkdir(parents=True)
+            setup = path / 'setup.sh'
+            setup.write_text('#!/bin/sh\ntouch setup-ran\n')
+            setup.chmod(0o700)
+        (self.root / 'alias').symlink_to(first)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--projects', active],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((first / 'here').read_text().strip(), str(first))
+        self.assertFalse((second / 'here').exists())
+        self.assertFalse(list(self.root.rglob('setup-ran')))
+        self.assertIn('private draft', self.cli('capture', active))
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
     def test_move_preserves_widget_and_input_generation(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
