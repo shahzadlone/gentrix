@@ -100,6 +100,15 @@ public:
         copy->setShortcut(QKeySequence::Copy);
         copy->setShortcutContext(Qt::WidgetShortcut);
         button->addAction(copy);
+        zoom = new QAction(button);
+        zoom->setShortcut(QKeySequence(Qt::Key_Z));
+        zoom->setShortcutContext(Qt::WidgetShortcut);
+        zoom->setAutoRepeat(false);
+        button->addAction(zoom);
+        connect(zoom, &QAction::triggered, this, [this] {
+            button->click();
+            setZoom(!zoomed());
+        });
         resizePair = new QAction("Resize beside active pane", button);
         resizePair->setShortcut(QKeySequence(Qt::Key_R));
         resizePair->setShortcutContext(Qt::WidgetShortcut);
@@ -127,6 +136,39 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
+
+    bool zoomed() const { return !savedSizes.isEmpty(); }
+
+    void setZoom(bool enabled)
+    {
+        if (enabled == zoomed() || dividers.isEmpty())
+            return;
+        if (enabled) {
+            // Capture first: hiding a subtree can change its neighbors' sizes.
+            for (auto *split : std::as_const(dividers))
+                savedSizes.insert(split, split->sizes());
+            auto *child = leaves.value(current);
+            while (auto *parent = qobject_cast<QSplitter *>(child->parentWidget())) {
+                parent->widget(1 - parent->indexOf(child))->hide();
+                child = parent;
+            }
+        } else {
+            for (auto *split : std::as_const(dividers)) {
+                split->widget(0)->show();
+                split->widget(1)->show();
+            }
+            // Restore parents before nested dividers, using the saved sizes
+            // as weights if the window has changed dimensions while zoomed.
+            for (auto *split : findChildren<QSplitter *>()) {
+                // show() queues a layout request. Reclaim the handle's width
+                // before distributing the saved weights, not one frame later.
+                split->refresh();
+                split->setSizes(savedSizes.value(split));
+            }
+            savedSizes.clear();
+        }
+        updateMap();
+    }
 
     bool canDrain() const
     {
@@ -169,6 +211,9 @@ public:
                     bool claimAll, const QString &claimPane)
     {
         detailed = detailedMaps;
+        const bool extending = zoomed() && tab["splits"].toArray().size() != dividers.size();
+        if (extending)
+            setZoom(false);
         tree = tab;
         revision = tab["revision"].toString();
         const auto root = tab["root"].toObject();
@@ -205,12 +250,17 @@ public:
             if (hadFocus)
                 leaf->setFocus();
         }
-        updateMap();
+        if (extending && !leaves.contains(claimPane))
+            setZoom(true);
+        else
+            updateMap();
     }
 
     void select(const QString &pane)
     {
         if (auto *leaf = leaves.value(pane)) {
+            if (pane != current)
+                setZoom(false);
             button->click();
             leaf->setFocus();
         }
@@ -251,7 +301,7 @@ public:
             const auto id = paneId(branch["target"]);
             double fraction = 0.5;
             if (auto *split = page ? page->dividers.value(id) : nullptr) {
-                const auto sizes = split->sizes();
+                const auto sizes = page->zoomed() ? page->savedSizes.value(split) : split->sizes();
                 if (sizes.size() == 2 && sizes[0] + sizes[1])
                     fraction = double(sizes[0]) / (sizes[0] + sizes[1]);
             }
@@ -292,7 +342,12 @@ private:
     QWidget *add(const QString &pane, bool claim)
     {
         const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
-        auto *leaf = makePane(this, pane, access, fence);
+        auto *leaf = makePane(this, pane, access, fence, [this] {
+            if (!zoomed())
+                return false;
+            setZoom(false);
+            return true;
+        });
         leaf->setObjectName(pane);
         leaves.insert(pane, leaf);
         return leaf;
@@ -309,14 +364,19 @@ private:
         auto title = "Terminal · " + id.left(6);
         if (detailed)
             title += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
+        if (zoomed())
+            title += " · Zoomed";
         button->setText(title);
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
-        resizePair->setEnabled(!dividers.isEmpty());
-        balance->setEnabled(!dividers.isEmpty());
+        zoom->setEnabled(!dividers.isEmpty());
+        zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
+        resizePair->setEnabled(!dividers.isEmpty() && !zoomed());
+        balance->setEnabled(!dividers.isEmpty() && !zoomed());
         button->setToolTip("Local · Tab " + id + "\nPane " + current +
                            (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
-                           (dividers.isEmpty() ? QString() : "\nR on tab to resize · Right-click to balance"));
+                           (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
+                            "\nZ on tab to zoom · R to resize · Right-click to balance"));
         button->setAccessibleDescription(QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current));
     }
 
@@ -324,9 +384,10 @@ private:
     bool readOnly;
     QHash<QString, QWidget *> leaves;
     QHash<QString, QSplitter *> dividers;
+    QHash<QSplitter *, QList<int>> savedSizes;
     QJsonObject tree;
     QHash<QString, QString> tasks;
-    QAction *copy = nullptr, *resizePair = nullptr, *balance = nullptr;
+    QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr, *balance = nullptr;
     qsizetype outstanding = 0;
     bool failed = false;
     bool detailed = false;
@@ -337,6 +398,7 @@ private:
 struct Visit {
     Ticket ticket;
     QString filter;
+    bool zoomed = false;
 };
 
 enum class Direction { Jump, Back, Forward };
@@ -707,7 +769,7 @@ private:
             origin.space = currentSpace;
         // Review and history are never writer requests. Obtain a fresh cut
         // before either selecting the pane or consuming a history entry.
-        run({"tabs"}, {}, visit, {}, false, {}, Travel{{origin, filter}, dest, direction});
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{{origin, filter, active() && active()->zoomed()}, dest, direction});
     }
 
     void arrive(const Travel &route)
@@ -757,8 +819,11 @@ private:
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
         present(snapshot, {}, {}, true);
-        if (auto *page = byId.value(found.tab))
+        if (auto *page = byId.value(found.tab)) {
             page->select(found.pane());
+            if (route.direction != Direction::Jump)
+                page->setZoom(route.to.zoomed);
+        }
     }
 
     void parkTab(const QString &id, const QString &rev, const QString &duration)

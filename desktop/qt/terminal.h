@@ -11,7 +11,8 @@ struct InputFence {
 };
 
 enum class Access { Observe, Request, Write };
-QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence);
+QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
+                  std::function<bool()> dismiss = {});
 
 // Only for widgets returned by makePane. Completion means the keeper
 // acknowledged every queued gesture and the writer's detach, not guest exit.

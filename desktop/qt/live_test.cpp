@@ -342,6 +342,34 @@ private slots:
         QCOMPARE(split->sizes(), resized);
         QTest::keyClick(row, Qt::Key_Escape);
         QVERIFY(child->hasFocus());
+        const auto vertical = nested->sizes();
+        const auto fullMap = railMap();
+        QTest::keyClicks(child, "echo ");
+        QTRY_VERIFY(child->toPlainText().contains("echo "));
+        QTest::keyClick(child, Qt::Key_F6);
+        QTest::keyClick(current, Qt::Key_Z);
+        QTRY_VERIFY(!right->isVisible() && !split->widget(0)->isVisible());
+        QVERIFY(child->hasFocus() && current->text().contains("Zoomed"));
+        QTRY_VERIFY(child->width() > resized[1]);
+        QCOMPARE(railMap(), fullMap);
+        QCOMPARE(map(current->icon()), fullMap);
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".zoom.png", "PNG"));
+        QInputMethodEvent composing("に", {});
+        QApplication::sendEvent(child, &composing);
+        QTest::keyClick(child, Qt::Key_Escape);
+        QVERIFY(!right->isVisible());
+        QTest::keyClick(child, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(child, Qt::Key_Left, Qt::ShiftModifier);
+        QVERIFY(child->textCursor().hasSelection());
+        QTest::keyClick(child, Qt::Key_Escape);
+        QVERIFY(!right->isVisible());
+        QTest::keyClick(child, Qt::Key_Escape);
+        QTRY_VERIFY(right->isVisible() && split->widget(0)->isVisible());
+        QCOMPARE(split->sizes(), resized);
+        QCOMPARE(nested->sizes(), vertical);
+        QCOMPARE(railMap(), fullMap);
+        QVERIFY(child->hasFocus());
         auto *balance = current->findChild<QAction *>("balanceSplits");
         QVERIFY(balance && balance->isEnabled());
         balance->trigger();
@@ -356,9 +384,12 @@ private slots:
         QVERIFY(ref.startsWith("task:") && ref.size() == 37);
         QTest::keyClick(tab, Qt::Key_Escape);
         QVERIFY(child->hasFocus());
-        QTest::keyClicks(child, "echo hello $GENTRIX_TASK");
+        QTest::keyClicks(child, "hello $GENTRIX_TASK");
         QTest::keyClick(child, Qt::Key_Return);
         QTRY_VERIFY(child->toPlainText().contains("\nhello " + ref + "\n"));
+        QTest::keyClick(child, Qt::Key_F6);
+        QTest::keyClick(current, Qt::Key_Z);
+        QVERIFY(!right->isVisible());
         QTest::mouseClick(place, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -374,7 +405,12 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(desk->findChild<QWidget *>(external));
         QCOMPARE(desk->findChildren<QSplitter *>().size(), 3);
-        QVERIFY(child->isVisible());
+        QVERIFY(child->isVisible() && !right->isVisible() && !desk->findChild<QWidget *>(external)->isVisible());
+        QTest::keyClick(desk->focusWidget(), Qt::Key_F6);
+        QTRY_VERIFY(current->hasFocus());
+        QTest::keyClick(current, Qt::Key_Z);
+        QTRY_VERIFY(child->isVisible() && right->isVisible() && desk->findChild<QWidget *>(external)->isVisible());
+        QCOMPARE(right->document()->firstBlock().text(), "right-side");
         QTest::keyClick(child, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
         QVERIFY(!desk->isVisible());
     }
@@ -651,6 +687,11 @@ private slots:
         QTRY_VERIFY(right->hasFocus());
         QTRY_VERIFY(right->toPlainText().contains("retained-on-right"));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *left = desk->findChild<QWidget *>(panes[1]);
+        QVERIFY(left && left->isVisible());
+        QTest::keyClick(right, Qt::Key_F6);
+        QTest::keyClick(desk->focusWidget(), Qt::Key_Z);
+        QTRY_VERIFY(!left->isVisible() && right->hasFocus());
 
         // Supersede an in-flight Back before Qt can deliver its child reply.
         QTest::mouseClick(back, Qt::LeftButton);
@@ -666,6 +707,9 @@ private slots:
         QTRY_VERIFY(QFile::exists("ticket"));
         QTest::mouseClick(forward, Qt::LeftButton);
         QTRY_VERIFY(right->hasFocus());
+        QVERIFY(!left->isVisible());
+        QTest::keyClick(right, Qt::Key_Escape);
+        QTRY_VERIFY(left->isVisible() && right->hasFocus());
         QTest::mouseClick(search, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -934,6 +978,16 @@ private slots:
         QVERIFY(right->hasFocus());
         QTest::keyClicks(right, "-local");
         QTRY_VERIFY(right->toPlainText().contains("external-local"));
+        QTest::keyClick(right, Qt::Key_F6);
+        QTest::keyClick(desk->focusWidget(), Qt::Key_Z);
+        QTRY_VERIFY(!left->isVisible() && right->hasFocus());
+        QTest::keyClick(right, Qt::Key_Escape);
+        QVERIFY(left->isVisible());
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, {}, true);
+        QApplication::sendEvent(right, &repeat);
+        QTest::keyClick(right, Qt::Key_Escape);
+        QTest::keyClicks(right, "-after");
+        QTRY_VERIFY(right->toPlainText().contains("external-local^[-after"));
         QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 

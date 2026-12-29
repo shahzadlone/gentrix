@@ -86,8 +86,8 @@ class Terminal final : public QPlainTextEdit {
 public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
-             QPushButton *resume)
-        : QPlainTextEdit(parent), fence(fence), observer(access == Access::Observe), status(status),
+             QPushButton *resume, std::function<bool()> dismiss)
+        : QPlainTextEdit(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
           reason(reason), review(review), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -469,6 +469,10 @@ private:
         } else if ((chord && key == Qt::Key_S) || (key == Qt::Key_Escape && review->isChecked())) {
             if (!event->isAutoRepeat())
                 review->toggle();
+        } else if (key == Qt::Key_Escape && mods == Qt::NoModifier && preedit.isEmpty()
+                   && dismiss && dismiss()) {
+            // Holding the key that dismissed zoom must not send a later Esc.
+            down.remove(key);
         } else if (!acceptsInput()) {
             QPlainTextEdit::keyPressEvent(event);
         } else if (!preedit.isEmpty()) {
@@ -564,6 +568,7 @@ private:
     }
 
     InputFence &fence;
+    std::function<bool()> dismiss;
     const bool observer;
     QLabel *status;
     QLabel *reason;
@@ -585,7 +590,8 @@ private:
 
 } // namespace
 
-QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence)
+QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
+                  std::function<bool()> dismiss)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
@@ -605,7 +611,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     auto *resume = new QPushButton("Resume input");
     resume->setObjectName("resumeInput");
     resume->setToolTip("Request a new writer for this terminal · Nothing will be resent");
-    auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume);
+    auto *terminal = new Terminal(page, id, access, fence, status, reason, review, copy, resume, std::move(dismiss));
     layout->addWidget(terminal, 1);
     auto *bar = new QHBoxLayout;
     bar->addWidget(status);

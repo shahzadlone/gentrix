@@ -163,6 +163,8 @@ Run `gentrix-qt` without arguments to start the local desk. A clean first start 
 
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls or a tab for **Balance all splits**. These changes do not resize the underlying PTYs.
 
+Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
+
 Tabs and splits opened elsewhere appear automatically. They start as views in this window: **Request input** asks for a writer without taking it from another client. Layout updates wait for composition, menus and reviews to finish. If updates pause, use **Refresh** to reconnect to the same keeper. A replacement keeper needs a new window.
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
