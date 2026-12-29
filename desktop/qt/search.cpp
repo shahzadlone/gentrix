@@ -173,7 +173,7 @@ public:
         setObjectName("taskResources");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Resources · Local · " + QSysInfo::machineHostName());
-        resize(790, 430);
+        resize(790, 505);
         auto *box = new QVBoxLayout(this);
         auto *scope = new QLabel("task:" + this->ticket.task + "\nPane: " + this->ticket.pane());
         scope->setTextFormat(Qt::PlainText);
@@ -182,6 +182,10 @@ public:
         summary->setObjectName("resourceSummary");
         summary->setWordWrap(true);
         box->addWidget(summary);
+        retention->setObjectName("resourceRetention");
+        retention->setWordWrap(true);
+        retention->setTextFormat(Qt::PlainText);
+        box->addWidget(retention);
         rows->setObjectName("resourceRows");
         rows->setAccessibleName("Observed processes on this machine");
         rows->setRootIsDecorated(false);
@@ -219,9 +223,30 @@ private:
         rows->clear();
         summary->setText("Sampling the original task…");
         const auto pin = QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+        retention->setText("Reading terminal retention…");
+        pending = 2;
+        fetch(this, {"retention", "task:" + ticket.task, "--target", pin}, [this](const QJsonObject &data) {
+            refresh->setEnabled(--pending == 0);
+            if (data["target"] != ticket.target || !data["frame"].isString() || !data["historyRows"].isDouble()) {
+                retention->setText("Terminal retention unavailable for this task or keeper.");
+                return;
+            }
+            QString text = "Terminal frame " + data["frame"].toString() + " · Parsed " + data["parsed"].toString() + " bytes";
+            text += data["alternate"].toBool() ? " · Alternate screen · Primary scrollback hidden" :
+                    QString(" · %1 retained rows").arg(data["historyRows"].toInt());
+            if (data["historyGap"].toBool())
+                text += " · Earlier history lost";
+            if (data["replyGap"].toBool())
+                text += " · Reply gap";
+            text += data["cachedFrame"].isString() ? QString("\nViewport cache: %1 encoded bytes at frame %2")
+                    .arg(data["encodedBytes"].toInt()).arg(data["cachedFrame"].toString()) : "\nViewport cache: empty";
+            text += QString(" · Released after %1 s idle · Evictions: %2")
+                        .arg(data["coldAfterMs"].toInt() / 1000).arg(data["evictions"].toString());
+            retention->setText(text);
+        });
         fetch(this, {"jobs", "task:" + ticket.task, "--resources", "--target", pin},
               [this](const QJsonObject &data) {
-            refresh->setEnabled(true);
+            refresh->setEnabled(--pending == 0);
             const auto status = data["status"].toObject();
             const auto sample = data["sample"].toObject();
             const auto hz = sample["ticksPerSecond"].toInt(), page = sample["pageBytes"].toInt();
@@ -276,6 +301,8 @@ private:
     const Ticket ticket;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *summary = new QLabel;
+    QLabel *retention = new QLabel;
+    int pending = 0;
     QLabel *age = new QLabel;
     QPushButton *refresh = new QPushButton("Refresh");
     QTimer timer;

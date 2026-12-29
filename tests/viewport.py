@@ -443,6 +443,70 @@ os.read(0, 1)
         self.assertEqual(mapped('history'), dict(text=text, wrapped=False, spans=[list(s) for s in spans]))
         self.assertEqual(mapped(), (cut, rows))
 
+    def test_cold_viewport_preserves_history_progress_and_rebases_after_idle(self):
+        os.mkfifo(self.root / 'ready')
+        fd = os.open(self.root / 'ready', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        pane = self.cli('open', '--grid', '30x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+out = os.open('ready', os.O_WRONLY)
+for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?1049halt']:
+    os.write(1, data + b'\x1b[6n')
+    while os.read(0, 1) != b'R': pass
+    os.write(out, b'parsed')
+    os.read(0, 1)
+''')
+        until(fd, b'parsed')
+        initial = self.status(pane)
+        target = initial['target']
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        pin = ('--target', json.dumps(target))
+        def sample():
+            return json.loads(self.cli('retention', task, *pin))
+        cold = sample()
+        self.assertEqual(cold['historyRows'], 1)
+        self.assertFalse(cold['historyGap'] or cold['replyGap'])
+        self.assertEqual(cold['target'], target)
+        self.assertIsNone(cold['cachedFrame'])
+        self.assertEqual(cold['encodedBytes'], 0)
+        self.assertNotIn('private-row', str(cold))
+        self.assertNotIn('grants', cold)
+        self.cli('retention', pane, '--target', json.dumps(dict(target, occupant='2')), failure='Stale')
+        old, _ = self._connect(target, ['viewport.v1'])
+        with self.assertRaises(EOFError):
+            old(retention=dict(target=target))
+        view = self.connect_view(target, mapped=True)
+        cut, rows = view()
+        hot = sample()
+        self.assertEqual(hot['cachedFrame'], cut['frame'])
+        self.assertEqual(hot['encodedBytes'], sum(cut['lengths']))
+        self.assertGreater(hot['encodedBytes'], 0)
+        # A quiet, bounded event wait lets the actual poll timer expire. No
+        # lifecycle change or synthetic terminal frame should wake us early.
+        cursor = json.loads(self.cli('events'))['resume']
+        idle = json.loads(self.cli('events', '--after', cursor, '--wait', str(hot['coldAfterMs'])))
+        self.assertEqual(idle['events'], [])
+        self.assertEqual(sample(), dict(cold, evictions='1'))
+        self.assertEqual(self.status(pane), initial)
+        self.assertEqual(view('history')['text'], 'private-row')
+        self.cli('send', task, data=b'x')
+        until(fd, b'parsed')
+        new, after = view(cut['frame'])
+        self.assertIsNone(new['base'])
+        self.assertEqual([after[y][0] for y in range(3)], ['second', 'third', 'next'])
+        self.assertEqual(after[0], rows[1])
+        self.assertGreater(int(new['parsed']), int(hot['parsed']))
+        self.assertEqual(new['geometry'], hot['geometry'])
+        self.cli('send', task, data=b'y')
+        until(fd, b'parsed')
+        alt = sample()
+        self.assertTrue(alt['alternate'])
+        self.assertEqual(alt['historyRows'], 0)
+        self.assertEqual(alt['cachedFrame'], new['frame'])
+        self.assertGreater(int(alt['frame']), int(alt['cachedFrame']))
+        self.assertNotIn('private-row', str(alt))
+
     def test_damage_is_relative_to_each_observer_and_resize_rebases(self):
         os.mkfifo(self.root / 'ready')
         fd = os.open(self.root / 'ready', os.O_RDWR | os.O_NONBLOCK)

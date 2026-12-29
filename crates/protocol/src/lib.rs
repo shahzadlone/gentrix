@@ -468,6 +468,22 @@ pub enum OutputMark {
     Parsed(Revision),
     Frame(Revision),
 }
+// Encoded bytes count the keeper's mapped row packets, not parser RSS,
+// downstream mailboxes or in-flight references held by a slow subscriber.
+record!(Retention {
+    target: Target,
+    frame: Revision,
+    geometry: Revision,
+    parsed: Revision,
+    alternate: bool,
+    history_rows: u32,
+    history_gap: bool,
+    reply_gap: bool,
+    cached_frame: Option<Revision>,
+    encoded_bytes: u32,
+    cold_after_ms: u32,
+    evictions: Revision
+});
 record!(OutputProgress {
     target: Target,
     parsed: Revision,
@@ -513,6 +529,9 @@ pub enum Action {
         target: Target,
     },
     Resources {
+        target: Target,
+    },
+    Retention {
         target: Target,
     },
     Open(Launch),
@@ -739,6 +758,7 @@ pub enum Outcome {
     },
     Status(Status),
     Output(OutputProgress),
+    Retention(Retention),
     Inventory(Vec<Status>),
     Located(Box<Location>),
     Destinations {

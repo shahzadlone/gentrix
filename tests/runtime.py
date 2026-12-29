@@ -403,6 +403,8 @@ os.write(1, b' reflowed')
         retained = json.loads(self.cli('evidence', task, *pin))
         self.assertEqual((retained['frame'], retained['retained'], retained['historyGap']),
                          (frame, page['retained'], True))
+        facts = json.loads(self.cli('retention', task, *pin))
+        self.assertEqual((facts['frame'], facts['historyRows'], facts['historyGap']), (frame, page['retained'], True))
         self.assertFalse(retained['eof'])
         self.assertIsNone(retained['exit'])
         self.assertNotIn(str(first) + '\n', retained['text'].splitlines(keepends=True))

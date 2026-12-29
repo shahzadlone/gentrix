@@ -6611,6 +6611,10 @@ private slots:
             QVERIFY(rows->topLevelItem(0)->text(6).endsWith(" MiB"));
             QVERIFY(age->text().contains("s ago"));
             QVERIFY(view->findChild<QLabel *>("resourceSummary")->text().contains("Leader PID " + pid));
+            QTRY_VERIFY(reload->isEnabled());
+            auto *retention = view->findChild<QLabel *>("resourceRetention");
+            QVERIFY(retention && retention->text().contains("Terminal frame") && retention->text().contains("Viewport cache"));
+            QVERIFY(!retention->text().contains("retained-on-right"));
             QTest::mouseClick(reload, Qt::LeftButton);
             QVERIFY(!reload->isEnabled() && rows->topLevelItemCount() == 0);
             QTRY_VERIFY(reload->isEnabled());

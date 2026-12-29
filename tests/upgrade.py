@@ -95,12 +95,14 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('viewport.title', names)
         self.assertNotIn('viewport.echo', names)
         self.assertNotIn('run.resources', names)
+        self.assertNotIn('pane.retention', names)
+        self.cli('retention', pane, failure='Unsupported')
         self.cli('jobs', pane, '--resources', failure='Unsupported')
         legacy = json.loads(self.cli('jobs', pane))
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'run.stop', 'pane.close', 'run.emergency'):
+        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'run.stop', 'pane.close', 'run.emergency', 'pane.retention'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

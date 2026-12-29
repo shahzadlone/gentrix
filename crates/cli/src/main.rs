@@ -42,6 +42,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
+  gentrix retention PANE [--target JSON]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
@@ -543,6 +544,23 @@ fn run() -> io::Result<()> {
                         return Err(invalid());
                     }
                     println!("{}", serde_json::to_string(&tree)?);
+                }
+                ("retention", args) => {
+                    if !pinned(target, args)?.is_empty() {
+                        return Err(invalid());
+                    }
+                    let Outcome::Retention(sample) =
+                        tabs::checked(&mut client, Action::Retention { target })?
+                    else {
+                        return Err(invalid());
+                    };
+                    if sample.target != target
+                        || sample.cached_frame.is_some_and(|f| f > sample.frame)
+                        || sample.cached_frame.is_some() != (sample.encoded_bytes > 0)
+                    {
+                        return Err(invalid());
+                    }
+                    println!("{}", serde_json::to_string(&sample)?);
                 }
                 ("history", args) => {
                     let (frame, start, count) = match pinned(target, args)? {

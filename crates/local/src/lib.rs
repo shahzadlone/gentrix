@@ -414,6 +414,7 @@ fn method(action: &Action) -> &'static str {
         Action::Destinations {} => "task.search",
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
+        Action::Retention { .. } => "pane.retention",
         Action::Attach { .. } | Action::Detach { .. } => "view.attach",
         Action::Capture { .. } | Action::Watch { .. } => "pane.capture",
         Action::Viewport { .. } => "viewport.v1",
@@ -796,6 +797,7 @@ impl Peer {
                         | "viewport.title"
                         | "viewport.echo"
                         | "run.resources"
+                        | "pane.retention"
                         | "run.stop"
                         | "run.emergency"
                 ),

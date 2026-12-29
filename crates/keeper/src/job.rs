@@ -363,6 +363,7 @@ impl Owner {
                 .sync_until
                 .into_iter()
                 .chain(self.paste.deadline())
+                .chain(self.projection.deadline())
                 .min();
             let timeout = deadline.map_or(-1, |end| {
                 end.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
@@ -390,6 +391,9 @@ impl Owner {
                 self.flush_replies()?;
             }
             self.paste.flush(&mut self.pty, &self.terminal, self.eof);
+            if deadline.is_some() {
+                self.projection.expire(Instant::now());
+            }
             if self.sync_until.is_some_and(|end| Instant::now() >= end) {
                 self.sync_until = None;
                 self.frame.0 += 1;
@@ -409,6 +413,7 @@ impl Owner {
                                 Action::Capture { .. }
                                     | Action::Watch { .. }
                                     | Action::Viewport { .. }
+                                    | Action::Retention { .. }
                                     | Action::History { .. }
                                     | Action::Marked { .. }
                             )
@@ -653,6 +658,10 @@ impl Owner {
                 styled,
                 ..
             } => self.history(frame, start, count, styled),
+            Action::Retention { .. } => {
+                self.projection
+                    .retention(&self.terminal, self.target, self.frame, self.reply_gap)
+            }
             Action::Viewport { after, .. } => self.projection.render(
                 &self.terminal,
                 self.status(),

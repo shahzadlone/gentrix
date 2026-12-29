@@ -1,6 +1,13 @@
 use gentrix_protocol::*;
 use gentrix_terminal::{StyleRun, Terminal};
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+// An idle encoded cut is disposable. The parser, its history, and packets
+// already lent to a subscriber are not part of this cache.
+const COLD: Duration = Duration::from_secs(5);
 
 pub(super) fn paint(r: StyleRun) -> Paint {
     Paint {
@@ -26,6 +33,8 @@ struct Cut {
     cursor: Option<Caret>,
     modes: DisplayModes,
     rows: Vec<Row>,
+    encoded_bytes: u32,
+    expires: Instant,
 }
 
 #[derive(Default)]
@@ -33,9 +42,44 @@ pub(super) struct Projection {
     pub parsed: Revision,
     pub geometry: Revision,
     cut: Option<Cut>,
+    evictions: Revision,
 }
 
 impl Projection {
+    pub fn deadline(&self) -> Option<Instant> {
+        self.cut.as_ref().map(|c| c.expires)
+    }
+
+    pub fn expire(&mut self, now: Instant) {
+        if self.deadline().is_some_and(|end| end <= now) {
+            self.cut = None;
+            self.evictions.0 += 1;
+        }
+    }
+
+    pub fn retention(
+        &self,
+        vt: &Terminal,
+        target: Target,
+        frame: Revision,
+        reply_gap: bool,
+    ) -> Result<Outcome, Refusal> {
+        Ok(Outcome::Retention(Retention {
+            target,
+            frame,
+            parsed: self.parsed,
+            geometry: self.geometry,
+            reply_gap,
+            alternate: vt.modes().map_err(|_| Refusal::Offline)?.alternate,
+            history_rows: vt.history_len().map_err(|_| Refusal::Offline)? as u32,
+            history_gap: vt.history_lost(),
+            cached_frame: self.cut.as_ref().map(|c| c.frame),
+            encoded_bytes: self.cut.as_ref().map_or(0, |c| c.encoded_bytes),
+            cold_after_ms: COLD.as_millis() as u32,
+            evictions: self.evictions,
+        }))
+    }
+
     pub fn render(
         &mut self,
         vt: &Terminal,
@@ -99,6 +143,8 @@ impl Projection {
                 frame: status.frame,
                 geometry: self.geometry,
                 floor: previous.map_or(status.frame, |c| c.floor),
+                encoded_bytes: total as u32,
+                expires: Instant::now() + COLD,
                 cursor,
                 rows,
                 modes: DisplayModes {
@@ -108,6 +154,8 @@ impl Projection {
                     cursor_shape: modes.cursor_shape,
                 },
             });
+        } else if let Some(cut) = &mut self.cut {
+            cut.expires = Instant::now() + COLD;
         }
         let cut = self.cut.as_ref().unwrap();
         let base = after.filter(|&frame| frame >= cut.floor);
