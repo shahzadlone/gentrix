@@ -1,4 +1,5 @@
 """Drive the native Qt integration against disposable local PTYs, never the user desk."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,49 @@ import runtime
 
 
 class Desktop(runtime.LocalDesk):
+
+    def interrupted_layout(self, fallback):
+        space = self.cli('space-new', 'Équipe A')
+        self.cli('space-new', 'Empty')
+        original = self.cli('open', '--space', space, '--', '/bin/cat')
+        right = self.cli('split', original, 'right', '1', '--purpose', 'private-purpose', '--', '/bin/cat')
+        location = json.loads(self.cli('address', right))
+        self.cli('park', location['tab'], '2', 'unlimited')
+        checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        if fallback:
+            self.cli('space-new', 'Torn')
+            serial = json.loads(self.cli('saved'))['checkpoint']['serial']
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        if fallback:
+            (self.root / 'state/gentrix/layouts' / f'v1-{serial}.seal').write_bytes(b'torn')
+            checkpoint['fallback'] = True
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        saved = datetime.fromtimestamp(int(checkpoint['savedUnixMs']) / 1000, timezone.utc)
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', 'fallback' if fallback else 'complete',
+                right, location['task'], checkpoint['layout']['instance']['keeper'], checkpoint['serial'],
+                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z')],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        live = json.loads(self.cli('tabs'))
+        self.assertEqual(live['layout']['tabs'], [])
+        if fallback:
+            self.assertEqual(live['interrupted'], checkpoint)
+            self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], checkpoint)
+        else:
+            self.assertNotIn('interrupted', live)
+            self.assertEqual([s['name'] for s in live['layout']['spaces']], ['New live space'])
+        self.cli('address', 'task:' + location['task'], failure='Missing')
+
+    def test_interrupted_layout_survives_refresh_and_live_edit(self):
+        self.interrupted_layout(False)
+
+    def test_observer_sees_only_complete_generation_after_torn_write(self):
+        self.interrupted_layout(True)
 
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

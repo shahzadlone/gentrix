@@ -190,6 +190,8 @@ The default is 600 seconds. Set `navigation.park_seconds` in a schema 1 `~/.conf
 
 `gentrix end TAB REV HOLD_OPERATION` reviews the entire parked tab in a terminal. Enter cancels. Only confirm after inspecting each job and saving your work. The review expires after a minute. A changed frame, a stale hold, an unverified foreground process or a detected child blocks the request. Gentrix can request SIGTERM on the reviewed leaders only, never a forced kill. `requested` is **not** proof of exit: use `wait` on each pane. A partial result lists individual outcomes and keeps the hold for inspection.
 
+On a cold return, `gentrix tabs` and `gentrix desk` report the previous checkpoint under `interrupted`, separate from the empty live layout. **Interrupted layout** opens a read-only tree of saved spaces, tabs and splits, including parked tabs. Select a pane to see its placement and copy its task reference. The timestamp is UTC. A fallback means a newer generation was incomplete; even a complete checkpoint cannot prove that later work survived. The window keeps this snapshot when new work replaces the saved layout. Check process and external results separately before repeating any action.
+
 ### Native Linux client
 
 With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets and Test development packages, CMake 3.22+ and a C++20 compiler:

@@ -6,6 +6,7 @@
 #include "profile.h"
 #include "projects.h"
 #include "rearrange.h"
+#include "recovery.h"
 #include "search.h"
 #include "shelf.h"
 #include "spaces.h"
@@ -649,6 +650,16 @@ public:
         history->addWidget(back);
         history->addWidget(forward);
         column->addLayout(history);
+        recovery = new QPushButton("Interrupted layout");
+        recovery->setObjectName("interruptedLayout");
+        recovery->setStyleSheet("color: #ffd080");
+        recovery->hide();
+        column->addWidget(recovery);
+        connect(recovery, &QPushButton::clicked, this, [this] {
+            inspectRecovery(recovery->window(), prior, [](const QJsonObject &tab, const QString &pane) {
+                return Page::diagram(tab, true, nullptr, pane, {}, QSize(200, 112));
+            });
+        });
         connect(search, &QPushButton::clicked, this, [this] {
             if (this->fence.composing)
                 return;
@@ -1210,6 +1221,13 @@ private:
                 releasing = nullptr;
             }
             refresh.stop();
+            // Keep the dated evidence in this window even if new live work
+            // subsequently advances the checkpoint. Never merge the two trees.
+            if (prior.isEmpty() && data["interrupted"].isObject()) {
+                prior = data["interrupted"].toObject();
+                recovery->setToolTip(savedThrough(prior));
+                recovery->show();
+            }
             snapshot = data;
             if (route) {
                 arrive(*route);
@@ -1318,9 +1336,7 @@ private:
         if (storageBlocked) {
             notice->setText(QString("Private storage blocked (%1) · Live terminals only. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
-            const auto prior = data["interrupted"].toObject();
-            notice->setText(QString("Interrupted · %1 saved tabs · read-only layout, no processes restored. Use gentrix saved to inspect.")
-                .arg(prior["layout"].toObject()["tabs"].toArray().size()));
+            notice->setText(savedThrough(prior) + " · Inspect Interrupted layout. No jobs restarted.");
         } else if (byId.isEmpty()) {
             notice->setText(readOnly ? "No visible terminals" : !localHolds
                 ? "Empty space · Choose New tab to open a host shell."
@@ -1328,7 +1344,8 @@ private:
         }
         controls();
     }
-    QPushButton *search, *back, *forward;
+    QPushButton *search, *back, *forward, *recovery;
+    QJsonObject prior;
     QList<Visit> past, future;
     QString filter;
     bool navigating = false;

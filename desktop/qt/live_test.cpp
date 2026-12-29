@@ -2460,6 +2460,78 @@ private slots:
         QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 
+    void interruptedLayout()
+    {
+        const bool fallback = panes[0] == "fallback";
+        auto desk = makeDesk({}, fallback);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(recovery && recovery->isVisible());
+        auto *refresh = desk->findChild<QPushButton *>("refreshDesk");
+        QTest::mouseClick(refresh, Qt::LeftButton);
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(recovery->isVisible());
+        auto *live = desk->findChild<QListWidget *>("spaceList");
+        QCOMPARE(live->count(), 1);
+        QVERIFY(!desk->findChild<QPlainTextEdit *>());
+        for (int pass = 0; pass < 2; ++pass) {
+            QTest::mouseClick(recovery, Qt::LeftButton);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            QCOMPARE(dialog->objectName(), "recoveryDialog");
+            const auto stamp = dialog->findChild<QLabel *>("recoveryTime")->text();
+            QVERIFY2(stamp.startsWith("Saved through " + panes[5]), qPrintable(stamp));
+            QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
+            QCOMPARE(stamp.contains("Fallback"), fallback);
+            const auto facts = dialog->findChild<QLabel *>("recoveryFacts")->text();
+            QVERIFY(facts.contains(panes[3]) && facts.contains("unverified"));
+            auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
+            QCOMPARE(rows->topLevelItemCount(), 3);
+            QCOMPARE(rows->topLevelItem(0)->text(0), "Home");
+            QCOMPARE(rows->topLevelItem(1)->text(0), "Équipe A");
+            auto *empty = rows->topLevelItem(2);
+            QCOMPARE(empty->text(0), "Empty");
+            QCOMPARE(empty->childCount(), 0);
+            auto *tab = rows->topLevelItem(1)->child(0);
+            QVERIFY(tab && tab->text(0).contains("Parked"));
+            QCOMPARE(tab->childCount(), 2);
+            auto *preview = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
+            auto *copy = dialog->findChild<QPushButton *>("copySavedTask");
+            auto *map = dialog->findChild<QLabel *>("recoveryMap");
+            QVERIFY(preview->isReadOnly());
+            rows->setCurrentItem(empty);
+            QVERIFY(!copy->isEnabled() && map->text().contains("Empty space"));
+            rows->setCurrentItem(tab->child(0));
+            QVERIFY(preview->toPlainText().contains("Unlimited"));
+            const auto root = map->pixmap().toImage();
+            QVERIFY(!root.isNull());
+            QTest::keyClick(rows, Qt::Key_Down);
+            QCOMPARE(rows->currentItem(), tab->child(1));
+            QVERIFY(root != map->pixmap().toImage());
+            const auto text = preview->toPlainText();
+            QVERIFY(text.contains("Split: right") && text.contains(panes[1]) && text.contains("task:" + panes[2]));
+            QVERIFY(!text.contains("private-purpose"));
+            QTest::mouseClick(copy, Qt::LeftButton);
+            QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty() && fallback && !pass)
+                QVERIFY(dialog->grab().save(capture + ".recovery.png", "PNG"));
+            QTest::keyClick(rows, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            if (pass || fallback)
+                break;
+            // An unrelated live edit advances storage. The old layout stays
+            // inspectable in this window without entering the current tree.
+            QProcess external;
+            external.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "New live space"});
+            QVERIFY(external.waitForFinished(4000));
+            QCOMPARE(external.exitCode(), 0);
+            QTRY_COMPARE(live->count(), 2);
+            QVERIFY(recovery->isVisible());
+        }
+    }
+
     void blockedStorage()
     {
         auto desk = makeDesk({}, false);
@@ -2492,6 +2564,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--sizing") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentSizing"});

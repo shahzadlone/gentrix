@@ -15,8 +15,12 @@ class Layout(LocalDesk):
         return json.loads(self.cli(name))['layout']['tabs']
 
     def test_clean_desk_once_and_no_cold_relaunch(self):
+        self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
+        self.assertEqual(json.loads(self.cli('list')), [])
         with ThreadPoolExecutor(4) as workers:
-            list(workers.map(lambda _: self.cli('desk'), range(4)))
+            reports = list(workers.map(lambda _: json.loads(self.cli('desk')), range(4)))
+        for report in reports:
+            self.assertNotIn('interrupted', report)
         tab, = self.tabs()
         row, = json.loads(self.cli('list'))
         self.assertEqual(row['target'], tab['root'])
@@ -28,6 +32,8 @@ class Layout(LocalDesk):
         cold = json.loads(self.cli('desk'))
         self.assertEqual(cold['layout']['tabs'], [])
         self.assertEqual(cold['interrupted']['layout']['tabs'], [tab])
+        self.assertEqual(json.loads(self.cli('tabs'))['interrupted'], cold['interrupted'])
+        self.assertNotIn('interrupted', json.loads(self.cli('parked')))
         self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_no_host_substitution_on_unavailable_startup(self):

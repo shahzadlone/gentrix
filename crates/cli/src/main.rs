@@ -202,7 +202,7 @@ fn run() -> io::Result<()> {
             boot: boot.parse().map_err(io::Error::other)?,
             keeper: keeper.parse().map_err(io::Error::other)?,
         })?;
-        return tabs::list(&mut client, false);
+        return tabs::list(&mut client, tabs::Listing::Tabs);
     }
     if matches!(command.as_str(), "open" | "split" | "project-open") {
         config::check_host(false)?;
@@ -220,7 +220,7 @@ fn run() -> io::Result<()> {
     .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
-        ("desk", []) => tabs::desk(&mut client)?,
+        ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk)?,
         ("describe", []) => {
             let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
             else {
@@ -230,7 +230,8 @@ fn run() -> io::Result<()> {
         }
         ("events", args) => events::read(&mut client, args)?,
         ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
-        ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
+        ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs)?,
+        ("parked", []) => tabs::list(&mut client, tabs::Listing::Parked)?,
         ("spaces", []) => spaces::list(&mut client)?,
         ("space-plan", []) => spaces::plan(&client)?,
         ("space-new", [flag, review, name]) if flag == "--review" => {

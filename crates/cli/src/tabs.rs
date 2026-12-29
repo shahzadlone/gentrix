@@ -50,39 +50,45 @@ pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
     })
 }
 
-pub fn desk(client: &mut Client) -> io::Result<()> {
-    let (layout, now) = tabs(client)?;
-    let fault = storage(client)?;
-    if !layout.tabs.is_empty() || !layout.spaces.is_empty() || fault.is_some() {
-        return print_layout(layout, now, fault);
-    }
-    let Outcome::Saved(saved) = checked(client, Action::Saved {})? else {
-        return Err(invalid());
-    };
-    if let Some(prior) = saved {
-        println!(
-            "{}",
-            serde_json::json!({"layout":layout,"nowMs":now,"interrupted":prior})
-        );
-        return Ok(());
-    }
-    config::check_host(true)?;
-    let launch = home_shell(client.instance())?;
-    eprintln!("startup operation {}", launch.operation);
-    match checked(client, Action::Initialize(launch))? {
-        Outcome::Opened(_) | Outcome::Unchanged {} => list(client, false),
-        _ => Err(invalid()),
-    }
+pub enum Listing {
+    Desk,
+    Tabs,
+    Parked,
 }
 
-pub fn list(client: &mut Client, parked: bool) -> io::Result<()> {
-    let (mut layout, now) = tabs(client)?;
-    if parked {
+pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
+    let (mut layout, mut now) = tabs(client)?;
+    let mut fault = storage(client)?;
+    let mut interrupted = None;
+    if matches!(mode, Listing::Parked) {
         layout.tabs.retain(|t| t.hold.is_some());
+    } else if layout.tabs.is_empty() && layout.spaces.is_empty() && fault.is_none() {
+        match client.request(Action::Saved {})? {
+            Outcome::Saved(Some(prior)) if prior.layout.instance != layout.instance => {
+                interrupted = Some(prior);
+            }
+            // Another client may have created the first space or job between
+            // observations. Its checkpoint is not an interrupted predecessor.
+            Outcome::Saved(Some(_)) => (layout, now) = tabs(client)?,
+            Outcome::Saved(None) if matches!(mode, Listing::Desk) => {
+                config::check_host(true)?;
+                let launch = home_shell(client.instance())?;
+                eprintln!("startup operation {}", launch.operation);
+                match checked(client, Action::Initialize(launch))? {
+                    Outcome::Opened(_) | Outcome::Unchanged {} => {
+                        return list(client, Listing::Tabs);
+                    }
+                    _ => return Err(invalid()),
+                }
+            }
+            Outcome::Saved(None) => {}
+            Outcome::Refused(Refusal::StorageBlocked) => {
+                fault = Some(storage(client)?.unwrap_or(StorageFault::Unavailable));
+            }
+            Outcome::Refused(e) => return Err(io::Error::other(format!("{e:?}"))),
+            _ => return Err(invalid()),
+        }
     }
-    print_layout(layout, now, storage(client)?)
-}
-fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> io::Result<()> {
     let review: Vec<_> = layout
         .tabs
         .iter()
@@ -90,11 +96,12 @@ fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> i
         .map(|t| t.id)
         .collect();
     let (style, keyboard, rejected) = config::presentation();
-    println!(
-        "{}",
-        serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,
-            "tabStyle":style,"keyboard":keyboard,"profileRejected":rejected})
-    );
+    let mut report = serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,
+        "tabStyle":style,"keyboard":keyboard,"profileRejected":rejected});
+    if let Some(prior) = interrupted {
+        report["interrupted"] = serde_json::to_value(prior)?;
+    }
+    println!("{report}");
     Ok(())
 }
 pub fn saved(client: &mut Client) -> io::Result<()> {

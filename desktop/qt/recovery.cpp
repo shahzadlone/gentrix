@@ -1,0 +1,200 @@
+#include "recovery.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDialog>
+#include <QHash>
+#include <QJsonArray>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <utility>
+
+QString savedThrough(const QJsonObject &checkpoint)
+{
+    bool ok = false;
+    const auto ms = checkpoint["savedUnixMs"].toString().toLongLong(&ok);
+    const auto date = QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs);
+    return (ok && !date.isEmpty() ? "Saved through " + date : QString("Save time unavailable"))
+        + (checkpoint["fallback"].toBool() ? " · Fallback: newer generation incomplete" : "");
+}
+
+namespace {
+
+// These rows have no live Page, terminal view, client or operation channel.
+struct Evidence final : QTreeWidgetItem {
+    using QTreeWidgetItem::QTreeWidgetItem;
+    QJsonObject tab;
+    QString pane, task, detail;
+};
+
+class Recovery final : public QDialog {
+public:
+    Recovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map)
+        : QDialog(parent), map(std::move(map))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("recoveryDialog");
+        setWindowTitle("Interrupted layout · Local · Read only");
+        resize(890, 590);
+        setStyleSheet(R"(
+            QTreeWidget { background: #0b0b0b; border: 1px solid #393939; padding: 5px; }
+            QTreeWidget:focus { border-color: #39e265; }
+            QTreeWidget::item { padding: 5px; }
+            QTreeWidget::item:selected { background: #216539; color: white; }
+            QLabel#recoveryTime { color: #ffd080; font-weight: 600; }
+            QLabel#recoveryFacts { color: #b5b5b5; }
+        )");
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(16, 14, 16, 14);
+        auto *time = new QLabel(savedThrough(checkpoint) + " · Generation " + checkpoint["serial"].toString());
+        time->setObjectName("recoveryTime");
+        time->setWordWrap(true);
+        box->addWidget(time);
+        auto *boundary = new QLabel("Different keeper · No jobs restarted. Process state and exit results are unknown. "
+                                    "Check external actions with their issuer before repeating them.");
+        boundary->setWordWrap(true);
+        box->addWidget(boundary);
+        auto *body = new QHBoxLayout;
+        rows->setObjectName("recoveryTree");
+        rows->setAccessibleName("Saved spaces, tabs and panes");
+        rows->setHeaderHidden(true);
+        rows->setUniformRowHeights(true);
+        body->addWidget(rows, 2);
+        auto *card = new QVBoxLayout;
+        diagram->setObjectName("recoveryMap");
+        diagram->setAlignment(Qt::AlignCenter);
+        diagram->setMinimumHeight(112);
+        diagram->setAccessibleName("Saved split structure, not window sizes");
+        card->addWidget(diagram);
+        preview->setObjectName("recoveryDetails");
+        preview->setAccessibleName("Saved identity and placement");
+        preview->setReadOnly(true);
+        card->addWidget(preview, 1);
+        body->addLayout(card, 3);
+        box->addLayout(body, 1);
+        const auto layout = checkpoint["layout"].toObject();
+        const auto instance = layout["instance"].toObject();
+        auto *facts = new QLabel("Original keeper: " + instance["keeper"].toString() + " · Boot: " + instance["boot"].toString()
+            + "\nScreen, history, focus and drafts: not recorded. Files, backups, conversations and external receipts: unverified.");
+        facts->setObjectName("recoveryFacts");
+        facts->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        facts->setWordWrap(true);
+        box->addWidget(facts);
+        auto *actions = new QHBoxLayout;
+        actions->addWidget(new QLabel("Read only · No input or size control"));
+        actions->addStretch();
+        copy->setObjectName("copySavedTask");
+        copy->setAutoDefault(false);
+        actions->addWidget(copy);
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(copy, &QPushButton::clicked, this, [this] {
+            const auto *item = static_cast<Evidence *>(rows->currentItem());
+            if (item && !item->task.isEmpty())
+                QApplication::clipboard()->setText("task:" + item->task);
+        });
+        populate(layout);
+        connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
+            const auto *item = static_cast<Evidence *>(current);
+            if (!item)
+                return;
+            copy->setEnabled(!item->task.isEmpty());
+            preview->setPlainText(item->detail);
+            if (item->tab.isEmpty())
+                diagram->setText(item->childCount() ? "Choose a tab to see its splits" : "Empty space at save time");
+            else
+                diagram->setPixmap(this->map(item->tab, item->pane).pixmap(200, 112));
+        });
+        rows->expandAll();
+        auto *initial = rows->topLevelItem(0);
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            if (auto *tab = rows->topLevelItem(i)->child(0)) {
+                initial = tab->child(0);
+                break;
+            }
+        }
+        rows->setCurrentItem(initial);
+        rows->setFocus();
+        open();
+    }
+
+private:
+    void populate(const QJsonObject &layout)
+    {
+        QHash<QString, Evidence *> spaces;
+        auto addSpace = [&](const QString &id, const QString &name) {
+            auto *row = new Evidence(rows, {name});
+            row->detail = name + "\nSpace: " + id + "\nLayout revision: " + layout["revision"].toString();
+            spaces.insert(id, row);
+        };
+        const auto home = layout["space"].toString();
+        addSpace(home, "Home");
+        for (const auto &v : layout["spaces"].toArray()) {
+            const auto space = v.toObject();
+            addSpace(space["id"].toString(), space["name"].toString());
+        }
+        QHash<QString, QJsonObject> bindings;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto entry = v.toObject();
+            bindings.insert(entry["run"].toString(), entry);
+        }
+        for (const auto &v : layout["tabs"].toArray()) {
+            const auto tab = v.toObject();
+            const auto id = tab["id"].toString();
+            auto *space = spaces.value(tab["space"].toString(home));
+            const auto hold = tab["hold"].toObject();
+            const QString state = tab.contains("end") ? "End recorded" : !hold.isEmpty() ? "Parked" : "Open";
+            auto *group = new Evidence(space, {"Tab " + id.left(8) + " · " + state});
+            group->tab = tab;
+            group->detail = space->detail + "\nTab: " + id + " · Revision " + tab["revision"].toString()
+                + "\nAt save time: " + state;
+            if (!hold.isEmpty()) {
+                const auto duration = hold["seconds"];
+                group->detail += duration.isDouble() ? QString(" · %1 seconds").arg(duration.toInt()) : " · Unlimited";
+                group->detail += "\nOriginal hold: " + hold["operation"].toString();
+            }
+            if (tab.contains("end"))
+                group->detail += "\nEnd operation: " + tab["end"].toString() + " (not proof of exit)";
+            auto addPane = [&](const QJsonObject &target, const QString &position) {
+                const auto pane = target["pane"].toString();
+                const auto run = target["run"].toString();
+                const auto binding = bindings.value(run);
+                auto *item = new Evidence(group, {"Pane " + pane.left(8) + " · " + position});
+                item->tab = tab;
+                item->pane = pane;
+                item->task = binding["task"].toString();
+                item->detail = group->detail + "\nPane: " + pane + " · Occupant " + target["occupant"].toString()
+                    + "\nRun: " + run + "\nAttempt: " + target["attempt"].toString()
+                    + (item->task.isEmpty() ? "\nTask: not recorded" : "\ntask:" + item->task);
+                if (binding.contains("project"))
+                    item->detail += "\nProject reference: " + binding["project"].toString();
+                return item;
+            };
+            addPane(tab["root"].toObject(), "Root");
+            for (const auto &branch : tab["splits"].toArray()) {
+                const auto split = branch.toObject();
+                auto *item = addPane(split["target"].toObject(), split["side"].toString());
+                item->detail += "\nSplit: " + split["side"].toString() + " · Anchor: " + split["anchor"].toString();
+            }
+        }
+    }
+
+    PreviewMap map;
+    QTreeWidget *rows = new QTreeWidget;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+    QLabel *diagram = new QLabel;
+    QPushButton *copy = new QPushButton("Copy task reference");
+};
+} // namespace
+
+void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map)
+{
+    new Recovery(parent, checkpoint, std::move(map));
+}
