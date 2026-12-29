@@ -28,6 +28,8 @@ QString repair(const QString &issue)
         return "The queue changed during inspection. Refresh to see the current order. No old position was reused.";
     if (issue == "request_unavailable")
         return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
+    if (issue == "reply_changed")
+        return "The request changed while reading its output. Refresh history and check the same request again.";
     if (issue == "question_changed")
         return "The question changed or closed. Refresh and select an open question again.";
     if (issue == "identity_changed" || issue == "session_unavailable")
@@ -58,24 +60,43 @@ QString visibleMessage(const QString &text)
     return result;
 }
 
-void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id,
-                 const QString &created, const QString &document)
+QString noReply(const QString &selection)
+{
+    if (selection == "terminal_no_message") return "Gents recorded no final message.";
+    if (selection == "absent") return "No output observed.";
+    if (selection == "live" || selection == "settling" || selection == "published")
+        return "Not final. Live and intermediate text is not shown.";
+    if (selection == "loading") return "Final selection not available yet. Check again later.";
+    if (selection == "retracted") return "Output was retracted.";
+    if (selection == "retained_partial") return "Diagnostic fragment only. No selected message.";
+    if (selection == "denied") return "Gents denied access to this output.";
+    return "Could not verify a selected answer. Inspect the request in Gents.";
+}
+
+enum class RequestText { Input, Reply };
+
+void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id,
+              const QString &created, const QString &document, RequestText field)
 {
     auto *dialog = new QDialog(owner);
-    dialog->setWindowTitle("Work · Private Gents message");
-    dialog->setObjectName("gentsMessage");
+    const bool reply = field == RequestText::Reply;
+    dialog->setWindowTitle(reply ? "Work · Private Gents reply" : "Work · Private Gents message");
+    dialog->setObjectName(reply ? "gentsReply" : "gentsMessage");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->resize(760, 390);
     auto *box = new QVBoxLayout(dialog);
     auto *origin = new QLabel("Local Gents · Session: " + scope["sessionId"].toString() + "\nRequest: " + id + " · Created: " + created);
-    auto *status = new QLabel("Checking the exact request and reading its private text…");
-    status->setObjectName("gentsMessageStatus");
+    auto *status = new QLabel(reply ? "Checking the exact request and its selected output…"
+                                    : "Checking the exact request and reading its private text…");
+    status->setObjectName(reply ? "gentsReplyStatus" : "gentsMessageStatus");
     auto *body = new QPlainTextEdit;
-    body->setObjectName("gentsMessageBody");
-    body->setAccessibleName("Private request text, read only");
+    body->setObjectName(reply ? "gentsReplyBody" : "gentsMessageBody");
+    body->setAccessibleName(reply ? "Private assistant text, read only" : "Private request text, read only");
     body->setReadOnly(true);
     body->setTabChangesFocus(true);
-    auto *note = new QLabel("Stored input only. No reply, attachments or tool records. Control and direction marks are shown as code points. This is not proof of delivery.");
+    auto *note = new QLabel(reply
+        ? "Read-only snapshot of the assistant text selected by Gents. No reasoning, tool records or live stream. Links are plain text. This does not confirm task success."
+        : "Stored input only. No reply, attachments or tool records. Control and direction marks are shown as code points. This is not proof of delivery.");
     for (auto *label : {origin, status, note}) {
         label->setWordWrap(true);
         label->setTextFormat(Qt::PlainText);
@@ -89,19 +110,46 @@ void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &gu
     dialog->open();
     QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
     const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
-    QStringList args{"gents", "message", pin, id, created};
+    QStringList args{"gents", reply ? "reply" : "message", pin, id, created};
     if (!document.isEmpty()) {
         args << "--document" << document;
         key["documentId"] = document;
     }
-    fetch(dialog, args + guard, [key, status, body](const QJsonObject &data) {
-        if (data["key"] != key || !data["content"].isString() || !data["lifecycle"].isString()) {
+    fetch(dialog, args + guard, [key, reply, origin, status, body](const QJsonObject &data) {
+        const auto lifecycle = data["lifecycle"].toString();
+        if (data["key"] != key || lifecycle.isEmpty() || (!reply && !data["content"].isString())) {
             status->setText(repair(data["refused"].toString()));
             return;
         }
-        const auto text = data["content"].toString();
-        status->setText("Lifecycle after reading: " + data["lifecycle"].toString() + " · "
-                        + QString::number(text.toUtf8().size()) + " bytes · Read-only snapshot");
+        if (!reply) {
+            const auto text = data["content"].toString();
+            status->setText("Lifecycle after reading: " + lifecycle + " · "
+                            + QString::number(text.toUtf8().size()) + " bytes · Read-only snapshot");
+            body->setPlainText(visibleMessage(text));
+            return;
+        }
+        const auto selection = data["selection"].toString();
+        const auto message = data["message"].toObject();
+        if (data["documentId"].toString().isEmpty() || selection.isEmpty() ||
+            (selection == "terminal_message" ? !message["content"].isString() || !message["partial"].isBool() ||
+                !message["recovered"].isBool() || !message["sequence"].isDouble() || !message["createdAt"].isString()
+                : !data["message"].isNull())) {
+            status->setText(repair({}));
+            return;
+        }
+        origin->setText(origin->text() + "\nDocument: " + data["documentId"].toString());
+        const auto label = selection == "terminal_message" ? QString("Selected assistant message")
+            : QString("Output: ") + QString(selection).replace('_', ' ');
+        const auto state = "Request: " + lifecycle + " · " + label + "\n";
+        if (message.isEmpty()) {
+            status->setText(state + noReply(selection));
+            return;
+        }
+        const auto text = message["content"].toString();
+        status->setText(state + (message["partial"].toBool() ? "Partial" : "Complete") +
+            (message["recovered"].toBool() ? " · Recovered" : " · Execution") +
+            " · Message #" + QString::number(message["sequence"].toInteger()) + " · " + message["createdAt"].toString() +
+            (text.isEmpty() ? " · No visible text" : ""));
         body->setPlainText(visibleMessage(text));
     });
 }
@@ -174,6 +222,14 @@ public:
         refresh->setObjectName("gentsRequestRefresh");
         message->setObjectName("gentsReadMessage");
         message->setEnabled(false);
+        if (!queued) {
+            reply = new QPushButton("Read private reply");
+            reply->setObjectName("gentsReadReply");
+            reply->setAutoDefault(false);
+            reply->setEnabled(false);
+            bar->addWidget(reply);
+            connect(reply, &QPushButton::clicked, this, [this] { showText(RequestText::Reply); });
+        }
         for (auto *b : {message, refresh, close}) {
             b->setAutoDefault(false);
             bar->addWidget(b);
@@ -182,16 +238,19 @@ public:
         connect(close, &QPushButton::clicked, this, &Requests::reject);
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
-        connect(message, &QPushButton::clicked, this, [this] {
-            const auto *row = rows->currentItem();
-            if (row && row->isSelected())
-                readMessage(this, this->scope, guard, row->text(4), row->text(0), queued ? row->text(3) : QString());
-        });
+        connect(message, &QPushButton::clicked, this, [this] { showText(RequestText::Input); });
         open();
         load();
     }
 
 private:
+    void showText(RequestText field)
+    {
+        const auto *row = rows->currentItem();
+        if (row && row->isSelected())
+            readText(this, scope, guard, row->text(4), row->text(0), queued ? row->text(3) : QString(), field);
+    }
+
     void reject() override
     {
         if (!writing)
@@ -216,6 +275,7 @@ private:
     {
         const auto *row = rows->currentItem();
         message->setEnabled(rows->isEnabled() && row && row->isSelected());
+        if (reply) reply->setEnabled(message->isEnabled());
         if (earlier) {
             earlier->setVisible(!snapshot.isEmpty());
             later->setVisible(!snapshot.isEmpty());
@@ -422,6 +482,7 @@ private:
     QLabel *outcome = nullptr;
     QPushButton *close = new QPushButton("Close");
     QPushButton *message = new QPushButton("Read private message");
+    QPushButton *reply = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;

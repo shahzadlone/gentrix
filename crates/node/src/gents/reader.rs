@@ -176,8 +176,10 @@ impl<'a> Reader<'a> {
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .stdout(Stdio::piped());
-        // Structured find is JSON-only; it has no --output option in rc8.
-        if !args.starts_with(&["utils", "data", "query", "find"]) {
+        // Both commands are JSON-only; neither takes --output in rc8.
+        if !args.starts_with(&["utils", "data", "query", "find"])
+            && !args.starts_with(&["utils", "debug", "response", "show"])
+        {
             command.args(["--output", "json"]);
         }
         if let Some(data) = env::var_os("XDG_DATA_HOME") {

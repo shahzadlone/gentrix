@@ -369,6 +369,10 @@ Rows are newest by creation time, with request ID breaking ties, **not** executi
 
 To inspect the stored input for **one** selected row, choose **Read private message**. The separate CLI command is `gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]` using that row’s `requestId` and `createdAt`. When reading from the queue pass its `documentId` as `--document ID`. The JSON contains private text. The desktop displays it as plain text with control and direction marks made visible. Replies, attachments and tool records are not fetched by this action.
 
+In **Request history**, **Read private reply** (`gentrix gents reply SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]`) checks which output Gents selected for that exact request. Only `selection: "terminal_message"` includes a message. This is the issuer’s visible assistant text, up to 32 KiB, not raw model output. Gentrix does not render links or return reasoning, tool records or provider errors. Partial and recovered messages are marked separately from the request lifecycle.
+
+A pending request can have no output. A finished request can still be loading or have no selected message. Live text, intermediate publications and retained fragments do not count as final replies. Refresh and check the same request again; the reader does not wait for completion, send input or substitute a newer turn.
+
 This is a snapshot, not proof that a model received the message. Gentrix verifies the session and physical request, reads the text in UTF-8 pages under one content hash and checks the assembled text. More than 32 KiB, missing or changed identity, incomplete reads and timeouts return no text. Nothing is sent, resumed, answered or copied automatically.
 
 ### Move pending Gents messages

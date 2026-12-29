@@ -84,6 +84,7 @@ class Events(LocalDesk):
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
         self.assertFalse(methods['gents.question']['blocked'])
+        self.assertFalse(methods['gents.reply']['blocked'])
         self.assertTrue(methods['run.stop']['blocked'])
         self.assertTrue(methods['pane.close']['blocked'])
         self.assertFalse(methods['run.emergency']['blocked'])
@@ -374,6 +375,9 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.requests'])(**message)
         self.assertEqual(self.connect(['gents.message'])(**message), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.message', 'gents.requests'])(gents_reply=message['gents_message'])
+        self.assertEqual(self.connect(['gents.reply'])(gents_reply=message['gents_message']), {'refused': 'denied'})
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.requests'])(gents_queue=scope)
         self.assertEqual(self.connect(['gents.queue'])(gents_queue=scope), {'refused': 'denied'})

@@ -95,7 +95,7 @@ pub(super) fn records(
     Ok(found.results)
 }
 
-fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue> {
+pub(super) fn resolve(reader: &Reader, key: &GentsMessageKey) -> Result<Record, GentsIssue> {
     let r = records(reader, &key.scope, &[&key.request_id])?
         .pop()
         .ok_or(RequestUnavailable)?;

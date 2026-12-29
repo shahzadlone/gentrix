@@ -257,6 +257,45 @@ pub struct GentsMessage {
     pub content: String,
 }
 
+/// A canonical output observation, not an inference from request state.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsReply {
+    pub key: GentsMessageKey,
+    pub document_id: String,
+    pub lifecycle: String,
+    pub terminalized_at: Option<String>,
+    pub selection: GentsReplySelection,
+    pub message: Option<GentsReplyMessage>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GentsReplySelection {
+    Absent,
+    Live,
+    Settling,
+    Loading,
+    Denied,
+    Conflicted,
+    Invalid,
+    Retracted,
+    RetainedPartial,
+    Published,
+    TerminalNoMessage,
+    TerminalMessage,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsReplyMessage {
+    pub sequence: u32,
+    pub created_at: String,
+    pub recovered: bool,
+    pub partial: bool,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GentsIssue {
@@ -268,6 +307,7 @@ pub enum GentsIssue {
     RequestUnavailable,
     QueueChanged,
     QuestionChanged,
+    ReplyChanged,
     IdentityChanged,
     InvalidResponse,
     TimedOut,

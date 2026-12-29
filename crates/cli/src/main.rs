@@ -75,6 +75,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents queue-review QUEUE_JSON SOURCE_DOC DEST_DOC --instance BOOT KEEPER\n\
   gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
   gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
+  gentrix gents reply SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (selected assistant text, up to 32 KiB)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -466,8 +467,10 @@ fn run() -> io::Result<()> {
                 [verb, value] if verb == "queue" => {
                     Action::GentsQueue(serde_json::from_str(value)?)
                 }
-                [verb, value, id, stamp, rest @ ..] if verb == "message" => {
-                    Action::GentsMessage(Box::new(GentsMessageKey {
+                [verb, value, id, stamp, rest @ ..]
+                    if matches!(verb.as_str(), "message" | "reply") =>
+                {
+                    let key = Box::new(GentsMessageKey {
                         scope: serde_json::from_str(value)?,
                         request_id: id.clone(),
                         created_at: stamp.clone(),
@@ -476,7 +479,12 @@ fn run() -> io::Result<()> {
                             [flag, doc] if flag == "--document" => Some(doc.clone()),
                             _ => return Err(invalid()),
                         },
-                    }))
+                    });
+                    if verb == "message" {
+                        Action::GentsMessage(key)
+                    } else {
+                        Action::GentsReply(key)
+                    }
                 }
                 [verb, value, rest @ ..] if verb == "requests" => {
                     let limit = match rest {
@@ -498,6 +506,16 @@ fn run() -> io::Result<()> {
                 _ => return Err(invalid()),
             };
             let verb = args[0].as_str();
+            let check_key = |key: &GentsMessageKey| -> io::Result<()> {
+                if key.request_id != args[2]
+                    || key.created_at != args[3]
+                    || key.document_id.as_ref() != args.get(5)
+                    || key.scope != serde_json::from_str::<GentsScope>(&args[1])?
+                {
+                    return Err(invalid());
+                }
+                Ok(())
+            };
             match client.request(action)? {
                 Outcome::GentsQuestions(page) if verb == "questions" => {
                     if page.scope != serde_json::from_str::<GentsScope>(&args[1])? {
@@ -521,10 +539,18 @@ fn run() -> io::Result<()> {
                     println!("{}", serde_json::to_string(&queue)?);
                 }
                 Outcome::GentsMessage(body) if verb == "message" => {
-                    if body.key.request_id != args[2]
-                        || body.key.created_at != args[3]
-                        || body.key.document_id.as_ref() != args.get(5)
-                        || body.key.scope != serde_json::from_str::<GentsScope>(&args[1])?
+                    check_key(&body.key)?;
+                    print_private(&body)?;
+                }
+                Outcome::GentsReply(body) if verb == "reply" => {
+                    check_key(&body.key)?;
+                    if body
+                        .key
+                        .document_id
+                        .as_ref()
+                        .is_some_and(|d| *d != body.document_id)
+                        || (body.selection == GentsReplySelection::TerminalMessage)
+                            != body.message.is_some()
                     {
                         return Err(invalid());
                     }

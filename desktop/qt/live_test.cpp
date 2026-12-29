@@ -3278,6 +3278,59 @@ private slots:
         QVERIFY(right->toPlainText().contains("echo separate"));
     }
 
+    void gentsReply()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        QFile expected("expected-reply");
+        QVERIFY(expected.open(QIODevice::ReadOnly));
+        const auto text = QString::fromUtf8(expected.readAll());
+        QVERIFY(!text.isEmpty());
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        work->findChild<QPushButton *>("gentsHistory")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsRequests");
+        auto *history = modal();
+        auto *rows = history->findChild<QTreeWidget *>("gentsRequestRows");
+        auto *reply = history->findChild<QPushButton *>("gentsReadReply");
+        auto *refresh = history->findChild<QPushButton *>("gentsRequestRefresh");
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(reply && !reply->isEnabled());
+        const auto found = rows->findItems(panes[3], Qt::MatchExactly, 4);
+        QCOMPARE(found.size(), 1);
+        rows->setCurrentItem(found.first());
+        QVERIFY(reply->isEnabled());
+        refresh->click();
+        QVERIFY(!reply->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(reply->isEnabled() && !history->findChild<QPlainTextEdit *>("gentsReplyBody"));
+        const auto clipboard = QApplication::clipboard()->text();
+        QTest::keyClick(reply, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsReply");
+        auto *body = modal()->findChild<QPlainTextEdit *>("gentsReplyBody");
+        auto *state = modal()->findChild<QLabel *>("gentsReplyStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Checking"), 9000);
+        QVERIFY2(state->text().contains("Selected assistant message") && state->text().contains("Complete"), qPrintable(state->text()));
+        QVERIFY(body && body->isReadOnly());
+        QCOMPARE(body->toPlainText(), text);
+        auto *accessible = QAccessible::queryAccessibleInterface(body);
+        QVERIFY(accessible && accessible->textInterface());
+        QCOMPARE(accessible->textInterface()->text(0, text.size()), text);
+        QCOMPARE(QApplication::clipboard()->text(), clipboard);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".reply.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(modal() == history && !history->findChild<QPlainTextEdit *>("gentsReplyBody"));
+        QCOMPARE(rows->currentItem()->text(4), panes[3]);
+        history->close();
+        work->close();
+    }
+
     void gentsQuestions()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -3632,6 +3685,18 @@ private slots:
             QTest::keyClick(message, Qt::Key_Escape);
             QTRY_VERIFY(QApplication::activeModalWidget() == requests && !requests->findChild<QPlainTextEdit *>("gentsMessageBody"));
             QCOMPARE(physical->currentItem()->text(4), request);
+            auto *reply = requests->findChild<QPushButton *>("gentsReadReply");
+            QVERIFY(reply && reply->isEnabled());
+            reply->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsReply");
+            auto *output = QApplication::activeModalWidget();
+            auto *reason = output->findChild<QLabel *>("gentsReplyStatus");
+            QTRY_VERIFY_WITH_TIMEOUT(!reason->text().startsWith("Checking"), 9000);
+            QVERIFY2(reason->text().contains("pending") && reason->text().contains("No output observed"), qPrintable(reason->text()));
+            QVERIFY(output->findChild<QPlainTextEdit *>("gentsReplyBody")->toPlainText().isEmpty());
+            QCOMPARE(QApplication::clipboard()->text(), before);
+            QTest::keyClick(output, Qt::Key_Escape);
+            QTRY_VERIFY(QApplication::activeModalWidget() == requests);
             QTest::keyClick(requests, Qt::Key_Escape);
             QTRY_VERIFY(QApplication::activeModalWidget() == work);
             copy->click();
@@ -10236,6 +10301,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
     if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map")
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-reply")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-questions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")

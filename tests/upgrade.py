@@ -58,6 +58,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('operation.pending', names)
         self.assertIn('gents.requests', names)
         self.assertIn('gents.message', names)
+        self.assertIn('gents.reply', names)
         self.assertIn('gents.queue', names)
         self.assertIn('gents.questions', names)
         self.assertIn('gents.question', names)

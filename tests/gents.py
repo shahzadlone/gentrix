@@ -243,6 +243,10 @@ class Gents(runtime.LocalDesk):
             self.assertLess(time.monotonic(), deadline, row)
         observed = json.loads(read(second, other, row['createdAt']))
         self.assertEqual((observed['lifecycle'], observed['content']), ('interrupted', 'elsewhere-not-in-first'))
+        reply = json.loads(self.cli('gents', 'reply', json.dumps(second), other, row['createdAt']))
+        self.assertEqual((reply['lifecycle'], reply['message']), ('interrupted', None))
+        self.assertIn(reply['selection'], ('loading', 'terminal_no_message'))
+        self.assertNotIn('elsewhere-not-in-first', str(reply))
         self.assertEqual(self.query('sessions', 'show', 'first')['request_count'], 2)
         runtime.stop(self.server)
         self.assertEqual(json.loads(read(failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
@@ -334,6 +338,48 @@ class Gents(runtime.LocalDesk):
             self.assertLess(time.monotonic(), deadline, rows)
             time.sleep(.25)
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_private_reply_only_for_selected_assistant_message(self):
+        self.configure(CLI)
+        self.running_agent()
+        request = self.query('utils', 'debug', 'request', 'submit', '--content',
+                             'What is the capital of France? Answer with just a word.',
+                             '--session-id', 'tiny', '--no-wait')
+        ident = request['request_id']
+        self.await_request(ident, 'completed')
+        canonical = self.query('utils', 'debug', 'response', 'show', '--node-did', request['node_did'],
+                               '--request-id', ident)
+        output = canonical['output']
+        self.assertEqual(output['kind'], 'terminal_message')
+        text = output['presentation']['body_markdown']
+        self.assertTrue(text.strip())
+        meta = canonical['request']
+        doc = meta['request_doc_id']
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        pin = json.dumps(scope)
+        rows = json.loads(self.cli('gents', 'requests', pin))['requests']
+        row, = [r for r in rows if r['requestId'] == ident]
+        self.assertNotIn('content', row)
+        command = ['gents', 'reply', pin, ident, row['createdAt']]
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        read = json.loads(self.cli(*command, '--document', doc, *guard))
+        self.assertEqual(read, dict(key=dict(scope=scope, requestId=ident, createdAt=row['createdAt'], documentId=doc),
+                                    documentId=doc, lifecycle='completed', terminalizedAt=meta['terminalized_at'],
+                                    selection='terminal_message', message=dict(content=text, partial=False, recovered=False,
+                                    sequence=output['header']['sequence'], createdAt=output['header']['created_at'])))
+        for wrong in [command + ['--document', doc + 'x'], command[:-1] + [row['createdAt'] + 'x'],
+                      ['gents', 'reply', json.dumps(dict(scope, requesterDid='other')), *command[3:]]]:
+            self.assertEqual(json.loads(self.cli(*wrong, failure='IdentityChanged')), {'refused': 'identity_changed'})
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        (self.root / 'expected-reply').write_text(text)
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-reply', json.dumps(owner),
+                self.cli('gents', 'show', pin, *guard), ident], env=env, cwd=self.root, check=True, timeout=30)
+        self.assertEqual(self.query('sessions', 'show', 'tiny')['request_count'], 1)
+
     def ask(self, question):
         import gents_mailbox
         self.configure(CLI)
@@ -410,11 +456,19 @@ class Gents(runtime.LocalDesk):
         self.assertTrue(receipt['request_doc_id'])
         failed = self.await_request(receipt['request_id'], 'failed')
         self.assertIn('source-bound answer', failed['failure_reason'])
+        history = json.loads(self.cli('gents', 'requests', read[2]))['requests']
+        row, = [r for r in history if r['requestId'] == receipt['request_id']]
+        reply = ['gents', 'reply', read[2], row['requestId'], row['createdAt']]
+        seen = json.loads(self.cli(*reply))
+        self.assertEqual(seen['lifecycle'], 'failed')
+        self.assertEqual(seen['documentId'], receipt['request_doc_id'])
+        self.assertNotIn('source-bound answer', str(seen))
+        self.assertNotIn('notes.txt', str(seen))
         self.assertEqual(self.mailbox('show', item['_docID']), item)
         self.assertEqual(self.mailbox('list'), [item])
         self.assertEqual(json.loads(self.cli(*read)), before)
         runtime.stop(self.server)
-        for command in (read, ['gents', 'questions', read[2]]):
+        for command in (read, ['gents', 'questions', read[2]], reply):
             self.assertEqual(json.loads(self.cli(*command, failure='RuntimeUnavailable')),
                              {'refused': 'runtime_unavailable'})
 
