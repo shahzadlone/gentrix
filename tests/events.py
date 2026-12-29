@@ -109,13 +109,13 @@ class Events(LocalDesk):
             self.assertNotIn(secret, json.dumps([sample['scope'], sample['examples']]))
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
-                         'pane.history','pane.retention','events.subscribe','output.wait'} <= examples.keys())
+                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
             self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'cache', 'pending', 'projects', 'temporary',
-                                       'events', 'jobs', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
+                                       'events', 'jobs', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review'])
             if '--target' in command:
                 self.assertEqual(json.loads(command[-1]), target)
@@ -356,6 +356,61 @@ assert os.read(0, 1) == b'q'
         lost = self.cli('events', '--after', changes['resume'], '--explain', failure='Stale')
         self.assertEqual(json.loads(lost), {'refused': 'stale'})
         self.assertEqual(self.events()['snapshot']['programs'], [])
+
+    def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
+        fake = self.cli('open', '--', '/bin/bash', '-c',
+                        r'''printf '\033]2;Gents\007\033[?1049hAgent done: permission needed'; exec -a gents /bin/cat''')
+        self.cli('wait-output', fake, '3', '--screen', 'permission needed')
+        self.assertEqual(json.loads(self.cli('reports', fake))['osc7501'], [])
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b]7501;state=idle:app=gents\x07\x1b]7501;?\x1b\\\x1b[5n')
+reply = b''
+while not reply.endswith(b'\x1b[0n'):
+    reply += os.read(0, 256)
+assert reply == b'\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\\x1b[0n'
+os.write(1, b'started')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b]7501;state=blocked:kind=permission:progress=100:id=child:msg=UHJpdmF0ZTogPHllcz7igaY=\x07asked')
+assert os.read(0, 1) == b'b'
+os.write(1, b'\x1b]7501;state=done:id=other\x07')
+raise SystemExit(13)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'started')
+        target = self.status(pane)['target']
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        pin = ('--target', json.dumps(target))
+        peer = self.connect(['program.reports'])
+        with self.assertRaises(EOFError):
+            self.connect(['events.subscribe'])(reports=dict(target=target))
+        self.assertEqual(peer(reports=dict(target=dict(target, run='7' * 32))), {'refused': 'stale'})
+        self.cli('reports', fake, *pin, failure='Stale')
+        initial = json.loads(self.cli('reports', task, *pin))
+        self.assertEqual(initial['target'], target)
+        self.assertEqual([r['state'] for r in initial['osc7501']], ['idle'])
+        self.assertIsNone(initial['exit'])
+        cursor = self.events()['resume']
+        self.cli('send', pane, data=b'a')
+        self.cli('wait-output', pane, '3', '--screen', 'asked')
+        before = self.status(pane)
+        sample = peer(reports=dict(target=target))['reports']
+        self.assertEqual(sample['frame'], before['frame'])
+        child, root = sample['osc7501']
+        self.assertEqual(root['state'], 'idle')
+        self.assertLessEqual(child.pop('ageMs'), root['ageMs'])
+        self.assertEqual(child, dict(id='child', state='blocked', kind='permission', progress=100,
+                                     app='gents', inheritedFrom='', title='', message='Private: <yes>�'))
+        self.assertEqual(self.events('--after', cursor)['events'], [])
+        for args in [('events',), ('list',), ('capture', pane), ('jobs', pane), ('search',)]:
+            self.assertNotIn('Private:', self.cli(*args))
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(json.loads(self.cli('reports', fake))['osc7501'], [])
+        self.cli('send', pane, data=b'b')
+        self.cli('wait', pane, '3')
+        final = json.loads(self.cli('reports', task, *pin))
+        self.assertEqual((final['exit'], final['eof']), (13, True))
+        self.assertEqual([(r['state'], r['id']) for r in final['osc7501']], [('done', 'other')])
 
     def test_wait_change_is_scoped_cancellable_and_returns_just_one_page(self):
         left = self.cli('open', '--', '/bin/cat')

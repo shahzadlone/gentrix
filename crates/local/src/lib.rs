@@ -423,6 +423,7 @@ fn method(action: &Action) -> &'static str {
         Action::Viewport { .. } => "viewport.v1",
         Action::Follow { .. } => "viewport.follow",
         Action::History { .. } => "pane.history",
+        Action::Reports { .. } => "program.reports",
         Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
@@ -889,6 +890,7 @@ impl Peer {
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"
+                        | "program.reports"
                         | "pane.link"
                         | "pane.styled"
                         | "viewport.title"

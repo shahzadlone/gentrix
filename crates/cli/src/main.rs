@@ -101,6 +101,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
+  gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
@@ -605,6 +606,20 @@ fn run() -> io::Result<()> {
                         return Err(invalid());
                     }
                     println!("{}", serde_json::to_string(&tree)?);
+                }
+                ("reports", args) => {
+                    if !pinned(target, args)?.is_empty() {
+                        return Err(invalid());
+                    }
+                    match client.request(Action::Reports { target })? {
+                        Outcome::Reports(sample)
+                            if sample.target == target && sample.osc7501.len() <= REPORT_LIMIT =>
+                        {
+                            println!("{}", serde_json::to_string(&sample)?);
+                        }
+                        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason))?,
+                        _ => return Err(invalid()),
+                    }
                 }
                 ("retention", args) => {
                     if !pinned(target, args)?.is_empty() {

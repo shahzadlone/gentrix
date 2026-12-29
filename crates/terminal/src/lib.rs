@@ -360,6 +360,18 @@ impl Terminal {
         self.vt.cursor()
     }
 
+    /// Stop accepting transient states at leader exit or PTY EOF. Final
+    /// result reports can still arrive while the PTY is draining.
+    pub fn end_reports(&mut self) {
+        self.vt.end_reports();
+    }
+
+    /// Current OSC 7501 records, newest first, and whether updates displaced
+    /// any records since full clear. No permission or verified identity.
+    pub fn reports(&self) -> (Vec<gentrix_protocol::ProgramReport>, bool) {
+        self.vt.reports()
+    }
+
     /// Untrusted OSC 0/2 text, not an executable name or task identity.
     pub fn title(&self) -> Option<&str> {
         self.vt.title().map(str::trim).filter(|s| !s.is_empty())

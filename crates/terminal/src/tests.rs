@@ -25,6 +25,115 @@ fn split_utf8_and_queries_stay_with_their_owner() -> io::Result<()> {
 }
 
 #[test]
+fn program_reports_are_scoped_replaced_and_never_read_back() -> io::Result<()> {
+    use gentrix_protocol::{ReportedNeed, ReportedState};
+    let mut vt = Terminal::new(20, 3)?;
+    let other = Terminal::new(20, 3)?;
+    for &byte in b"\x1b]7501;state=idle:app=build\x07\x1b]7501;state=blocked:kind=auth:kind=question:id=a/b/c:progress=0:title=UmV2aWV3IGJ1aWxk:msg=UHJpdmF0ZTogPHllcz7igaY=\x1b\\" {
+        vt.feed(&[byte])?;
+    }
+    assert!(vt.take_replies().is_empty());
+    assert!(other.reports().0.is_empty());
+    assert_eq!(vt.capture()?, "\n\n");
+    let (records, evicted) = vt.reports();
+    assert!(!evicted);
+    let [child, root] = records.as_slice() else {
+        panic!("missing report")
+    };
+    assert_eq!(root.state, ReportedState::Idle);
+    assert_eq!(child.state, ReportedState::Blocked);
+    assert_eq!(child.kind, Some(ReportedNeed::Question));
+    assert_eq!(child.progress, Some(0));
+    assert_eq!(child.title, "Review build");
+    assert_eq!(child.message, "Private: <yes>�");
+    assert_eq!(child.app.as_deref(), Some("build"));
+    assert_eq!(child.inherited_from.as_deref(), Some(""));
+    vt.feed(b"\x1b]7501;?\x07\x1b[5n")?;
+    assert_eq!(vt.take_replies(), b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b[0n");
+    vt.feed(b"\x1b]7501;state=working:id=a:app=lint\x07")?;
+    let records = vt.reports().0;
+    assert_eq!(records[1].app.as_deref(), Some("lint"));
+    assert_eq!(records[1].inherited_from.as_deref(), Some("a"));
+    vt.feed(b"\x1b]7501;state=working:id=a/b/c:progress=101:kind=auth\x07")?;
+    let records = vt.reports().0;
+    let child = &records[0];
+    assert_eq!(child.state, ReportedState::Working);
+    assert_eq!((child.progress, child.kind), (None, None));
+    assert!(child.message.is_empty() && child.title.is_empty());
+    vt.feed(b"\x1b]7501;state=done:id=ab\x07\x1b]7501;state=clear:id=a\x07")?;
+    let records = vt.reports().0;
+    assert_eq!(
+        records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["ab", ""]
+    );
+    vt.feed(b"\x1b]7501;state=clear\x07")?;
+    assert!(vt.reports().0.is_empty());
+    Ok(())
+}
+
+#[test]
+fn program_reports_drop_invalid_updates_and_transients_not_final_results() -> io::Result<()> {
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]7501;state=error:msg=dGVzdA\x07")?;
+    for invalid in [
+        "state=future",
+        "state=clear:id=a//b",
+        "state=clear:msg=Tm8Jd2F5",
+        "state=done:msg=//8=",
+        "state=done:title=Y==",
+        "state=idle:app=012345678901234567890123456789012",
+    ] {
+        vt.feed(format!("\x1b]7501;{invalid}\x07").as_bytes())?;
+        assert_eq!(vt.reports().0[0].message, "test", "{invalid}");
+    }
+    vt.feed(b"\x1b]7501;state=done:id=result\x07\x1b]7501;state=working:id=w\x07\x1b]7501;state=blocked:id=b\x07\x1b]7501;state=idle:id=i\x07")?;
+    vt.feed(b"\x1b[?1049h\x1b[!p\x1b[?1049l")?;
+    assert_eq!(vt.reports().0.len(), 5);
+    vt.feed(b"offset\x1b]133;A\x07")?;
+    assert_eq!(
+        vt.reports()
+            .0
+            .iter()
+            .map(|r| r.id.clone())
+            .collect::<Vec<_>>(),
+        ["result", ""]
+    );
+    vt.feed(b"\x1b]7501;state=blocked:id=asking\x07")?;
+    vt.end_reports();
+    vt.feed(b"\x1b]7501;state=working:id=late\x07\x1b]7501;state=done:id=final\x07")?;
+    let records = vt.reports().0;
+    assert_eq!(
+        records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["final", "result", ""]
+    );
+    vt.feed(b"\x1bc")?;
+    assert!(vt.reports().0.is_empty());
+    Ok(())
+}
+
+#[test]
+fn program_reports_bound_retention_by_last_update_and_surface_loss() -> io::Result<()> {
+    let mut vt = Terminal::new(20, 3)?;
+    for id in (0..64).chain([0, 64]) {
+        vt.feed(format!("\x1b]7501;state=done:id={id}\x07").as_bytes())?;
+    }
+    let (records, lost) = vt.reports();
+    assert!(lost);
+    assert_eq!(records.len(), 64);
+    assert_eq!(records[0].id, "64");
+    assert_eq!(records[1].id, "0");
+    assert!(!records.iter().any(|r| r.id == "1"));
+    vt.feed(b"\x1b]7501;state=clear:id=0\x07")?;
+    assert!(vt.reports().1);
+    vt.feed(b"\x1b]7501;state=clear\x07")?;
+    assert_eq!(vt.reports(), (vec![], false));
+    vt.feed(b"\x1b]7501;state=idle\x07")?;
+    vt.reset()?;
+    assert!(vt.reports().0.is_empty());
+    Ok(())
+}
+
+#[test]
 fn display_maintenance_never_finishes_a_guest_sequence() -> io::Result<()> {
     let mut vt = Terminal::with_cell_pixels(12, 2, Some((9, 17)))?;
     vt.feed(b"old\r\none\r\ntwo\x1b[?1h\x1b[?2004h\xe7")?;

@@ -421,6 +421,7 @@ impl Keeper {
             | Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
+            | Action::Reports { target }
             | Action::Link(LinkCell { target, .. })
             | Action::Marked { target, .. }
             | Action::History { target, .. }

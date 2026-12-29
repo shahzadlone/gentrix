@@ -7756,6 +7756,39 @@ private slots:
         select(2);
         QVERIFY(jump->isEnabled() && observer->isEnabled());
         QVERIFY(preview->toPlainText().contains(pane) && !preview->toPlainText().contains("private-screen"));
+        auto *reports = dialog->findChild<QPushButton *>("activityReports");
+        QVERIFY(!preview->toPlainText().contains("Continue?"));
+        reports->click();
+        auto *claims = QApplication::activeModalWidget();
+        QVERIFY(claims && claims->objectName() == "programReports");
+        auto *records = claims->findChild<QTreeWidget *>("reportRecords");
+        auto *text = claims->findChild<QPlainTextEdit *>("reportText");
+        QTRY_COMPARE(records->topLevelItemCount(), 2);
+        QCOMPARE(records->currentItem()->text(0), "blocked");
+        QCOMPARE(records->currentItem()->text(1), "permission");
+        QCOMPARE(records->currentItem()->text(2), "30%");
+        QCOMPARE(records->currentItem()->text(3), "/review/test");
+        QCOMPARE(records->currentItem()->text(4), "builder");
+        QVERIFY(text->isReadOnly() && text->toPlainText().contains("<b>Continue?</b>�"));
+        QVERIFY(text->toPlainText().contains("inherited from /"));
+        if (!capture.isEmpty())
+            QVERIFY(claims->grab().save(capture + ".reports.png", "PNG"));
+        QTest::keyClick(records, Qt::Key_Down);
+        QCOMPARE(records->currentItem()->text(0), "idle");
+        QVERIFY(!text->toPlainText().contains("Continue?"));
+        claims->findChild<QPushButton *>("reportRefresh")->click();
+        QTRY_VERIFY(records->currentItem() && records->currentItem()->text(3) == "/");
+        QTest::keyClick(claims, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        select(3);
+        reports->click();
+        claims = QApplication::activeModalWidget();
+        auto *summary = claims->findChild<QLabel *>("reportSummary");
+        QTRY_VERIFY(summary->text().contains("Program status unknown"));
+        QVERIFY(summary->text().contains("Exited (17)") && summary->text().contains("Output open"));
+        QTest::keyClick(claims, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        select(2);
         dialog->findChild<QPushButton *>("activityCopy")->click();
         QCOMPARE(QApplication::clipboard()->text(), "task:" + task(2));
         refresh->click();
@@ -7769,6 +7802,7 @@ private slots:
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled() && !jump->isEnabled() && !rows->currentItem());
         QCOMPARE(field->text(), task(2));
+        QVERIFY(!reports->isEnabled());
         cli.start(QCoreApplication::applicationDirPath() + "/gentrix",
                   {"recover", watched["tab"].toString(), parked["revision"].toString(),
                    parked["hold"].toObject()["operation"].toString()});

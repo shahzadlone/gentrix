@@ -80,12 +80,14 @@ mod events;
 mod images;
 mod layout;
 mod project;
+mod reports;
 mod task;
 mod viewport;
 pub use events::*;
 pub use images::*;
 pub use layout::*;
 pub use project::*;
+pub use reports::*;
 pub use task::*;
 pub use viewport::*;
 record!(Instance {
@@ -677,6 +679,9 @@ pub enum Action {
     Capture {
         target: Target,
     },
+    Reports {
+        target: Target,
+    },
     Link(LinkCell),
     Marked {
         target: Target,
@@ -797,6 +802,7 @@ pub enum Outcome {
         purposes: Vec<(TaskId, String)>,
     },
     Processes(Box<ProcessTree>),
+    Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),
     Snapshot {
         frame: Revision,

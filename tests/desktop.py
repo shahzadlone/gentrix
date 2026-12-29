@@ -1631,7 +1631,8 @@ with open('typed', 'wb', buffering=0) as record:
         profile.write_text('schema=1\n[list_keys]\nactivity_next="ctrl+k"\nactivity_previous="ctrl+j"\n')
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')
-        watched = self.cli('open', '--space', space, '--', '/bin/cat')
+        watched = self.cli('open', '--space', space, '--', '/bin/sh', '-c',
+                           r'''printf '\033]7501;state=idle:app=builder\007\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007'; exec /bin/cat''')
         self.cli('send', watched, data=b'private-screen\n')
         self.cli('wait-output', watched, '3', '--screen', 'private-screen')
         os.mkfifo(self.root / 'release')

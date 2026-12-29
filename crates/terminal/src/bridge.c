@@ -33,6 +33,15 @@ static bool unknown_pixels(GhosttyTerminal vt, void *context, GhosttySizeReportS
 // string or exit description; neither is necessarily displayed text.
 extern void gentrix_vt_marker(void *context, uint8_t phase, GhosttyTrackedGridRef pin);
 
+extern void gentrix_vt_prompt(void *context);
+extern void gentrix_vt_report(void *context, uint8_t state, uint8_t kind, int8_t progress,
+                              GhosttyString id, GhosttyString app, GhosttyString title, GhosttyString message);
+
+static void program_status(GhosttyTerminal vt, void *context, const GhosttyTerminalProgramStatus *r) {
+    (void)vt;
+    gentrix_vt_report(context, r->state, r->kind, r->progress, r->id, r->app, r->title, r->message);
+}
+
 static void reset_prompt(GhosttyTerminal vt, void *context) {
     (void)vt;
     gentrix_vt_marker(context, 0, NULL);
@@ -40,6 +49,9 @@ static void reset_prompt(GhosttyTerminal vt, void *context) {
 
 static void semantic_prompt(GhosttyTerminal vt, void *context,
                             const GhosttyTerminalSemanticPrompt *event) {
+    // Even a prompt away from column zero ends transient reports. Tracking
+    // its grid boundary for command capture has stricter requirements.
+    if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START) gentrix_vt_prompt(context);
     uint16_t x, y;
     GhosttyTerminalScreen screen;
     if (!ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen) &&
@@ -79,6 +91,7 @@ static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn rep
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, NULL));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, NULL));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void *)semantic_prompt));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, (const void *)program_status));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_RESET, (const void *)reset_prompt));
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
 }

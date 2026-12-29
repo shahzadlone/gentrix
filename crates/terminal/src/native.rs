@@ -1,3 +1,5 @@
+mod reports;
+
 use super::{Cursor, MAX_CAPTURE_BYTES, Modes};
 use std::{
     cell::{RefCell, RefMut},
@@ -213,6 +215,7 @@ struct Replies {
     virtual_resize: Option<(u16, u16)>,
     prompt: Prompt,
     command: Command,
+    reports: reports::Reports,
     bytes: Vec<u8>,
     error: Option<io::ErrorKind>,
 }
@@ -630,6 +633,14 @@ impl Terminal {
             )
         })?;
         Ok(written)
+    }
+
+    pub(super) fn end_reports(&mut self) {
+        self.replies.reports.end();
+    }
+
+    pub(super) fn reports(&self) -> (Vec<gentrix_protocol::ProgramReport>, bool) {
+        self.replies.reports.snapshot()
     }
 
     pub(super) fn take_replies(&mut self) -> Vec<u8> {

@@ -426,6 +426,7 @@ impl Owner {
                         .unwrap_or_else(|| -exit.signal().unwrap_or_default()),
                 );
                 self.pidfd = None;
+                self.terminal.end_reports();
                 self.lifecycle();
             }
             if fds[1].revents != 0 {
@@ -459,6 +460,7 @@ impl Owner {
                                     | Action::History { .. }
                                     | Action::Marked { .. }
                                     | Action::Link(_)
+                                    | Action::Reports { .. }
                             )
                         )
                     {
@@ -581,6 +583,7 @@ impl Owner {
             match self.pty.read(buf) {
                 Ok(0) => {
                     self.eof = true;
+                    self.terminal.end_reports();
                     self.lifecycle();
                     self.advance()?;
                     self.pty.hangup()?;
@@ -690,6 +693,17 @@ impl Owner {
                     return Err(Refusal::Busy);
                 }
                 self.paste.acknowledge(generation)
+            }
+            Action::Reports { .. } => {
+                let (osc7501, evicted) = self.terminal.reports();
+                Ok(Outcome::Reports(Box::new(ProgramReports {
+                    target: self.target,
+                    frame: self.frame,
+                    exit: self.exit,
+                    eof: self.eof,
+                    osc7501,
+                    evicted,
+                })))
             }
             Action::Link(cell) => self.link(cell),
             Action::Marked {

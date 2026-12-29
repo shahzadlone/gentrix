@@ -57,6 +57,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
         self.assertNotIn('events.follow', names)
+        self.assertNotIn('program.reports', names)
+        self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})
         page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
         self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])
         self.assertIn('storage.footprint', names)

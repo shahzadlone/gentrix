@@ -6,5 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 links = "ghostty-vt"
 
+[dependencies]
+gentrix-protocol.workspace = true
+
 [build-dependencies]
 cc = "1"

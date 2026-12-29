@@ -120,6 +120,10 @@ fn example(method: &str, owner: &str, scope: Option<&Scope>, pin: &str) -> Optio
                     format!("jobs task:{task} --resources {pin}"),
                     "Resource sample only. No attachment.",
                 ),
+                "program.reports" => (
+                    format!("reports task:{task} {pin}"),
+                    "May expose private, unverified program messages. No approval or acknowledgment.",
+                ),
                 "pane.retention" => (
                     format!("retention task:{task} {pin}"),
                     "Counts and cache state, not terminal text.",

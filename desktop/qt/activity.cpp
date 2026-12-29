@@ -74,6 +74,128 @@ public:
     QString details;
 };
 
+// Keep guest messages out of the desk-wide activity snapshot and away
+// from its stop controls. Read only for the explicitly selected run.
+class Reports final : public QDialog {
+public:
+    Reports(QWidget *parent, const Ticket &source) : QDialog(parent), ticket(source)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Program reports · Local");
+        setObjectName("programReports");
+        resize(760, 470);
+        auto *layout = new QVBoxLayout(this);
+        auto *origin = new QLabel("Pane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString());
+        origin->setTextFormat(Qt::PlainText);
+        origin->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        layout->addWidget(origin);
+        auto *note = new QLabel("Unverified OSC 7501 reports · Any program writing to this terminal can send them. "
+                                "A report is not an approval request, a verified identity or proof of completion.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        summary->setObjectName("reportSummary");
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        layout->addWidget(summary);
+        rows->setObjectName("reportRecords");
+        rows->setAccessibleName("Program claims, newest first");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Reported state", "Needs", "Progress", "Record", "App", "Age at read"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+        layout->addWidget(rows, 2);
+        detail->setObjectName("reportText");
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        detail->setAccessibleName("Unverified program title and message");
+        layout->addWidget(detail, 1);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        refresh->setAutoDefault(false);
+        refresh->setObjectName("reportRefresh");
+        actions->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        actions->addWidget(close);
+        layout->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &Reports::read);
+        connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+            if (!item) {
+                detail->clear();
+                return;
+            }
+            const auto r = item->data(0, Qt::UserRole).toJsonObject();
+            QString description = "Record: " + item->text(3);
+            if (r["inheritedFrom"].isString())
+                description += " · App inherited from " + path(r["inheritedFrom"].toString());
+            detail->setPlainText(description + "\nTitle: " + r["title"].toString() +
+                                 "\nMessage: " + r["message"].toString());
+        });
+        open();
+        rows->setFocus();
+        read();
+    }
+
+private:
+    static QString path(const QString &id) { return id.isEmpty() ? "/" : "/" + id; }
+
+    void read()
+    {
+        if (auto *item = rows->currentItem())
+            selected = item->text(3);
+        rows->clear();
+        detail->clear();
+        refresh->setEnabled(false);
+        summary->setText("Checking this run…");
+        fetch(this, {"reports", "task:" + ticket.task, "--target",
+                     QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))},
+              [this](const QJsonObject &sample) {
+            refresh->setEnabled(true);
+            if (sample["target"] != ticket.target || !sample["osc7501"].isArray()) {
+                summary->setText(sample["refused"] == "unsupported"
+                    ? "This host does not support program reports."
+                    : "Could not verify the original program. Refresh Activity before choosing another run.");
+                return;
+            }
+            const auto records = sample["osc7501"].toArray();
+            const auto code = sample["exit"].toInteger();
+            const auto leader = sample["exit"].isNull() ? QString("No exit observed")
+                : code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+            QString label = leader + (sample["eof"].toBool() ? " · Output drained" : " · Output open") +
+                " · Frame " + sample["frame"].toString();
+            label += records.isEmpty() ? QString("\nNo current reports. Program status unknown.")
+                                       : QString(" · %1 reports, newest first").arg(records.size());
+            if (sample["evicted"].toBool())
+                label += "\nOlder records were evicted. This list may be incomplete.";
+            summary->setText(label);
+            QTreeWidgetItem *match = nullptr;
+            for (const auto &value : records) {
+                const auto r = value.toObject();
+                const auto progress = r["progress"];
+                const auto age = r["ageMs"].toInteger();
+                const auto id = path(r["id"].toString());
+                auto *item = new QTreeWidgetItem(rows, {r["state"].toString(), r["kind"].toString(),
+                    progress.isDouble() ? QString::number(progress.toInt()) + "%" : QString(),
+                    id, r["app"].toString(), age < 1000 ? "<1 s" : QString::number(age / 1000) + " s"});
+                item->setData(0, Qt::UserRole, r);
+                if (selected == id || (selected.isEmpty() && !match))
+                    match = item;
+            }
+            rows->setCurrentItem(match);
+            if (!match && !records.isEmpty())
+                detail->setPlainText("The previous record is gone. Select a report to inspect it.");
+        });
+    }
+
+    const Ticket ticket;
+    QString selected;
+    QLabel *summary = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Refresh");
+};
+
 class Activity final : public QDialog {
 public:
     Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
@@ -101,6 +223,14 @@ public:
         counts->setWordWrap(true);
         auto *heading = new QHBoxLayout;
         heading->addWidget(counts, 1);
+        reports->setObjectName("activityReports");
+        reports->setToolTip("Read private, unverified reports for the selected terminal");
+        reports->setAutoDefault(false);
+        heading->addWidget(reports);
+        connect(reports, &QPushButton::clicked, this, [this] {
+            if (const auto *item = current(); loaded && item)
+                new Reports(this, item->ticket);
+        });
         watch->setObjectName("activityWatchOpen");
         watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
         watch->setAutoDefault(false);
@@ -335,6 +465,7 @@ private:
     {
         const auto *item = current();
         copy->setEnabled(item);
+        reports->setEnabled(loaded && item);
         go->setEnabled(item && item->active);
         observer->setEnabled(go->isEnabled());
         observer->setVisible(!item || item->active);
@@ -357,6 +488,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QString resume;
+    QPushButton *reports = new QPushButton("Program reports…");
     QPushButton *watch = new QPushButton("Watch…");
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");
