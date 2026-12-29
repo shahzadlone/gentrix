@@ -68,6 +68,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
+  gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--instance BOOT KEEPER]  (private text, up to 32 KiB)\n\
   gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -265,6 +266,23 @@ fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
     Ok(args)
 }
 
+// Preserve JSON round trips without writing terminal or direction controls.
+fn print_message(message: &GentsMessage) -> io::Result<()> {
+    let text = serde_json::to_string(message)?;
+    let mut out = io::stdout().lock();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if c.is_control()
+            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            out.write_all(&text.as_bytes()[start..i])?;
+            write!(out, "\\u{:04x}", c as u32)?;
+            start = i + c.len_utf8();
+        }
+    }
+    writeln!(out, "{}", &text[start..])
+}
+
 fn print_outcome(outcome: Outcome) -> io::Result<()> {
     println!("{}", serde_json::to_string(&outcome)?);
     if let Outcome::Refused(reason) = outcome {
@@ -424,6 +442,13 @@ fn run() -> io::Result<()> {
             let action = match args {
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
+                [verb, value, id, stamp] if verb == "message" => {
+                    Action::GentsMessage(Box::new(GentsMessageKey {
+                        scope: serde_json::from_str(value)?,
+                        request_id: id.clone(),
+                        created_at: stamp.clone(),
+                    }))
+                }
                 [verb, value, rest @ ..] if verb == "requests" => {
                     let limit = match rest {
                         [] => GENTS_REQUEST_LIMIT,
@@ -445,12 +470,28 @@ fn run() -> io::Result<()> {
             };
             let exact = matches!(action, Action::GentsShow(_));
             let history = matches!(action, Action::GentsRequests { .. });
+            let message = matches!(action, Action::GentsMessage(_));
             match client.request(action)? {
+                Outcome::GentsMessage(body) if message => {
+                    let [_, value, id, stamp] = args else {
+                        unreachable!()
+                    };
+                    if body.key.request_id != *id
+                        || body.key.created_at != *stamp
+                        || body.key.scope != serde_json::from_str::<GentsScope>(value)?
+                    {
+                        return Err(invalid());
+                    }
+                    print_message(&body)?;
+                }
                 Outcome::GentsHistory(page) if history => {
                     println!("{}", serde_json::to_string(&page)?)
                 }
                 Outcome::Gents(view)
-                    if !history && view.exact == exact && (!exact || view.sessions.len() == 1) =>
+                    if !history
+                        && !message
+                        && view.exact == exact
+                        && (!exact || view.sessions.len() == 1) =>
                 {
                     println!("{}", serde_json::to_string(&view)?);
                 }

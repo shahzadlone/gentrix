@@ -3329,6 +3329,8 @@ private slots:
             auto *requests = QApplication::activeModalWidget();
             auto *physical = requests->findChild<QTreeWidget *>("gentsRequestRows");
             auto *refresh = requests->findChild<QPushButton *>("gentsRequestRefresh");
+            auto *read = requests->findChild<QPushButton *>("gentsReadMessage");
+            QVERIFY(read && !read->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
             QCOMPARE(physical->topLevelItemCount(), 1);
             physical->setCurrentItem(physical->topLevelItem(0));
@@ -3337,12 +3339,30 @@ private slots:
             QVERIFY(!request.isEmpty());
             refresh->click();
             QCOMPARE(physical->topLevelItemCount(), 0);
+            QVERIFY(!read->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
             QVERIFY(physical->currentItem());
             QCOMPARE(physical->currentItem()->text(4), request);
             const auto requestCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!requestCapture.isEmpty())
                 QVERIFY(requests->grab().save(requestCapture + ".requests.png", "PNG"));
+            QVERIFY(read->isEnabled() && !requests->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            const auto before = QApplication::clipboard()->text();
+            read->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "gentsMessage");
+            auto *message = QApplication::activeModalWidget();
+            auto *body = message->findChild<QPlainTextEdit *>("gentsMessageBody");
+            auto *state = message->findChild<QLabel *>("gentsMessageStatus");
+            QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Checking"), 9000);
+            QVERIFY2(state->text().contains("pending"), qPrintable(state->text()));
+            QVERIFY(body->isReadOnly());
+            QCOMPARE(body->toPlainText(), "private-message-original\n<b>literal</b>⟨U+001B⟩[2J⟨U+202E⟩ok");
+            QCOMPARE(QApplication::clipboard()->text(), before);
+            if (!requestCapture.isEmpty())
+                QVERIFY(message->grab().save(requestCapture + ".message.png", "PNG"));
+            QTest::keyClick(message, Qt::Key_Escape);
+            QTRY_VERIFY(QApplication::activeModalWidget() == requests && !requests->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            QCOMPARE(physical->currentItem()->text(4), request);
             QTest::keyClick(requests, Qt::Key_Escape);
             QTRY_VERIFY(QApplication::activeModalWidget() == work);
             copy->click();

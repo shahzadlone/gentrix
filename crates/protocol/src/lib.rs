@@ -526,6 +526,7 @@ pub enum Action {
     Describe {},
     GentsList {},
     GentsShow(Box<GentsScope>),
+    GentsMessage(Box<GentsMessageKey>),
     GentsRequests {
         scope: Box<GentsScope>,
         limit: u8,
@@ -738,6 +739,7 @@ pub enum Outcome {
     Description(Box<Description>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
+    GentsMessage(Box<GentsMessage>),
     GentsUnavailable(GentsIssue),
     Observation(Box<Observation>),
     Events {

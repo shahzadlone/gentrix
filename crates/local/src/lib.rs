@@ -357,7 +357,11 @@ pub use methods::METHODS;
 fn node_only(name: &str) -> bool {
     matches!(
         name,
-        "operation.pending" | "storage.footprint" | "gents.read" | "gents.requests"
+        "operation.pending"
+            | "storage.footprint"
+            | "gents.read"
+            | "gents.requests"
+            | "gents.message"
     )
 }
 
@@ -366,6 +370,7 @@ fn method(action: &Action) -> &'static str {
         Action::Describe {} => "describe",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsRequests { .. } => "gents.requests",
+        Action::GentsMessage(_) => "gents.message",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::WaitExit { .. } => "program.exit",

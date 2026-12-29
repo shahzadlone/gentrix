@@ -73,7 +73,7 @@ class Gents(runtime.LocalDesk):
         self.runtime.chmod(0o700)
         self.assertEqual(json.loads(self.cli('gents', 'list', *guard))['sessions'], [])
         for name in ['original', 'newer']:
-            self.query('utils', 'debug', 'request', 'submit', '--content', 'private-message-' + name,
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'private-message-' + name + '\n<b>literal</b>\x1b[2J\u202eok',
                        '--no-wait', '--session-id', name)
         original = self.query('sessions', 'show', 'original')
         listing = json.loads(self.cli('gents', 'list', *guard))
@@ -201,6 +201,47 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(empty, dict(scope=child, sessionCount='0', limited=False, requests=[]))
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli(*read, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+
+    def test_exact_private_message_unicode_pages_limits_and_issuer_changes(self):
+        self.configure(CLI)
+        def submit(session, text):
+            return self.query('utils', 'debug', 'request', 'submit', '--session-id', session, '--no-wait',
+                              '--content', text)['request_id']
+        prefix = 'field-boundary-' + 'x' * 1984 + '界\n\u009b\u202e\x1b[2J'
+        text = prefix + 'a' * (32768 - len(prefix.encode()))
+        key = submit('first', text)
+        big = submit('first', text + '!')
+        other = submit('second', 'elsewhere-not-in-first')
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        scope = scopes['first']
+        history = self.cli('gents', 'requests', json.dumps(scope))
+        self.assertNotIn('field-boundary-', history)
+        records = {r['requestId']: r['createdAt'] for r in json.loads(history)['requests']}
+        def read(pin=scope, request=key, created=records[key], **kw):
+            return self.cli('gents', 'message', json.dumps(pin), request, created, **kw)
+        actual = read()
+        self.assertFalse(any(c in actual for c in '\x1b\u009b\u202e'))
+        self.assertEqual(json.loads(actual), dict(key=dict(scope=scope, requestId=key, createdAt=records[key]),
+                                                 lifecycle='pending', content=text))
+        for args, issue in [({'request': big, 'created': records[big]}, 'limit'),
+                            ({'request': other}, 'request_unavailable'),
+                            ({'pin': scopes['second']}, 'request_unavailable'),
+                            ({'created': records[key] + 'x'}, 'identity_changed'),
+                            ({'pin': dict(scope, requesterDid=scope['requesterDid'] + 'x')}, 'identity_changed')]:
+            self.assertEqual(json.loads(read(**args, failure='Gents:')), {'refused': issue})
+        self.query('utils', 'debug', 'request', 'interrupt', other, '--node-did', scope['nodeDid'], '--output', 'json')
+        second = scopes['second']
+        deadline = time.monotonic() + 5
+        while True:
+            row, = json.loads(self.cli('gents', 'requests', json.dumps(second)))['requests']
+            if row['lifecycle'] == 'interrupted':
+                break
+            self.assertLess(time.monotonic(), deadline, row)
+        observed = json.loads(read(second, other, row['createdAt']))
+        self.assertEqual((observed['lifecycle'], observed['content']), ('interrupted', 'elsewhere-not-in-first'))
+        self.assertEqual(self.query('sessions', 'show', 'first')['request_count'], 2)
+        runtime.stop(self.server)
+        self.assertEqual(json.loads(read(failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
 
     def stopped_reader(self):
         threads = Path(f'/proc/{self.node.pid}/task')

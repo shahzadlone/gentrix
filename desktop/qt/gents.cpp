@@ -23,6 +23,8 @@ QString repair(const QString &issue)
         return "The selected runtime home is missing or not private. Check its owner and permissions.";
     if (issue == "runtime_unavailable")
         return "Local Gents unavailable. Check the running node and client identity. Nothing was started or paired.";
+    if (issue == "request_unavailable")
+        return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
     if (issue == "identity_changed" || issue == "session_unavailable")
         return "Cannot verify this exact session. Check the runtime, agent and requester, then read sessions again. No replacement was opened.";
     if (issue == "busy" || issue == "timed_out")
@@ -30,14 +32,74 @@ QString repair(const QString &issue)
     if (issue == "unsupported")
         return "This Gentrix node does not support the requested Gents observation. No fallback was attempted.";
     if (issue == "limit")
-        return "The session response exceeded the read limit. No partial list is shown. Inspect it in Gents.";
+        return "This response exceeded the read limit. No partial result is shown. Inspect it in Gents.";
     return "Could not verify this response. Check the original Gentrix node and Gents version.";
+}
+
+// Untrusted input. Preserve ordinary line breaks and script joining, but make
+// terminal controls and direction overrides visible rather than executing them.
+QString visibleMessage(const QString &text)
+{
+    QString result;
+    result.reserve(text.size());
+    for (auto c : text) {
+        if ((c.category() == QChar::Other_Control && c != '\n' && c != '\t') ||
+            (c.category() == QChar::Other_Format && c != QChar(0x200c) && c != QChar(0x200d)) ||
+            c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
+            result += QString("⟨U+%1⟩").arg(uint(c.unicode()), 4, 16, QChar('0')).toUpper();
+        else
+            result += c;
+    }
+    return result;
+}
+
+void readMessage(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id, const QString &created)
+{
+    auto *dialog = new QDialog(owner);
+    dialog->setWindowTitle("Work · Private Gents message");
+    dialog->setObjectName("gentsMessage");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->resize(760, 390);
+    auto *box = new QVBoxLayout(dialog);
+    auto *origin = new QLabel("Local Gents · Session: " + scope["sessionId"].toString() + "\nRequest: " + id + " · Created: " + created);
+    auto *status = new QLabel("Checking the exact request and reading its private text…");
+    status->setObjectName("gentsMessageStatus");
+    auto *body = new QPlainTextEdit;
+    body->setObjectName("gentsMessageBody");
+    body->setAccessibleName("Private request text, read only");
+    body->setReadOnly(true);
+    body->setTabChangesFocus(true);
+    auto *note = new QLabel("Stored input only. No reply, attachments or tool records. Control and direction marks are shown as code points. This is not proof of delivery.");
+    for (auto *label : {origin, status, note}) {
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        box->addWidget(label);
+    }
+    box->insertWidget(2, body, 1);
+    auto *close = new QPushButton("Close");
+    box->addWidget(close, 0, Qt::AlignRight);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->open();
+    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
+    const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
+    fetch(dialog, QStringList{"gents", "message", pin, id, created} + guard, [key, status, body](const QJsonObject &data) {
+        if (data["key"] != key || !data["content"].isString() || !data["lifecycle"].isString()) {
+            status->setText(repair(data["refused"].toString()));
+            return;
+        }
+        const auto text = data["content"].toString();
+        status->setText("Lifecycle after reading: " + data["lifecycle"].toString() + " · "
+                        + QString::number(text.toUtf8().size()) + " bytes · Read-only snapshot");
+        body->setPlainText(visibleMessage(text));
+    });
 }
 
 class Requests final : public QDialog {
 public:
     Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin)
-        : QDialog(parent), scope(scope), args{"gents", "requests", pin, "--instance", instance["boot"].toString(), instance["keeper"].toString()}
+        : QDialog(parent), scope(scope), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
+          args(QStringList{"gents", "requests", pin} + guard)
     {
         setWindowTitle("Work · Physical Gents requests");
         setObjectName("gentsRequests");
@@ -63,7 +125,9 @@ public:
         auto *bar = new QHBoxLayout;
         auto *close = new QPushButton("Close");
         refresh->setObjectName("gentsRequestRefresh");
-        for (auto *b : {refresh,close}) {
+        message->setObjectName("gentsReadMessage");
+        message->setEnabled(false);
+        for (auto *b : {message, refresh, close}) {
             b->setAutoDefault(false);
             bar->addWidget(b);
         }
@@ -71,6 +135,15 @@ public:
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
+            const auto *row = rows->currentItem();
+            message->setEnabled(row && row->isSelected());
+        });
+        connect(message, &QPushButton::clicked, this, [this] {
+            const auto *row = rows->currentItem();
+            if (row && row->isSelected())
+                readMessage(this, this->scope, guard, row->text(4), row->text(0));
+        });
         open();
         load();
     }
@@ -80,10 +153,12 @@ private:
     {
         const auto *item = rows->currentItem();
         const auto original = item ? item->text(4) : QString();
+        const auto created = item ? item->text(0) : QString();
+        message->setEnabled(false);
         rows->clear();
         refresh->setEnabled(false);
         status->setText("Checking session identity and request metadata…");
-        fetch(this, args, [this, original](const QJsonObject &data) {
+        fetch(this, args, [this, original, created](const QJsonObject &data) {
             refresh->setEnabled(true);
             if (data["scope"] != scope || !data["requests"].isArray() || !data["sessionCount"].isString() || !data["limited"].isBool()) {
                 status->setText(repair(data["refused"].toString()));
@@ -97,7 +172,7 @@ private:
                 auto *row = new QTreeWidgetItem(rows, {request["createdAt"].toString(), request["lifecycle"].toString(),
                     request["admission"].toString(), request["origin"].toString("unknown"), request["requestId"].toString(),
                     request["claimedAt"].toString("unknown"), request["retries"].toString("unknown")});
-                if (row->text(4) == original)
+                if (row->text(4) == original && row->text(0) == created)
                     match = row;
             }
             rows->setCurrentItem(match);
@@ -116,7 +191,8 @@ private:
     }
 
     const QJsonObject scope;
-    const QStringList args;
+    const QStringList guard, args;
+    QPushButton *message = new QPushButton("Read private message");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;

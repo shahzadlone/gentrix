@@ -359,6 +359,10 @@ After **Inspect exact session**, choose **Request history** or use `gentrix gent
 
 Rows are newest by creation time, with request ID breaking ties, **not** execution or queue order. The default window holds 64 matches. `limited: true` means more records were observed. The session’s own request count is read separately and can differ. Pending is not a request for human approval. An unavailable reader never counts as an empty history.
 
+To inspect the stored input for **one** selected row, choose **Read private message**. The separate CLI command is `gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--instance BOOT KEEPER]` using that row’s `requestId` and `createdAt`. Its JSON contains private text. The desktop displays it as plain text with control and direction marks made visible. Replies, attachments and tool records are not fetched by this action.
+
+This is a snapshot, not proof that a model received the message. Gentrix verifies the session and physical request, reads the text in UTF-8 pages under one content hash and checks the assembled text. More than 32 KiB, missing or changed identity, incomplete reads and timeouts return no text. Nothing is sent, resumed, answered or copied automatically.
+
 ### Adopt an existing directory
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

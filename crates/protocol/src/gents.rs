@@ -66,6 +66,23 @@ pub struct GentsHistory {
 
 pub const GENTS_REQUEST_LIMIT: u8 = 64;
 
+/// Reading content requires a separate capability and an exact physical request.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsMessageKey {
+    pub scope: GentsScope,
+    pub request_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsMessage {
+    pub key: GentsMessageKey,
+    pub lifecycle: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GentsIssue {
@@ -74,6 +91,7 @@ pub enum GentsIssue {
     HomeUnavailable,
     RuntimeUnavailable,
     SessionUnavailable,
+    RequestUnavailable,
     IdentityChanged,
     InvalidResponse,
     TimedOut,

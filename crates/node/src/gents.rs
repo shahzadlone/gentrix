@@ -1,6 +1,7 @@
 //! Explicit read-only adapter for the published Gents Linux rc8 CLI. One
 //! reader per node, outside both the catalog writer and terminal owner.
 mod history;
+mod message;
 mod reader;
 
 use gentrix_protocol::{GentsIssue::*, *};
@@ -73,26 +74,36 @@ fn valid(scope: &GentsScope) -> bool {
         && identifier(&scope.created_at)
 }
 
-pub(super) fn inspect(client: &gentrix_local::Channel, action: &Action) -> Outcome {
-    let (scope, history) = match action {
-        Action::GentsList {} => (None, None),
-        Action::GentsShow(s) => (Some(s.as_ref()), None),
-        Action::GentsRequests {
-            scope,
-            limit: limit @ 1..=GENTS_REQUEST_LIMIT,
-        } => (Some(scope.as_ref()), Some(*limit)),
-        _ => return Outcome::Refused(Refusal::Invalid),
-    };
+pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {
     let run = || {
+        let scope = match &action {
+            Action::GentsList {} => None,
+            Action::GentsShow(s) => Some(s.as_ref()),
+            Action::GentsRequests {
+                scope,
+                limit: 1..=GENTS_REQUEST_LIMIT,
+            } => Some(scope.as_ref()),
+            Action::GentsMessage(key)
+                if identifier(&key.request_id) && identifier(&key.created_at) =>
+            {
+                Some(&key.scope)
+            }
+            _ => return Ok(Outcome::Refused(Refusal::Invalid)),
+        };
         let mut cache = READER.try_lock().map_err(|_| Busy)?;
         let reader = Reader::open(client, &mut cache)?;
         let mut view = read(&reader, scope)?;
-        if let Some(limit) = history {
-            let session = view.sessions.pop().ok_or(SessionUnavailable)?;
-            let page = history::requests(&reader, session, limit)?;
-            Ok(Outcome::GentsHistory(Box::new(page)))
-        } else {
-            Ok(Outcome::Gents(Box::new(view)))
+        match action {
+            Action::GentsRequests { limit, .. } => {
+                let session = view.sessions.pop().ok_or(SessionUnavailable)?;
+                let page = history::requests(&reader, session, limit)?;
+                Ok(Outcome::GentsHistory(Box::new(page)))
+            }
+            Action::GentsMessage(key) => {
+                let message = message::read(&reader, *key)?;
+                Ok(Outcome::GentsMessage(Box::new(message)))
+            }
+            _ => Ok(Outcome::Gents(Box::new(view))),
         }
     };
     run().unwrap_or_else(Outcome::GentsUnavailable)

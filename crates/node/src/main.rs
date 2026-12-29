@@ -739,12 +739,15 @@ fn main() -> io::Result<()> {
             }
             if matches!(
                 request.action,
-                Action::GentsList {} | Action::GentsShow(_) | Action::GentsRequests { .. }
+                Action::GentsList {}
+                    | Action::GentsShow(_)
+                    | Action::GentsRequests { .. }
+                    | Action::GentsMessage(_)
             ) {
                 let outcome = if !client.review_client()? {
                     Outcome::Refused(Refusal::Denied)
                 } else {
-                    gents::inspect(&client, &request.action)
+                    gents::inspect(&client, request.action)
                 };
                 client.respond(request.call_id, outcome)?;
                 continue;
