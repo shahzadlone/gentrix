@@ -313,6 +313,15 @@ impl Keeper {
             };
             changed.stops = stops;
             *gate = changed.hold.is_some() || tab.end.is_some();
+            self.feed.publish(
+                tab.id,
+                Activity::Changed {
+                    operation: op,
+                    revision: changed.revision,
+                    hold: changed.hold,
+                    ended: tab.end.is_some(),
+                },
+            );
             s.layout.revision.0 += 1;
             Ok(changed)
         });

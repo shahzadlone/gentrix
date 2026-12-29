@@ -75,9 +75,11 @@ macro_rules! record {
         pub struct $name { $(pub $field: $ty),+ }
     };
 }
+mod events;
 mod layout;
 mod task;
 mod viewport;
+pub use events::*;
 pub use layout::*;
 pub use task::*;
 pub use viewport::*;
@@ -253,6 +255,18 @@ pub struct HistoryRow {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
+    Describe {},
+    Observe {
+        tab: Option<TabId>,
+    },
+    Events {
+        after: EventCursor,
+        millis: u32,
+    },
+    WaitExit {
+        target: Target,
+        millis: u32,
+    },
     Resolve(Selector),
     Processes {
         target: Target,
@@ -342,6 +356,12 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Outcome {
+    Description(Box<Description>),
+    Observation(Box<Observation>),
+    Events {
+        cursor: EventCursor,
+        events: Vec<Event>,
+    },
     Refused(Refusal),
     Opened(Target),
     Tabs {

@@ -342,6 +342,11 @@ fn main() -> io::Result<()> {
         client.accept(Role::Client, instance)?;
         loop {
             let (request, bytes) = client.next_request()?;
+            if matches!(request.action, Action::Describe {}) {
+                let description = client.description(instance, writer.fault.get().copied())?;
+                client.respond(request.call_id, description)?;
+                continue;
+            }
             if matches!(
                 request.action,
                 Action::ReviewEnd { .. }

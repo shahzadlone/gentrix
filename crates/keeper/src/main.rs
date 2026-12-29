@@ -1,6 +1,7 @@
 mod desk;
 use desk::State;
 mod end;
+mod events;
 mod job;
 mod paste;
 mod process;
@@ -19,6 +20,7 @@ use std::{
 struct Keeper {
     instance: Instance,
     state: Mutex<State>,
+    feed: Arc<events::Feed>,
 }
 fn result(phase: Phase) -> Result<Outcome, Refusal> {
     match phase {
@@ -76,7 +78,8 @@ impl Keeper {
             }
         }
         // No global lock spans exec, PTY setup, or terminal communication.
-        let job = Job::start(target, task, launch, parked);
+        let size = launch.size;
+        let job = Job::start(target, task, launch, parked, self.feed.clone());
         let mut state = self.state.lock().unwrap();
         state.release(tab);
         state
@@ -84,8 +87,25 @@ impl Keeper {
             .get_mut(&operation)
             .unwrap()
             .finish(job.is_ok().then_some(target))?;
-        if let Ok(job) = job {
+        if let Ok((job, start)) = job {
             state.place(tab, placement, job);
+            self.feed.publish(
+                tab,
+                Activity::Opened {
+                    operation,
+                    revision: placement.map_or(Revision(1), |p| Revision(p.expected.0 + 1)),
+                    task,
+                    split: placement.map(|p| (p.anchor.pane, p.side)),
+                    program: Program {
+                        target,
+                        size,
+                        exit: None,
+                        eof: false,
+                    },
+                },
+            );
+            // An immediately exiting child must still follow its open event.
+            let _ = start.send(());
             Ok(Outcome::Opened(target))
         } else {
             Err(Refusal::LaunchFailed)
@@ -122,6 +142,9 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
+            Action::Describe {} => return Err(Refusal::Unsupported),
+            Action::Observe { tab } => return self.observe(tab),
+            Action::Events { after, millis } => return self.events(after, millis),
             Action::Open(_) | Action::Initialize(_) | Action::Split { .. } => {
                 return self.open(action);
             }
@@ -191,6 +214,7 @@ impl Keeper {
                 return Ok(outcome);
             }
             Action::Wait { target, .. }
+            | Action::WaitExit { target, .. }
             | Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
@@ -241,6 +265,7 @@ fn main() -> io::Result<()> {
     let keeper = Keeper {
         instance,
         state: Mutex::new(State::new(instance, SpaceId::new(nonce()?).unwrap())),
+        feed: Arc::default(),
     };
     println!("gentrix-keeper ready");
     socket.serve(move |channel| keeper.run(channel))

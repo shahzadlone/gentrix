@@ -16,6 +16,7 @@ on:
       - tests/paste.py
       - tests/layout.py
       - tests/storage.py
+      - tests/events.py
       - tools/package-linux.py
       - tests/package.py
       - desktop/qt/**
@@ -45,6 +46,7 @@ jobs:
       - run: python3 -B tests/paste.py
       - run: python3 -B tests/layout.py
       - run: python3 -B tests/storage.py
+      - run: python3 -B tests/events.py
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-qpa-plugins
       - run: cmake -S desktop/qt -B target/qt -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/target/debug" && cmake --build target/qt --parallel 2
       - run: python3 -B tests/desktop.py

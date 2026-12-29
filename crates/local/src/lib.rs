@@ -312,30 +312,13 @@ impl Listener {
     }
 }
 
-pub const METHODS: &[&str] = &[
-    "run.open",
-    "space.initialize",
-    "pane.split",
-    "tab.inspect",
-    "tab.edit",
-    "tab.end",
-    "layout.saved",
-    "storage.status",
-    "run.inspect",
-    "task.resolve",
-    "run.processes",
-    "view.attach",
-    "terminal.input",
-    "terminal.paste",
-    "terminal.resize",
-    "pane.capture",
-    "viewport.v1",
-    "pane.history",
-    "program.wait",
-    "operation.cancel",
-];
+mod methods;
+pub use methods::METHODS;
 fn method(action: &Action) -> &'static str {
     match action {
+        Action::Describe {} => "describe",
+        Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
+        Action::WaitExit { .. } => "program.exit",
         Action::Open(_) => "run.open",
         Action::Initialize(_) => "space.initialize",
         Action::Split { .. } => "pane.split",
@@ -512,14 +495,19 @@ impl Peer {
         let stream = UnixStream::connect(service.socket()?)?;
         verify(&stream, Some(service))?;
         let mut channel = Channel::new(stream)?;
-        let required: Vec<_> = METHODS.iter().map(|s| s.to_string()).collect();
+        // Keep peer-to-keeper control strict. A client can still use the
+        // supported intersection on an older node, never emulate a method.
+        let (required, optional) = METHODS
+            .iter()
+            .map(|s| s.to_string())
+            .partition(|s| matches!(service, Service::Keeper) || s == "run.inspect");
         let hello = Hello {
             min: VERSION,
             max: VERSION,
             platform: "linux".into(),
             role: service.role(),
             required,
-            optional: Vec::new(),
+            optional,
             limits: Limits::LOCAL,
         };
         channel.send(&hello)?;
@@ -529,9 +517,13 @@ impl Peer {
         if w.version != VERSION
             || w.limits != Limits::LOCAL
             || !hello.required.iter().all(|c| w.capabilities.contains(c))
+            || w.capabilities
+                .iter()
+                .any(|c| !METHODS.contains(&c.as_str()))
         {
             return Err(invalid(Refusal::Unsupported));
         }
+        channel.methods = w.capabilities;
         Ok(Self {
             channel,
             instance: w.instance,
@@ -539,6 +531,9 @@ impl Peer {
         })
     }
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
+        if !self.channel.methods.iter().any(|m| m == method(&action)) {
+            return Ok(Outcome::Refused(Refusal::Unsupported));
+        }
         let expected = match action {
             Action::Input(i) => i.length as usize,
             _ => 0,

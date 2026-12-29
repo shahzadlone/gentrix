@@ -68,6 +68,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### Watch without attaching
+
+`gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.
+
+- Each page carries up to 64 opens, tab changes, resizes, leader exits or PTY drains. These are keeper observations, not durable receipts. Use `inspect OPERATION` for a receipt.
+- The keeper retains the latest 256 events across tabs. `Gap` means a requested interval cannot be supplied; `Stale` means a different keeper. Get a fresh snapshot instead of treating either as completion.
+- `gentrix wait PANE SECONDS --exit` waits only for the leader. Without `--exit`, it also waits for the PTY to drain. Negative exit values identify signals. `gentrix wait-close TAB SECONDS` waits for a reviewed tab end, not an exit, park or window close. Zero seconds checks the current state.
+
 ### If storage is blocked
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. New launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.

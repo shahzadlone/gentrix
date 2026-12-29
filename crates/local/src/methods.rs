@@ -1,0 +1,66 @@
+use super::*;
+
+// The capability registry drives both negotiation and live help. A method
+// can still require a separate view, writer/size lease or user review.
+macro_rules! methods {
+    ($($name:literal => ($usage:literal, $effect:literal, $result:literal, $storage:literal)),+ $(,)?) => {
+        pub const METHODS: &[&str] = &[$($name),+];
+        fn describe(name: &str, fault: Option<StorageFault>) -> Method {
+            let (usage, effect, result, durable) = match name {
+                $($name => ($usage, $effect, $result, $storage)),+,
+                _ => unreachable!("only negotiated capabilities are described"),
+            };
+            Method { capability: name.into(), usage: usage.into(), effect: effect.into(),
+                     result: result.into(), blocked: durable && fault.is_some() }
+        }
+    };
+}
+
+methods! {
+    "describe" => ("describe", "Read negotiated capabilities; grants are separate", "Description", false),
+    "run.open" => ("open [--operation ID] [-- /program args...]", "Launch a new tab; no implicit focus or undo", "Opened; opened event", true),
+    "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),
+    "pane.split" => ("split PANE left|right|above|below REV [-- /program args...]", "Launch beside an exact anchor at the tab revision", "Opened; opened event", true),
+    "tab.inspect" => ("tabs | parked", "Read live layout and holds", "Tabs", false),
+    "tab.edit" => ("park TAB REV [DURATION] | recover TAB REV HOLD", "Hold or recover the entire tab; input and size stay separate", "Changed; changed event", true),
+    "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
+    "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
+    "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
+    "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),
+    "task.resolve" => ("address PANE|task:ID|label:TEXT", "Resolve an exact identity without a grant", "Located", false),
+    "run.processes" => ("jobs PANE", "Observe process ancestry without argv or environment", "Processes with completeness flag", false),
+    "view.attach" => ("attach PANE [--read-only]", "Join or detach a view; detach never ends the job", "Attached or Accepted", false),
+    "terminal.input" => ("send PANE", "Acquire a writer and send exact stdin once; no undo", "Written prefix in bytes", false),
+    "terminal.paste" => ("paste PANE [--bracketed] | paste-status PANE | ack-paste PANE GENERATION", "Insert validated text or acknowledge an interruption; never replays", "Staged, Written, PasteStopped, PasteState or Accepted", false),
+    "terminal.resize" => ("resize PANE COLS ROWS", "Acquire size independently of input; change PTY geometry", "Status; program event on change", false),
+    "pane.capture" => ("capture PANE", "Read a visible text cut without taking control", "Snapshot", false),
+    "viewport.v1" => ("viewport {target, after}", "Read styled damage from a frame or request a full cut", "Viewport plus binary rows or Unchanged", false),
+    "pane.history" => ("history PANE [FRAME START COUNT]", "Read retained rows pinned to one frame", "History or Gap", false),
+    "program.wait" => ("wait PANE SECONDS", "Wait for both leader exit and output drain", "Status", false),
+    "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),
+    "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] | wait-close TAB SECONDS", "Observe layout and program changes without attaching", "Observation or Events; Gap requires a new snapshot", false),
+    "operation.cancel" => ("cancel OPERATION", "Cancel a reservation only before dispatch", "Accepted or Conflict", true),
+}
+
+impl Channel {
+    pub fn description(
+        &self,
+        instance: Instance,
+        fault: Option<StorageFault>,
+    ) -> io::Result<Outcome> {
+        let review = self.methods.iter().any(|s| s == "tab.end") && self.review_client()?;
+        let methods = self
+            .methods
+            .iter()
+            .filter(|s| review || *s != "tab.end")
+            .map(|s| describe(s, fault))
+            .collect();
+        Ok(Outcome::Description(Box::new(Description {
+            version: VERSION,
+            instance,
+            limits: self.limits,
+            storage_fault: fault,
+            methods,
+        })))
+    }
+}

@@ -1,0 +1,146 @@
+"""Public event cursors, scope and negotiation across independent peers."""
+import json
+import socket
+import unittest
+
+from runtime import LocalDesk, OP, stop
+
+
+class Events(LocalDesk):
+    def connect(self, required, optional=()):
+        stream = socket.socket(socket.AF_UNIX)
+        self.addCleanup(stream.close)
+        stream.settimeout(6)
+        stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+        reader = stream.makefile('rb')
+        self.addCleanup(reader.close)
+
+        def exchange(body):
+            data = json.dumps(body).encode()
+            stream.sendall(len(data).to_bytes(4, 'big') + data)
+            size = int.from_bytes(reader.read(4), 'big')
+            self.assertTrue(0 < size <= 65536)
+            return json.loads(reader.read(size))
+
+        limits = dict(control=65536, input=512, outstanding=1)
+        welcome = exchange(dict(min=1, max=1, platform='linux', role='client', required=required,
+                                optional=optional, limits=limits))['welcome']
+        self.assertEqual(welcome['limits'], limits)
+        seq = 0
+
+        def request(**action):
+            nonlocal seq
+            seq += 1
+            reply = exchange(dict(callId=str(seq), action=action))
+            self.assertEqual(reply['callId'], str(seq))
+            return reply['outcome']
+
+        return request
+
+    def events(self, *args):
+        return json.loads(self.cli('events', *args))
+
+    def test_negotiated_description_and_authority(self):
+        rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'future', 'storage.status'])
+        info = rpc(describe={})['description']
+        self.assertEqual(info['limits'], dict(control=65536, input=512, outstanding=1))
+        self.assertEqual([m['capability'] for m in info['methods']],
+                         ['describe', 'events.subscribe', 'storage.status'])
+        self.assertEqual(rpc(keeper_witness={}), {'refused': 'denied'})
+        cli = json.loads(self.cli('describe'))
+        self.assertEqual(cli['instance'], info['instance'])
+        self.assertIn('tab.end', [m['capability'] for m in cli['methods']])
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('open', failure='StorageBlocked')
+        methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
+        self.assertTrue(methods['run.open']['blocked'])
+        self.assertFalse(methods['events.subscribe']['blocked'])
+        self.assertEqual(self.events()['snapshot']['programs'], [])
+
+    def test_immediate_exit_order_and_cursor_lifetime(self):
+        snap = self.events()
+        pane = self.cli('open', '--operation', OP, '--purpose', 'private', '--', '/bin/sh', '-c',
+                        'echo hidden-line; exit 23')
+        final = json.loads(self.cli('wait', pane, '3'))
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        changes = self.events('--after', snap['resume'])
+        self.assertNotIn('hidden-line', str(changes))
+        self.assertNotIn('private', str(changes))
+        events = changes['events']
+        self.assertEqual([e['sequence'] for e in events], ['1', '2', '3'])
+        opened = events[0]['activity']['opened']
+        self.assertEqual(opened['operation'], OP)
+        self.assertEqual(opened['program']['target'], final['target'])
+        self.assertEqual(events[-1]['activity']['program'],
+                         {name: final[name] for name in ('target', 'exit', 'eof', 'size')})
+        self.assertEqual(self.events('--after', changes['resume'], '--wait', '1')['events'], [])
+        tab = events[0]['tab']
+        self.cli('wait-close', tab, '0', failure='timed out')
+        self.cli('events', '--after', changes['resume'], '--wait', '5001', failure='Invalid')
+        keeper = changes['resume'].split(':')[0]
+        self.cli('events', '--after', keeper + ':4', failure='Gap')
+        self.cli('events', '--tab', 'e' * 32, failure='Missing')
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('events', '--after', changes['resume'], failure='Stale')
+        self.assertEqual(self.events()['snapshot']['programs'], [])
+
+    def test_filter_reconnect_and_operation_idempotence(self):
+        left = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', left))['tab']
+        other = self.cli('open', '--', '/bin/cat')
+        cut = self.events('--tab', tab)
+        self.assertNotIn(other, str(cut))
+        self.assertEqual(len(cut['snapshot']['layout']['tasks']), 1)
+        before = self.status(left)['grants']
+        self.cli('resize', other, '100', '40')
+        args = ('split', left, 'right', '1', '--operation', OP, '--', '/bin/cat')
+        sibling = self.cli(*args)
+        self.assertEqual(self.cli(*args), sibling)
+        hold = json.loads(self.cli('park', tab, '2', 'unlimited'))['changed']['hold']
+        self.cli('recover', tab, '3', hold['operation'])
+        batch = self.events('--after', cut['resume'])
+        self.assertNotIn(other, str(batch))
+        opened, parked, recovered = [e['activity'] for e in batch['events']]
+        self.assertEqual(opened['opened']['split'], [left, 'right'])
+        self.assertEqual(opened['opened']['program']['target']['pane'], sibling)
+        self.assertEqual(parked['changed']['hold'], hold)
+        self.assertIsNone(recovered['changed']['hold'])
+        self.assertFalse(recovered['changed']['ended'])
+        self.assertEqual(self.status(left)['grants'], before)
+        self.assertEqual(self.events('--after', cut['resume']), batch)
+
+    def test_exact_compaction_boundary_and_unrelated_tab(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', other))['tab']
+        unrelated = self.events('--tab', tab)['resume']
+        target = self.status(pane)['target']
+        rpc = self.connect(['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=target))['attached']['view']
+        generation = rpc(grant=dict(view=view, right='size', expected='0'))['granted']['generation']
+        initial = self.events()['resume']
+        for n in range(257):
+            size = dict(cols=100 + n % 2, rows=27)
+            result = rpc(resize=dict(view=view, generation=generation, size=size))
+            self.assertEqual(result['status']['size'], size)
+            if n == 255:
+                first = self.events('--after', initial)
+                self.assertEqual(len(first['events']), 64)
+                self.assertEqual(first['events'][0]['sequence'], '3')
+                self.assertEqual(first['events'][-1]['sequence'], '66')
+        self.cli('events', '--after', initial, failure='Gap')
+        second = self.events('--after', first['resume'])
+        self.assertEqual(second['events'][0]['sequence'], '67')
+        self.assertEqual(self.events('--after', unrelated)['events'], [])
+        current = self.events()['snapshot']
+        self.assertEqual(current['cursor']['sequence'], '259')
+        self.assertEqual(current['programs'][0]['size'], size)
+        self.assertIsNone(self.status(pane)['grants']['writer']['owner'])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

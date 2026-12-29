@@ -19,6 +19,7 @@ use std::{
 #[derive(Default)]
 struct Progress {
     frame: Revision,
+    exited: bool,
     done: bool,
 }
 type Watch = (Mutex<Progress>, Condvar);
@@ -46,41 +47,46 @@ impl Job {
         task: TaskId,
         mut launch: Launch,
         parked: crate::desk::Gate,
-    ) -> io::Result<Self> {
+        feed: Arc<crate::events::Feed>,
+    ) -> io::Result<(Self, mpsc::Sender<()>)> {
         let purpose = launch.purpose.take();
         let (wake, reader) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         reader.set_nonblocking(true)?;
         let (tx, rx) = mpsc::sync_channel(64);
         let (ready, started) = mpsc::channel();
+        let (start, published) = mpsc::channel();
         let done = Arc::new((Mutex::new(Progress::default()), Condvar::new()));
         let notify = done.clone();
         thread::Builder::new()
             .name("pty-owner".into())
             .spawn(move || {
-                let mut owner = match Owner::new(target, task, launch) {
+                let mut owner = match Owner::new(target, task, launch, feed) {
                     Ok(owner) => owner,
                     Err(e) => {
                         let _ = ready.send(Err(e));
                         return;
                     }
                 };
-                if ready.send(Ok(())).is_ok() {
+                if ready.send(Ok(())).is_ok() && published.recv().is_ok() {
                     let _ = owner.run(reader, rx, &notify);
                 }
             })?;
         started
             .recv()
             .map_err(|_| io::Error::other("owner stopped during launch"))??;
-        Ok(Self {
-            target,
-            task,
-            purpose,
-            parked,
-            tx,
-            wake,
-            done,
-        })
+        Ok((
+            Self {
+                target,
+                task,
+                purpose,
+                parked,
+                tx,
+                wake,
+                done,
+            },
+            start,
+        ))
     }
     pub fn status(&self) -> Result<Status, Refusal> {
         match self.request(
@@ -108,7 +114,7 @@ impl Job {
             None
         };
         let (millis, after) = match action {
-            Action::Wait { millis, .. } => (millis, None),
+            Action::Wait { millis, .. } | Action::WaitExit { millis, .. } => (millis, None),
             Action::Watch { after, .. }
             | Action::Viewport {
                 after: Some(after), ..
@@ -123,7 +129,11 @@ impl Job {
             let progress = lock.lock().unwrap();
             let (progress, wait) = changed
                 .wait_timeout_while(progress, Duration::from_millis(millis.into()), |p| {
-                    !p.done && after.is_none_or(|frame| frame == p.frame)
+                    if matches!(action, Action::WaitExit { .. }) {
+                        !p.exited
+                    } else {
+                        !p.done && after.is_none_or(|frame| frame == p.frame)
+                    }
                 })
                 .unwrap();
             if let Some(frame) = after {
@@ -171,6 +181,7 @@ impl Job {
 
 struct Owner {
     target: Target,
+    feed: Arc<crate::events::Feed>,
     pty: Pty,
     terminal: Terminal,
     projection: crate::viewport::Projection,
@@ -186,7 +197,12 @@ struct Owner {
     reply_gap: bool,
 }
 impl Owner {
-    fn new(target: Target, task: TaskId, launch: Launch) -> io::Result<Self> {
+    fn new(
+        target: Target,
+        task: TaskId,
+        launch: Launch,
+        feed: Arc<crate::events::Feed>,
+    ) -> io::Result<Self> {
         let size = launch.size;
         let terminal = Terminal::new(size.cols, size.rows)?;
         let pty = Pty::spawn(
@@ -206,6 +222,7 @@ impl Owner {
         let pidfd = Some(unsafe { File::from_raw_fd(fd) });
         Ok(Self {
             target,
+            feed,
             pty,
             terminal,
             projection: crate::viewport::Projection::default(),
@@ -220,6 +237,14 @@ impl Owner {
             replies: Vec::new(),
             reply_gap: false,
         })
+    }
+    fn lifecycle(&self) {
+        self.feed.program(Program {
+            target: self.target,
+            size: self.size,
+            exit: self.exit,
+            eof: self.eof,
+        });
     }
     fn status(&self) -> Status {
         Status {
@@ -289,6 +314,7 @@ impl Owner {
                         .unwrap_or_else(|| -exit.signal().unwrap_or_default()),
                 );
                 self.pidfd = None;
+                self.lifecycle();
             }
             if fds[1].revents != 0 {
                 self.drain(&mut buf)?;
@@ -330,9 +356,13 @@ impl Owner {
                 }
             }
             let mut progress = done.0.lock().unwrap();
-            if progress.frame != self.frame || (!progress.done && self.eof && self.exit.is_some()) {
+            if progress.frame != self.frame
+                || progress.exited != self.exit.is_some()
+                || progress.done != (self.eof && self.exit.is_some())
+            {
                 progress.frame = self.frame;
-                progress.done = self.eof && self.exit.is_some();
+                progress.exited = self.exit.is_some();
+                progress.done = self.eof && progress.exited;
                 done.1.notify_all();
             }
         }
@@ -409,6 +439,7 @@ impl Owner {
             match self.pty.read(buf) {
                 Ok(0) => {
                     self.eof = true;
+                    self.lifecycle();
                     self.advance()?;
                     self.pty.hangup()?;
                     self.replies.clear();
@@ -476,7 +507,7 @@ impl Owner {
                 self.control.detach(view);
                 Ok(Outcome::Accepted {})
             }
-            Action::Wait { .. } => Ok(Outcome::Status(self.status())),
+            Action::Wait { .. } | Action::WaitExit { .. } => Ok(Outcome::Status(self.status())),
             Action::PasteStatus { .. } => Ok(self.paste.status()),
             Action::AcknowledgePaste { generation, .. } => {
                 if self.control.grants().writer.owner.is_some() {
@@ -593,6 +624,7 @@ impl Owner {
                         return Err(Refusal::Exhausted);
                     }
                     self.size = size;
+                    self.lifecycle();
                     self.projection.geometry.0 += 1;
                     self.advance().map_err(|_| Refusal::Unknown)?;
                     self.flush_replies().map_err(|_| Refusal::Unknown)?;

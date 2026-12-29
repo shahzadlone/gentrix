@@ -1,3 +1,4 @@
+mod events;
 mod screen;
 mod tabs;
 use gentrix_client::Client;
@@ -13,7 +14,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix open [--operation ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
-  gentrix tabs | parked | saved | storage\n\
+  gentrix tabs | parked | saved | storage | describe\n\
+  gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
+  gentrix wait-close TAB SECONDS\n\
   gentrix split PANE left|right|above|below REV [same options as open]\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
@@ -24,7 +27,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
   gentrix history PANE [FRAME START COUNT]\n\
-  gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS\n\
+  gentrix capture PANE | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
 Use a full pane ID or task:ID for PANE. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
@@ -115,6 +118,15 @@ fn run() -> io::Result<()> {
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("desk", []) => tabs::desk(&mut client)?,
+        ("describe", []) => {
+            let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
+            else {
+                return Err(invalid());
+            };
+            println!("{}", serde_json::to_string(&info)?);
+        }
+        ("events", args) => events::read(&mut client, args)?,
+        ("wait-close", [tab, secs]) => events::wait_close(&mut client, tab, secs)?,
         ("tabs" | "parked", []) => tabs::list(&mut client, command == "parked")?,
         ("saved", []) => tabs::saved(&mut client)?,
         ("storage", []) => println!(
@@ -200,14 +212,29 @@ fn run() -> io::Result<()> {
                     let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;
                     println!("{}", snapshot.text);
                 }
-                ("wait", [secs]) => {
+                ("wait", [secs, options @ ..]) => {
+                    let exit_only = match options {
+                        [] => false,
+                        [flag] if flag == "--exit" => true,
+                        _ => return Err(invalid()),
+                    };
                     let timeout =
                         Duration::from_secs(secs.parse::<u32>().map_err(|_| invalid())?.into());
                     let start = Instant::now();
                     loop {
                         let remaining = timeout.saturating_sub(start.elapsed());
-                        let s = client.wait(target, remaining.as_millis().min(5000) as u32)?;
-                        if s.exit.is_some() && s.eof {
+                        let millis = remaining.as_millis().min(5000) as u32;
+                        let s = if exit_only {
+                            let Outcome::Status(s) =
+                                tabs::checked(&mut client, Action::WaitExit { target, millis })?
+                            else {
+                                return Err(invalid());
+                            };
+                            s
+                        } else {
+                            client.wait(target, millis)?
+                        };
+                        if s.exit.is_some() && (exit_only || s.eof) {
                             println!("{}", serde_json::to_string(&s)?);
                             break;
                         }
