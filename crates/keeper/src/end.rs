@@ -116,7 +116,7 @@ impl Review {
         {
             return Err(Refusal::Stale);
         }
-        // Check everyone before signalling anyone. The tab gate is held and
+        // Check everyone before signalling anyone. All job gates are held and
         // the placement reserved; output/exit can still race individual sends.
         for (job, prior) in jobs.iter().zip(&self.members) {
             if Evidence::observe(job.status()?)? != *prior {

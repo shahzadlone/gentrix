@@ -3,9 +3,7 @@ use gentrix_core::layout::{
     MAX_PANES, arrange, check_park_tabs, check_split, create_space, edit, has_space, move_tab,
     move_tabs, park_tabs,
 };
-use std::{collections::BTreeSet, sync::RwLock};
-
-pub type Gate = Arc<RwLock<bool>>;
+use std::{collections::BTreeSet, sync::RwLockWriteGuard};
 
 const MAX_OPERATIONS: usize = 1024;
 
@@ -43,9 +41,14 @@ impl Decision {
 }
 
 struct ParkJobs {
-    // Every pane in a tab shares its root's gate.
-    roots: Vec<(TabId, usize)>,
+    tabs: Vec<TabId>,
     jobs: Vec<Arc<Job>>,
+}
+
+// Only reserved, disjoint tab sets may acquire multiple job gates. Never
+// hold the desk lock while waiting for a grant, resize or input to finish.
+fn fence(jobs: &[Arc<Job>]) -> Vec<RwLockWriteGuard<'_, bool>> {
+    jobs.iter().map(|job| job.parked.write().unwrap()).collect()
 }
 
 pub struct State {
@@ -221,9 +224,9 @@ impl State {
         placement: Option<Placement>,
         destination: Option<SpaceId>,
         project: Option<ProjectId>,
-    ) -> Result<(Gate, Option<SpaceId>), Refusal> {
+    ) -> Result<Option<SpaceId>, Refusal> {
         self.capacity()?;
-        let gate = (|| {
+        let space = (|| {
             self.check_pane(pane)?;
             let binding = if let Some(p) = placement {
                 let tab = self.tab(id)?;
@@ -236,7 +239,7 @@ impl State {
                 {
                     return Err(Refusal::Stale);
                 }
-                (self.jobs[&p.anchor.pane].parked.clone(), tab.space)
+                tab.space
             } else {
                 if self.tab(id).is_ok() {
                     return Err(Refusal::Conflict);
@@ -244,17 +247,14 @@ impl State {
                 if destination.is_some_and(|space| !has_space(&self.layout, space)) {
                     return Err(Refusal::Stale);
                 }
-                (
-                    Gate::default(),
-                    destination.filter(|id| *id != self.layout.space),
-                )
+                destination.filter(|id| *id != self.layout.space)
             };
             if !self.pending.insert(id) {
                 return Err(Refusal::Conflict);
             }
             Ok(binding)
         })();
-        if let Err(e) = gate {
+        if let Err(e) = space {
             self.decisions.insert(operation, (fingerprint, Err(e)));
             return Err(e);
         }
@@ -263,7 +263,7 @@ impl State {
             operation,
             Reservation::new(self.layout.instance, fingerprint),
         );
-        gate
+        space
     }
     fn reserve_park(
         &mut self,
@@ -274,15 +274,15 @@ impl State {
         if request.tabs.iter().any(|t| self.pending.contains(&t.tab)) {
             return Err(Refusal::Conflict);
         }
-        let mut roots = Vec::with_capacity(request.tabs.len());
+        let mut ids = Vec::with_capacity(request.tabs.len());
         let mut jobs = Vec::with_capacity(request.tabs.len());
         for tab in tabs {
-            roots.push((tab.id, jobs.len()));
+            ids.push(tab.id);
             jobs.extend(tab.targets().map(|target| self.jobs[&target.pane].clone()));
         }
-        self.pending.extend(roots.iter().map(|&(id, _)| id));
+        self.pending.extend(ids.iter().copied());
         self.editing.insert(request.operation, fingerprint);
-        Ok(ParkJobs { roots, jobs })
+        Ok(ParkJobs { tabs: ids, jobs })
     }
 
     fn rearrange(&mut self, request: Edit, arrangement: Arrangement) -> Result<Changed, Refusal> {
@@ -440,13 +440,7 @@ impl Keeper {
     }
 
     fn park_reserved(&self, request: ParkTabs, reserved: ParkJobs) -> Result<Outcome, Refusal> {
-        // Pending sets cannot overlap. Take every gate before asking any
-        // owner, with no desk lock held across gate acquisition or job I/O.
-        let mut gates: Vec<_> = reserved
-            .roots
-            .iter()
-            .map(|&(_, root)| reserved.jobs[root].parked.write().unwrap())
-            .collect();
+        let mut gates = fence(&reserved.jobs);
         let preflight = reserved.jobs.iter().try_for_each(|job| job.check_park());
         let op = request.operation;
         let mut state = self.state.lock().unwrap();
@@ -457,7 +451,7 @@ impl Keeper {
             }
             self.feed.parked(parked);
         }
-        for (id, _) in reserved.roots {
+        for id in reserved.tabs {
             state.pending.remove(&id);
         }
         let fingerprint = state.editing.remove(&op).unwrap();
@@ -564,9 +558,8 @@ impl Keeper {
                 .map(|t| s.jobs[&t.pane].clone())
                 .collect()
         };
-        // Hold the gate through the membership commit. Every grant, resize and
-        // write also passes it. Readers and the parser are never suspended.
-        let mut gate = jobs[0].parked.write().unwrap();
+        // Hold every gate through publication. Readers and the parser keep running.
+        let mut gates = fence(&jobs);
         let preflight = if matches!(request.change, Change::Park { .. }) {
             jobs.iter().try_for_each(|job| job.check_park())
         } else {
@@ -608,7 +601,9 @@ impl Keeper {
                 edit(tab, request, now)?
             };
             changed.stops = stops;
-            *gate = changed.hold.is_some() || tab.end.is_some();
+            for gate in &mut gates {
+                **gate = changed.hold.is_some() || tab.end.is_some();
+            }
             self.feed.publish(
                 tab.id,
                 Activity::Changed {

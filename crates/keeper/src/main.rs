@@ -114,7 +114,7 @@ impl Keeper {
             Some(p) => p.tab,
             None => TabId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap(),
         };
-        let (parked, space) = {
+        let space = {
             let mut state = self.state.lock().unwrap();
             if let Some(prior) = state.previous(operation, Some(fingerprint)) {
                 return prior;
@@ -158,7 +158,7 @@ impl Keeper {
             if let Some(file) = &pinned {
                 launch.cwd = gentrix_local::project::descriptor(file);
             }
-            Job::start(target, task, launch, parked, Some(self.feed.clone()))
+            Job::start(target, task, launch, Some(self.feed.clone()))
         })();
         let mut state = self.state.lock().unwrap();
         state.release(tab);

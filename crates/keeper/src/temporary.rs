@@ -145,8 +145,7 @@ impl Keeper {
                 cell_pixels: None,
                 purpose: None,
             };
-            Job::start(target, task, launch, desk::Gate::default(), None)
-                .map_err(|_| Refusal::LaunchFailed)
+            Job::start(target, task, launch, None).map_err(|_| Refusal::LaunchFailed)
         })();
         let mut state = self.state.lock().unwrap();
         let sessions = &mut state.temporary;

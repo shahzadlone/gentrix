@@ -14,7 +14,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
-    sync::{Arc, Condvar, Mutex, mpsc},
+    sync::{Arc, Condvar, Mutex, RwLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -53,7 +53,7 @@ pub struct Job {
     pub target: Target,
     pub task: TaskId,
     pub purpose: Option<String>,
-    pub parked: crate::desk::Gate,
+    pub parked: RwLock<bool>,
     tx: mpsc::SyncSender<Command>,
     wake: UnixStream,
     done: Arc<Watch>,
@@ -73,7 +73,6 @@ impl Job {
         target: Target,
         task: TaskId,
         mut launch: Launch,
-        parked: crate::desk::Gate,
         feed: Option<Arc<crate::events::Feed>>,
     ) -> io::Result<(Self, mpsc::Sender<()>)> {
         let purpose = launch.purpose.take();
@@ -109,7 +108,7 @@ impl Job {
                 target,
                 task,
                 purpose,
-                parked,
+                parked: RwLock::new(false),
                 tx,
                 wake,
                 done,
@@ -178,7 +177,7 @@ impl Job {
         self.submit(Order::Client(action), bytes)
     }
 
-    // Called under the tab's exclusive gate. Check both grants and the paste
+    // Called under the job's exclusive gate. Check both grants and the paste
     // state in one owner turn, without sampling unrelated terminal status.
     pub fn check_park(&self) -> Result<(), Refusal> {
         match self.submit(Order::CheckPark, Vec::new())? {
