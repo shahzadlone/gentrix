@@ -207,6 +207,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     }
     let (placement, project) = match rest {
         [] => (None, None),
+        [flag, id] if flag == "--project" => (None, Some(id.parse().map_err(io::Error::other)?)),
         [pane, side, expected] => {
             let pane: PaneId = pane.parse().map_err(io::Error::other)?;
             let (tab, anchor) = layout
@@ -245,18 +246,25 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     };
     let mut launch = tabs::home_shell(instance)?;
     let operation = launch.operation;
-    let action = match (placement, project) {
-        (Some(placement), Some(id)) => {
-            let project = projects::resolve(client, id)?;
-            launch.cwd.clone_from(&project.root);
-            Action::SplitProject {
-                launch,
-                placement,
-                project,
-            }
-        }
+    let binding = project
+        .map(|id| projects::resolve(client, id))
+        .transpose()?;
+    if let Some(root) = &binding {
+        launch.cwd.clone_from(&root.root);
+    }
+    let action = match (placement, binding) {
+        (Some(placement), Some(project)) => Action::SplitProject {
+            launch,
+            placement,
+            project,
+        },
+        (None, Some(project)) => Action::OpenProject {
+            launch,
+            space,
+            project,
+        },
         (Some(placement), None) => Action::Split { launch, placement },
-        (None, _) => Action::OpenIn { launch, space },
+        (None, None) => Action::OpenIn { launch, space },
     };
     Store::save(Reminder {
         operation,

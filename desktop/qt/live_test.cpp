@@ -3753,7 +3753,8 @@ private slots:
 
     void allocationReminder()
     {
-        const bool review = panes[0] == "review";
+        const bool review = panes[0].startsWith("review");
+        const bool project = panes[0].endsWith("project");
         auto desk = makeDesk({}, review);
         desk->resize(1560, 790);
         desk->show();
@@ -3774,17 +3775,19 @@ private slots:
             auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
             auto *dismiss = dialog->findChild<QPushButton *>("dismissReminder");
             auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
-            QVERIFY(rows->item(0)->text().contains("Split reminder"));
-            QVERIFY(details->toPlainText().contains("Split below"));
-            QVERIFY(details->toPlainText().contains("Anchor: " + panes[1]));
+            const auto original = project ? "Project: " + panes[2] : "Anchor: " + panes[1];
+            QVERIFY(rows->item(0)->text().contains(project ? "New tab reminder" : "Split reminder"));
+            QVERIFY(details->toPlainText().contains(project ? "New tab" : "Split below"));
+            QVERIFY(details->toPlainText().contains(original));
             QVERIFY(details->toPlainText().contains(panes[2]));
+            QVERIFY(!details->toPlainText().contains("private project"));
             QTest::mouseClick(inspect, Qt::LeftButton);
             QTRY_VERIFY(details->toPlainText().contains("Pane: " + panes[3]));
-            QVERIFY(details->toPlainText().contains("Anchor: " + panes[1]));
+            QVERIFY(details->toPlainText().contains(original));
             QVERIFY(details->toPlainText().contains(panes[4]));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty())
-                QVERIFY(dialog->grab().save(capture + ".reminder.png", "PNG"));
+                QVERIFY(dialog->grab().save(capture + (project ? ".project-reminder.png" : ".reminder.png"), "PNG"));
             QTest::mouseClick(dismiss, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
             QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
@@ -3819,11 +3822,19 @@ private slots:
             QTRY_VERIFY(QFile::exists("proof"));
             return;
         }
-        QTest::mouseClick(desk->findChild<QPushButton *>("splitPane"), Qt::LeftButton);
+        QTest::mouseClick(desk->findChild<QPushButton *>(project ? "projects" : "splitPane"), Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
-        QTest::mouseClick(dialog->findChild<QToolButton *>("below"), Qt::LeftButton);
-        QTest::mouseClick(dialog->findChild<QPushButton *>("splitOpen"), Qt::LeftButton);
+        if (project) {
+            auto *list = dialog->findChild<QTreeWidget *>("projectList");
+            QTRY_COMPARE(list->topLevelItemCount(), 1);
+            list->setCurrentItem(list->topLevelItem(0));
+            QCOMPARE(list->currentItem()->text(3), panes[2]);
+            QTest::mouseClick(dialog->findChild<QPushButton *>("projectOpen"), Qt::LeftButton);
+        } else {
+            QTest::mouseClick(dialog->findChild<QToolButton *>("below"), Qt::LeftButton);
+            QTest::mouseClick(dialog->findChild<QPushButton *>("splitOpen"), Qt::LeftButton);
+        }
         // Stop consuming Qt events before the adjacent process can deliver
         // its reply. The driver kills this window once the guest proves exec.
         puts("awaiting-reply");

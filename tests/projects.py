@@ -135,6 +135,64 @@ class Projects(LocalDesk):
         self.assertFalse((self.root / 'injected').exists())
         self.assertFalse((root / 'injected').exists())
 
+    def test_pinned_project_previews_and_add_never_replace_a_service(self):
+        path = self.root / 'candidate'
+        path.mkdir()
+        layout = self.layout()
+        instance = layout['instance']
+        review = self.review(path)['review']
+        actions = [('projects',), ('project-review', path), ('project-add', path, review)]
+        for args in actions:
+            self.cli(*args, '--instance', instance['boot'], '2' * 32, failure='Stale')
+            self.cli(*args, '--instance', '2' * 32, instance['keeper'], failure='Stale')
+        self.assertEqual(self.projects(), [])
+        stop(self.node)
+        for args in actions:
+            self.cli(*args, '--instance', instance['boot'], instance['keeper'], failure='cannot connect')
+        self.node = self.service('gentrix-node')
+        self.assertEqual(self.projects(), [])
+        self.assertEqual(self.layout(), layout)
+
+    def test_private_allocation_never_substitutes_a_changed_root(self):
+        path = self.root / 'private root'
+        path.mkdir()
+        project = self.add(path)
+        layout = self.layout()
+        instance = layout['instance']
+        scope = ('allocate', instance['boot'], instance['keeper'], layout['space'])
+        request = (*scope, layout['revision'], '--project', project)
+        self.cli(*scope, '999', '--project', project, failure='Stale')
+        self.cli(*scope, layout['revision'], '--project', '2' * 32, failure='Missing')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        original = path.rename(self.root / 'original')
+        path.mkdir()
+        failure = self.invoke(*request)
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertRegex(failure.stderr, r'gentrix: (LaunchFailed|Stale)')
+        self.assertEqual(self.layout(), layout)
+        self.assertFalse(json.loads(self.cli('list')))
+        reminder, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(reminder['project'], project)
+        self.assertNotIn(str(path), str(reminder))
+        path.rmdir()
+        original.rename(path)
+        result = json.loads(self.cli(*request))
+        pane = result['target']['pane']
+        self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
+        split = json.loads(self.cli(*scope, self.layout()['revision'], pane, 'left', '1'))
+        other = split['target']['pane']
+        self.assertEqual(json.loads(self.cli('address', other))['project'], project)
+        failed, opened, child = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(failed, reminder)
+        self.assertEqual(opened['operation'], result['operation'])
+        self.assertEqual(child['operation'], split['operation'])
+        self.assertEqual(child['placement']['anchor'], result['target'])
+        self.assertEqual(child['project'], project)
+        for target in (pane, other):
+            self.cli('send', target, data=f'pwd -P > {target}\nexit\n'.encode())
+            self.cli('wait', target, '3')
+            self.assertEqual((path / target).read_text().strip(), str(path))
+
     def test_project_display_is_explicit_and_does_not_change_the_root(self):
         root = self.root / 'source'
         root.mkdir()

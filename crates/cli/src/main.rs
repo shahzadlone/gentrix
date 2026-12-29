@@ -28,8 +28,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix desk                     (initialize a clean local desk and show tabs)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN NAME  (apply new-space preferences)\n\
-  gentrix projects | project-review PATH\n\
-  gentrix project-add PATH REVIEW [--operation ID]\n\
+  gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
@@ -53,7 +53,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [dismiss OPERATION BOOT KEEPER]\n\
-  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [PANE SIDE TAB_REV]  (home shell with private reminder)\n\
+  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | PANE SIDE TAB_REV]  (shell with private reminder)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
@@ -225,36 +225,38 @@ fn run() -> io::Result<()> {
     ) {
         config::check_host(false)?;
     }
-    let mut client = if matches!(
+    // Guard the request on the same verified connection. Pinned commands
+    // never bootstrap a missing authority, even for a catalog preview.
+    let (rest, expected) = match (command.as_str(), rest) {
+        (
+            "pending" | "inspect" | "projects" | "project-review" | "project-add",
+            [args @ .., flag, boot, keeper],
+        ) if flag == "--instance" => (
+            args,
+            Some(Instance {
+                boot: boot.parse().map_err(io::Error::other)?,
+                keeper: keeper.parse().map_err(io::Error::other)?,
+            }),
+        ),
+        _ => (rest, None),
+    };
+    let start = matches!(
         command.as_str(),
         "open" | "space-new" | "project-review" | "project-add" | "project-open"
-    ) || (matches!(command.as_str(), "start" | "desk" | "projects")
-        && rest.is_empty())
-    {
+    ) || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty());
+    let mut client = if start && expected.is_none() {
         Client::start()
     } else {
         Client::connect()
     }
     .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
-    // Guard the lookup on the same verified connection as the request.
-    // A desktop ticket must never use an operation ID on a replacement desk.
-    let rest = match (command.as_str(), rest) {
-        ("pending" | "inspect", [args @ .., flag, boot, keeper]) if flag == "--instance" => {
-            let expected = Instance {
-                boot: boot.parse().map_err(io::Error::other)?,
-                keeper: keeper.parse().map_err(io::Error::other)?,
-            };
-            if client.instance() != expected {
-                println!(
-                    "{}",
-                    serde_json::to_string(&Outcome::Refused(Refusal::Stale))?
-                );
-                return Err(io::Error::other("Stale: local keeper changed"));
-            }
-            args
-        }
-        _ => rest,
-    };
+    if expected.is_some_and(|owner| client.instance() != owner) {
+        println!(
+            "{}",
+            serde_json::to_string(&Outcome::Refused(Refusal::Stale))?
+        );
+        return Err(io::Error::other("Stale: local keeper changed"));
+    }
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk)?,

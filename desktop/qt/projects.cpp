@@ -71,8 +71,9 @@ struct Reply {
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   bool writable, std::function<void(QString)> opened)
-        : QDialog(parent), space(space), writable(writable), opened(std::move(opened))
+                   const QJsonObject &instance, bool writable, std::function<void(QString)> openShell)
+        : QDialog(parent), space(space), writable(writable),
+          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("projectsDialog");
@@ -159,11 +160,13 @@ public:
         });
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         connect(review, &QPushButton::clicked, this, &ProjectsDialog::reviewPath);
-        connect(save, &QPushButton::clicked, this, [this] {
-            mutate({"project-add", reviewedPath, digest});
-        });
-        connect(launch, &QPushButton::clicked, this, [this] {
-            mutate({"project-open", selectedId(), this->space});
+        connect(save, &QPushButton::clicked, this, &ProjectsDialog::adopt);
+        connect(launch, &QPushButton::clicked, this, [this, openShell = std::move(openShell)] {
+            const auto project = selectedId();
+            if (!validId(project))
+                return;
+            accept();
+            openShell(project);
         });
         setAdding(false);
         cancel->setFocus();
@@ -313,15 +316,14 @@ private:
         });
     }
 
-    void mutate(const QStringList &args)
+    void adopt()
     {
-        const bool adding = pages->currentWidget() == form;
         pending = true;
         pages->setEnabled(false);
         for (auto *action : {add, refresh, cancel, launch, save})
             action->setEnabled(false);
-        status->setText(adding ? "Saving the project…" : "Opening a Host shell…");
-        run(args, [this, adding](const Reply &reply) {
+        status->setText("Saving the project…");
+        run({"project-add", reviewedPath, digest}, [this](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             cancel->setFocus();
@@ -329,35 +331,20 @@ private:
             if (id.endsWith('\n'))
                 id.chop(1);
             if (reply.success && validId(id)) {
-                if (adding) {
-                    pages->setEnabled(true);
-                    setAdding(false);
-                    load(id, "Project saved · Project ID: " + id + "\n");
-                    return;
-                }
-                auto done = std::move(opened);
-                accept();
-                done(id);
+                pages->setEnabled(true);
+                setAdding(false);
+                load(id, "Project saved · Project ID: " + id + "\n");
                 return;
             }
             if (reply.refusal.isEmpty()) {
                 cancel->setText("Close");
-                status->setText((adding ? QString("Result unknown. Check Projects before trying again.\n")
-                                        : QString("Result unknown. Check the current space before trying again.\n"))
-                                + reply.detail);
+                status->setText("Result unknown. Check Projects before trying again.\n" + reply.detail);
                 return;
             }
             pages->setEnabled(true);
-            if (adding) {
-                invalidateReview();
-                status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
-                    : "Save refused. Check the directory and review again.\n" + reply.detail);
-            } else {
-                list->setEnabled(false);
-                add->setEnabled(true);
-                refresh->setEnabled(true);
-                status->setText("Open refused. Refresh Projects and check the root and space.\n" + reply.detail);
-            }
+            invalidateReview();
+            status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
+                : "Save refused. Check the directory and review again.\n" + reply.detail);
         });
     }
 
@@ -412,12 +399,12 @@ private:
                 finish(-1, QProcess::CrashExit);
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args + guard);
     }
 
     const QString space;
     const bool writable;
-    std::function<void(QString)> opened;
+    const QStringList guard;
     QStackedWidget *pages = new QStackedWidget;
     QWidget *form = new QWidget;
     QTreeWidget *list = new QTreeWidget;
@@ -440,7 +427,7 @@ private:
 } // namespace
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName,
-                  bool writable, std::function<void(QString)> opened)
+                  const QJsonObject &instance, bool writable, std::function<void(QString)> openShell)
 {
-    new ProjectsDialog(parent, space, spaceName, writable, std::move(opened));
+    new ProjectsDialog(parent, space, spaceName, instance, writable, std::move(openShell));
 }

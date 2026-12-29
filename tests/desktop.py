@@ -13,12 +13,24 @@ from storage import ReceiptDesk
 
 class OperationDesk(ReceiptDesk):
     def test_desktop_split_lost_reply_reminder_outlives_window(self):
+        self.lose_reply(False)
+
+    def test_desktop_project_lost_reply_remembers_only_the_adopted_id(self):
+        self.lose_reply(True)
+
+    def lose_reply(self, project):
         anchor = self.cli('open', '--purpose', 'private purpose', '--', '/bin/sh', '-i')
+        project_id = None
+        if project:
+            root = self.root / 'private project'
+            root.mkdir()
+            reviewed = json.loads(self.cli('project-review', root))
+            project_id = self.cli('project-add', root, reviewed['review'])
         initial = self.status(anchor)
         layout = json.loads(self.cli('tabs'))['layout']
         tab, = layout['tabs']
         shell = self.root / 'shell'
-        shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')
+        shell.write_text('#!/bin/sh\necho $$ >> "$HOME/launches"\necho started > "$HOME/started"\nexec /bin/sh -i\n')
         shell.chmod(0o700)
         os.mkfifo(self.root / 'started')
         fd = os.open(self.root / 'started', os.O_RDWR | os.O_NONBLOCK)
@@ -27,7 +39,8 @@ class OperationDesk(ReceiptDesk):
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         cmd = [self.bin / 'gentrix-qt-test', '--reminder']
-        ui = sp.Popen([*cmd, 'interrupt', anchor, tab['id'], '', ''], env=env, cwd=self.root,
+        ui = sp.Popen([*cmd, 'project' if project else 'interrupt', anchor, project_id or tab['id'], '', ''],
+                      env=env, cwd=self.root,
                       stdin=sp.PIPE, stdout=sp.PIPE)
         self.addCleanup(ui.stdin.close)
         self.addCleanup(runtime.stop, ui)
@@ -35,15 +48,22 @@ class OperationDesk(ReceiptDesk):
         runtime.until(fd, b'started')
         runtime.stop(ui)
         ticket, = json.loads(self.cli('reminders'))['reminders']
-        self.assertEqual(ticket['placement'], dict(anchor=initial['target'], tab=tab['id'], side='below', expected='1'))
+        self.assertEqual(ticket['project'], project_id)
+        self.assertNotIn('private project', str(ticket))
+        self.assertEqual(ticket['placement'], None if project else
+                         dict(anchor=initial['target'], tab=tab['id'], side='below', expected='1'))
         self.assertEqual(ticket['space'], layout['space'])
         self.assertEqual(ticket['layout'], layout['revision'])
-        issued = json.loads(self.cli('tabs'))['layout']['tabs'][0]['splits'][0]['target']
+        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
+        issued = tabs[1]['root'] if project else tabs[0]['splits'][0]['target']
+        if project:
+            self.assertEqual(json.loads(self.cli('address', issued['pane']))['project'], project_id)
         child = self.status(issued['pane'])
         self.assertEqual(child['grants']['writer']['generation'], '0')
         runtime.stop(self.node)
         self.node = self.service('gentrix-node')
-        sp.run([*cmd, 'review', anchor, tab['id'], issued['pane'], issued['attempt']],
+        sp.run([*cmd, 'review-project' if project else 'review', anchor, project_id or tab['id'],
+                issued['pane'], issued['attempt']],
                env=env, cwd=self.root, timeout=20, check=True)
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
         self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), {'opened': issued})
@@ -729,6 +749,7 @@ with open('typed', 'wb', buffering=0) as record:
         sp.run([runtime.BIN / 'gentrix-qt-test', '--projects', active],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((first / 'here').read_text().strip(), str(first))
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
         self.assertFalse((second / 'here').exists())
         self.assertFalse(list(self.root.rglob('setup-ran')))
         self.assertIn('private draft', self.cli('capture', active))

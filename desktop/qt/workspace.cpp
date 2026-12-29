@@ -891,8 +891,11 @@ public:
         projects->setObjectName("projects");
         connect(projects, &QPushButton::clicked, this, [this] {
             const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
-            openProjects(projects->window(), currentSpace, name, !this->readOnly && !storageBlocked,
-                [this](const QString &pane) { run({"tabs"}, pane, visit); });
+            const auto layout = snapshot["layout"].toObject();
+            openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(),
+                !this->readOnly && !storageBlocked, [this](const QString &project) {
+                    allocate({"--project", project});
+                });
         });
         create = actions->add("New tab", !readOnly);
         create->setToolTip("Open a plain shell on this host");
@@ -1007,12 +1010,12 @@ private:
         updateRail();
     }
 
-    void allocate(const QStringList &splitArgs)
+    void allocate(const QStringList &placement)
     {
         const auto layout = snapshot["layout"].toObject();
         const auto owner = layout["instance"].toObject();
         run(QStringList{"allocate", owner["boot"].toString(), owner["keeper"].toString(),
-                        currentSpace, layout["revision"].toString()} + splitArgs);
+                        currentSpace, layout["revision"].toString()} + placement);
     }
 
     void placement(const QString &selected)
