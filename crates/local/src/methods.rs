@@ -33,6 +33,7 @@ methods! {
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
+    "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),
     "task.resolve" => ("address PANE|task:ID|label:TEXT", "Resolve an exact identity without a grant", "Located", false),
     "task.search" => ("search [QUERY]", "Preview live task locations and labels without attaching", "Destinations", false),

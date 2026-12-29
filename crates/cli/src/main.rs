@@ -25,7 +25,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE\n\
   gentrix search [QUERY] | evidence task:ID\n\
-  gentrix tabs | parked | saved | storage | describe\n\
+  gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
@@ -187,6 +187,10 @@ fn run() -> io::Result<()> {
         }
         ("park-review", [tab, revision]) => tabs::review_park(&mut client, tab, revision)?,
         ("saved", []) => tabs::saved(&mut client)?,
+        ("journal", []) => println!(
+            "{}",
+            serde_json::to_string(&tabs::checked(&mut client, Action::Journal {})?)?
+        ),
         ("storage", []) => println!(
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?

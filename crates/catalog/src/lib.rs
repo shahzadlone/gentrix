@@ -18,7 +18,7 @@ use std::path::Path;
 
 // Bound the whole v1 inventory, not just each request. Never evict retry keys
 // or block publishing the final receipt for an already reserved operation.
-const CAPACITY: usize = 1024;
+pub const CAPACITY: usize = 1024;
 const SCHEMA: &CStr = c"type OperationV1 {
     operation: String @index
     ordinal: Int
@@ -43,6 +43,14 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub fn remaining(&self) -> usize {
+        CAPACITY - self.keys.len()
+    }
+
+    pub fn contains(&self, operation: OperationId) -> bool {
+        self.keys.contains(&operation)
+    }
+
     /// A pending or failed operation is also evidence against first run.
     pub fn has_operations(&self) -> bool {
         !self.keys.is_empty()

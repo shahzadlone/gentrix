@@ -341,6 +341,7 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
+        Action::Journal {} => "journal.status",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
         Action::Destinations {} => "task.search",

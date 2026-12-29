@@ -49,9 +49,60 @@ class Storage(LocalDesk):
         self.assertEqual([t['root']['pane'] for t in desk['layout']['tabs']], list(panes))
         self.cli('open', '--', '/usr/bin/touch', 'unwanted', failure='StorageBlocked')
         self.cli('saved', failure='StorageBlocked')
+        self.cli('journal', failure='StorageBlocked')
         self.cli('inspect', OP, failure='StorageBlocked')
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
+
+    def test_journal_exhaustion_keeps_parked_jobs_and_receipts_reachable(self):
+        from events import Events
+        from layout import Layout
+        first = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')
+        other = self.cli('open', '--', '/bin/cat')
+        original = self.status(first)
+        self.cli('send', first, data=b'echo $$ pre')
+        tab, end = json.loads(self.cli('tabs'))['layout']['tabs']
+        for item in (tab, end):
+            self.cli('park', item['id'], '1', 'unlimited')
+        tab, end = json.loads(self.cli('parked'))['layout']['tabs']
+        hold = tab['hold']['operation']
+        rpc = Events.connect(self, ['journal.status', 'space.create'])
+        before = rpc(journal={})['journal']
+        # A legitimate rejected request still has a durable retry identity.
+        # Use a single real client connection, without launching more jobs.
+        for n in range(before['ordinaryRemaining']):
+            conflict = dict(instance=original['target']['instance'], operation=f'{n+1:032x}', name='Home')
+            self.assertEqual(rpc(create_space=conflict), {'refused': 'conflict'})
+        full = json.loads(self.cli('journal'))['journal']
+        self.assertEqual(full['ordinaryRemaining'], 0)
+        self.assertGreater(full['recoverRemaining'], full['endRemaining'])
+        self.assertEqual(rpc(create_space=conflict), {'refused': 'conflict'})
+        self.cli('open', '--', '/usr/bin/touch', 'unwanted', failure='Exhausted')
+        self.assertFalse((self.root / 'unwanted').exists())
+        token = json.loads(self.cli('project-review', self.root))['review']
+        self.cli('project-add', self.root, token, failure='Exhausted')
+        self.cli('recover', tab['id'], '1', hold, failure='Stale')
+        self.cli('recover', tab['id'], '2', OP, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('journal'))['journal'], full)
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], original['target'])
+        self.assertEqual(self.cli('open', '--operation', OP, '--', '/bin/sh', '-i'), first)
+        self.cli('open', '--operation', OP, '--', '/bin/cat', failure='Conflict')
+        fd, proc, _ = Layout.review(self, end, end['hold']['operation'])
+        os.write(fd, f"end {end['id']}\n".encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+        self.cli('wait', other, '3')
+        recover = ('recover', tab['id'], '2', '--operation', 'a' * 32, hold)
+        result = self.cli(*recover)
+        self.restart()
+        self.assertEqual(self.cli(*recover), result)
+        self.assertEqual(json.loads(self.cli('inspect', 'a' * 32)), json.loads(result))
+        self.assertEqual(json.loads(self.cli('journal'))['journal']['recoverRemaining'],
+                         full['recoverRemaining'] - 2)
+        self.cli('park-review', tab['id'], '3', failure='Journal exhausted')
+        self.cli('park', tab['id'], '3', failure='Exhausted')
+        self.cli('send', first, data=b'served > record; exit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', first, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'record').read_text(), f"{original['pid']} preserved\n")
 
     def test_missing_live_state_does_not_seed_a_second_catalog(self):
         pane = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')

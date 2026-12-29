@@ -64,6 +64,20 @@ record!(Hold {
     deadline_ms: Option<Revision>
 });
 
+impl Hold {
+    /// The suspend-aware deadline is a review threshold, not authority to signal.
+    pub fn needs_review(self, now_ms: Revision) -> bool {
+        self.deadline_ms.is_some_and(|due| now_ms >= due)
+    }
+}
+
+record!(Journal {
+    capacity: usize,
+    ordinary_remaining: usize,
+    end_remaining: usize,
+    recover_remaining: usize,
+});
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Tab {

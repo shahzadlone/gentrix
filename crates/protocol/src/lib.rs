@@ -272,6 +272,7 @@ pub enum Action {
     },
     Resolve(Selector),
     Destinations {},
+    Journal {},
     Processes {
         target: Target,
     },
@@ -407,6 +408,7 @@ pub enum Outcome {
     Storage {
         fault: Option<StorageFault>,
     },
+    Journal(Journal),
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Changed(Changed),

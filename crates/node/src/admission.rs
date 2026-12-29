@@ -20,6 +20,7 @@ pub(super) struct Storage {
     identity: [(u64, u64); 3],
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
+    pub rescues: journal::Rescues,
 }
 
 fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
@@ -98,17 +99,21 @@ pub(super) fn open(
     let mut missing: HashMap<_, _> = operations.into_iter().collect();
     let mut needs_checkpoint = false;
     let mut projects = Vec::new();
+    let mut rescues = journal::Rescues::new();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent: Intent = decode(record.intent.as_bytes()).map_err(|_| damaged())?;
         if intent.version != VERSION {
             return Err(damaged());
         }
-        if let Some(digest) = missing.remove(
-            &record
-                .operation
-                .parse::<OperationId>()
-                .map_err(|_| damaged())?,
-        ) && (intent.instance != instance || intent.digest != digest)
+        if intent.rescue.is_some() && intent.adoption.is_some() {
+            return Err(damaged());
+        }
+        let operation = record
+            .operation
+            .parse::<OperationId>()
+            .map_err(|_| damaged())?;
+        if let Some(digest) = missing.remove(&operation)
+            && (intent.instance != instance || intent.digest != digest)
         {
             return Err(damaged());
         }
@@ -118,15 +123,21 @@ pub(super) fn open(
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);
                 }
-                Outcome::Refused(_) => (),
+                Outcome::Refused(_) => return Ok(()),
                 _ => needs_checkpoint = true,
             }
         } else if intent.adoption.is_some() {
             return Err(damaged());
         }
+        if let Some(hold) = intent.rescue
+            && (hold == operation || rescues.insert(hold, operation).is_some())
+        {
+            return Err(damaged());
+        }
         Ok(())
     })?;
     if !missing.is_empty()
+        || rescues.keys().any(|hold| !db.contains(*hold))
         || (needs_checkpoint && checkpoint.is_none())
         || (checkpoint.is_some() && !db.has_operations())
         || checkpoint.as_ref().is_some_and(|saved| {
@@ -147,5 +158,6 @@ pub(super) fn open(
         root: dir,
         head: checkpoint.map(|c| c.serial),
         projects,
+        rescues,
     })
 }

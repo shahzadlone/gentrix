@@ -82,11 +82,7 @@ fn print_layout(layout: Layout, now: Revision, fault: Option<StorageFault>) -> i
     let review: Vec<_> = layout
         .tabs
         .iter()
-        .filter(|t| {
-            t.hold
-                .and_then(|h| h.deadline_ms)
-                .is_some_and(|due| now >= due)
-        })
+        .filter(|t| t.hold.is_some_and(|h| h.needs_review(now)))
         .map(|t| t.id)
         .collect();
     println!(
@@ -223,6 +219,16 @@ pub fn review_park(client: &mut Client, id: &str, revision: &str) -> io::Result<
     }
     if storage(client)?.is_some() {
         return Err(io::Error::other("Storage blocked; cannot park this tab"));
+    }
+    // Do not ask the desktop to drain writers for an already full journal.
+    // Only the actual Park reservation decides a race with another client.
+    let Outcome::Journal(budget) = checked(client, Action::Journal {})? else {
+        return Err(invalid());
+    };
+    if budget.ordinary_remaining == 0 {
+        return Err(io::Error::other(
+            "Journal exhausted; remaining slots protect End and Recover",
+        ));
     }
     let seconds = config::park_seconds()
         .map_err(|_| io::Error::other("Cannot read the parking duration; check the profile"))?;

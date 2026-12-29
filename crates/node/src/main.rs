@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod admission;
+mod journal;
 mod projects;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -22,6 +23,8 @@ struct Intent {
     digest: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     adoption: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rescue: Option<OperationId>,
 }
 
 enum Transaction {
@@ -30,7 +33,9 @@ enum Transaction {
         digest: [u8; 32],
         initial: bool,
         project: Option<(ProjectId, [u8; 32])>,
+        edit: Option<Edit>,
     },
+    Journal,
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
     Review(Box<ProjectReview>, DirectoryIdentity),
     Projects,
@@ -55,11 +60,18 @@ fn lookup(
     };
     let intent: Intent =
         decode(record.intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+    if let Some(expected) = expected {
+        // Pressure at admission is not part of the client's retry identity.
+        if intent.version != expected.version
+            || intent.instance != expected.instance
+            || intent.digest != expected.digest
+            || intent.adoption != expected.adoption
+        {
+            return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
+        }
+    }
     if intent.version != VERSION || (intent.instance != instance && intent.adoption.is_none()) {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
-    }
-    if expected.is_some_and(|value| value != &intent) {
-        return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
     }
     if let Some(receipt) = record.receipt {
         Ok(Decision::Known(decode_receipt(&receipt, &intent)?))
@@ -80,14 +92,22 @@ fn decode_receipt(receipt: &str, intent: &Intent) -> io::Result<Outcome> {
         };
     }
     let instance = intent.instance;
-    match &result {
-        Outcome::Opened(t) if t.instance == instance => (),
-        Outcome::CreatedSpace(c) if c.instance == instance && c.revision.0 > 0 => (),
-        Outcome::Changed(c) if c.instance == instance => (),
-        Outcome::Refused(e) if definitive(*e) => (),
-        _ => return Err(io::ErrorKind::InvalidData.into()),
-    }
-    Ok(result)
+    let valid = match &result {
+        Outcome::Opened(t) => t.instance == instance && intent.rescue.is_none(),
+        Outcome::CreatedSpace(c) => {
+            c.instance == instance && c.revision.0 > 0 && intent.rescue.is_none()
+        }
+        Outcome::Changed(c) => {
+            c.instance == instance
+                && (intent.rescue.is_none()
+                    || (c.hold.is_none() && c.destination.is_none() && c.stops.is_empty()))
+        }
+        Outcome::Refused(e) => definitive(*e),
+        _ => false,
+    };
+    valid
+        .then_some(result)
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 fn definitive(reason: Refusal) -> bool {
     matches!(
@@ -128,6 +148,9 @@ fn transact(
     storage.check()?;
     match tx {
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
+        Transaction::Journal => Ok(Decision::Known(Outcome::Journal(journal::limits(
+            storage.db.remaining(),
+        )))),
         Transaction::Projects => Ok(Decision::Known(Outcome::Projects(storage.projects.clone()))),
         Transaction::Review(mut review, identity) => {
             review.existing = projects::existing(&storage.projects, &review.root, identity);
@@ -141,6 +164,7 @@ fn transact(
             digest,
             initial,
             project,
+            edit,
         } => {
             if let Some((id, hash)) = project
                 && !storage
@@ -157,21 +181,20 @@ fn transact(
             if initial && (db.has_operations() || checkpoint.is_some()) {
                 return Ok(Decision::Known(Outcome::Unchanged {}));
             }
-            let intent = Intent {
-                version: VERSION,
-                instance,
-                digest,
-                adoption: None,
-            };
-            let json = serde_json::to_string(&intent)?;
-            match db.reserve(&operation.to_string(), &json) {
-                Ok(true) => Ok(Decision::Dispatch(json)),
-                Ok(false) => lookup(db, instance, operation, Some(&intent)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)))
-                }
-                Err(e) => Err(e),
-            }
+            journal::reserve(
+                db,
+                &mut storage.rescues,
+                checkpoint.as_deref(),
+                operation,
+                Intent {
+                    version: VERSION,
+                    instance,
+                    digest,
+                    adoption: None,
+                    rescue: None,
+                },
+                edit,
+            )
         }
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
@@ -199,6 +222,17 @@ fn transact(
                 &intent,
                 &serde_json::to_string(&outcome)?,
             )?;
+            // A definitive refusal (e.g. an End preflight already held the
+            // gate) leaves the hold intact. Never free an ambiguous attempt.
+            if matches!(*outcome, Outcome::Refused(_)) && !storage.rescues.is_empty() {
+                let original: Intent =
+                    decode(intent.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
+                if let Some(hold) = original.rescue
+                    && storage.rescues.get(&hold) == Some(&operation)
+                {
+                    storage.rescues.remove(&hold);
+                }
+            }
             Ok(Decision::Known(*outcome))
         }
     }
@@ -292,6 +326,7 @@ impl Writer {
         };
         match action {
             Action::Projects {} => return catalog_only(Transaction::Projects),
+            Action::Journal {} => return catalog_only(Transaction::Journal),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;
@@ -338,6 +373,7 @@ impl Writer {
                         operation: launch.operation,
                         digest: digest(&action),
                         initial: matches!(action, Action::Initialize(_)),
+                        edit: None,
                         project: match &action {
                             Action::OpenProject { project, .. }
                             | Action::SplitProject { project, .. } => {
@@ -371,6 +407,10 @@ impl Writer {
                         digest: digest(&action),
                         initial: false,
                         project: None,
+                        edit: match &action {
+                            Action::Edit(edit) => Some(*edit),
+                            _ => None,
+                        },
                     },
                 )
             }

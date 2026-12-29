@@ -60,6 +60,9 @@ pub(super) fn adopt(
         let receipt = record.receipt.ok_or(io::ErrorKind::InvalidData)?;
         return Ok(Decision::Known(decode_receipt(&receipt, &intent)?));
     }
+    if journal::limits(storage.db.remaining()).ordinary_remaining == 0 {
+        return Ok(Decision::Known(Outcome::Refused(Refusal::Exhausted)));
+    }
     let project = match candidate.and_then(|p| check(&storage.projects, &p).map(|_| p)) {
         Ok(p) => p,
         Err(reason) => return Ok(Decision::Known(Outcome::Refused(reason))),
@@ -70,6 +73,7 @@ pub(super) fn adopt(
         instance,
         digest,
         adoption: Some(project::fingerprint(&project)),
+        rescue: None,
     };
     let outcome = Outcome::Adopted(project.clone());
     if !storage.db.decide(
