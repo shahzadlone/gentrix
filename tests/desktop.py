@@ -1673,8 +1673,9 @@ with open("release") as gate:
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[bindings]\n"alt+x"="pane.close"\n')
-        first = self.cli('open', '--', '/bin/sh', '-i')
-        job = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-c', 'echo retained; exit 18')
+        first = self.cli('open', '--purpose', 'Same name', '--', '/bin/sh', '-i')
+        job = self.cli('split', first, 'right', '1', '--purpose', 'Same name', '--', '/bin/sh', '-c',
+                       r'seq 1 18000; printf "\033[2J\033[Hretained\n"; exit 18')
         self.cli('wait', job, '3')
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

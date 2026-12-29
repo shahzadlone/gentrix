@@ -2213,9 +2213,14 @@ private:
         QString unavailable;
         if (!ticket.tab.isEmpty()) {
             found = locate(layout, ticket.pane());
-            if (found.task != ticket.task || found.target != ticket.target)
+            if (found.task != ticket.task || found.target != ticket.target) {
                 unavailable = "The original task is no longer in this layout.";
-            else if (route.direction == Direction::Jump && found != ticket)
+                for (const auto &entry : layout["closed"].toArray())
+                    if (entry.toObject()["target"] == ticket.target) {
+                        unavailable = "The original pane was removed. No other pane was selected.";
+                        break;
+                    }
+            } else if (route.direction == Direction::Jump && found != ticket)
                 unavailable = "The preview changed. Search again to review its new location.";
             else {
                 for (const auto &v : layout["tabs"].toArray()) {

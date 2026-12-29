@@ -140,7 +140,13 @@ public:
                 reviewEmergency(this, scope, item->text(3), item->active ? control(ticket) : nullptr);
             });
         }
-        for (auto *button : {refresh, copy, emergency, close, observer, go}) {
+        output->setObjectName("activityOutput");
+        connect(output, &QPushButton::clicked, this, [this] {
+            const auto *item = current();
+            if (loaded && item && !item->active)
+                showEvidence(this, item->ticket, item->text(2) + " · No job was started.");
+        });
+        for (auto *button : {refresh, copy, emergency, close, observer, output, go}) {
             button->setAutoDefault(false);
             actions->addWidget(button);
         }
@@ -316,6 +322,9 @@ private:
         copy->setEnabled(item);
         go->setEnabled(item && item->active);
         observer->setEnabled(go->isEnabled());
+        observer->setVisible(!item || item->active);
+        output->setVisible(item && !item->active);
+        output->setEnabled(loaded && item && !item->active);
         emergency->setEnabled(loaded && item && item->stoppable);
         if (!loaded)
             preview->clear();
@@ -335,6 +344,7 @@ private:
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");
     QPushButton *observer = new QPushButton("View in new window");
+    QPushButton *output = new QPushButton("Retained output…");
     QPushButton *emergency = new QPushButton("Emergency stop…");
     QPushButton *go = new QPushButton("Jump");
 };

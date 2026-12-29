@@ -286,20 +286,54 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
     print(&report)
 }
 
-pub fn evidence(client: &mut Client, value: &str) -> io::Result<()> {
+pub fn evidence(client: &mut Client, value: &str, args: &[String]) -> io::Result<()> {
     let Selector::Task(task) = selector(value, false)? else {
         return Err(invalid());
     };
     let location = client.resolve(Selector::Task(task))?;
+    if location.task != task || !pinned(location.target, args)?.is_empty() {
+        return Err(invalid());
+    }
     let cut = client
         .snapshot(location.target, None)?
         .ok_or_else(invalid)?;
+    // A busy terminal can move while we read. Keep the original screen,
+    // but never attach a later frame's status or scrollback to it.
+    let status = client.wait(location.target, 0)?;
+    let same = status.target == location.target && status.frame == cut.frame;
+    let history = if same && client.supports("pane.history") {
+        match client.request(Action::History {
+            target: location.target,
+            frame: Some(cut.frame),
+            start: 0,
+            count: 1,
+            styled: false,
+        })? {
+            Outcome::History {
+                frame,
+                retained,
+                gap,
+                start: 0,
+                ..
+            } if frame == cut.frame => Some((retained, gap)),
+            Outcome::Refused(_) => None,
+            _ => return Err(invalid()),
+        }
+    } else {
+        None
+    };
     #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
     struct Evidence {
         task: TaskId,
         target: Target,
         frame: Revision,
         finished: bool,
+        closed: Option<OperationId>,
+        exit: Option<i32>,
+        eof: Option<bool>,
+        retained: Option<u32>,
+        history_gap: Option<bool>,
         text: String,
     }
     print(&Evidence {
@@ -307,6 +341,11 @@ pub fn evidence(client: &mut Client, value: &str) -> io::Result<()> {
         target: location.target,
         frame: cut.frame,
         finished: cut.finished,
+        closed: location.closed,
+        exit: same.then_some(status.exit).flatten(),
+        eof: same.then_some(status.eof),
+        retained: history.map(|(n, _)| n),
+        history_gap: history.map(|(_, gap)| gap),
         text: cut.text,
     })
 }

@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
+#include <QFontDatabase>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -642,34 +643,157 @@ void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &fil
     new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(jump));
 }
 
+namespace {
+// Keep a single verified screen and at most one page on either side of a
+// fetch. Never silently rebase history onto a newer frame of a parked job.
+class Evidence final : public QDialog {
+public:
+    Evidence(QWidget *parent, const Ticket &ticket, const QString &reason)
+        : QDialog(parent), task("task:" + ticket.task),
+          target(QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact)))
+    {
+        setAttribute(Qt::WA_WindowPropagation);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("routeEvidence");
+        setWindowTitle("Retained output · Read only");
+        resize(780, 535);
+        auto *box = new QVBoxLayout(this);
+        auto *origin = new QLabel(reason + "\nLocal · " + task + " · Pane " + ticket.pane());
+        details->setObjectName("evidenceDetails");
+        position->setObjectName("evidencePosition");
+        for (auto *label : {origin, details, position}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            box->addWidget(label);
+        }
+        text->setObjectName("retainedOutput");
+        text->setAccessibleName("Retained terminal rows, read only");
+        text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        text->setReadOnly(true);
+        text->setTabChangesFocus(true);
+        text->setLineWrapMode(QPlainTextEdit::NoWrap);
+        box->addWidget(text, 1);
+        auto *actions = new QHBoxLayout;
+        older->setObjectName("evidenceEarlier");
+        newer->setObjectName("evidenceLater");
+        screen->setObjectName("evidenceScreen");
+        for (auto *button : {older, newer, screen}) {
+            actions->addWidget(button);
+            button->setAutoDefault(false);
+            button->setEnabled(false);
+        }
+        actions->addStretch();
+        auto *close = new QPushButton("Close");
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(older, &QPushButton::clicked, this, [this] { page(qMax(0, first - 64), first); });
+        connect(newer, &QPushButton::clicked, this, [this] { page(end, qMin(end + 64, retained)); });
+        connect(screen, &QPushButton::clicked, this, &Evidence::showScreen);
+        open();
+        fetch(this, {"evidence", task, "--target", target}, [this, ticket](const QJsonObject &result) {
+            if (result["task"] != ticket.task || result["target"] != ticket.target || !result["text"].isString() ||
+                !result["frame"].isString()) {
+                details->setText("Gap · No verified output is available for this occupant. No job was started.");
+                return;
+            }
+            frame = result["frame"].toString();
+            snapshot = result["text"].toString();
+            QString facts = "Frame " + frame + (result["finished"].toBool() ? " · Final" : " · Snapshot");
+            if (result["exit"].isDouble()) {
+                const int code = result["exit"].toInt();
+                facts += code < 0 ? QString(" · Signal %1").arg(-code) : QString(" · Exited (%1)").arg(code);
+            }
+            if (result["eof"].isBool())
+                facts += result["eof"].toBool() ? " · Output drained" : " · Output open";
+            if (result["closed"].isString())
+                facts += "\nPane removed · Operation " + result["closed"].toString();
+            retained = result["retained"].toInt(-1);
+            gap = result["historyGap"].toBool();
+            if (retained < 0 || !result["historyGap"].isBool()) {
+                retained = 0;
+                facts += "\nGap · Earlier rows could not be verified at this frame.";
+            } else if (gap) {
+                facts += "\nGap · Earlier output was discarded.";
+            }
+            details->setText(facts);
+            showScreen();
+        });
+    }
+
+private:
+    void showScreen()
+    {
+        first = end = retained;
+        text->setPlainText(snapshot);
+        position->setText(QString("Read only · Screen · %1 prior rows retained").arg(retained));
+        older->setEnabled(retained > 0 && !expired);
+        newer->setEnabled(false);
+        screen->setEnabled(false);
+    }
+
+    void page(int start, int stop)
+    {
+        older->setEnabled(false);
+        newer->setEnabled(false);
+        screen->setEnabled(false);
+        pending.clear();
+        position->setText("Reading retained rows…");
+        read(start, stop);
+    }
+
+    void read(int start, int stop)
+    {
+        const int offset = start + pending.size();
+        fetch(this, {"history", task, frame, QString::number(offset), QString::number(stop - offset), "--target", target},
+              [this, start, stop, offset](const QJsonObject &data) {
+            const auto page = data["history"].toObject();
+            const auto rows = page["rows"].toArray();
+            if (page["frame"] != frame || page["retained"].toInt(-1) != retained || page["gap"] != gap ||
+                page["start"].toInt(-1) != offset || rows.isEmpty() || rows.size() > stop - offset)
+                return lost();
+            for (const auto &value : rows) {
+                const auto row = value.toObject().value("text");
+                if (!row.isString())
+                    return lost();
+                pending.append(row.toString());
+            }
+            // A page may reach the keeper byte limit before the row limit.
+            if (start + pending.size() < stop)
+                return read(start, stop);
+            first = start;
+            end = stop;
+            text->setPlainText(pending.join('\n'));
+            pending.clear();
+            position->setText(QString("Read only · Retained rows %1–%2 of %3").arg(first + 1).arg(end).arg(retained));
+            older->setEnabled(first > 0);
+            newer->setEnabled(end < retained);
+            screen->setEnabled(true);
+        });
+    }
+
+    void lost()
+    {
+        pending.clear();
+        expired = true;
+        details->setText(details->text() + "\nGap · History changed or became unavailable. Showing the original screen only.");
+        showScreen();
+    }
+
+    const QString task, target;
+    QString snapshot, frame;
+    QStringList pending;
+    int first = 0, end = 0, retained = 0;
+    bool gap = false, expired = false;
+    QLabel *details = new QLabel("Looking up the original task…"), *position = new QLabel;
+    QPlainTextEdit *text = new QPlainTextEdit;
+    QPushButton *older = new QPushButton("Earlier rows"), *newer = new QPushButton("Later rows"),
+                *screen = new QPushButton("Screen");
+};
+} // namespace
+
 void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason)
 {
-    auto *dialog = new QDialog(parent);
-    dialog->setAttribute(Qt::WA_WindowPropagation);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setObjectName("routeEvidence");
-    dialog->setWindowTitle("Destination unavailable");
-    dialog->resize(700, 385);
-    auto *box = new QVBoxLayout(dialog);
-    auto *message = new QLabel(reason + "\nLocal · task:" + ticket.task + "\nNo job was started. Read-only terminal evidence:");
-    message->setTextFormat(Qt::PlainText);
-    message->setWordWrap(true);
-    box->addWidget(message);
-    auto *text = new QPlainTextEdit;
-    text->setObjectName("retainedOutput");
-    text->setReadOnly(true);
-    text->setPlainText("Looking up the original task…");
-    box->addWidget(text);
-    auto *close = new QPushButton("Close");
-    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-    box->addWidget(close);
-    dialog->open();
-    fetch(dialog, {"evidence", "task:" + ticket.task}, [text, ticket](const QJsonObject &result) {
-        if (result["task"].toString() != ticket.task || result["target"].toObject() != ticket.target || !result["text"].isString()) {
-            text->setPlainText("Gap · No verified output is available for this occupant.");
-            return;
-        }
-        text->setPlainText("Frame " + result["frame"].toString() + " · " + (result["finished"].toBool() ? "Final" : "Snapshot")
-            + "\n" + result["text"].toString());
-    });
+    new Evidence(parent, ticket, reason);
 }

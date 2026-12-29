@@ -174,6 +174,11 @@ assert os.read(0, 1) == b'q'
         self.assertTrue(alt['alternate'])
         self.assertIsNone(alt['historyGap'])
         self.assertEqual(alt['historyRows'], 0)
+        ref = 'task:' + json.loads(self.cli('address', pane))['task']
+        cut = json.loads(self.cli('evidence', ref))
+        self.assertEqual(cut['retained'], 0)
+        self.assertIn('alt-only', cut['text'])
+        self.assertNotIn('old', cut['text'])
         miss('--recent', '64', 'old')
         miss('--recent', '64', 'break')
         self.cli('send', pane, data=b'q')

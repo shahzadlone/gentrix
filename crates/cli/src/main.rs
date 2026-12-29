@@ -41,7 +41,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
-  gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID\n\
+  gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
@@ -82,7 +82,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
-  gentrix history PANE [FRAME START COUNT]\n\
+  gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
   gentrix capture PANE [--command|--output] | resize PANE COLS ROWS | wait PANE SECONDS [--exit]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
@@ -222,6 +222,18 @@ fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
         return Err(invalid());
     };
     Ok(target)
+}
+
+fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
+    if let [rest @ .., flag, json] = args
+        && flag == "--target"
+    {
+        if serde_json::from_str::<Target>(json)? != target {
+            return Err(io::Error::other("Stale terminal target"));
+        }
+        return Ok(rest);
+    }
+    Ok(args)
 }
 
 fn print_outcome(outcome: Outcome) -> io::Result<()> {
@@ -480,7 +492,7 @@ fn run() -> io::Result<()> {
         ("search", [query]) => search::list(&mut client, query)?,
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
-        ("evidence", [task]) => search::evidence(&mut client, task)?,
+        ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
         ("address", [value]) => {
             let location = client.resolve(selector(value, true)?)?;
             println!("{}", serde_json::to_string(&location)?);
@@ -530,7 +542,7 @@ fn run() -> io::Result<()> {
                     println!("{}", serde_json::to_string(&tree)?);
                 }
                 ("history", args) => {
-                    let (frame, start, count) = match args {
+                    let (frame, start, count) = match pinned(target, args)? {
                         [] => (None, 0, 64),
                         [frame, start, count] => (
                             Some(Revision(frame.parse().map_err(|_| invalid())?)),

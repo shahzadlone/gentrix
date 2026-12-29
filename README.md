@@ -279,9 +279,9 @@ In Search, choose **Actions and settings** or type `>` in an empty All destinati
 
 In Search, press Down to browse results and Up from the first row to return to the query. Enter opens the selected available result. `Ctrl+C` on a task row copies its `task:ID`; in the query it still copies selected text. **Copy address** also offers the pane, tab and space IDs and the exact target as JSON, including the original keeper, run and attempt. Copying does not open the destination or grant access.
 
-**Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked or ended destination shows the original task’s read-only terminal snapshot when available, never a new run.
+**Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked, ended or removed pane opens its read-only output when available, never a new run. **Activity → Retained output** reaches the same view. Page through earlier rows or return to **Screen**. A gap means older output was discarded or could not be verified at the original frame.
 
-`gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target. It cannot recover output from a lost keeper.
+`gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target, plus exit, EOF and history counts when verified at that frame. It cannot recover output from a lost keeper. Use `gentrix history task:ID FRAME START COUNT` for earlier rows. Both reads accept `--target JSON` from the original address to reject a changed occupant before reading output.
 
 ### Adopt an existing directory
 

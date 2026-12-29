@@ -325,6 +325,9 @@ class Projects(LocalDesk):
         self.cli('park', dest['tab'], '2', 'unlimited')
         self.assertTrue(json.loads(self.cli('search', ref))['results'][0]['parked'])
         sealed = self.status(right)['grants']
+        wrong = ('--target', json.dumps(self.status(other)['target']))
+        self.cli('evidence', ref, *wrong, failure='Stale terminal target')
+        self.cli('history', ref, before['frame'], '0', '1', *wrong, failure='Stale terminal target')
         cut = json.loads(self.cli('evidence', ref))
         self.assertEqual(cut['target'], before['target'])
         self.assertIn('only-in-terminal', cut['text'])

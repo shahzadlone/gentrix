@@ -398,12 +398,21 @@ os.write(1, b' reflowed')
         self.cli('wait-output', pane, '0', '--recent', '64', '17913', '--line', failure='timed out')
         first = int(page['rows'][0]['text'])
         frame = page['frame']
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        pin = ('--target', json.dumps(self.status(pane)['target']))
+        retained = json.loads(self.cli('evidence', task, *pin))
+        self.assertEqual((retained['frame'], retained['retained'], retained['historyGap']),
+                         (frame, page['retained'], True))
+        self.assertFalse(retained['eof'])
+        self.assertIsNone(retained['exit'])
+        self.assertNotIn(str(first) + '\n', retained['text'].splitlines(keepends=True))
         next_page = json.loads(self.cli('history', pane, frame, '64', '1'))['history']
         self.assertEqual(next_page['rows'], [{'text': str(first + 64), 'wrapped': False}])
         for count in ('0', '65'):
             self.cli('history', pane, frame, '0', count, failure='Invalid')
         self.cli('resize', pane, '100', '35')
         self.cli('history', pane, frame, '64', '1', failure='Gap')
+        self.cli('history', task, frame, '64', '1', *pin, failure='Gap')
 
     def test_early_exit_and_exec_error_are_different(self):
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
