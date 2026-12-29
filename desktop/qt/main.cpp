@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QSet>
 
 int main(int argc, char **argv)
@@ -14,9 +15,20 @@ int main(int argc, char **argv)
     parser.setApplicationDescription("Open the local desk, or attach to named panes. Closing never ends jobs.");
     parser.addHelpOption();
     parser.addOption({"read-only", "View output without requesting input control."});
+    parser.addOption({"cwd", "Start a clean desk in this folder or review existing local work.", "path"});
     parser.addPositionalArgument("PANE", "Full pane IDs from gentrix list.", "[PANE...]");
     parser.process(app);
     const auto panes = parser.positionalArguments();
+    QString directory;
+    if (parser.isSet("cwd")) {
+        const auto path = parser.value("cwd");
+        if (path.isEmpty() || parser.values("cwd").size() != 1 || parser.isSet("read-only") || !panes.isEmpty()) {
+            qCritical("Use --cwd PATH once on a writable desk, without pane IDs.");
+            return 2;
+        }
+        // Preserve symlink/.. traversal until the host opens the directory.
+        directory = QDir::isAbsolutePath(path) ? path : QDir::currentPath() + '/' + path;
+    }
     QSet<QString> unique;
     for (const auto &id : panes) {
         if (unique.contains(id)) {
@@ -25,6 +37,6 @@ int main(int argc, char **argv)
         }
         unique.insert(id);
     }
-    showDesk(makeDesk(panes, parser.isSet("read-only")));
+    showDesk(makeDesk(panes, parser.isSet("read-only"), directory));
     return app.exec();
 }

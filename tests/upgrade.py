@@ -63,6 +63,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('pane.styled', names)
         self.assertNotIn('storage.temporary', names)
         self.assertNotIn('operation.finish', names)
+        self.assertNotIn('shell.directory', names)
+        self.cli('desk', '--remember', '--cwd', self.root, failure='Unsupported')
         self.assertNotIn('tab.move_many', names)
         self.assertNotIn('tab.park_many', names)
         self.assertNotIn('pane.transfer', names)
@@ -91,7 +93,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        for method in ('terminal.maintain', 'pane.transfer'):
+        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

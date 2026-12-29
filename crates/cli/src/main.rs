@@ -1,6 +1,7 @@
 mod arrange;
 mod config;
 mod events;
+mod folder;
 mod output;
 mod projects;
 mod reminders;
@@ -31,7 +32,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       list-keys, appearance, tab-display and recovery read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
-  gentrix desk [--remember]        (initialize a clean local desk and show tabs)\n\
+  gentrix desk [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
@@ -70,8 +71,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
-  gentrix finish-review OPERATION | finish OPERATION REVIEW  (original unreserved shell request only)\n\
-  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | PANE SIDE TAB_REV]  (shell with private reminder)\n\
+  gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
+  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | --cwd PATH --review TOKEN | PANE SIDE TAB_REV]  (shell with private reminder)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
@@ -281,13 +282,24 @@ fn run() -> io::Result<()> {
         ),
         _ => (rest, None),
     };
+    let desk = if command == "desk" {
+        let remember = rest.first().is_some_and(|arg| arg == "--remember");
+        let folder = match &rest[usize::from(remember)..] {
+            [] => None,
+            [flag, path] if flag == "--cwd" && !path.is_empty() => Some(path),
+            _ => return Err(invalid()),
+        };
+        Some((remember, folder))
+    } else {
+        None
+    };
     let start = matches!(
         command.as_str(),
         "open" | "project-review" | "project-add" | "project-open"
     ) || (command == "space-new"
         && !matches!(rest, [flag, _, ..] if flag == "--review"))
-        || (matches!(command.as_str(), "start" | "desk" | "projects") && rest.is_empty())
-        || (command == "desk" && matches!(rest, [flag] if flag == "--remember"));
+        || (matches!(command.as_str(), "start" | "projects") && rest.is_empty())
+        || desk.is_some();
     let mut client = if start && expected.is_none() {
         Client::start()
     } else {
@@ -301,15 +313,25 @@ fn run() -> io::Result<()> {
         );
         return Err(io::Error::other("Stale: local keeper changed"));
     }
+    if let Some((remember, path)) = desk {
+        let directory = path
+            .map(|p| folder::Folder::resolve(&client, p))
+            .transpose()?;
+        return tabs::list(
+            &mut client,
+            tabs::Listing::Desk {
+                remember,
+                directory: directory.as_ref(),
+            },
+        );
+    }
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
-        ("desk", []) => tabs::list(&mut client, tabs::Listing::Desk { remember: false })?,
-        ("desk", [flag]) if flag == "--remember" => {
-            tabs::list(&mut client, tabs::Listing::Desk { remember: true })?
-        }
         ("allocate", args) => reminders::allocate(&mut client, args)?,
-        ("finish-review", [op]) => reminders::finish(&mut client, op, None)?,
-        ("finish", [op, token]) => reminders::finish(&mut client, op, Some(token))?,
+        ("finish-review", [op, options @ ..]) => reminders::finish(&mut client, op, None, options)?,
+        ("finish", [op, token, options @ ..]) => {
+            reminders::finish(&mut client, op, Some(token), options)?
+        }
         ("describe", []) => {
             let Outcome::Description(info) = tabs::checked(&mut client, Action::Describe {})?
             else {

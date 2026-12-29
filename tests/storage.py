@@ -314,6 +314,30 @@ class Storage(ReceiptDesk):
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
 
+    def test_finish_initial_directory_requires_the_original_folder_not_a_reused_path(self):
+        folder = self.root / 'private launch folder'
+        folder.mkdir()
+        ticket = interrupt_before_dispatch(self, 'desk', '--remember', '--cwd', folder)
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertNotIn(bytes(folder), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        self.restart()
+        op = ticket['operation']
+        self.cli('finish-review', op, failure='--cwd PATH')
+        self.cli('finish-review', op, '--cwd', self.root, failure='Stale')
+        plan = json.loads(self.cli('finish-review', op, '--cwd', folder))
+        self.assertEqual(plan['cwd'], str(folder))
+        self.assertIsNone(plan['project'])
+        old = folder.rename(self.root / 'original')
+        folder.mkdir()
+        self.cli('finish', op, plan['review'], '--cwd', folder, failure='Stale')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        folder.rmdir()
+        old.rename(folder)
+        opened = json.loads(self.cli('finish', op, plan['review'], '--cwd', folder))['opened']
+        self.assertEqual(os.readlink(f"/proc/{self.status(opened['pane'])['pid']}/cwd"), str(folder))
+        self.cli('finish', op, plan['review'], '--cwd', folder, failure='Conflict')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_first_shell_reminder_blocks_automatic_replacement_until_review(self):
         ticket = interrupt_before_dispatch(self, 'desk', '--remember')
         self.restart()

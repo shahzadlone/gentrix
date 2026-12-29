@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QJsonArray>
@@ -339,6 +340,8 @@ private:
             }
             if (ticket["project"].isString())
                 authority += "Project: " + ticket["project"].toString() + "\n";
+            if (ticket["needsDirectory"].toBool())
+                authority += "Starting folder not saved. An unreserved launch requires the original folder.\n";
         }
         authority += "\n";
         details->setPlainText(authority + (conflict ? "Conflicting identities. No receipt can be attributed to this reminder." :
@@ -388,23 +391,43 @@ private:
                 details->setPlainText(authority + receipt(data, instance));
                 return;
             }
-            details->setPlainText(authority + "Checking the original shell, placement and keeper reservation…");
-            fetch(this, QStringList{"finish-review", operation} + guard(), [this, operation](const QJsonObject &plan) {
-                busy(false);
-                const auto ticket = tickets.value(operation);
-                if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
-                    || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
-                    || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
-                    || plan["review"].toString().size() != 64) {
-                    details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
-                                          "Do not repeat it. Check the original desk and current settings.");
-                    return;
-                }
-                proposal = plan;
-                details->setPlainText(authority + "No reservation on the original keeper or in its catalog at inspection. "
-                                      "Finish request will recheck before starting a host shell. Nothing was sent.");
-                finish->show();
-            });
+            if (tickets.value(operation)["needsDirectory"].toBool()) {
+                auto *ask = new QInputDialog(this);
+                ask->setObjectName("originalDirectory");
+                ask->setAttribute(Qt::WA_DeleteOnClose);
+                ask->setWindowTitle("Verify starting folder");
+                ask->setLabelText("Original absolute folder path · Checked against the private fingerprint. Nothing will start.");
+                ask->setOkButtonText("Check folder");
+                connect(ask, &QDialog::finished, this, [this, operation, ask](int result) {
+                    if (result != QDialog::Accepted || !ask->textValue().startsWith('/'))
+                        return busy(false);
+                    reviewFinish(operation, {"--cwd", ask->textValue()});
+                });
+                ask->open();
+                return;
+            }
+            reviewFinish(operation, {});
+        });
+    }
+
+    void reviewFinish(const QString &operation, const QStringList &folder)
+    {
+        details->setPlainText(authority + "Checking the original shell, placement and keeper reservation…");
+        fetch(this, QStringList{"finish-review", operation} + folder + guard(), [this, operation](const QJsonObject &plan) {
+            busy(false);
+            const auto ticket = tickets.value(operation);
+            if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
+                || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
+                || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
+                || plan["review"].toString().size() != 64) {
+                details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
+                                      "Do not repeat it. Check the original desk, folder and current settings.");
+                return;
+            }
+            proposal = plan;
+            details->setPlainText(authority + "No reservation on the original keeper or in its catalog at inspection. "
+                                  "Finish request will recheck before starting a host shell. Nothing was sent.");
+            finish->show();
         });
     }
 
@@ -433,9 +456,12 @@ private:
         connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token] {
             if (confirm->clickedButton() != ok || operation != id->text() || proposal["review"] != token)
                 return;
+            QStringList args{"finish", operation, token};
+            if (tickets.value(operation)["needsDirectory"].toBool())
+                args << "--cwd" << proposal["cwd"].toString();
             busy(true);
             details->setPlainText(authority + "Rechecking and finishing this request… Keep the ID until confirmed.");
-            fetch(this, QStringList{"finish", operation, token} + guard(), [this](const QJsonObject &result) {
+            fetch(this, args + guard(), [this](const QJsonObject &result) {
                 busy(false);
                 details->setPlainText(authority + (result["opened"].isObject()
                     ? receipt(result, instance)

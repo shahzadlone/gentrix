@@ -55,6 +55,9 @@ impl Keeper {
                 if let Some(project) = &request.project {
                     gentrix_local::project::pin(project)?;
                 }
+                if let Some(directory) = request.directory {
+                    gentrix_local::project::pin_directory(&request.launch.cwd, directory)?;
+                }
                 let state = self.state.lock().unwrap();
                 if state.previous(operation, None).is_some() {
                     return Err(Refusal::Conflict);
@@ -73,10 +76,13 @@ impl Keeper {
         }
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
-        let allocation = if let Action::Allocation { request, .. } = &action {
-            Some((request.layout, request.origin, request.space))
+        let (allocation, directory) = if let Action::Allocation { request, .. } = &action {
+            (
+                Some((request.layout, request.origin, request.space)),
+                request.directory,
+            )
         } else {
-            None
+            (None, None)
         };
         let (mut launch, placement, destination, project) = match action {
             Action::Allocation { request, .. } => {
@@ -150,11 +156,14 @@ impl Keeper {
         let job = (|| {
             // Keep the exact directory open until the child has crossed exec.
             // A rename after verification cannot redirect current_dir.
-            let pinned = project
-                .as_ref()
-                .map(gentrix_local::project::pin)
-                .transpose()
-                .map_err(|_| io::Error::other("project directory changed or unavailable"))?;
+            let pinned = if let Some(p) = &project {
+                gentrix_local::project::pin(p).map(Some)
+            } else {
+                directory
+                    .map(|expected| gentrix_local::project::pin_directory(&launch.cwd, expected))
+                    .transpose()
+            }
+            .map_err(|_| io::Error::other("starting directory changed or unavailable"))?;
             if let Some(file) = &pinned {
                 launch.cwd = gentrix_local::project::descriptor(file);
             }

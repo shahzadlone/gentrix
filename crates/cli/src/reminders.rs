@@ -37,6 +37,10 @@ struct Proof {
     fingerprint: String,
 }
 
+// Older desktops can still inspect and dismiss these reminders. Their
+// untagged home-shell fingerprint can never authorize a directory launch.
+const DIRECTORY: &str = "directory:";
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Book {
@@ -161,11 +165,23 @@ impl Store {
 pub(super) fn local(args: &[String]) -> io::Result<()> {
     match args {
         [] => {
-            let mut book = Store::open()?.book;
-            for reminder in &mut book.v1 {
-                reminder.proof = None;
-            }
-            println!("{}", serde_json::json!({"reminders":book.v1}));
+            let reminders = Store::open()?
+                .book
+                .v1
+                .into_iter()
+                .map(|mut reminder| {
+                    let directory = reminder
+                        .proof
+                        .take()
+                        .is_some_and(|p| p.fingerprint.starts_with(DIRECTORY));
+                    let mut entry = serde_json::json!(reminder);
+                    if directory {
+                        entry["needsDirectory"] = true.into();
+                    }
+                    entry
+                })
+                .collect::<Vec<_>>();
+            println!("{}", serde_json::json!({"reminders":reminders}));
         }
         [command] if command == "count" => {
             let count = Store::open()?.book.v1.len();
@@ -212,7 +228,11 @@ pub(super) fn remember(client: &Client, request: Allocation) -> io::Result<Actio
     let proof = if client.supports("operation.finish") {
         Some(Proof {
             origin: request.origin,
-            fingerprint: fingerprint(&request)?,
+            fingerprint: if request.directory.is_some() {
+                format!("{DIRECTORY}{}", fingerprint(&request)?)
+            } else {
+                fingerprint(&request)?
+            },
         })
     } else {
         None
@@ -273,7 +293,17 @@ fn original(operation: OperationId, instance: Instance) -> io::Result<Reminder> 
         .ok_or_else(|| io::Error::other("No matching reminder on this keeper"))
 }
 
-pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io::Result<()> {
+pub(super) fn finish(
+    client: &mut Client,
+    op: &str,
+    review: Option<&str>,
+    options: &[String],
+) -> io::Result<()> {
+    let folder = match options {
+        [] => None,
+        [flag, path] if flag == "--cwd" => Some(folder::Folder::resolve(client, path)?),
+        _ => return Err(invalid()),
+    };
     let operation = op.parse().map_err(io::Error::other)?;
     let instance = client.instance();
     let ticket = original(operation, instance)?;
@@ -281,6 +311,12 @@ pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io:
         .proof
         .ok_or_else(|| io::Error::other("Earlier reminder: inspection only"))?;
     let stale = || io::Error::other("Stale launch review. Inspect the original operation.");
+    let expected = proof.fingerprint.strip_prefix(DIRECTORY);
+    if expected.is_some() && folder.is_none() {
+        return Err(io::Error::other(
+            "Supply the original starting folder with --cwd PATH. Nothing sent.",
+        ));
+    }
     if !client.supports("operation.finish") {
         return Err(io::Error::other("Unsupported"));
     }
@@ -299,6 +335,9 @@ pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io:
     if let Some(p) = &project {
         launch.cwd.clone_from(&p.root);
     }
+    if let Some(folder) = &folder {
+        folder.apply(&mut launch);
+    }
     let request = Box::new(Allocation {
         launch,
         origin: proof.origin,
@@ -306,9 +345,11 @@ pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io:
         layout: ticket.layout,
         placement: ticket.placement,
         project,
+        directory: folder.map(|f| f.identity),
     });
     let token = fingerprint(&request)?;
-    if token != proof.fingerprint || review.is_some_and(|value| value != token) {
+    if token != expected.unwrap_or(&proof.fingerprint) || review.is_some_and(|value| value != token)
+    {
         return Err(stale());
     }
     // A missing inspect reply, local file or pending-list entry is never
@@ -343,7 +384,7 @@ pub(super) fn finish(client: &mut Client, op: &str, review: Option<&str>) -> io:
     // private file lock over a dispatch, which may block or lose its reply.
     if original(operation, instance)?
         .proof
-        .is_none_or(|p| p.fingerprint != token)
+        .is_none_or(|p| p.fingerprint != proof.fingerprint)
     {
         return Err(stale());
     }
@@ -385,8 +426,15 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     {
         return Err(stale());
     }
+    let mut folder = None;
     let (placement, project) = match rest {
         [] => (None, None),
+        [flag, path, review, token] if flag == "--cwd" && review == "--review" => {
+            let directory = folder::Folder::resolve(client, path)?;
+            directory.verify(&layout, space, &shell(), token)?;
+            folder = Some(directory);
+            (None, None)
+        }
         [flag, id] if flag == "--project" => (None, Some(id.parse().map_err(io::Error::other)?)),
         [pane, side, expected] => {
             let pane: PaneId = pane.parse().map_err(io::Error::other)?;
@@ -426,6 +474,9 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     };
     let operation = Client::operation_id()?;
     let mut launch = tabs::home_shell(instance, operation)?;
+    if let Some(folder) = &folder {
+        folder.apply(&mut launch);
+    }
     let binding = project
         .map(|id| projects::resolve(client, id))
         .transpose()?;
@@ -441,6 +492,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             layout: layout.revision,
             placement,
             project: binding,
+            directory: folder.map(|f| f.identity),
         },
     )
     .map_err(|e| {

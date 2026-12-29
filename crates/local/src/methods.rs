@@ -66,7 +66,8 @@ methods! {
     "program.exit" => ("wait PANE SECONDS --exit", "Wait for leader exit only; output may remain open", "Status", false),
     "output.wait" => ("output-cursor PANE | wait-output PANE SECONDS --after CURSOR | --screen TEXT | --recent ROWS TEXT [--physical] [--line]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),
     "events.subscribe" => ("events [--tab TAB] | events --after CURSOR [--wait MS] | wait-close TAB SECONDS", "Observe layout and program changes without attaching", "Observation or Events; Gap requires a new snapshot", false),
-    "operation.finish" => ("finish-review OPERATION | finish OPERATION REVIEW", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
+    "operation.finish" => ("finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]", "Check keeper and catalog for absence, then explicitly complete the original reviewed shell allocation only. Requires its launch method", "Unreserved or Opened; never a new operation", true),
+    "shell.directory" => ("desk [--remember] --cwd PATH | allocate BOOT KEEPER SPACE LAYOUT_REV --cwd PATH --review TOKEN", "Pin a starting directory for the first or a reviewed additional host shell without adopting it. Requires operation.finish and the launch method", "Opened or original desk with directory review", true),
     "operation.cancel" => ("cancel OPERATION", "Cancel a reservation only before dispatch", "Accepted or Conflict", true),
 }
 

@@ -29,6 +29,68 @@ class Layout(LocalDesk):
     def tabs(self, name='tabs'):
         return json.loads(self.cli(name))['layout']['tabs']
 
+    def test_desktop_folder_pins_alias_and_offers_existing_leaders_without_adoption(self):
+        path = self.root / 'local work'
+        alias = self.root / 'shortcut'
+        self.cli('desk', '--remember', '--cwd', path, failure='Starting folder unavailable')
+        path.mkdir()
+        (path / 'secret').touch()
+        self.cli('desk', '--cwd', path / 'secret', failure='Starting folder unavailable')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        alias.symlink_to(path)
+        result = json.loads(self.cli('desk', '--remember', '--cwd', alias.name))
+        first = result['allocation']['target']
+        pane = first['pane']
+        self.assertEqual(result['layout']['tabs'][0]['root'], first)
+        self.assertEqual(os.readlink(f"/proc/{self.status(pane)['pid']}/cwd"), str(path))
+        self.assertNotIn(bytes(path), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        self.assertEqual(json.loads(self.cli('projects')), [])
+        self.assertNotIn('directory', json.loads(self.cli('desk')))
+        other = self.cli('open', '--cwd', path, '--', '/bin/cat')
+        away = self.cli('open', '--', '/bin/cat')
+        dead = self.cli('open', '--cwd', path, '--', '/bin/true')
+        self.cli('wait', dead, '3')
+        warm = json.loads(self.cli('desk', '--remember', '--cwd', alias))
+        self.assertNotIn('allocation', warm)
+        folder, layout = warm['directory'], warm['layout']
+        self.assertEqual((folder['cwd'], folder['source'], folder['program']), (str(path), str(alias), '/bin/sh'))
+        self.assertCountEqual(folder['matches'], [first, self.status(other)['target']])
+        self.assertEqual(self.status(away)['grants']['writer']['generation'], '0')
+        args = ('allocate', layout['instance']['boot'], layout['instance']['keeper'], layout['space'], layout['revision'],
+                '--cwd', alias, '--review', folder['review'])
+        alias.unlink()
+        alias.symlink_to(self.root)
+        self.cli(*args, failure='Review again')
+        alias.unlink()
+        alias.symlink_to(path)
+        old = path.rename(self.root / 'original')
+        path.mkdir()
+        self.cli(*args, failure='Review again')
+        path.rmdir()
+        old.rename(path)
+        self.env['SHELL'] = '/bin/false'
+        self.cli(*args, failure='Review again')
+        self.env['SHELL'] = '/bin/sh'
+        self.assertEqual(len(json.loads(self.cli('reminders'))['reminders']), 1)
+        new = json.loads(self.cli(*args))['target']['pane']
+        self.assertEqual(os.readlink(f"/proc/{self.status(new)['pid']}/cwd"), str(path))
+        self.assertNotEqual(new, pane)
+        self.cli(*args, failure='Stale')
+        self.assertEqual(len(self.tabs()), 5)
+        self.cli('send', pane, data=b'cd ..; echo changed > moved\n')
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready> ')
+        self.cli('send', pane, data=b'echo marker-$$\n')
+        self.cli('wait-output', pane, '3', '--screen', f"marker-{self.status(pane)['pid']}")
+        self.assertNotIn(first, json.loads(self.cli('desk', '--cwd', path))['directory']['matches'])
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        cold = json.loads(self.cli('desk', '--remember', '--cwd', path))
+        self.assertIn('interrupted', cold)
+        self.assertIsNone(cold['directory']['review'])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_clean_desk_once_and_no_cold_relaunch(self):
         self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
         self.assertEqual(json.loads(self.cli('list')), [])

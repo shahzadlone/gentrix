@@ -60,6 +60,7 @@ class Events(LocalDesk):
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
         self.assertTrue(methods['pane.transfer']['blocked'])
+        self.assertTrue(methods['shell.directory']['blocked'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
@@ -193,6 +194,26 @@ assert os.read(0, 1) == b'q'
         self.node = self.service('gentrix-node')
         replacement = self.cli('open', '--', '/bin/cat')
         self.cli('wait-output', replacement, '0', '--after', cursor, failure='Stale')
+
+    def test_starting_directory_requires_its_capability_and_a_live_pin(self):
+        layout = json.loads(self.cli('tabs'))['layout']
+        launch = dict(operation=OP, instance=layout['instance'], program='/bin/sh', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        wrong = dict(device='1', inode='2', createdSecs='3', createdNanos=0)
+        request = dict(launch=launch, origin='initial', space=layout['space'], layout=layout['revision'],
+                       project=None, placement=None, directory=wrong)
+        methods = ['space.initialize', 'operation.finish', 'shell.directory']
+        for missing in methods:
+            rpc = self.connect([m for m in methods if m != missing])
+            with self.assertRaises(EOFError):
+                rpc(allocation=dict(request=request, check=False))
+            self.cli('inspect', OP, failure='Missing')
+        rpc = self.connect(methods)
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)), {'refused': 'stale'})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('inspect', OP, failure='LaunchFailed')
 
     def test_negotiated_display_limits_before_launch(self):
         rpc = self.connect(['run.open', 'terminal.cell_pixels', 'describe'])

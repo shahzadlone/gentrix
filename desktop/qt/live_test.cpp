@@ -7425,6 +7425,72 @@ private slots:
         QFAIL("Expected client termination before consuming the reply");
     }
 
+    void startingFolder()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto path = panes[1];
+        auto desk = makeDesk({}, false, path);
+        desk->resize(1280, 740);
+        desk->show();
+        if (panes[2] == "initial") {
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(desk->findChild<QPlainTextEdit *>());
+            auto *screen = desk->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!QApplication::activeModalWidget());
+            QTest::keyClicks(screen, "pwd > initial");
+            QTest::keyClick(screen, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists(path + "/initial"));
+            return;
+        }
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog->objectName() == "startingFolder");
+        QVERIFY(dialog->findChild<QLabel *>("folderPath")->text().contains(path));
+        auto *matches = dialog->findChild<QTreeWidget *>("folderMatches");
+        auto *jump = dialog->findChild<QPushButton *>("viewFolderMatch");
+        auto *start = dialog->findChild<QPushButton *>("openFolderShell");
+        QCOMPARE(matches->topLevelItemCount(), 3);
+        QVERIFY(start->isEnabled());
+        for (int i = 0; i < matches->topLevelItemCount(); ++i) {
+            auto *match = matches->topLevelItem(i);
+            if (match->text(3) == "Parked") {
+                matches->setCurrentItem(match);
+                QVERIFY(!jump->isEnabled());
+            }
+        }
+        for (int i = 0; i < matches->topLevelItemCount(); ++i)
+            if (matches->topLevelItem(i)->data(0, Qt::UserRole).toString() == panes[3])
+                matches->setCurrentItem(matches->topLevelItem(i));
+        QVERIFY(jump->isEnabled() && dialog->findChild<QLabel *>("folderSelection")->text().contains(panes[3]));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".starting-folder.png", "PNG"));
+        if (panes[2] == "view") {
+            jump->setFocus();
+            QTest::keyClick(jump, Qt::Key_Space);
+        } else if (panes[2] == "cancel") {
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            return;
+        } else {
+            start->click();
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        if (panes[2] == "view") {
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+            auto *screen = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(screen->isVisible() && screen->hasFocus());
+            QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(screen, "wrong");
+        } else {
+            QTRY_VERIFY(qobject_cast<QPlainTextEdit *>(desk->focusWidget()) && desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(desk->focusWidget(), "pwd > second");
+            QTest::keyClick(desk->focusWidget(), Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists(path + "/second"));
+        }
+    }
+
     void finishRequest()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -7451,19 +7517,38 @@ private slots:
             auto *finish = dialog->findChild<QPushButton *>("finishRequest");
             QTRY_VERIFY(id->text() == panes[2] && inspect->isEnabled());
             QVERIFY(!finish->isVisible());
-            inspect->click();
+            const bool folder = panes.size() == 4;
+            const auto verify = [&](const QString &directory) {
+                inspect->click();
+                if (!folder || readOnly)
+                    return;
+                QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+                auto *prompt = QApplication::activeModalWidget();
+                QVERIFY(prompt && prompt->objectName() == "originalDirectory");
+                auto *path = prompt->findChild<QLineEdit *>();
+                QVERIFY(path);
+                path->setText(directory);
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            };
+            if (folder && !readOnly) {
+                verify("/");
+                QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("could not be verified"));
+                QVERIFY(!finish->isVisible());
+            }
+            verify(panes.value(3));
             QTRY_VERIFY(inspect->isEnabled());
             if (readOnly) {
                 QVERIFY(!finish->isVisible() && details->toPlainText().contains("No reservation found"));
                 QTest::keyClick(dialog, Qt::Key_Escape);
                 continue;
             }
-            QVERIFY(finish->isVisible() && details->toPlainText().contains("Split right"));
+            QVERIFY(finish->isVisible() && details->toPlainText().contains(folder ? "Starting folder not saved" : "Split right"));
             id->selectAll();
             QTest::keyClicks(id, "a");
             QVERIFY(!finish->isVisible());
             id->setText(panes[2]);
-            inspect->click();
+            verify(panes.value(3));
             QTRY_VERIFY(finish->isVisible());
             finish->click();
             auto *confirm = QApplication::activeModalWidget();
@@ -7787,7 +7872,9 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
     }
-    if (test.panes.size() == 3 && test.panes.first() == "--finish")
+    if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
+    if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--finish")
         return QTest::qExec(&test, QStringList{app.applicationName(), "finishRequest"});
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
         test.panes.removeFirst();

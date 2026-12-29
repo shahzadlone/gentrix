@@ -83,8 +83,17 @@ class Package(unittest.TestCase):
                                stdin=sp.DEVNULL, text=True).strip()
 
     def test_desktop_launches_one_real_shell(self):
+        self.launch_shell(self.home)
+
+    def test_offline_explicit_folder_is_relative_to_the_caller(self):
+        target = self.home / 'workspace' / 'physical' / 'leaf'
+        target.mkdir(parents=True)
+        (self.home / 'link').symlink_to(target)
+        self.launch_shell(target.parent, '--cwd', 'link/..')
+
+    def launch_shell(self, expected, *options):
         self.install('desktop')
-        with sp.Popen([self.root / 'bin/gentrix-qt'], cwd=self.home, env=self.env) as app:
+        with sp.Popen([self.root / 'bin/gentrix-qt', *options], cwd=self.home, env=self.env) as app:
             try:
                 end = time.monotonic() + 12
                 while not (self.home / 'gentrix/gentrix-node.sock').is_socket():
@@ -98,7 +107,7 @@ class Package(unittest.TestCase):
                     self.assertLess(time.monotonic(), end)
                 row, = rows
                 self.assertTrue(Path(f"/proc/{row['pid']}/exe").samefile('/bin/sh'))
-                self.assertTrue(Path(f"/proc/{row['pid']}/cwd").samefile(self.home))
+                self.assertTrue(Path(f"/proc/{row['pid']}/cwd").samefile(expected))
                 while json.loads(self.gx('reminders'))['reminders']:
                     self.assertIsNone(app.poll())
                     self.assertLess(time.monotonic(), end)

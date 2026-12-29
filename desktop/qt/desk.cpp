@@ -870,7 +870,7 @@ private:
 };
 
 std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
-                                   bool temporary = false)
+                                   bool temporary = false, const QString &directory = {})
 {
     auto desk = std::make_unique<Desk>();
     desk->setWindowIcon(QIcon(":/weave.png"));
@@ -931,7 +931,7 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
                     strip->setLegends(labels, held);
             },
             [tabs] { return tabs->ordered(); }
-        });
+        }, directory);
     } else {
         auto *warning = new QLabel;
         warning->setTextFormat(Qt::PlainText);
@@ -964,9 +964,9 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
 }
 } // namespace
 
-std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
+std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly, const QString &directory)
 {
-    return buildDesk(panes, readOnly, {});
+    return buildDesk(panes, readOnly, {}, false, directory);
 }
 
 void showDesk(std::unique_ptr<QWidget> desk)

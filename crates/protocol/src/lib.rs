@@ -408,6 +408,9 @@ pub struct Allocation {
     pub layout: Revision,
     pub placement: Option<Placement>,
     pub project: Option<Project>,
+    /// An explicit desktop folder is not an adoption or a project binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<DirectoryIdentity>,
 }
 
 impl Allocation {
@@ -423,6 +426,12 @@ impl Allocation {
                 .is_some_and(|p| p.root != self.launch.cwd)
             || (self.origin != ShellOrigin::Manual
                 && (self.placement.is_some() || self.project.is_some()))
+            || self.directory.is_some_and(|directory| {
+                self.project.is_some()
+                    || self.placement.is_some()
+                    || self.origin == ShellOrigin::SpaceStartup
+                    || directory.created_nanos >= 1_000_000_000
+            })
         {
             return Err(Refusal::Invalid);
         }

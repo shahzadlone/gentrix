@@ -31,6 +31,25 @@ class OperationDesk(ReceiptDesk):
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_finish_original_starting_folder_needs_an_exact_reentry(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        folder = self.root / 'private recovery'
+        folder.mkdir()
+        preview = json.loads(self.cli('desk', '--cwd', folder))
+        layout = preview['layout']
+        owner = layout['instance']
+        ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'], layout['space'],
+                                           layout['revision'], '--cwd', folder, '--review', preview['directory']['review'])
+        op = ticket['operation']
+        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op, folder], cwd=self.root,
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=30, check=True)
+        target = json.loads(self.cli('inspect', op))['opened']
+        status = self.status(target['pane'])
+        self.assertEqual(status['grants']['writer']['generation'], '0')
+        self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
     def test_first_shell_outlives_its_unacknowledged_window(self):
         shell = self.root / 'initial-shell'
         shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')
@@ -1373,6 +1392,37 @@ with open("release") as gate:
         self.assertFalse(list(self.root.rglob('setup-ran')))
         self.assertIn('private draft', self.cli('capture', active))
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
+    def test_starting_folder_warm_matches_are_views_not_writer_requests(self):
+        folder = self.root / 'folder with spaces'
+        folder.mkdir()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for tail in (['--read-only'], ['--cwd', '.'], ['0' * 32]):
+            result = sp.run([self.bin / 'gentrix-qt', '--cwd', '.', *tail], env=env,
+                            cwd=self.root, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        def run(mode, target=''):
+            sp.run([self.bin / 'gentrix-qt-test', '--starting-folder', folder, mode, target],
+                   env=env, cwd=self.root, timeout=25, check=True)
+        run('initial')
+        self.assertEqual((folder / 'initial').read_text().strip(), str(folder))
+        self.cli('open', '--cwd', folder, '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('tabs'))['layout']['tabs'][-1]['id'], '1')
+        away = self.cli('space-new', 'Shared names')
+        other = self.cli('open', '--space', away, '--', '/bin/cat')
+        chosen = self.cli('split', other, 'below', '1', '--cwd', folder, '--', '/bin/cat')
+        baseline = {s['target']['pane']: s['grants'] for s in json.loads(self.cli('list'))}
+        for mode in ('cancel', 'view', 'launch'):
+            run(mode, chosen)
+            current = {s['target']['pane']: s['grants'] for s in json.loads(self.cli('list'))}
+            self.assertEqual(len(current), len(baseline) + (mode == 'launch'))
+            self.assertEqual({p: current[p] for p in baseline}, baseline)
+        self.assertEqual(self.cli('capture', chosen), '')
+        self.assertEqual((folder / 'second').read_text().strip(), str(folder))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
 
     def test_new_space_starts_only_the_reviewed_host_shell(self):
         origin = self.cli('open', '--', '/bin/cat')

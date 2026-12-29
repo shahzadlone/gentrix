@@ -546,6 +546,8 @@ impl Channel {
                     _ => "space.open",
                 };
                 self.methods.iter().any(|method| method == needs)
+                    && (request.directory.is_none()
+                        || self.methods.iter().any(|m| m == "shell.directory"))
             }
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
@@ -760,6 +762,7 @@ impl Peer {
                     s.as_str(),
                     "storage.temporary"
                         | "operation.finish"
+                        | "shell.directory"
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"

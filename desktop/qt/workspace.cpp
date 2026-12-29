@@ -20,6 +20,7 @@
 #include "search.h"
 #include "shelf.h"
 #include "spaces.h"
+#include "start_folder.h"
 #include "tab_button.h"
 #include "tab_selection.h"
 #include "terminal.h"
@@ -1324,7 +1325,8 @@ Ticket locate(const QJsonObject &layout, const QString &pane)
 
 class Workspace final : public QObject {
 public:
-    Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence, bool readOnly, Strip strip)
+    Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
+              bool readOnly, Strip strip, const QString &directory)
         : QObject(pages), pages(pages), fence(fence), readOnly(readOnly), strip(std::move(strip))
     {
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
@@ -1607,7 +1609,10 @@ public:
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
-        run(readOnly ? QStringList{"tabs"} : QStringList{"desk", "--remember"});
+        auto startup = readOnly ? QStringList{"tabs"} : QStringList{"desk", "--remember"};
+        if (!readOnly && !directory.isEmpty())
+            startup << "--cwd" << directory;
+        run(startup);
     }
 
     ~Workspace() override
@@ -2410,6 +2415,15 @@ private:
                 currentSpace = destination;
             const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
             present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, launch.split);
+            if (args[0] == "desk" && data["directory"].isObject() && issued == visit && !interacting()) {
+                const auto folder = data["directory"].toObject();
+                chooseStartingFolder(pages->window(), folder, layout, [this, layout](const QString &pane) {
+                    travel({locate(layout, pane), filter}, Direction::Jump);
+                }, [this, folder] {
+                    if (create->isEnabled())
+                        allocate({"--cwd", folder["source"].toString(), "--review", folder["review"].toString()});
+                });
+            }
             if (transfer) {
                 notice->setText((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
                                 "Operation " + transfer->request["operation"].toString());
@@ -2541,7 +2555,8 @@ private:
                 continue;
             }
             activeIds.insert(id);
-            const bool claimAll = first || id == recovered;
+            // Matching a supplied folder is a preview, not a writer request.
+            const bool claimAll = (first && !data.contains("directory")) || id == recovered;
             auto *page = byId.value(id);
             if (!page) {
                 page = cached.take(id);
@@ -2692,7 +2707,7 @@ private:
 } // namespace
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
-                   bool readOnly, Strip strip)
+                   bool readOnly, Strip strip, const QString &directory)
 {
-    new Workspace(pages, header, body, fence, readOnly, std::move(strip));
+    new Workspace(pages, header, body, fence, readOnly, std::move(strip), directory);
 }

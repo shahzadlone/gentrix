@@ -98,13 +98,17 @@ pub(super) fn home_shell(instance: Instance, operation: OperationId) -> io::Resu
     })
 }
 
-pub enum Listing {
-    Desk { remember: bool },
+pub enum Listing<'a> {
+    Desk {
+        remember: bool,
+        directory: Option<&'a folder::Folder>,
+    },
     Tabs,
+    Existing(Option<&'a folder::Folder>),
     Parked,
 }
 
-pub fn list(client: &mut Client, mode: Listing) -> io::Result<()> {
+pub fn list(client: &mut Client, mode: Listing<'_>) -> io::Result<()> {
     println!("{}", report(client, mode)?);
     Ok(())
 }
@@ -113,15 +117,32 @@ fn initialize(
     client: &mut Client,
     layout: &Layout,
     remember: bool,
+    directory: Option<&folder::Folder>,
 ) -> io::Result<serde_json::Value> {
     config::check_host(true)?;
     let id = Client::operation_id()?;
-    let launch = home_shell(client.instance(), id)?;
-    let action = if remember {
-        reminders::remember(client, Allocation {
-            launch, origin: ShellOrigin::Initial, space: layout.space, layout: layout.revision,
-            placement: None, project: None,
-        }).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?
+    let mut launch = home_shell(client.instance(), id)?;
+    if let Some(folder) = directory {
+        folder.apply(&mut launch);
+    }
+    let action = if remember || directory.is_some() {
+        let request = Allocation {
+            launch,
+            origin: ShellOrigin::Initial,
+            space: layout.space,
+            layout: layout.revision,
+            placement: None,
+            project: None,
+            directory: directory.map(|d| d.identity),
+        };
+        if remember {
+            reminders::remember(client, request).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?
+        } else {
+            Action::Allocation {
+                request: Box::new(request),
+                check: false,
+            }
+        }
     } else {
         Action::Initialize(launch)
     };
@@ -140,13 +161,13 @@ fn initialize(
             if remember {
                 reminders::dismiss(id, layout.instance)?;
             }
-            report(client, Listing::Tabs)
+            report(client, Listing::Existing(directory))
         }
         _ => Err(invalid()),
     }
 }
 
-fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
+fn report(client: &mut Client, mode: Listing<'_>) -> io::Result<serde_json::Value> {
     let (mut layout, mut now) = tabs(client)?;
     let mut fault = storage(client)?;
     let mut interrupted = None;
@@ -167,7 +188,10 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
             // observations. Its checkpoint is not an interrupted predecessor.
             Outcome::Saved(Some(_)) => (layout, now) = tabs(client)?,
             Outcome::Saved(None) => {
-                if let Listing::Desk { remember } = mode
+                if let Listing::Desk {
+                    remember,
+                    directory,
+                } = mode
                     && temporary_count.unwrap_or(0) == 0
                     && !reminders::initial_waiting(layout.instance).map_err(|e| {
                         io::Error::other(format!(
@@ -175,7 +199,7 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
                         ))
                     })?
                 {
-                    return initialize(client, &layout, remember);
+                    return initialize(client, &layout, remember, directory);
                 }
             }
             Outcome::Refused(Refusal::StorageBlocked) => {
@@ -192,6 +216,20 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
         .map(|t| t.id)
         .collect();
     let mut report = config::presentation();
+    if let Listing::Desk {
+        directory: Some(folder),
+        ..
+    }
+    | Listing::Existing(Some(folder)) = mode
+    {
+        report["directory"] = folder.offer(
+            client,
+            &layout,
+            fault.is_none()
+                && interrupted.is_none()
+                && (!layout.tabs.is_empty() || !layout.spaces.is_empty()),
+        )?;
+    }
     report["layout"] = serde_json::to_value(layout)?;
     report["nowMs"] = serde_json::to_value(now)?;
     report["needsReview"] = serde_json::to_value(review)?;

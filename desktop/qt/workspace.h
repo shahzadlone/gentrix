@@ -25,4 +25,4 @@ struct Strip {
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
-                   bool readOnly, Strip strip);
+                   bool readOnly, Strip strip, const QString &directory);

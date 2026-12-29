@@ -95,8 +95,12 @@ pub fn review(source: String) -> Result<(ProjectReview, DirectoryIdentity), Refu
 }
 
 pub fn pin(project: &Project) -> Result<File, Refusal> {
-    let (file, identity) = directory(&project.root)?;
-    if identity != project.identity || resolved(&file)? != project.root {
+    pin_directory(&project.root, project.identity)
+}
+
+pub fn pin_directory(root: &str, expected: DirectoryIdentity) -> Result<File, Refusal> {
+    let (file, identity) = directory(root)?;
+    if identity != expected || resolved(&file)? != root {
         return Err(Refusal::Stale);
     }
     Ok(file)
