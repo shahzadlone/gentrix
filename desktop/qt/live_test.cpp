@@ -4176,7 +4176,41 @@ private slots:
         QTest::mouseClick(dialog->findChild<QPushButton *>("shortcutAdd"), Qt::LeftButton);
         auto *chord = dialog->findChild<QLineEdit *>("shortcutChord");
         auto *action = dialog->findChild<QComboBox *>("shortcutAction");
-        QTest::keyClicks(chord, "prefix+z");
+        auto *direct = dialog->findChild<QPushButton *>("shortcutDirect");
+        auto *leaf = dialog->findChild<QPushButton *>("shortcutLeaf");
+        QVERIFY(direct && leaf && direct->isEnabled());
+        direct->setFocus();
+        QTest::keyClick(direct, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+        auto *recording = QApplication::activeModalWidget();
+        auto *feedback = recording->findChild<QLabel *>("chordFeedback");
+        QVERIFY(feedback);
+        QTest::keyClick(recording, Qt::Key_K);
+        QVERIFY(feedback->text().contains("direct shortcut"));
+        QTest::keyClick(recording, Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(feedback->text().contains("Protected"));
+        QKeyEvent compose(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier, "€");
+        QApplication::sendEvent(recording, &compose);
+        QVERIFY(feedback->text().contains("AltGr"));
+        QTest::keyClick(recording, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(chord->text().isEmpty());
+        QTest::mouseClick(direct, Qt::LeftButton);
+        recording = QApplication::activeModalWidget();
+        QTest::keyClick(recording, Qt::Key_F6);
+        QTRY_COMPARE(chord->text(), "f6");
+        QTest::mouseClick(direct, Qt::LeftButton);
+        recording = QApplication::activeModalWidget();
+        QTest::keyClick(recording, Qt::Key_PageUp, Qt::AltModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(chord->text(), "alt+shift+pageup");
+        QTest::mouseClick(leaf, Qt::LeftButton);
+        recording = QApplication::activeModalWidget();
+        QTest::keyClick(recording, Qt::Key_Percent, Qt::ShiftModifier);
+        QTRY_COMPARE(chord->text(), "leader shift+5");
+        QTest::mouseClick(leaf, Qt::LeftButton);
+        recording = QApplication::activeModalWidget();
+        QTest::keyClick(recording, Qt::Key_Z);
+        QTRY_COMPARE(chord->text(), "leader z");
         action->setCurrentText("palette");
         QTest::mouseClick(stage, Qt::LeftButton);
         QTRY_VERIFY(stage->isEnabled() && status->text().contains("duplicate"));
@@ -4193,11 +4227,19 @@ private slots:
         QCOMPARE(source->toPlainText(), original);
         rules->topLevelItem(4)->setCheckState(0, Qt::Unchecked);
         rules->setCurrentItem(rules->topLevelItem(3));
-        chord->setFocus();
-        chord->selectAll();
-        QTest::keyClicks(chord, "leader k");
-        action->setCurrentText("palette");
+        QTest::mouseClick(leaf, Qt::LeftButton);
+        recording = QApplication::activeModalWidget();
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_P, Qt::NoModifier, "p", true);
+        QApplication::sendEvent(recording, &repeat);
+        QTest::keyPress(recording, Qt::Key_K);
+        QTest::keyRelease(recording, Qt::Key_P);
+        QCOMPARE(chord->text(), "leader ctrl+b");
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(recording->grab().save(capture + ".record.png", "PNG"));
+        QTest::keyRelease(recording, Qt::Key_K);
+        QTRY_COMPARE(chord->text(), "leader k");
+        action->setCurrentText("palette");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".migration.png", "PNG"));
         QTest::mouseClick(stage, Qt::LeftButton);
@@ -4246,6 +4288,61 @@ private slots:
         QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
         QTest::keyClicks(terminal, "!");
         QTRY_VERIFY(terminal->toPlainText().contains("610221"));
+    }
+
+    void safeKeys()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *terminal = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        auto *restore = desk->findChild<QPushButton *>("restoreProfileKeys");
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QTRY_VERIFY(terminal && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(hint->toolTip().contains("Ctrl+Space") && restore->isVisible());
+        QVERIFY(warning->isVisible());
+        QVERIFY(!restore->isEnabled());
+        terminal->setFocus();
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QTRY_VERIFY(terminal->toPlainText().contains("02"));
+        QSaveFile file(".config/gentrix/gentrix.toml");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray profile = "schema=1\n[bindings]\n'ctrl+b'='leader'\n[list_keys]\nsearch_next='ctrl+j'\n";
+        QCOMPARE(file.write(profile), profile.size());
+        QVERIFY(file.commit());
+        QTRY_VERIFY(restore->isEnabled() && !warning->isVisible());
+        QVERIFY(hint->toolTip().contains("Ctrl+Space"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".safe.png", "PNG"));
+        QTest::mouseClick(restore, Qt::LeftButton);
+        QTRY_VERIFY(!restore->isVisible() && hint->toolTip().contains("Ctrl+B"));
+        terminal->setFocus();
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QVERIFY(desk->findChild<QLabel *>("leaderGuide")->isVisible());
+        QTest::keyClick(terminal, Qt::Key_Escape);
+        QTest::mouseClick(desk->findChild<QPushButton *>("profileSettings"), Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *safe = dialog->findChild<QCheckBox *>("safeKeys");
+        dialog->findChild<QTabWidget *>()->setCurrentIndex(2);
+        QTRY_VERIFY(safe && safe->isVisible() && safe->isEnabled());
+        QVERIFY(!safe->isChecked());
+        safe->setFocus();
+        QTest::keyClick(safe, Qt::Key_Space);
+        QVERIFY(restore->isVisible() && hint->toolTip().contains("Ctrl+Space"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClick(terminal, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClicks(terminal, "!");
+        QTRY_VERIFY(terminal->toPlainText().contains("020221"));
+        QFile saved(file.fileName());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), profile);
     }
 
     void profileReload()
@@ -9220,6 +9317,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabOverflow"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--safe-keys")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "safeKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--customize")

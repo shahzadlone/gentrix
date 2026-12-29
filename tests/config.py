@@ -886,6 +886,24 @@ layout="test"
 
 
 class RuntimeConfig(LocalDesk):
+    def test_safe_keyboard_is_independent_of_custom_lists_and_rejected_source(self):
+        self.cli('open', '--', '/bin/cat')
+        defaults = json.loads(self.cli('config', 'desktop'))['keyboard']
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("schema=1\n[bindings]\n'ctrl+b'='leader'\n[list_keys]\nsearch_next='ctrl+j'\n")
+        self.assertNotIn('builtinKeyboard', json.loads(self.cli('tabs')))
+        for command in ('tabs', 'desk'):
+            data = json.loads(self.cli(command, '--workspace-ui'))
+            self.assertEqual(data['builtinKeyboard'], defaults)
+            self.assertEqual(data['keyboard']['leader'], 'ctrl+b')
+            self.assertNotEqual(data['keyboard']['lists'], defaults['lists'])
+        path.write_text('schema=2\n')
+        data = json.loads(self.cli('tabs', '--workspace-ui'))
+        self.assertTrue(data['profileRejected'])
+        self.assertIsNone(data['keyboard'])
+        self.assertEqual(data['builtinKeyboard'], defaults)
+
     def test_tabs_bootstrap_only_exposes_configured_display_choices(self):
         source = EXAMPLE.read_bytes().replace(b'[navigation]', b'[navigation]\ntab_edge="right"\ntab_width=240')
         plan = json.loads(self.cli('config', 'plan', '-', data=source))['plan']

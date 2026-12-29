@@ -153,6 +153,8 @@ Middle-click a tab or choose **Park whole tab…** on its menu to review it with
 
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 
+To bypass custom terminal and list shortcuts, launch `GENTRIX_SAFE_KEYS=1 gentrix-qt` or choose **Use built-in shortcuts** in Settings → Shortcuts or the action palette. This window switches immediately, without changing the file, permission checks or other settings. Saving or reloading a profile does not turn the override off. The table in Settings still describes the profile. **Restore profile shortcuts** uses the last valid mapping in this window; repair the file first if there isn't one. `gentrix tabs --workspace-ui` or `gentrix desk --workspace-ui` includes the independent `builtinKeyboard` and requests the local font family.
+
 **Shortcuts → List navigation** edits Search, the action palette and Activity separately. Page Up/Down move by a page; Ctrl+Home/End select the first or last visible result. The query keeps focus. Assign Ctrl+J/K for stepping if you want them, or choose **Off** to leave a key to the text editor. Down enters the results; Up from the first row returns to the filter. These bindings never apply to terminal input. Review the draft before applying it.
 
 ```toml
@@ -166,6 +168,8 @@ activity_first = "alt+home"
 Use the `search_`, `palette_` or `activity_` prefix with `first`, `last`, `page_up`, `page_down`, `previous` or `next`. Each active key must be unique in its list, including inherited defaults. `gentrix config list-keys < gentrix.toml` shows the available chords and resolved lists. Add `search_next=ctrl+j` to stage a change, or `search_next=default` to remove the override. The command returns a draft without writing the file.
 
 ### Bring your shortcuts
+
+Select a mapping or **Add row**. **Record direct…** captures a Linux shortcut. **After leader…** records just the following key or chord, without assigning a new leader. Release the key to fill the field. Escape, switching windows or waiting 15 seconds cancels. Recording never runs the action, selects an unchecked mapping or writes the profile. **Review changes** checks the selected mappings together for conflicts.
 
 Open **Settings → Shortcuts → Edit or import…**. Edit the current draft or choose a format, paste a small excerpt, open a UTF-8 file or load a starter, then **Read mappings**. Supported subsets: tmux prefix and bind/unbind directives, literal Rex `rex.bind` / `rex.unbind`, T3 key rules, Orca v1, Herdr `[keys]` or desktop JSON, and Gentrix TOML. No shell, Lua, includes or program arguments are executed. A dynamic Lua expression can make the rest of the file ambiguous; supply isolated literal calls instead. Limit: 256 KiB per source, 512 review rows and 512 effective profile bindings including the leader and literal leader.
 

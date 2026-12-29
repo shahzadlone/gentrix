@@ -22,6 +22,9 @@ void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &key
 // changes the Qt key symbol. Never expose platform scan codes to the keeper.
 quint64 strokeId(const QKeyEvent &event);
 bool layoutCommit(const QKeyEvent &event);
+// Record a physical Linux chord, not the composed text or a portable alias.
+// An empty result without a reason is a modifier, not a spelling error.
+QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 
 // Positive positions are one-based; -1 is the final visible member.
 using TabBindings = QHash<int, QStringList>;

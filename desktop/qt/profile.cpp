@@ -9,6 +9,7 @@
 #include "tab_display.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
@@ -183,7 +184,7 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 class Profile final : public QDialog {
 public:
     Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-            const QString &setting, const QString &action)
+            const QString &setting, const QString &action, ShortcutOverride overrideKeys)
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
     {
@@ -275,6 +276,16 @@ public:
         auto *keyboard = new QWidget;
         auto *keyBox = new QVBoxLayout(keyboard);
         keyBox->setContentsMargins(0, 6, 0, 0);
+        auto *safe = new QCheckBox("Use built-in shortcuts in this window only");
+        safe->setObjectName("safeKeys");
+        safe->setChecked(overrideKeys.active);
+        safe->setEnabled(bool(overrideKeys.change));
+        if (overrideKeys.change)
+            connect(safe, &QCheckBox::toggled, this, std::move(overrideKeys.change));
+        keyBox->addWidget(safe);
+        auto *keyScope = new QLabel("Takes effect immediately. The table and edits below still refer to the profile.");
+        keyScope->setWordWrap(true);
+        keyBox->addWidget(keyScope);
         shortcutSearch->setObjectName("shortcutSearch");
         shortcutSearch->setAccessibleName("Search shortcuts, actions and conflicts");
         shortcutSearch->setPlaceholderText(shortcutSearch->accessibleName());
@@ -747,7 +758,7 @@ private:
 } // namespace
 
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting, const QString &action)
+                 const QString &setting, const QString &action, ShortcutOverride shortcuts)
 {
-    (new Profile(parent, instance, std::move(applied), setting, action))->open();
+    (new Profile(parent, instance, std::move(applied), setting, action, std::move(shortcuts)))->open();
 }

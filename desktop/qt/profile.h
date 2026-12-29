@@ -28,8 +28,13 @@ private:
     quint64 version = 0, loaded = 0;
 };
 
+struct ShortcutOverride {
+    bool active;
+    std::function<void(bool)> change;
+};
+
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting = {}, const QString &action = {});
+                 const QString &setting, const QString &action, ShortcutOverride shortcuts);
 
 void compareSetups(QWidget *parent, const QJsonObject &instance);
 

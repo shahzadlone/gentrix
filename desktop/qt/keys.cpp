@@ -30,6 +30,17 @@ bool layoutCommit(const QKeyEvent &event)
 namespace {
 // Rust validates aliases and conflicts. Only canonical profile names cross
 // this boundary, with Primary expanded for a Linux terminal, not a text field.
+const QHash<QString, int> &namedKeys()
+{
+    static const QHash<QString, int> named = {
+        {"enter", Qt::Key_Return}, {"space", Qt::Key_Space}, {"tab", Qt::Key_Tab},
+        {"backspace", Qt::Key_Backspace}, {"delete", Qt::Key_Delete}, {"insert", Qt::Key_Insert},
+        {"left", Qt::Key_Left}, {"right", Qt::Key_Right}, {"up", Qt::Key_Up}, {"down", Qt::Key_Down},
+        {"home", Qt::Key_Home}, {"end", Qt::Key_End}, {"pageup", Qt::Key_PageUp}, {"pagedown", Qt::Key_PageDown}
+    };
+    return named;
+}
+
 int physical(const QString &name)
 {
     const auto pieces = name.split('+');
@@ -47,15 +58,11 @@ int physical(const QString &name)
         return value | key.front().toUpper().unicode();
     if (key.startsWith('f') && key.mid(1).toInt() > 0)
         return value | (int(Qt::Key_F1) + key.mid(1).toInt() - 1);
-    static const QHash<QString, int> named = {
-        {"enter", Qt::Key_Return}, {"space", Qt::Key_Space}, {"tab", Qt::Key_Tab},
-        {"backspace", Qt::Key_Backspace}, {"delete", Qt::Key_Delete}, {"insert", Qt::Key_Insert},
-        {"left", Qt::Key_Left}, {"right", Qt::Key_Right}, {"up", Qt::Key_Up}, {"down", Qt::Key_Down},
-        {"home", Qt::Key_Home}, {"end", Qt::Key_End}, {"pageup", Qt::Key_PageUp}, {"pagedown", Qt::Key_PageDown}
-    };
-    const int code = named.value(key);
+    const int code = namedKeys().value(key);
     return code ? value | code : 0;
 }
+
+constexpr QLatin1String shifted("~!@#$%^&*()_+{}|:\"<>?");
 
 int physical(const QKeyEvent &event)
 {
@@ -67,9 +74,8 @@ int physical(const QKeyEvent &event)
         mods |= Qt::ShiftModifier;
     }
     if (key >= 32 && key <= 126 && mods.testFlag(Qt::ShiftModifier)) {
-        constexpr auto shifted = "~!@#$%^&*()_+{}|:\"<>?";
         constexpr auto bases = "`1234567890-=[]\\;',./";
-        const auto i = QLatin1String(shifted).indexOf(QChar(key));
+        const auto i = shifted.indexOf(QChar(key));
         if (i >= 0)
             key = bases[i];
     }
@@ -315,6 +321,47 @@ static int modifier(int key)
     case Qt::Key_Shift: return Qt::ShiftModifier;
     default: return 0;
     }
+}
+
+QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason)
+{
+    reason.clear();
+    if (modifier(event.key()))
+        return {};
+    if (composing(event)) {
+        reason = "Composition and AltGr text stay with the terminal. Try another key.";
+        return {};
+    }
+    if (protectedInput(event)) {
+        reason = "Protected terminal or clipboard shortcut. Try another key.";
+        return {};
+    }
+    const auto combo = QKeyCombination::fromCombined(physical(event));
+    const auto mods = combo.keyboardModifiers();
+    const auto key = combo.key();
+    const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F24;
+    if (!afterLeader && !function && !(mods & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))) {
+        reason = "For a direct shortcut, use Ctrl, Meta, Alt or a function key. Plain keys work after the leader.";
+        return {};
+    }
+    QString name;
+    if (function)
+        name = "f" + QString::number(key - Qt::Key_F1 + 1);
+    else if (key > 32 && key <= 126 && !shifted.contains(QChar(int(key))))
+        name = QChar(int(key)).toLower();
+    else
+        name = namedKeys().key(key);
+    if (name.isEmpty()) {
+        reason = "This key has no matching profile shortcut. Try another key.";
+        return {};
+    }
+    QString result;
+    if (afterLeader) result = "leader ";
+    if (mods & Qt::ControlModifier) result += "ctrl+";
+    if (mods & Qt::MetaModifier) result += "meta+";
+    if (mods & Qt::AltModifier) result += "alt+";
+    if (mods & Qt::ShiftModifier) result += "shift+";
+    return result + name;
 }
 
 void KeyTable::cancel(QWidget *widget)

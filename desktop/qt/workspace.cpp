@@ -1419,6 +1419,15 @@ public:
         deskStyle(profileWarning, "color: palette(link-visited)");
         profileWarning->hide();
         layout->insertWidget(2, profileWarning);
+        restoreKeys = new QPushButton("Built-in shortcuts active · Restore profile shortcuts");
+        restoreKeys->setObjectName("restoreProfileKeys");
+        restoreKeys->setToolTip("Use the most recent valid profile shortcuts in this window. Nothing is written.");
+        restoreKeys->setVisible(safeKeys);
+        restoreKeys->setEnabled(false);
+        layout->insertWidget(3, restoreKeys);
+        connect(restoreKeys, &QPushButton::clicked, this, [this] {
+            if (!this->fence.composing) useBuiltins(false);
+        });
         toggle = new QToolButton;
         toggle->setObjectName("toggleRail");
         toggle->setFocusPolicy(Qt::TabFocus);
@@ -1684,7 +1693,7 @@ public:
         connect(reload, &QPushButton::clicked, this, [this] {
             reloadProfile();
             if (!ready)
-                return run({"tabs"});
+                return run({"tabs", "--workspace-ui"});
             const auto instance = snapshot["layout"].toObject()["instance"].toObject();
             run({"reconnect", instance["boot"].toString(), keeper});
         });
@@ -1694,7 +1703,7 @@ public:
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
-        auto startup = readOnly ? QStringList{"tabs", "--local-font"} : QStringList{"desk", "--local-font", "--remember"};
+        auto startup = readOnly ? QStringList{"tabs", "--workspace-ui"} : QStringList{"desk", "--workspace-ui", "--remember"};
         if (!readOnly && !directory.isEmpty())
             startup << "--cwd" << directory;
         run(startup);
@@ -1706,14 +1715,26 @@ public:
     }
 
 private:
+    void useBuiltins(bool enabled)
+    {
+        const auto &table = enabled ? builtins : profileKeys;
+        if (table.isEmpty()) return;
+        safeKeys = enabled;
+        fence.keys->install(table);
+        restoreKeys->setVisible(enabled);
+    }
+
     void profile(QWidget *parent, const QString &setting, const QString &action)
     {
+        ShortcutOverride keys{safeKeys, {}};
+        if (!builtins.isEmpty() && !profileKeys.isEmpty())
+            keys.change = [this](bool enabled) { useBuiltins(enabled); };
         openProfile(parent, snapshot["layout"].toObject()["instance"].toObject(), [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
-        }, setting, action);
+        }, setting, action, std::move(keys));
     }
 
     void commands(QDialog *dialog)
@@ -1745,6 +1766,11 @@ private:
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
+        items.append({"keyboard.recover", safeKeys ? "Restore profile shortcuts" : "Use built-in shortcuts",
+                      "Switch terminal and list shortcuts for this window only. The saved profile is unchanged.",
+                      {}, !(safeKeys ? profileKeys : builtins).isEmpty(), false, [this, current, enable = !safeKeys] {
+            if (current()) useBuiltins(enable);
+        }});
         add(addSpace, "space.new", "Choose a space name and review its startup before creation.");
         add(move, "tab.move", "Choose a destination and review moving this tab on the same machine.");
         add(park, "tab.close", "Review the whole tab and choose a hold. This does not end the jobs.", true);
@@ -1806,7 +1832,9 @@ private:
     {
         ++styleRevision;
         strip.setDisplay(wheel, display);
-        fence.keys->install(keyboard);
+        profileKeys = keyboard;
+        restoreKeys->setEnabled(!profileKeys.isEmpty());
+        if (!safeKeys) fence.keys->install(profileKeys);
         profileWarning->hide();
         const bool recolor = strip.applyAppearance(appearance);
         const bool next = style == "detailed_maps";
@@ -2479,6 +2507,12 @@ private:
                 motion->settle();
             keeper = peer;
             revision = next;
+            // Recovery is independent of the file watcher. A newer profile
+            // can win the startup race but cannot turn off safe keys.
+            if (builtins.isEmpty() && data["builtinKeyboard"].isObject()) {
+                builtins = data["builtinKeyboard"].toObject();
+                if (safeKeys) useBuiltins(true);
+            }
             // Only bootstrap from a layout response. A later layout snapshot
             // must not overwrite a newer settings apply or a failed reload.
             if (!ready && style == styleRevision && data.contains("profileRejected")) {
@@ -2838,6 +2872,9 @@ private:
     ShelfClock shelfClock;
     bool folded = false, compact = false, narrow = false;
     QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
+    bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
+    QJsonObject builtins, profileKeys;
+    QPushButton *restoreKeys;
     QStringList recentCommands;
     QList<Ticket> recent;
     bool presenting = false;

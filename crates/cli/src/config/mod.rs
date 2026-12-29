@@ -117,14 +117,28 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
     data
 }
 
-pub(super) fn presentation(local_font: bool) -> Value {
-    let Ok(profile) = active() else {
-        return serde_json::json!({"tabStyle":null,"tabWheel":null,"tabDisplay":{},
-                                 "keyboard":null,"appearance":null,"profileRejected":true});
+#[derive(Clone, Copy)]
+pub(super) enum Presentation {
+    Public,
+    LocalFont,
+    Workspace,
+}
+
+pub(super) fn presentation(view: Presentation) -> io::Result<Value> {
+    let mut data = if let Ok(profile) = active() {
+        let mut data = desktop(&profile.value, !matches!(view, Presentation::Public));
+        data["profileRejected"] = profile.warning.is_some().into();
+        data
+    } else {
+        serde_json::json!({"tabStyle":null,"tabWheel":null,"tabDisplay":{},
+                          "keyboard":null,"appearance":null,"profileRejected":true})
     };
-    let mut data = desktop(&profile.value, local_font);
-    data["profileRejected"] = profile.warning.is_some().into();
-    data
+    // Only workspace bootstrap needs the independent recovery table. A bad
+    // file, even without a last approved revision, must not disable it.
+    if matches!(view, Presentation::Workspace) {
+        data["builtinKeyboard"] = serde_json::to_value(keyboard::desktop(&resolve(MINIMAL)?))?;
+    }
+    Ok(data)
 }
 
 pub(super) fn park_seconds() -> io::Result<Option<u32>> {

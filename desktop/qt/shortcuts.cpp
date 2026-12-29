@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "keys.h"
 #include "shortcuts.h"
 #include "profile.h"
 
@@ -11,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
@@ -34,6 +36,81 @@ constexpr Format formats[] = {
     {"Orca v1", "orca", R"({"version":1,"keybindings":{"terminal.splitRight":"Mod+Alt+D","terminal.expandPane":"Alt+Z"}})"},
     {"Herdr · TUI / Desktop", "herdr", "[keys]\nprefix = 'ctrl+b'\nzoom = 'prefix+z'\nfocus_pane_left = ['prefix+h', 'alt+h']\n"},
     {"Gentrix", "gentrix", "schema = 1\n[bindings]\n'ctrl+b' = 'leader'\n'leader z' = 'pane.zoom'\n"},
+};
+
+// Keep the only keyboard focus in a separate modal surface. In particular,
+// Tab, Enter and window shortcuts must not move focus or trigger an action.
+class ChordRecorder final : public QDialog {
+public:
+    ChordRecorder(QWidget *parent, bool leaf) : QDialog(parent), leaf(leaf)
+    {
+        setObjectName("chordRecorder");
+        setWindowTitle(leaf ? "Record after leader" : "Record direct shortcut");
+        setAttribute(Qt::WA_WindowPropagation);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setFocusPolicy(Qt::StrongFocus);
+        auto *box = new QVBoxLayout(this);
+        auto *prompt = new QLabel(leaf ? "Press just the key or chord that follows the leader."
+                                      : "Press a shortcut with Ctrl, Alt or Meta, or a function key.");
+        box->addWidget(prompt);
+        feedback->setObjectName("chordFeedback");
+        feedback->setTextFormat(Qt::PlainText);
+        feedback->setWordWrap(true);
+        feedback->setMinimumHeight(fontMetrics().lineSpacing() * 3);
+        feedback->setText("Only the chord field will change. Check conflicts in Review changes.");
+        box->addWidget(feedback);
+        auto *cancel = new QPushButton("Cancel (Esc)");
+        cancel->setFocusPolicy(Qt::NoFocus);
+        cancel->setAutoDefault(false);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        box->addWidget(cancel, 0, Qt::AlignRight);
+        QTimer::singleShot(15000, this, &QDialog::reject);
+    }
+
+    QString chord;
+
+private:
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::WindowDeactivate:
+            if (isVisible()) reject();
+            break;
+        case QEvent::ShortcutOverride:
+            event->accept();
+            return true;
+        case QEvent::KeyPress: {
+            const auto &key = *static_cast<QKeyEvent *>(event);
+            if (key.isAutoRepeat()) return true;
+            if (key.key() == Qt::Key_Escape) {
+                reject();
+                return true;
+            }
+            if (!chord.isEmpty()) return true;
+            QString reason;
+            chord = recordChord(key, leaf, reason);
+            if (!chord.isEmpty()) {
+                held = strokeId(key);
+                feedback->setText("Release to use “" + chord + "”. Esc cancels.");
+            } else if (!reason.isEmpty()) {
+                feedback->setText(reason);
+            }
+            return true;
+        }
+        case QEvent::KeyRelease: {
+            const auto &key = *static_cast<QKeyEvent *>(event);
+            if (!key.isAutoRepeat() && !chord.isEmpty() && held == strokeId(key))
+                accept();
+            return true;
+        }
+        default: break;
+        }
+        return QDialog::event(event);
+    }
+
+    QLabel *feedback = new QLabel;
+    quint64 held = 0;
+    bool leaf;
 };
 
 using Staged = std::function<void(const QByteArray &)>;
@@ -109,6 +186,8 @@ public:
         action->setObjectName("shortcutAction");
         action->setAccessibleName("Selected row action");
         editor->addWidget(chord, 1);
+        recordDirect = button(editor, "shortcutDirect", "Record direct…", [this] { record(false); });
+        recordLeaf = button(editor, "shortcutLeaf", "After leader…", [this] { record(true); });
         editor->addWidget(action, 1);
         content->addLayout(editor);
         note->setWordWrap(true);
@@ -173,6 +252,29 @@ private:
         status->setText("Read mappings to preview this source. No commands or files are run.");
     }
 
+    void record(bool leaf)
+    {
+        const auto index = rows->currentIndex();
+        if (!index.isValid()) return;
+        auto *dialog = new ChordRecorder(this, leaf);
+        connect(dialog, &QDialog::accepted, this, [this, dialog, current = QPersistentModelIndex(index)] {
+            if (!current.isValid() || current != rows->currentIndex() || !chord->isEnabled())
+                return;
+            chord->setText(dialog->chord);
+            rows->currentItem()->setText(1, dialog->chord);
+            chord->setFocus();
+        });
+        dialog->open();
+    }
+
+    void enableEditor(bool enabled)
+    {
+        chord->setEnabled(enabled);
+        action->setEnabled(enabled);
+        recordDirect->setEnabled(enabled);
+        recordLeaf->setEnabled(enabled);
+    }
+
     void edit()
     {
         auto *row = rows->currentItem();
@@ -181,8 +283,7 @@ private:
         action->setCurrentIndex(row ? action->findData(row->text(2)) : 0);
         note->setText(row && !row->text(3).isEmpty() ? row->text(3) :
             "Select scoped rows individually only to make them global. ‘remove’ releases a custom claim, not a built-in.");
-        chord->setEnabled(row);
-        action->setEnabled(row);
+        enableEditor(row && rows->isEnabled());
     }
 
     QTreeWidgetItem *append(const QString &location, const QString &key, const QString &command,
@@ -214,8 +315,7 @@ private:
         const bool reset = mode->currentData() == "reset";
         add->setEnabled(!reset && rows->topLevelItemCount() < 512 && action->count() > 1);
         rows->setEnabled(!reset);
-        chord->setEnabled(!reset && rows->currentItem());
-        action->setEnabled(!reset && rows->currentItem());
+        enableEditor(!reset && rows->currentItem());
         count->setText(reset ? "No rows used" : QString("%1 of %2 selected").arg(selected).arg(rows->topLevelItemCount()));
         scope->setText(reset ? "Clear all custom shortcuts, retaining built-ins and other settings." :
             mode->currentData() == "merge" ? "Update checked chords and keep other custom mappings. A new leader replaces the old one." :
@@ -334,7 +434,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = new QLabel, *note = new QLabel, *scope = new QLabel, *count = new QLabel;
     QLineEdit *chord = new QLineEdit;
-    QPushButton *stage, *example, *file, *add;
+    QPushButton *stage, *example, *file, *add, *recordDirect, *recordLeaf;
 };
 } // namespace
 

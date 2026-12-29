@@ -1231,6 +1231,25 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', pane), 'beforeafter')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_safe_keys_survive_profile_repair_and_restore_without_writing(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'READY')
+while True:
+    os.write(1, os.read(0, 128).hex().encode())
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'READY')
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('schema=2\n')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_SAFE_KEYS='1')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--safe-keys', pane], env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.cli('capture', pane), 'READY020221')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_profile_reload_is_atomic_private_and_keeps_the_original_writer(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

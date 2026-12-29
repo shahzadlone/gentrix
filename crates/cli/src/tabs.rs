@@ -108,8 +108,12 @@ pub enum Listing<'a> {
     Parked,
 }
 
-pub fn list(client: &mut Client, mode: Listing<'_>, local_font: bool) -> io::Result<()> {
-    println!("{}", report(client, mode, local_font)?);
+pub fn list(
+    client: &mut Client,
+    mode: Listing<'_>,
+    presentation: config::Presentation,
+) -> io::Result<()> {
+    println!("{}", report(client, mode, presentation)?);
     Ok(())
 }
 
@@ -118,7 +122,7 @@ fn initialize(
     layout: &Layout,
     remember: bool,
     directory: Option<&folder::Folder>,
-    local_font: bool,
+    presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
     config::check_host(true)?;
     let id = Client::operation_id()?;
@@ -150,7 +154,7 @@ fn initialize(
     eprintln!("startup operation {id}");
     match checked(client, action)? {
         Outcome::Opened(target) if target.instance == layout.instance => {
-            let mut data = report(client, Listing::Tabs, local_font)?;
+            let mut data = report(client, Listing::Tabs, presentation)?;
             if remember {
                 data["allocation"] = serde_json::json!({"operation":id,"target":target});
             }
@@ -162,7 +166,7 @@ fn initialize(
             if remember {
                 reminders::dismiss(id, layout.instance)?;
             }
-            report(client, Listing::Existing(directory), local_font)
+            report(client, Listing::Existing(directory), presentation)
         }
         _ => Err(invalid()),
     }
@@ -171,7 +175,7 @@ fn initialize(
 fn report(
     client: &mut Client,
     mode: Listing<'_>,
-    local_font: bool,
+    presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
     let (mut layout, mut now) = tabs(client)?;
     let mut fault = storage(client)?;
@@ -210,7 +214,7 @@ fn report(
                     })?
                     && matches!(focus, Ok(None))
                 {
-                    return initialize(client, &layout, remember, directory, local_font);
+                    return initialize(client, &layout, remember, directory, presentation);
                 }
             }
             Outcome::Refused(Refusal::StorageBlocked) => {
@@ -226,7 +230,7 @@ fn report(
         .filter(|t| t.hold.is_some_and(|h| h.needs_review(now)))
         .map(|t| t.id)
         .collect();
-    let mut report = config::presentation(local_font);
+    let mut report = config::presentation(presentation)?;
     if let Listing::Desk {
         directory: Some(folder),
         ..
