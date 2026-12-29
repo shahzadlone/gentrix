@@ -592,6 +592,90 @@ private slots:
         QTRY_VERIFY(a->toPlainText().contains("done"));
     }
 
+    void tabPositions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1520, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 3);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *third = qobject_cast<QPushButton *>(row->itemAt(2)->widget());
+        auto *a = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *b = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        auto *c = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(a->hasFocus() && a->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(first->toolTip().contains("Alt+1"));
+        QVERIFY(third->accessibleDescription().contains("Alt+3") && third->toolTip().contains("Last"));
+        QVERIFY(third->toolTip().contains("Alt+0") && third->toolTip().contains("Ctrl+Space"));
+        const auto bounds = third->geometry();
+        const auto normal = third->grab().toImage();
+        QTest::keyPress(a, Qt::Key_Alt);
+        QVERIFY(third->grab().toImage() != normal);
+        QCOMPARE(third->geometry(), bounds);
+        QVERIFY(a->hasFocus() && first->isChecked());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".keycaps.png", "PNG"));
+        QTest::keyRelease(a, Qt::Key_Alt);
+        QCOMPARE(third->grab().toImage(), normal);
+        QTest::keyClick(a, Qt::Key_9, Qt::AltModifier);
+        QVERIFY(a->hasFocus());
+        QTest::keyClicks(a, "a");
+        QTest::keyClick(a, Qt::Key_0, Qt::AltModifier);
+        QTRY_VERIFY(third->isChecked() && c->hasFocus() && c->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(c, "c");
+        QTest::keyClick(c, Qt::Key_1, Qt::AltModifier);
+        QTRY_VERIFY(a->hasFocus());
+        const auto twice = [](QPushButton *tab) {
+            QTest::mouseClick(tab, Qt::LeftButton);
+            QTest::mouseDClick(tab, Qt::LeftButton);
+            QTest::mouseRelease(tab, Qt::LeftButton);
+        };
+        twice(second);
+        QTRY_VERIFY(second->isChecked() && b->hasFocus() && b->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!QApplication::activeModalWidget());
+        QTest::keyClicks(b, "b");
+        twice(second);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *name = dialog->findChild<QLineEdit *>("tabName");
+        QVERIFY(name);
+        name->setText("Builder");
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(second->text().startsWith("Builder") && !third->text().contains("Builder"));
+        second->setFocus();
+        QTest::keyClick(second, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(row->itemAt(2)->widget(), second);
+        QVERIFY(second->accessibleDescription().contains("Last") && second->toolTip().contains("Alt+3"));
+        QVERIFY(!third->toolTip().contains("Last") && !third->toolTip().contains("Alt+3"));
+        first->click();
+        QTRY_VERIFY(a->hasFocus());
+        QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_F);
+        QTRY_VERIFY(b->hasFocus());
+        QTest::keyPress(b, Qt::Key_Alt);
+        QSaveFile profile(QDir::homePath() + "/.config/gentrix/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::WriteOnly));
+        QVERIFY(profile.write("schema=1\n[bindings]\n\"ctrl+8\"=\"tab.last\"\n") > 0);
+        QVERIFY(profile.commit());
+        QTRY_VERIFY(second->toolTip().contains("Ctrl+8"));
+        QVERIFY(!second->toolTip().contains("Alt+0") && !first->toolTip().contains("Alt+1"));
+        const auto cleared = second->grab().toImage();
+        QTest::keyRelease(b, Qt::Key_Alt);
+        QCOMPARE(second->grab().toImage(), cleared);
+        first->click();
+        QTRY_VERIFY(a->hasFocus());
+        QTest::keyClick(a, Qt::Key_8, Qt::ControlModifier);
+        QTRY_VERIFY(b->hasFocus());
+        QTest::keyClicks(b, "d");
+        QTRY_VERIFY(b->toPlainText().contains("bd"));
+    }
+
     void moreTabs()
     {
         auto desk = makeDesk({}, false);
@@ -626,10 +710,16 @@ private slots:
             QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
             QTRY_VERIFY(list && !(item->flags() & Qt::ItemIsEnabled));
         };
+        QVERIFY(chosen->text().contains("Alt+3"));
+        QVERIFY(list->item(4)->text().contains("Alt+0"));
         move(neighbor);
         QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), id);
+        QVERIFY(!neighbor->text().contains("Alt+2"));
         QVERIFY(chosen->flags() & Qt::ItemIsEnabled);
+        QVERIFY(chosen->text().contains("Alt+2") && !chosen->text().contains("Alt+3"));
         move(chosen);
+        QVERIFY(!chosen->text().contains("Alt+2"));
+        QVERIFY(list->item(4)->text().contains("Alt+3") && list->item(4)->text().contains("Alt+0"));
         QVERIFY(list->hasFocus() && first->isChecked());
         QTest::keyClick(list, Qt::Key_Return);
         QVERIFY(list && list->hasFocus() && first->isChecked());
@@ -5774,6 +5864,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});

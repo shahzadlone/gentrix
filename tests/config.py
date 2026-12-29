@@ -233,6 +233,9 @@ rex.bind("ctrl+b>z", "pane.zoom")
 rex.bind('alt+h', 'pane.focus.left')
 rex.unbind("alt+j")
 rex.bind('alt+x', 'client.tab.goto', {index=2})
+rex.bind('alt+9', 'client.tab.goto', {index=-1})
+rex.bind('alt+7', 'client.tab.goto', {index=-2})
+rex.bind('alt+6', 'client.tab.goto', {index=2-1})
 rex.bind('alt+w', function() os.execute('touch sensitive-token') end)
 if false then
 rex.bind("alt+u", "pane.zoom")
@@ -240,7 +243,7 @@ end
 ''')
         self.assertEqual(selected(rows), [('ctrl+b', 'leader'), ('leader d', 'split.right'),
                          ('leader z', 'pane.zoom'), ('alt+h', 'pane.left'), ('alt+j', 'remove'),
-                         ('alt+x', 'tab.2')])
+                         ('alt+x', 'tab.2'), ('alt+9', 'tab.last')])
         self.assertFalse((self.home / 'sensitive-token').exists())
         self.assertFalse(self.path.exists())
 

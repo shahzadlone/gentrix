@@ -9,6 +9,7 @@
 #include "temporary.h"
 #include "workspace.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFocusEvent>
@@ -95,12 +96,21 @@ public:
                               "Tab wheel off · F6 to explore");
     }
 
-    QPushButton *add(const QString &id, QWidget *page)
+    void setLegends(const TabBindings &labels, const TabBindings &held)
     {
-        auto *tab = new QPushButton(id.left(10) + "…" + id.right(6), widget());
+        const bool changed = labels != bindings;
+        if (!changed && held == caps)
+            return;
+        bindings = labels;
+        caps = held;
+        refreshPositions(0, changed);
+    }
+
+    TabButton *add(const QString &id, QWidget *page)
+    {
+        auto *tab = new TabButton(id.left(10) + "…" + id.right(6), widget());
         tab->setAccessibleName(id);
-        tab->setAccessibleDescription("Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
-        tab->setToolTip(id.toHtmlEscaped());
+        tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
         tab->setAutoExclusive(true);
         tab->setFocusPolicy(Qt::StrongFocus);
@@ -116,6 +126,7 @@ public:
         }
         visible.insert(id);
         row->insertWidget(index, tab);
+        refreshPositions(qMax(0, index - 1));
         tab->show();
         pages->addWidget(page);
         connect(tab, &QPushButton::clicked, this, [this, tab, page, id] {
@@ -148,6 +159,7 @@ public:
         visible.remove(tab->accessibleName());
         row->removeWidget(tab);
         delete tab;
+        refreshPositions(qMax(0, index - 1));
         // The workspace retains parked pages, including private selections and
         // split proportions. Removing a strip entry is not a lifecycle event.
         pages->removeWidget(page);
@@ -171,7 +183,8 @@ public:
         const auto index = row->indexOf(active);
         const auto count = row->count();
         const int target = which == "next" ? (index + 1) % count :
-                           which == "previous" ? (index + count - 1) % count : which.toInt() - 1;
+                           which == "previous" ? (index + count - 1) % count :
+                           which == "last" ? count - 1 : which.toInt() - 1;
         if (target < 0 || target >= count)
             return false;
         static_cast<QPushButton *>(row->itemAt(target)->widget())->click();
@@ -191,8 +204,23 @@ public:
     }
 
 private:
+    void refreshPositions(int first, bool updateLabels = true)
+    {
+        for (int i = first; i < row->count(); ++i) {
+            auto *tab = static_cast<TabButton *>(row->itemAt(i)->widget());
+            const bool last = i + 1 == row->count();
+            if (updateLabels)
+                tab->setPosition(i + 1, last, bindings);
+            tab->showKeys(i + 1, last, caps);
+        }
+        if (updateLabels && choices && choices->isVisible())
+            choices->refreshBindings();
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::WindowDeactivate)
+            priorClick.clear();
         if (object == widget() && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize))
             relayout.start(0);
         auto *tab = qobject_cast<QPushButton *>(object);
@@ -254,10 +282,18 @@ private:
             }
             return true;
         }
+        case QEvent::MouseButtonDblClick:
         case QEvent::MouseButtonPress: {
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() != Qt::LeftButton)
                 break;
+            // Native double clicks are press/release/double-click/release.
+            // By the second press an inactive tab has already been selected.
+            const bool second = event->type() == QEvent::MouseButtonDblClick;
+            const bool eligible = mouse->modifiers() == Qt::NoModifier && active == tab && window()->isActiveWindow();
+            rename = second && eligible && priorClick == tab;
+            priorClick.clear();
+            rememberClick = !second && eligible;
             tab->setFocus(Qt::MouseFocusReason);
             pressed = tab;
             origin = mouse->globalPosition().toPoint();
@@ -301,7 +337,16 @@ private:
             const bool move = dragging && target && target == anchor && target != tab;
             if (dragging && !target && spaceDrop)
                 spaceDrop->release(tab->accessibleName(), mouse->globalPosition().toPoint());
+            const bool edit = click && rename && active == tab && window()->isActiveWindow();
+            if (click && rememberClick)
+                priorClick = tab;
             cancelDrag();
+            if (edit) {
+                if (auto *action = tab->findChild<QAction *>("renameTab")) {
+                    action->trigger();
+                    return true;
+                }
+            }
             if (click)
                 tab->click();
             else if (move)
@@ -453,9 +498,11 @@ private:
     void moveTab(QPushButton *tab, int index)
     {
         const auto anchor = row->itemAt(index)->widget()->accessibleName();
+        const int first = qMin(index, row->indexOf(tab));
         order.move(order.indexOf(tab->accessibleName()), order.indexOf(anchor));
         row->removeWidget(tab);
         row->insertWidget(index, tab);
+        refreshPositions(first);
         row->activate();
         ensureWidgetVisible(tab, 4, 0);
         counts();
@@ -476,6 +523,9 @@ private:
     QPushButton *active = nullptr;
     QPushButton *pressed = nullptr;
     QPushButton *anchor = nullptr;
+    TabBindings bindings, caps;
+    QPointer<QPushButton> priorClick;
+    bool rename = false, rememberClick = false;
     QPoint origin;
     bool dragging = false;
 };
@@ -594,7 +644,11 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
             [tabs](const QString &which) { return tabs->navigate(which); },
             [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
             [tabs](const QString &setting) { tabs->setWheel(setting); },
-            [window = desk.get()](const QJsonObject &look) { return window->applyAppearance(look); }
+            [window = desk.get()](const QJsonObject &look) { return window->applyAppearance(look); },
+            [strip = QPointer<Tabs>(tabs)](const TabBindings &labels, const TabBindings &held) {
+                if (strip)
+                    strip->setLegends(labels, held);
+            }
         });
     } else {
         auto *warning = new QLabel;

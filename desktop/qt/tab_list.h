@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colors.h"
+#include "tab_button.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QListWidget>
@@ -26,29 +27,45 @@ public:
         setUniformItemSizes(true);
         setSelectionMode(SingleSelection);
         for (int i = 0; i < tabs->count(); ++i) {
-            auto *button = static_cast<QPushButton *>(tabs->itemAt(i)->widget());
+            auto *button = static_cast<TabButton *>(tabs->itemAt(i)->widget());
             auto *item = new QListWidgetItem(button->icon(), button->text().replace("&&", "&"), this);
             const auto id = button->accessibleName();
             item->setData(Qt::UserRole, id);
-            item->setToolTip(id.toHtmlEscaped());
             if (button->isChecked())
                 item->setText("Current · " + item->text());
-            item->setData(Qt::AccessibleTextRole, item->text() + " · " + id);
+            item->setData(Qt::UserRole + 1, item->text());
             targets.append(button);
             connect(button, &QObject::destroyed, this, [item] {
-                item->setText("Unavailable · " + item->text());
+                item->setText("Unavailable · " + item->data(Qt::UserRole + 1).toString());
+                item->setToolTip(item->data(Qt::UserRole).toString());
                 item->setData(Qt::AccessibleTextRole, item->text());
                 item->setFlags(Qt::NoItemFlags);
             });
             if (button == highlight)
                 setCurrentItem(item);
         }
+        refreshBindings();
         connect(this, &QListWidget::itemClicked, this, &TabList::choose);
         place();
         show();
         raise();
         setFocus();
         scrollToItem(currentItem(), PositionAtCenter);
+    }
+
+    void refreshBindings()
+    {
+        // Rows stay pinned while open, but current bindings follow the live
+        // strip. Removed targets never inherit a neighbor's shortcut.
+        for (int i = 0; i < count(); ++i) {
+            if (auto *button = targets.at(i).data()) {
+                auto *entry = item(i);
+                const auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
+                entry->setText(text);
+                entry->setData(Qt::AccessibleTextRole, text + " · " + button->accessibleName());
+                entry->setToolTip(button->toolTip());
+            }
+        }
     }
 
     void place()
@@ -102,5 +119,5 @@ private:
 
     QWidget *strip;
     QPointer<QWidget> origin;
-    QList<QPointer<QPushButton>> targets;
+    QList<QPointer<TabButton>> targets;
 };

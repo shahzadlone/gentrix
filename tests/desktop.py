@@ -710,7 +710,32 @@ with open('typed', 'wb', buffering=0) as f:
         self.assertEqual(current['grants']['size'], before['grants']['size'])
         self.assertEqual(self.cli('capture', pane), 'draftsafe')
 
+    def test_tab_keycaps_follow_positions_but_rename_follows_identity(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('''schema=1
+[bindings]
+"alt+1"="tab.1"
+"alt+3"="tab.3"
+"alt+9"="tab.9"
+"alt+0"="tab.last"
+"leader f"="tab.last"
+''')
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--tab-positions', *panes], env=env,
+               cwd=self.root, timeout=35, check=True)
+        self.assertEqual([self.cli('capture', pane) for pane in panes], ['a', 'bd', 'c'])
+        self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], panes)
+        for pane in panes:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_moving_tabs_does_not_retarget_the_open_chooser(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+2"="tab.2"\n"alt+3"="tab.3"\n"alt+0"="tab.last"\n')
         tabs = [self.cli('open', '--', '/bin/cat') for _ in range(5)]
         dest = self.cli('space-new', 'Studio')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

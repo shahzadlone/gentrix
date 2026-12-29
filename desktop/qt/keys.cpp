@@ -173,8 +173,8 @@ void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &key
     new ListKeys(query, rows, keys);
 }
 
-KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke)
-    : QObject(parent), hint(hint), normal(hint->text()), invoke(std::move(invoke))
+KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends)
+    : QObject(parent), legends(std::move(legends)), hint(hint), normal(hint->text()), invoke(std::move(invoke))
 {
     hint->setTextFormat(Qt::PlainText);
     // A child overlay leaves splitter geometry and input focus untouched.
@@ -198,6 +198,10 @@ void KeyTable::install(const QJsonObject &keyboard)
     direct.clear();
     leaves.clear();
     preferred.clear();
+    positions.clear();
+    keycaps.clear();
+    capOwner.clear();
+    displayed = 0;
     unavailable.clear();
     entries.clear();
     timeout = keyboard["timeoutMs"].toInt();
@@ -219,14 +223,25 @@ void KeyTable::install(const QJsonObject &keyboard)
         const bool enabled = rule["available"].toBool();
         if (!enabled)
             unavailable.insert(command);
+        const auto label = leaf ? prefix + " → " + legend(key) : legend(key);
         if (!preferred.contains(command) || (!leaf && origin == "profile"))
-            preferred.insert(command, leaf ? prefix + " → " + legend(key) : legend(key));
+            preferred.insert(command, label);
+        if (enabled && command.startsWith("tab.")) {
+            const int position = command == "tab.last" ? -1 : command.mid(4).toInt();
+            if (position) {
+                positions[position].append(label);
+                const int mods = key & int(Qt::KeyboardModifierMask);
+                if (!leaf && mods)
+                    keycaps[mods][position].append(label);
+            }
+        }
         if (leaf)
             entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
     }
     guide = "Leader " + prefix + "   ·   Release, then choose within "
         + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
     hint->setToolTip(guide + '\n' + entries.join('\n'));
+    legends(positions, {});
 }
 
 void KeyTable::showGuide()
@@ -281,8 +296,31 @@ void KeyTable::reset()
     hint->setAccessibleDescription({});
 }
 
+void KeyTable::showModifiers(QWidget *widget, int modifiers)
+{
+    const int visible = keycaps.contains(modifiers) && !pending() ? modifiers : 0;
+    capOwner = modifiers ? widget : nullptr;
+    if (displayed == visible)
+        return;
+    displayed = visible;
+    legends(positions, keycaps.value(visible));
+}
+
+static int modifier(int key)
+{
+    switch (key) {
+    case Qt::Key_Control: return Qt::ControlModifier;
+    case Qt::Key_Alt: return Qt::AltModifier;
+    case Qt::Key_Meta: return Qt::MetaModifier;
+    case Qt::Key_Shift: return Qt::ShiftModifier;
+    default: return 0;
+    }
+}
+
 void KeyTable::cancel(QWidget *widget)
 {
+    if (capOwner && (!widget || widget == capOwner))
+        showModifiers(nullptr, 0);
     if ((!widget || widget == owner) && (owner || timer.isActive()))
         reset();
 }
@@ -294,6 +332,8 @@ bool KeyTable::claims(const QKeyEvent &event) const
 
 void KeyTable::release(QWidget *widget, const QKeyEvent &event)
 {
+    if (const auto mod = modifier(event.key()); mod && !event.isAutoRepeat() && widget == capOwner)
+        showModifiers(widget, int(event.modifiers()) & ~mod);
     if (owner != widget || event.isAutoRepeat() || strokeId(event) != heldKey)
         return;
     if (!repeat.isEmpty() || deadline.hasExpired()) {
@@ -314,8 +354,10 @@ void KeyTable::repeatPress(QWidget *widget, const QKeyEvent &event)
 KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
 {
     const auto key = event.key();
-    if (key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_Shift)
+    if (const int mod = modifier(key)) {
+        showModifiers(widget, int(event.modifiers()) | mod);
         return Pass;
+    }
     if (owner && (owner != widget || (repeat.isEmpty() && deadline.hasExpired())))
         reset();
     if (composing(event) || protectedInput(event)) {
@@ -338,6 +380,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
     if (second)
         reset();
     if (command == "leader") {
+        showModifiers(nullptr, 0);
         owner = widget;
         released = false;
         heldKey = strokeId(event);

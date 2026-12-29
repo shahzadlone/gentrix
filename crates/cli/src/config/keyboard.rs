@@ -73,6 +73,7 @@ fn implemented(action: &str) -> bool {
             | "sidebar.toggle"
             | "task.last"
             | "tab.list"
+            | "tab.last"
             | "tab.new"
             | "tab.rename"
             | "terminal.find"

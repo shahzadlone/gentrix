@@ -15,6 +15,7 @@
 #include "search.h"
 #include "shelf.h"
 #include "spaces.h"
+#include "tab_button.h"
 #include "terminal.h"
 #include "temporary.h"
 #include "workspace_actions.h"
@@ -102,7 +103,7 @@ public:
         });
     }
 
-    void bindButton(QPushButton *tab)
+    void bindButton(TabButton *tab)
     {
         button = tab;
         button->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -594,7 +595,7 @@ public:
     QString id, revision, current;
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
-    QPushButton *button = nullptr;
+    TabButton *button = nullptr;
     QPointer<QAction> rearrange;
     QPointer<QDialog> placement;
 
@@ -768,14 +769,14 @@ private:
         zoom->setText(zoomed() ? "Restore split layout" : "Zoom active pane");
         resizePair->setEnabled(!dividers.isEmpty() && !single());
         balance->setEnabled(!dividers.isEmpty() && !single());
-        button->setToolTip("Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
-                           (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
-                           (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
-                            "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance"));
+        const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
+                         (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
+                         (dividers.isEmpty() ? QString() : zoomed() ? "\nZ on tab to restore" :
+                          "\nZ on tab to zoom · R to resize · A to arrange · Right-click to balance");
         auto description = QString("%1 terminals · active pane %2").arg(leaves.size()).arg(current);
         if (!name.isEmpty())
             description += (fixedName.isEmpty() ? " · Reported title: " : " · Fixed name: ") + name;
-        button->setAccessibleDescription(description);
+        button->describe(tip, description);
     }
 
     InputFence &fence;
@@ -853,7 +854,7 @@ public:
     {
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
         fence.keys = new KeyTable(this, pages->window()->findChild<QLabel *>("keyboardHelp"),
-                                  [this](const QString &command) { return dispatch(command); });
+                                  [this](const QString &command) { return dispatch(command); }, this->strip.legends);
         notice = new QLabel;
         notice->setObjectName("workspaceNotice");
         notice->setTextFormat(Qt::PlainText);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDeadlineTimer>
+#include <QStringList>
 #include <QHash>
 #include <QJsonObject>
 #include <QPointer>
@@ -22,12 +23,16 @@ void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &key
 quint64 strokeId(const QKeyEvent &event);
 bool layoutCommit(const QKeyEvent &event);
 
+// Positive positions are one-based; -1 is the final visible member.
+using TabBindings = QHash<int, QStringList>;
+using TabLegends = std::function<void(const TabBindings &all, const TabBindings &held)>;
+
 // Only the focused terminal participates. Literal bytes stay in that terminal;
 // a table change, new owner, IME or pointer gesture cancels the pending chord.
 class KeyTable final : public QObject {
 public:
     enum Result { Pass, Handled, Leader, Literal, Find };
-    KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke);
+    KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
     bool claims(const QKeyEvent &event) const;
     Result press(QWidget *widget, const QKeyEvent &event);
@@ -42,6 +47,12 @@ private:
     void message(const QString &text);
     void showGuide();
     void reset();
+    void showModifiers(QWidget *widget, int modifiers);
+    TabLegends legends;
+    TabBindings positions;
+    QHash<int, TabBindings> keycaps;
+    QPointer<QWidget> capOwner;
+    int displayed = 0;
     QHash<int, QString> direct, leaves;
     QHash<QString, QString> preferred;
     QJsonObject installed;

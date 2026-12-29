@@ -1,4 +1,5 @@
 #pragma once
+#include "keys.h"
 #include <functional>
 #include <QString>
 
@@ -9,15 +10,17 @@ class QPushButton;
 class QWidget;
 struct InputFence;
 class SpaceDrop;
+class TabButton;
 
 // The strip owns presentation order. The coordinator owns tab membership.
 struct Strip {
-    std::function<QPushButton *(const QString &, QWidget *)> add;
+    std::function<TabButton *(const QString &, QWidget *)> add;
     std::function<void(QPushButton *, QWidget *)> remove;
     std::function<bool(const QString &)> navigate;
     std::function<void(SpaceDrop *)> setSpaceDrop;
     std::function<void(const QString &)> setWheel;
     std::function<bool(const QJsonObject &)> applyAppearance;
+    TabLegends legends;
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,

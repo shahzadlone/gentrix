@@ -132,6 +132,8 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 `tab.list` opens the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible. **`tab.new` starts a terminal immediately**, just like **New tab**. It is unavailable in read-only windows. `tab.picker` is a separate action, not an alias for a direct launch.
 
+`tab.1` through `tab.9` use the current strip order. `tab.last` opens the final tab in this space, not the most recently visited task. Missing positions consume the shortcut without typing. Hold the modifiers of a direct binding to show its keycap. Tab tooltips and **More tabs** also list the current shortcuts, including leader sequences. Double-click a tab that was already active to rename it. Double-clicking an inactive tab just selects it.
+
 **Settings → Shortcuts** shows the Linux chord, winning action, origin and any overridden default. Search by chord, action or warning. Select a row for details. Review changes shows the proposed table before applying it. The same table is in `keyboard` from `gentrix config explain bindings`; it is not part of the portable profile digest. Availability means the desktop implements the action, not that a target exists or the OS will deliver the key.
 
 **Shortcuts → List navigation** edits Search, the action palette and Activity separately. Page Up/Down move by a page; Ctrl+Home/End select the first or last visible result. The query keeps focus. Assign Ctrl+J/K for stepping if you want them, or choose **Off** to leave a key to the text editor. Down enters the results; Up from the first row returns to the filter. These bindings never apply to terminal input. Review the draft before applying it.

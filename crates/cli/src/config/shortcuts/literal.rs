@@ -428,7 +428,7 @@ fn rex_tokens<'a>(mut line: &'a str, tokens: &mut Vec<&'a str>) -> bool {
                 }
                 end + 2
             }
-            '(' | ')' | '{' | '}' | ',' | '=' | ';' => 1,
+            '(' | ')' | '{' | '}' | ',' | '=' | ';' | '-' => 1,
             'a'..='z' | 'A'..='Z' | '_' | '0'..='9' => line
                 .bytes()
                 .take_while(|&b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'))
@@ -476,6 +476,9 @@ fn rex_action(args: &[&str]) -> Option<Mapping> {
         return None;
     };
     let fields = fields.strip_suffix(&[","]).unwrap_or(fields);
+    if let ("client.tab.goto", ["index", "=", "-", "1"]) = (name, fields) {
+        return Some(("tab.last", ""));
+    }
     if let ("client.tab.goto", ["index", "=", index]) = (name, fields) {
         let [n @ b'1'..=b'9'] = index.as_bytes() else {
             return None;
