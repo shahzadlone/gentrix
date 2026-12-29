@@ -202,10 +202,10 @@ impl Drop for Terminal {
     }
 }
 
-// Characterize the stock formatter separately. It is not used for projection:
-// this blank run should be 81 spaces, not hard breaks followed by 21 spaces.
+// Stock 1.1.0 adds hard breaks and drops 60 spaces here. Exercise the public
+// formatter separately from the physical rows used for projection.
 #[test]
-fn stock_unwrapped_copy_inserts_breaks_inside_a_gap() -> io::Result<()> {
+fn unwrapped_copy_keeps_the_entire_gap() -> io::Result<()> {
     unsafe extern "C" {
         fn ghostty_formatter_terminal_new(
             allocator: *const c_void,
@@ -254,6 +254,9 @@ fn stock_unwrapped_copy_inserts_breaks_inside_a_gap() -> io::Result<()> {
         ghostty_formatter_free(fmt);
         result?;
     }
-    assert_eq!(&buf[..written], b"gap\n\n\n                     !");
+    assert_eq!(
+        &buf[..written],
+        format!("gap{}!", " ".repeat(81)).as_bytes()
+    );
     Ok(())
 }

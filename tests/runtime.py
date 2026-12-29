@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import socket
 import subprocess as sp
 import tempfile
 import time
@@ -35,7 +36,7 @@ def until(fd, expected):
     return output
 
 
-class Runtime(unittest.TestCase):
+class LocalDesk(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory(prefix='gx-', dir='/tmp')
         self.addCleanup(home.cleanup)
@@ -74,6 +75,8 @@ class Runtime(unittest.TestCase):
         self.addCleanup(stop, process)
         return master, process
 
+
+class Runtime(LocalDesk):
     def test_real_shell_handoff(self):
         pane = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')
         before = self.status(pane)
@@ -133,6 +136,38 @@ class Runtime(unittest.TestCase):
         self.cli('inspect', OP, failure='Stale')
         self.cli(*args, failure='Conflict')
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_disconnected_open_reply_uses_original_receipt(self):
+        # Disconnect just after dispatch, without consuming the launch reply.
+        # A pipe to the test is not inherited by the keeper. A child-owned
+        # FIFO proves the new program actually ran, independent of the UI.
+        fifo = self.root / 'started'
+        os.mkfifo(fifo)
+        fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        command = 'echo $$ >> arrivals; echo started > started; exec cat'
+        with socket.socket(socket.AF_UNIX) as stream:
+            stream.settimeout(5)
+            stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+
+            def submit(record):
+                payload = json.dumps(record).encode()
+                stream.sendall(len(payload).to_bytes(4, 'big') + payload)
+
+            submit(dict(min=1, max=1, platform='linux', role='client',
+                        required=['run.open'], optional=[],
+                        limits=dict(control=65536, input=1024, outstanding=1)))
+            with stream.makefile('rb') as reader:
+                welcome = json.loads(reader.read(int.from_bytes(reader.read(4), 'big')))['welcome']
+                launch = dict(operation=OP, instance=welcome['instance'], program='/bin/sh',
+                              args=['-c', command], cwd=str(self.root), size=dict(cols=80, rows=24))
+                submit(dict(callId='1', action=dict(open=launch)))
+        until(fd, b'started')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        pane = json.loads(self.cli('inspect', OP))['opened']['pane']
+        self.assertEqual(self.cli('open', '--operation', OP, '--', '/bin/sh', '-c', command), pane)
+        self.assertEqual((self.root / 'arrivals').read_text(), f"{self.status(pane)['pid']}\n")
 
     def test_distinct_jobs_and_independent_window_size(self):
         a = self.cli('open', '--', '/bin/cat')

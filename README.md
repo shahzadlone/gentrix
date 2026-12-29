@@ -44,7 +44,7 @@ One Gents prompt opens four harnesses. Compare their reviews, park a layout, fol
 
 Developer build for x86-64 Linux (5.11+). Use a **disposable, trusted account** with a private `XDG_RUNTIME_DIR`. This is not a sandbox: programs running as your user can control that user's local sessions. Don't use it for important work yet. The keeper owns the real terminals; stopping it interrupts jobs. Stopping the node disconnects views but leaves the keeper running.
 
-From the repository root, with Rust 1.100.0, a C compiler, Bash, curl, tar, xz and sha256sum:
+From the repository root, with Rust 1.100.0, a C compiler, Bash, curl, patch, tar, xz and sha256sum:
 
 ```sh
 bash tools/bootstrap-vt.sh
@@ -53,7 +53,7 @@ cargo build --locked
 python3 tests/runtime.py
 ```
 
-The bootstrap steps verify and install libghostty-vt 1.1.0 and the DefraDB.rs 0.20.0 lean kit under `target/native`. Keep the build tree in place. No runtime downloads or remote database are needed. Start `target/debug/gentrix-keeper` in one terminal, then `target/debug/gentrix-node` in another. Wait for each to print `ready`. In a third:
+The bootstrap steps verify and install libghostty-vt 1.1.0 with [two local fixes](tools/vt) and the DefraDB.rs 0.20.0 lean kit under `target/native`. The fixes preserve the insertion point after resizing a full-screen app and spaces in copied wrapped lines. Rebuild the VT when these inputs change. Keep the build tree in place. No runtime downloads or remote database are needed. Start `target/debug/gentrix-keeper` in one terminal, then `target/debug/gentrix-node` in another. Wait for each to print `ready`. In a third:
 
 ```sh
 gx=target/debug/gentrix

@@ -30,9 +30,23 @@ tar xf "$archives/libghostty-vt-1.1.0.tar.gz" -C "$work/source" --strip-componen
 tar xf "$archives/libghostty-vt-1.1.0-deps.tar.gz" -C "$work"
 tar xf "$archives/zig-x86_64-linux-0.17.1.tar.xz" -C "$work"
 cd "$work/source"
+# Narrow downstream fixes for stock 1.1.0. Drop each patch as soon as the
+# unmodified upstream release passes the corresponding Rust regression.
+# https://github.com/ghostty-org/ghostty/pull/14458 covers the live cursor,
+# not the separate saved insertion point used by an alternate screen.
+patch -p1 --fuzz=0 < "$root/tools/vt/saved-cursor.patch"
+patch -p1 --fuzz=0 < "$root/tools/vt/plain-gap.patch"
 # Zig 0.17 --system needs a clean global cache, not a user's package cache.
 export ZIG_GLOBAL_CACHE_DIR=$work/zig-cache
 export ZIG_LOCAL_CACHE_DIR=$work/local-cache
 "$work/zig-x86_64-linux-0.17.1/zig" build -j4 --system ../libghostty-vt-1.1.0-deps \
-    -Dsimd=false -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$native/ghostty"
-install -Dm644 -t "$native/ghostty/share/licenses/libghostty-vt" LICENSE deps/libghostty-vt-third-party.json
+    -Dsimd=false -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$work/stage"
+dest=$native/ghostty
+mkdir -p "$dest/lib"
+cp -R "$work/stage/include" "$dest/"
+install -Dm644 -t "$dest/share/licenses/libghostty-vt" LICENSE deps/libghostty-vt-third-party.json
+# Replace the file, never truncate a library mapped by a live keeper.
+install -m755 "$work/stage/lib/libghostty-vt.so.1.1.0" "$dest/lib/.vt-$$"
+mv -T "$dest/lib/.vt-$$" "$dest/lib/libghostty-vt.so.1.1.0"
+ln -sfn libghostty-vt.so.1.1.0 "$dest/lib/libghostty-vt.so.1"
+ln -sfn libghostty-vt.so.1 "$dest/lib/libghostty-vt.so"

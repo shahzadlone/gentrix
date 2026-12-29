@@ -9,6 +9,7 @@ on:
       - rust-toolchain.toml
       - crates/**
       - tools/bootstrap-*.sh
+      - tools/vt/**
       - tests/runtime.py
       - .github/workflows/runtime.yml
 permissions:

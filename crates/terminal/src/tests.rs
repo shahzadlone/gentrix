@@ -107,20 +107,18 @@ fn reply_limit_reports_loss_instead_of_silently_truncating() -> io::Result<()> {
     Ok(())
 }
 
-// Characterization of stock 1.1.0, not a desired behavior. A fixed engine
-// must instead restore the insertion point at (0, 1) and retain all of ABCD.
+// Stock 1.1.0 produces "ABC!" here, overwriting the last character.
 #[test]
-fn stock_alt_screen_resize_loses_saved_insertion_point() -> io::Result<()> {
+fn alt_screen_resize_preserves_saved_insertion_point() -> io::Result<()> {
     let mut vt = Terminal::new(8, 5)?;
     vt.feed(b"ABCD\x1b[?1049h")?;
     vt.resize(4, 5)?;
     vt.feed(b"\x1b[?1049l!")?;
-    assert_eq!(vt.capture()?, "ABC!\n\n\n\n");
+    assert_eq!(vt.capture()?, "ABCD\n!\n\n\n");
     Ok(())
 }
 
-// The stock unwrapping formatter introduces hard breaks inside this gap.
-// Physical rows must still preserve the exact blanks and their soft wraps.
+// Physical rows must preserve the exact blanks and their soft wraps.
 #[test]
 fn reflowed_gap_preserves_physical_distance() -> io::Result<()> {
     let mut vt = Terminal::new(120, 18)?;

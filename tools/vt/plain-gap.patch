@@ -1,0 +1,23 @@
+--- a/src/terminal/formatter.zig
++++ b/src/terminal/formatter.zig
+@@ -1300,6 +1300,20 @@
+             if (!Cell.hasTextAny(cells_subset) and
+                 !(emit == .vt and hasBackgroundAny(cells_subset)))
+             {
++                // In unwrapped plain text a blank soft row is a run of
++                // deferred spaces, not a hard line break. Preserve pending
++                // hard breaks until text arrives. Skip a wide glyph's
++                // padding just as the ordinary cell loop does.
++                if (emit == .plain and self.opts.unwrap and
++                    !self.rectangle and row.wrap)
++                {
++                    if (!row.wrap_continuation) blank_cells = 0;
++                    for (cells_subset) |cell| switch (cell.wide) {
++                        .narrow, .wide => blank_cells += 1,
++                        .spacer_head, .spacer_tail => {},
++                    };
++                    continue;
++                }
+                 blank_rows += 1;
+                 continue;
+             }
