@@ -35,6 +35,7 @@ methods! {
     "tab.end" => ("end TAB REV HOLD", "Interactive review; irreversible leader SIGTERM requests", "Changed with per-member results, not proof of exit", true),
     "layout.saved" => ("saved", "Read dated layout evidence without relaunch", "Saved", true),
     "storage.status" => ("storage", "Read the last known storage fault", "Storage", false),
+    "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
     "journal.status" => ("journal", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),
     "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),

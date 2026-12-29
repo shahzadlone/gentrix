@@ -11,7 +11,7 @@ use gentrix_protocol::{CellSpan, INPUT_MAX, Maintenance, Paint, PaneId, Revision
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 11;
+const GX_ABI: u32 = 12;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -19,6 +19,8 @@ const GX_ERROR: u32 = 4;
 const GX_RELEASED: u32 = 5;
 const GX_IDLE: u32 = 6;
 const GX_SELECTED: u32 = 7;
+const GX_TEMP_VIEW: u32 = 8;
+const GX_TEMP_WRITER: u32 = 9;
 
 #[repr(C)]
 pub struct GxRow {
@@ -151,6 +153,19 @@ pub unsafe extern "C" fn gx_open(
         let bytes = unsafe { slice::from_raw_parts(address, len) };
         let source = match access {
             GX_SELECTED => session::Selection::decode(bytes).map(session::Source::Selected),
+            GX_TEMP_VIEW | GX_TEMP_WRITER => {
+                serde_json::from_slice(bytes)
+                    .ok()
+                    .map(|(operation, target)| session::Source::Temporary {
+                        operation,
+                        target,
+                        access: if access == GX_TEMP_VIEW {
+                            GX_VIEW
+                        } else {
+                            GX_WRITER
+                        },
+                    })
+            }
             GX_VIEW | GX_WRITER | GX_IDLE if len == 32 => str::from_utf8(bytes)
                 .ok()
                 .and_then(|s| s.parse::<PaneId>().ok())
@@ -163,7 +178,7 @@ pub unsafe extern "C" fn gx_open(
         let Ok(mut view) = GxView::new() else {
             return ptr::null_mut();
         };
-        view.observer = matches!(access, GX_VIEW | GX_SELECTED);
+        view.observer = matches!(access, GX_VIEW | GX_SELECTED | GX_TEMP_VIEW);
         if session::start(Arc::clone(&view.mailbox), source).is_err() {
             return ptr::null_mut();
         }

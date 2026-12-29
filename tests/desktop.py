@@ -1179,6 +1179,33 @@ with open("release") as gate:
             self.assertEqual(current['pid'], before[pane]['pid'])
             self.assertEqual((self.root / side).read_text(), f"{current['pid']} {side}\n")
 
+    def test_temporary_shell_requires_review_and_keeps_its_grants_separate(self):
+        binary = self.bin / 'gentrix-qt-test'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        layouts = self.root / 'state/gentrix/layouts'
+        layouts.chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        sp.run([binary, '--temporary'], cwd=self.root, env=env, timeout=25, check=True)
+        session, = json.loads(self.cli('temporary'))['sessions']
+        self.assertEqual(session['name'], 'Local repair')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        runtime.stop(self.node)
+        layouts.chmod(0o700)
+        self.node = self.service('gentrix-node')
+        self.assertIsNone(json.loads(self.cli('temporary'))['fault'])
+        sp.run([binary, '--temporary', json.dumps(session)], cwd=self.root, env=env, timeout=25, check=True)
+        address = 'temporary:' + session['target']['pane']
+        self.cli('send', address, data=b'-once > proof; exit 26\n')
+        final = json.loads(self.cli('wait', address, '3'))
+        self.assertEqual(final['exit'], 26)
+        self.assertEqual(final['grants']['writer']['generation'], '2')
+        self.assertEqual((self.root / 'proof').read_text(), 'retained-once\n')
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
+        self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')
+
     def test_native_views(self):
         binary = runtime.BIN / 'gentrix-qt-test'
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(2)]

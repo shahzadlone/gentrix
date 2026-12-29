@@ -15,6 +15,7 @@
 #include "shelf.h"
 #include "spaces.h"
 #include "terminal.h"
+#include "temporary.h"
 #include "workspace_actions.h"
 
 #include <QAction>
@@ -857,7 +858,19 @@ public:
         notice->setTextFormat(Qt::PlainText);
         notice->setWordWrap(true);
         notice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        layout->insertWidget(1, notice);
+        auto *status = new QHBoxLayout;
+        status->addWidget(notice, 1);
+        temporary = new QPushButton("Temporary shells…");
+        temporary->setObjectName("temporaryShells");
+        temporary->setFocusPolicy(Qt::TabFocus);
+        temporary->hide();
+        status->addWidget(temporary, 0, Qt::AlignRight);
+        layout->insertLayout(1, status);
+        connect(temporary, &QPushButton::clicked, this, [this] {
+            if (ready && !busy && !this->fence.composing)
+                reviewTemporary(temporary->window(), snapshot["layout"].toObject()["instance"].toObject(),
+                                snapshot["storageFault"].toString(), this->readOnly);
+        });
         profileWarning = new QLabel;
         profileWarning->setObjectName("workspaceProfileWarning");
         profileWarning->setTextFormat(Qt::PlainText);
@@ -1422,6 +1435,7 @@ private:
         projects->setEnabled(ready && !busy && !storageBlocked);
         operations->setEnabled(ready && !busy);
         activity->setEnabled(ready && !busy);
+        temporary->setEnabled(ready && !busy);
         create->setEnabled(canEdit);
         list->setEnabled(ready && (!busy || navigating));
         search->setEnabled(ready && !busy);
@@ -1866,9 +1880,11 @@ private:
         actions->shelf(parked, hasHolds);
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
+        const auto count = data["temporaryCount"];
+        temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
         notice->setVisible(storageBlocked || byId.isEmpty());
         if (storageBlocked) {
-            notice->setText(QString("Private storage blocked (%1) · Live terminals only. Repair storage and restart the node, not the keeper.").arg(fault));
+            notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
             notice->setText(savedThrough(prior) + " · Inspect Interrupted layout. No jobs restarted.");
         } else if (byId.isEmpty()) {
@@ -1882,7 +1898,7 @@ private:
     QLabel *compactPlace;
     WorkspaceActions *actions;
     bool folded = false, compact = false, narrow = false;
-    QPushButton *search, *back, *forward, *last, *recovery, *activity;
+    QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
     QStringList recentCommands;
     QList<Ticket> recent;
     bool presenting = false;

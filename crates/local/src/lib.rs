@@ -389,6 +389,7 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
+        Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",
         Action::Journal {} => "journal.status",
         Action::Pending {} => "operation.pending",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
@@ -729,7 +730,8 @@ impl Peer {
             .partition(|s| match service {
                 Service::Keeper => !matches!(
                     s.as_str(),
-                    "terminal.maintain"
+                    "storage.temporary"
+                        | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "pane.marked"
                         | "pane.styled"

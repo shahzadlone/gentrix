@@ -3,6 +3,7 @@
 #include "spaces.h"
 #include "tab_list.h"
 #include "terminal.h"
+#include "temporary.h"
 #include "workspace.h"
 
 #include <QApplication>
@@ -481,7 +482,8 @@ public:
     InputFence fence;
 };
 
-std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection)
+std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
+                                   bool temporary = false)
 {
     auto desk = std::make_unique<Desk>();
     desk->setWindowIcon(QIcon(":/weave.png"));
@@ -533,9 +535,10 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
             [tabs](const QString &setting) { tabs->setWheel(setting); }
         });
     } else {
+        const auto access = temporary ? (readOnly ? Access::TemporaryObserve : Access::TemporaryWrite)
+                                      : (readOnly ? Access::Observe : Access::Write);
         for (const auto &id : panes)
-            tabs->add(id, makePane(pages, id, readOnly ? Access::Observe : Access::Write, desk->fence,
-                                   {}, nullptr, selection));
+            tabs->add(id, makePane(pages, id, access, desk->fence, {}, nullptr, selection));
     }
     auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
     focus->setAutoRepeat(false);
@@ -558,6 +561,25 @@ void showDesk(std::unique_ptr<QWidget> desk)
     // Closing one drops its streams even if another keeps the app alive.
     desk->setAttribute(Qt::WA_DeleteOnClose);
     desk.release()->show();
+}
+
+void showTemporary(const QJsonObject &session, bool readOnly)
+{
+    const auto target = session["target"].toObject();
+    const QJsonArray address{session["operation"], target};
+    auto desk = buildDesk({target["pane"].toString()}, readOnly,
+                          QJsonDocument(address).toJson(QJsonDocument::Compact), true);
+    desk->setObjectName("temporaryDesk");
+    auto *banner = new QLabel;
+    banner->setObjectName("temporaryWarning");
+    banner->setWordWrap(true);
+    banner->setTextFormat(Qt::PlainText);
+    banner->setStyleSheet("color: #ffd080; padding: 4px;");
+    banner->setText(QString("Temporary · Local host · %1%2\nNo saved session. Closing detaches; exit the shell to finish.")
+                        .arg(session["name"].toString(), readOnly ? " · Read-only" : ""));
+    static_cast<QVBoxLayout *>(desk->layout())->insertWidget(1, banner);
+    desk->setWindowTitle("Gentrix · Temporary · " + session["name"].toString());
+    showDesk(std::move(desk));
 }
 
 void openObserver(const Ticket &selection)

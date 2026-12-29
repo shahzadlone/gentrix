@@ -1,6 +1,7 @@
 #include "desk.h"
 #include "search.h"
 #include "terminal.h"
+#include "temporary.h"
 
 #include <QAccessible>
 #include <QCheckBox>
@@ -5051,6 +5052,95 @@ private slots:
         }
     }
 
+    void temporaryShell()
+    {
+        const bool observer = panes.size() == 2;
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, observer);
+        desk->resize(1220, 650);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("temporaryShells");
+        QTRY_VERIFY(open && open->isVisible() && open->isEnabled());
+        const auto window = []() -> QWidget * {
+            for (auto *w : QApplication::topLevelWidgets())
+                if (w->objectName() == "temporaryDesk" && w->isVisible())
+                    return w;
+            return nullptr;
+        };
+        if (observer) {
+            const auto session = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+            for (const auto key : {QString("operation"), QString("run")}) {
+                auto stale = session;
+                if (key == "operation")
+                    stale[key] = QString(32, '1');
+                else {
+                    auto target = stale["target"].toObject();
+                    target[key] = QString(32, '1');
+                    stale["target"] = target;
+                }
+                showTemporary(stale, false);
+                QPointer<QWidget> view = window();
+                QVERIFY(view);
+                QTRY_COMPARE(view->findChild<QLabel *>("status")->text(), "Unavailable");
+                QVERIFY(view->findChild<QPlainTextEdit *>()->toPlainText().isEmpty());
+                view->close();
+                QTRY_VERIFY(!view);
+            }
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        }
+        open->click();
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "temporaryReview");
+        auto *name = review->findChild<QLineEdit *>("temporaryName");
+        auto *rows = review->findChild<QTreeWidget *>("temporaryRows");
+        auto *start = review->findChild<QPushButton *>("temporaryStart");
+        auto *join = review->findChild<QPushButton *>("temporaryJoin");
+        QVERIFY(!start->isEnabled() && !join->isEnabled());
+        if (observer) {
+            QTRY_COMPARE(rows->topLevelItemCount(), 1);
+            QVERIFY(!name->isEnabled() && !start->isEnabled() && !join->isEnabled());
+            rows->setCurrentItem(rows->topLevelItem(0));
+            QTRY_VERIFY(join->isEnabled());
+            join->click();
+        } else {
+            QTRY_VERIFY(name->isEnabled());
+            QTest::keyClicks(name, "Local repair");
+            QTRY_VERIFY(start->isEnabled());
+            QTest::keyClick(name, Qt::Key_Return);
+            QCOMPARE(QApplication::activeModalWidget(), review);
+            QVERIFY(start->isEnabled());
+            if (!capture.isEmpty())
+                QVERIFY(review->grab().save(capture + ".temporary-review.png", "PNG"));
+            QTest::mouseClick(start, Qt::LeftButton);
+            QVERIFY(!start->isEnabled());
+        }
+        QTRY_VERIFY(window());
+        QPointer<QWidget> view = window();
+        auto *warning = view->findChild<QLabel *>("temporaryWarning");
+        QVERIFY(warning && warning->isVisible() && warning->text().contains("Local repair"));
+        auto *screen = view->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->toPlainText().contains("gx-ready>"));
+        if (observer) {
+            QVERIFY(warning->text().contains("Read-only"));
+            QTRY_VERIFY(screen->toPlainText().contains("echo retained"));
+            QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!view->findChild<QPushButton *>("resumeInput")->isVisible());
+            QTest::keyClicks(screen, "wrong");
+        } else {
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(screen, "echo retained");
+            QTRY_VERIFY(screen->toPlainText().contains("echo retained"));
+        }
+        desk.reset();
+        QVERIFY(view && view->isVisible());
+        if (!capture.isEmpty())
+            QVERIFY(view->grab().save(capture + (observer ? ".temporary-reader.png" : ".temporary.png"), "PNG"));
+        view->close();
+        QTRY_VERIFY(!view);
+    }
+
     void blockedStorage()
     {
         auto desk = makeDesk({}, false);
@@ -5136,6 +5226,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")

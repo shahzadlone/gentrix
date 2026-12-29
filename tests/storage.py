@@ -1,4 +1,5 @@
 """Loss of storage must not mean loss of a live terminal or a fresh install."""
+from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 import errno
 import fcntl
@@ -6,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess as sp
 import unittest
 
@@ -187,6 +189,155 @@ class Storage(ReceiptDesk):
         self.assertFalse((self.root / 'unwanted').exists())
         self.assertCountEqual([j['target']['pane'] for j in json.loads(self.cli('list'))], panes)
 
+    def test_temporary_open_requires_reviewed_scope_profile_and_storage_fault(self):
+        current = json.loads(self.cli('temporary'))
+        owner = current['instance']
+        self.assertIsNone(current['fault'])
+        self.assertEqual(current['sessions'], [])
+        prefix = ('temporary-open', owner['boot'], owner['keeper'])
+        args = (*prefix, 'access', OP, 'Isolated recovery')
+        self.cli(*args, failure='Stale')
+        self.layouts.chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        self.cli(*prefix, 'full', OP, 'wrong fault', failure='Stale')
+        self.cli('temporary-open', 'b' * 32, owner['keeper'], *args[3:], failure='Stale')
+        self.cli('temporary-open', owner['boot'], 'b' * 32, *args[3:], failure='Stale')
+        for name in ('', ' ', 'hidden\nname', 'x' * 257, 'trailing '):
+            self.cli(*args[:-1], name, failure='Invalid')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        for source in ('schema=1\n[workspace]\nenvironment="Bay"\n', 'unreadable = ['):
+            profile.write_text(source)
+            self.assertEqual(json.loads(self.cli(*args, failure='Denied')), {'refused': 'denied'})
+        self.assertEqual(json.loads(self.cli('temporary'))['sessions'], [])
+        profile.unlink()
+        self.env['SHELL'] = '/not-the-reviewed-shell'
+        self.env['HOME'] = str(self.root / 'unrelated')
+        session = json.loads(self.cli(*args))
+        self.assertEqual(session['name'], args[-1])
+        target = session['target']
+        self.assertEqual(target['instance'], owner)
+        address = 'temporary:' + target['pane']
+        self.cli('send', address, data=b'pwd > verified; exit 31\n')
+        self.assertEqual(json.loads(self.cli('wait', address, '3'))['exit'], 31)
+        self.assertEqual((self.root / 'verified').read_text().strip(), str(self.root))
+        self.assertEqual(json.loads(self.cli(*args)), session)
+        self.cli(*args[:-1], 'Other', failure='Conflict')
+        self.cli(*args[:-2], '2' * 32, args[-1], failure='Conflict')
+        self.assertEqual(current['limit'], 4)
+        for i in range(2, 5):
+            self.cli(*args[:-2], str(i + 4) * 32, f'Recovery {i}')
+        self.cli(*args[:-2], 'f' * 32, 'Over capacity', failure='Exhausted')
+        self.assertEqual(len(json.loads(self.cli('temporary'))['sessions']), 4)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_temporary_receipts_fence_concurrent_requests_and_missing_keeper_home(self):
+        stop(self.node)
+        stop(self.keeper)
+        keeper_home = self.root / 'keeper-home'
+        self.env['HOME'] = str(keeper_home)
+        self.keeper = self.service('gentrix-keeper')
+        self.env['HOME'] = str(self.root)
+        self.layouts.chmod(0o750)
+        self.node = self.service('gentrix-node')
+        owner = json.loads(self.cli('temporary'))['instance']
+        prefix = ('temporary-open', owner['boot'], owner['keeper'], 'access')
+        args = (*prefix, OP, 'Only once')
+        self.cli(*args, failure='Invalid')
+        keeper_home.mkdir()
+        self.cli(*args, failure='Invalid')
+        self.cli(*prefix, OP, 'Changed', failure='Conflict')
+        self.assertEqual(json.loads(self.cli('temporary'))['sessions'], [])
+
+        def submit(operation):
+            return sp.run([self.bin / 'gentrix', *prefix, operation, 'Only once'],
+                          env=self.env, cwd=self.root, capture_output=True, timeout=5)
+
+        with ThreadPoolExecutor(6) as workers:
+            results = list(workers.map(submit, ['2' * 32, '3' * 32] * 3))
+        single, = json.loads(self.cli('temporary'))['sessions']
+        self.assertIn(single, [json.loads(p.stdout) for p in results if p.returncode == 0])
+        for proc in results:
+            if proc.returncode:
+                self.assertIn(json.loads(proc.stdout)['refused'], ('busy', 'conflict'))
+            else:
+                self.assertEqual(json.loads(proc.stdout), single)
+        self.assertEqual(json.loads(self.cli(*prefix, single['operation'], 'Only once')), single)
+
+    def test_lost_temporary_reply_and_repair_keep_exact_job_outside_saved_layout(self):
+        original = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        original_status = self.status(original)
+        snapshot = json.loads(self.cli('events'))
+        saved = json.loads(self.cli('saved'))
+        stop(self.node)
+        held = self.state.rename(self.root / 'held')
+        self.restart()
+        self.blocked('damaged', original)
+        owner = original_status['target']['instance']
+        # Lose the result after the coordinator answered, before the client
+        # receives a single byte. No durable reminder or automatic retry.
+        request = dict(instance=owner, operation=OP, fault='damaged', name='private-repair-Ω')
+        with socket.socket(socket.AF_UNIX) as stream:
+            stream.settimeout(5)
+            stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+
+            def send(record):
+                payload = json.dumps(record).encode()
+                stream.sendall(len(payload).to_bytes(4, 'big') + payload)
+
+            send(dict(min=1, max=1, platform='linux', role='client', required=['storage.temporary'],
+                      optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
+            with stream.makefile('rb') as reader:
+                self.assertIn('welcome', json.loads(reader.read(int.from_bytes(reader.read(4), 'big'))))
+                send(dict(callId='1', action=dict(temporary_open=request)))
+                self.assertTrue(stream.recv(1, socket.MSG_PEEK))
+        session, = json.loads(self.cli('temporary'))['sessions']
+        self.assertEqual((session['name'], session['operation']), (request['name'], OP))
+        self.assertNotEqual(session['target'], original_status['target'])
+        pane = session['target']['pane']
+        address = 'temporary:' + pane
+        self.cli('address', pane, failure='Missing')
+        self.cli('capture', 'temporary:' + original, failure='Missing')
+        self.cli('send', address, data=b'echo $$ continuing')
+        self.cli('wait-output', address, '3', '--screen', 'continuing')
+        self.restart()
+        args = ('temporary-open', owner['boot'], owner['keeper'], 'damaged', OP, request['name'])
+        self.assertEqual(json.loads(self.cli(*args)), session)
+        self.assertFalse(self.state.exists())
+        self.assertNotIn('allocation', json.loads(self.cli('desk', '--remember')))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(self.status(original), original_status)
+        stop(self.node)
+        held.rename(self.state)
+        self.restart()
+        current = json.loads(self.cli('temporary'))
+        self.assertIsNone(current['fault'])
+        self.assertEqual(current['sessions'], [session])
+        self.cli(*args, failure='Stale')
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], original_status['target'])
+        self.assertEqual(json.loads(self.cli('saved')), saved)
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        watcher, _ = self.attach(address, '--read-only')
+        until(watcher, b'continuing')
+        self.cli('resize', address, '91', '28')
+        self.cli('send', address, data=b'-once >> proof; stty size; exit 21\n')
+        final = json.loads(self.cli('wait', address, '3'))
+        self.assertEqual((final['exit'], final['eof']), (21, True))
+        self.assertIn('28 91', self.cli('capture', address))
+        self.assertEqual((self.root / 'proof').read_text(), f"{final['pid']} continuing-once\n")
+        self.assertEqual(json.loads(self.cli('events')), snapshot)
+        self.cli('open', '--', '/bin/cat')
+        for file in self.state.rglob('*'):
+            if file.is_file():
+                contents = file.read_bytes()
+                for secret in (request['name'], pane, session['target']['run']):
+                    self.assertNotIn(secret.encode(), contents, str(file))
+        self.restart(cold=True)
+        self.assertEqual(json.loads(self.cli('temporary'))['sessions'], [])
+        self.cli(*args, failure='Stale')
+        self.cli('capture', address, failure='Missing')
+        self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
+
     def test_journal_exhaustion_keeps_parked_jobs_and_receipts_reachable(self):
         from events import Events
         from layout import Layout
@@ -269,9 +420,13 @@ class Storage(ReceiptDesk):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.restart()
             self.blocked('locked', pane)
+            owner = self.status(pane)['target']['instance']
+            shell = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'locked', OP, 'Locked'))
+            self.assertEqual(json.loads(self.cli('list'))[0]['target']['pane'], pane)
         finally:
             os.close(fd)
         self.restart()
+        self.assertEqual(json.loads(self.cli('temporary'))['sessions'], [shell])
         self.layouts.chmod(0o750)
         self.cli('open', '--', '/bin/true', failure='StorageBlocked')
         self.blocked('access', pane)
@@ -345,6 +500,20 @@ class Storage(ReceiptDesk):
         self.restricted_node(b'mkdir', b'mkdirat')
         self.blocked('full')
         self.assertFalse(self.state.exists())
+        owner = json.loads(self.cli('temporary'))['instance']
+        session = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'full', OP, 'First'))
+        self.assertFalse(self.state.exists())
+        stop(self.node)
+        (self.root / 'held').rename(self.state)
+        self.restart()
+        desk = json.loads(self.cli('desk', '--remember'))
+        self.assertIsNone(desk['storageFault'])
+        self.assertNotIn('allocation', desk)
+        self.assertEqual(desk['layout']['tabs'], [])
+        self.assertEqual(json.loads(self.cli('temporary'))['sessions'], [session])
+        self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')
+        self.cli('open', '--', '/bin/cat')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
     def test_inspect_repairs_receipt_only_on_the_original_keeper(self):
         first = self.cli('open', '--', '/bin/cat')

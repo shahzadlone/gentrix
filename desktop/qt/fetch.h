@@ -8,8 +8,9 @@
 #include <QTimer>
 #include <functional>
 
-// JSON lookups and local reminder edits only. Never wait on window close,
-// deliver a late answer to another window or retry a missing reply.
+// JSON lookups, local reminders and explicit keeper-only temporary opens.
+// Never wait on close, deliver to another window or retry a missing reply.
+// An empty result after dispatch is uncertain, not a rejected launch.
 inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJsonObject)> done)
 {
     auto *client = new QProcess(QCoreApplication::instance());

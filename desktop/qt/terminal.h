@@ -14,7 +14,7 @@ struct InputFence {
     QPointer<KeyTable> keys;
 };
 
-enum class Access { Observe, Request, Write };
+enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite };
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {});
 

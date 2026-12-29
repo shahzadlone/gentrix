@@ -131,7 +131,8 @@ public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
              QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
-        : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)), observer(access == Access::Observe), status(status),
+        : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)),
+          observer(access == Access::Observe || access == Access::TemporaryObserve), status(status),
           reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -186,7 +187,10 @@ public:
             viewport()->update();
         });
         const auto bytes = selection.isEmpty() ? id.toUtf8() : selection;
-        const auto mode = !selection.isEmpty() ? GX_SELECTED : observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE;
+        const auto mode = access == Access::TemporaryObserve ? GX_TEMP_VIEW
+                        : access == Access::TemporaryWrite ? GX_TEMP_WRITER
+                        : !selection.isEmpty() ? GX_SELECTED
+                        : observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE;
         view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), mode);
         const int fd = view ? gx_notify_fd(view) : -1;
         if (fd < 0) {

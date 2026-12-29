@@ -6,6 +6,7 @@ mod job;
 mod paste;
 mod process;
 mod pty;
+mod temporary;
 mod viewport;
 use gentrix_core::{Phase, Reservation};
 use gentrix_local::{Channel, Listener, Service, digest, nonce};
@@ -31,6 +32,18 @@ fn result(phase: Phase) -> Result<Outcome, Refusal> {
     }
 }
 impl Keeper {
+    fn fresh_job(&self) -> Result<(TaskId, Target), Refusal> {
+        let id = || nonce().map_err(|_| Refusal::Offline);
+        let task = TaskId::new(id()?).unwrap();
+        let target = Target {
+            instance: self.instance,
+            pane: PaneId::new(id()?).unwrap(),
+            occupant: Revision(1),
+            run: RunId::new(id()?).unwrap(),
+            attempt: AttemptId::new(id()?).unwrap(),
+        };
+        Ok((task, target))
+    }
     fn open(&self, action: Action) -> Result<Outcome, Refusal> {
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
@@ -55,34 +68,27 @@ impl Keeper {
             return Err(Refusal::Stale);
         }
         let operation = launch.operation;
-        let id = || nonce().map_err(|_| Refusal::Offline);
-        let task = TaskId::new(id()?).unwrap();
-        let target = Target {
-            instance: self.instance,
-            pane: PaneId::new(id()?).unwrap(),
-            occupant: Revision(1),
-            run: RunId::new(id()?).unwrap(),
-            attempt: AttemptId::new(id()?).unwrap(),
-        };
+        let (task, target) = self.fresh_job()?;
         let tab = match placement {
             Some(p) => p.tab,
-            None => TabId::new(id()?).unwrap(),
+            None => TabId::new(nonce().map_err(|_| Refusal::Offline)?).unwrap(),
         };
         let (parked, space) = {
             let mut state = self.state.lock().unwrap();
             if let Some(prior) = state.previous(operation, Some(fingerprint)) {
                 return prior;
             }
-            if initial && (!state.operations.is_empty() || !state.layout.spaces.is_empty()) {
-                return Err(Refusal::Conflict);
-            }
-            if state.jobs.contains_key(&target.pane) {
+            if initial
+                && (!state.operations.is_empty()
+                    || !state.layout.spaces.is_empty()
+                    || !state.temporary.is_empty())
+            {
                 return Err(Refusal::Conflict);
             }
             state.reserve(
                 operation,
                 fingerprint,
-                tab,
+                (tab, target.pane),
                 placement,
                 destination,
                 project.as_ref().map(|p| p.id),
@@ -108,7 +114,7 @@ impl Keeper {
             if let Some(file) = &pinned {
                 launch.cwd = gentrix_local::project::descriptor(file);
             }
-            Job::start(target, task, launch, parked, self.feed.clone())
+            Job::start(target, task, launch, parked, Some(self.feed.clone()))
         })();
         let mut state = self.state.lock().unwrap();
         state.release(tab);
@@ -147,7 +153,11 @@ impl Keeper {
             return Err(Refusal::Stale);
         }
         let state = self.state.lock().unwrap();
-        let job = state.jobs.get(&t.pane).ok_or(Refusal::Missing)?;
+        let job = state
+            .jobs
+            .get(&t.pane)
+            .or_else(|| state.temporary.job(t.pane))
+            .ok_or(Refusal::Missing)?;
         if job.target != t {
             return Err(Refusal::Stale);
         }
@@ -180,6 +190,11 @@ impl Keeper {
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
             Action::CreateSpace { .. } => return self.create(action),
+            Action::Temporaries {} => {
+                let state = self.state.lock().unwrap();
+                return Ok(Outcome::Temporaries(state.temporary.inventory()));
+            }
+            Action::TemporaryOpen { .. } => return self.open_temporary(action),
             Action::Open(_)
             | Action::OpenIn { .. }
             | Action::OpenProject { .. }

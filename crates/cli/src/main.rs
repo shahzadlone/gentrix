@@ -37,6 +37,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address PANE|task:ID|label:TEXT | jobs PANE [--resources [--target JSON]]\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID\n\
   gentrix tabs | parked | saved | storage | journal | describe\n\
+  gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
+  gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS]\n\
   gentrix wait-close TAB SECONDS\n\
   gentrix output-cursor PANE | wait-output PANE SECONDS --after CURSOR\n\
@@ -230,7 +232,8 @@ fn run() -> io::Result<()> {
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
         (
-            "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes",
+            "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
+            | "temporary",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -351,6 +354,19 @@ fn run() -> io::Result<()> {
             println!("{}", target.pane);
         }
         ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
+        ("temporary", []) => {
+            let sessions = client.temporaries()?;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "instance":client.instance(), "fault":tabs::storage(&mut client)?,
+                    "sessions":sessions, "limit":MAX_TEMPORARIES
+                })
+            );
+        }
+        ("temporary-open", [boot, keeper, fault, operation, name]) => {
+            tabs::temporary(&mut client, boot, keeper, fault, operation, name)?;
+        }
         ("inspect" | "cancel", [op]) => {
             let operation = op.parse().map_err(io::Error::other)?;
             let action = if command == "inspect" {
@@ -374,7 +390,17 @@ fn run() -> io::Result<()> {
             println!("{}", serde_json::to_string(&location)?);
         }
         (_, [pane, options @ ..]) => {
-            let target = client.resolve(selector(pane, false)?)?.target;
+            let target = if let Some(value) = pane.strip_prefix("temporary:") {
+                let id: PaneId = value.parse().map_err(io::Error::other)?;
+                client
+                    .temporaries()?
+                    .into_iter()
+                    .find(|session| session.target.pane == id)
+                    .ok_or_else(|| io::Error::other("Missing temporary terminal"))?
+                    .target
+            } else {
+                client.resolve(selector(pane, false)?)?.target
+            };
             match (command.as_str(), options) {
                 ("paste-status", []) | ("ack-paste", [_]) => {
                     let action = match options {

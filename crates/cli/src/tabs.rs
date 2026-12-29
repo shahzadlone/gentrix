@@ -37,6 +37,54 @@ pub(super) fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
     };
     Ok(fault)
 }
+pub(super) fn temporary(
+    client: &mut Client,
+    boot: &str,
+    keeper: &str,
+    fault: &str,
+    operation: &str,
+    name: &str,
+) -> io::Result<()> {
+    let instance = Instance {
+        boot: boot.parse().map_err(io::Error::other)?,
+        keeper: keeper.parse().map_err(io::Error::other)?,
+    };
+    let fault = serde_json::from_value(serde_json::Value::String(fault.into()))?;
+    let operation = operation.parse().map_err(io::Error::other)?;
+    let refused = |reason: Refusal| {
+        println!("{}", serde_json::json!(Outcome::Refused(reason)));
+        io::Error::other(format!("{reason:?}"))
+    };
+    if instance != client.instance() {
+        return Err(refused(Refusal::Stale));
+    }
+    validate_purpose(name).map_err(refused)?;
+    if let Err(reason) = config::check_host(true) {
+        eprintln!("{reason}");
+        return Err(refused(Refusal::Denied));
+    }
+    match client.request(Action::TemporaryOpen {
+        instance,
+        operation,
+        fault,
+        name: name.into(),
+    })? {
+        Outcome::Opened(target) if target.instance == instance => {
+            println!(
+                "{}",
+                serde_json::json!(Temporary {
+                    operation,
+                    target,
+                    name: name.into()
+                })
+            );
+            Ok(())
+        }
+        Outcome::Refused(reason) => Err(refused(reason)),
+        _ => Err(refused(Refusal::Unknown)),
+    }
+}
+
 pub(super) fn home_shell(instance: Instance) -> io::Result<Launch> {
     Ok(Launch {
         operation: Client::operation_id()?,
@@ -98,6 +146,12 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
     let (mut layout, mut now) = tabs(client)?;
     let mut fault = storage(client)?;
     let mut interrupted = None;
+    let temporary_count =
+        if !matches!(mode, Listing::Parked) && client.supports("storage.temporary") {
+            Some(client.temporaries()?.len())
+        } else {
+            None
+        };
     if matches!(mode, Listing::Parked) {
         layout.tabs.retain(|t| t.hold.is_some());
     } else if layout.tabs.is_empty() && layout.spaces.is_empty() && fault.is_none() {
@@ -109,7 +163,9 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
             // observations. Its checkpoint is not an interrupted predecessor.
             Outcome::Saved(Some(_)) => (layout, now) = tabs(client)?,
             Outcome::Saved(None) => {
-                if let Listing::Desk { remember } = mode {
+                if let Listing::Desk { remember } = mode
+                    && temporary_count.unwrap_or(0) == 0
+                {
                     return initialize(client, &layout, remember);
                 }
             }
@@ -130,6 +186,9 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
     let mut report = serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,
         "tabStyle":navigation["tabs"],"tabWheel":navigation["tab_wheel"],
         "keyboard":keyboard,"profileRejected":rejected});
+    if let Some(count) = temporary_count {
+        report["temporaryCount"] = count.into();
+    }
     if let Some(prior) = interrupted {
         report["interrupted"] = serde_json::to_value(prior)?;
     }

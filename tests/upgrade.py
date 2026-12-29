@@ -61,6 +61,11 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('terminal.clear_prompt', names)
         self.assertNotIn('pane.marked', names)
         self.assertNotIn('pane.styled', names)
+        self.assertNotIn('storage.temporary', names)
+        self.assertNotIn('temporaryCount', json.loads(self.cli('tabs')))
+        self.cli('temporary', failure='Unsupported')
+        self.cli('temporary-open', original['boot'], original['keeper'], 'damaged',
+                 runtime.OP, 'Not available', failure='Unsupported')
         self.assertNotIn('viewport.title', names)
         self.assertNotIn('run.resources', names)
         self.cli('jobs', pane, '--resources', failure='Unsupported')

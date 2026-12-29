@@ -38,11 +38,12 @@ impl Decision {
 pub struct State {
     pub operations: BTreeMap<OperationId, Reservation>,
     pub jobs: BTreeMap<PaneId, Arc<Job>>,
+    pub temporary: temporary::Sessions,
     pub layout: Layout,
     // A reserved tab cannot change membership, park or recover until the
     // pending preflight or allocation finishes. No mutex spans spawn or I/O.
     pending: BTreeSet<TabId>,
-    launching: usize,
+    launching: BTreeMap<TabId, PaneId>,
     decisions: BTreeMap<OperationId, ([u8; 32], Result<Decision, Refusal>)>,
     editing: BTreeMap<OperationId, [u8; 32]>,
 }
@@ -51,6 +52,7 @@ impl State {
         Self {
             operations: BTreeMap::new(),
             jobs: BTreeMap::new(),
+            temporary: temporary::Sessions::default(),
             layout: Layout {
                 instance,
                 space,
@@ -60,7 +62,7 @@ impl State {
                 tasks: Vec::new(),
             },
             pending: BTreeSet::new(),
-            launching: 0,
+            launching: BTreeMap::new(),
             decisions: BTreeMap::new(),
             editing: BTreeMap::new(),
         }
@@ -154,20 +156,31 @@ impl State {
             .find(|t| t.id == id)
             .ok_or(Refusal::Missing)
     }
+    // Both kinds of launch claim a pane under the same desk lock, before exec.
+    pub fn check_pane(&self, pane: PaneId) -> Result<(), Refusal> {
+        if self.jobs.len() + self.launching.len() + self.temporary.panes().len() >= MAX_PANES {
+            return Err(Refusal::Exhausted);
+        }
+        if self.jobs.contains_key(&pane)
+            || self.launching.values().any(|&p| p == pane)
+            || self.temporary.panes().any(|p| p == pane)
+        {
+            return Err(Refusal::Conflict);
+        }
+        Ok(())
+    }
     pub fn reserve(
         &mut self,
         operation: OperationId,
         fingerprint: [u8; 32],
-        id: TabId,
+        (id, pane): (TabId, PaneId),
         placement: Option<Placement>,
         destination: Option<SpaceId>,
         project: Option<ProjectId>,
     ) -> Result<(Gate, Option<SpaceId>), Refusal> {
         self.capacity()?;
         let gate = (|| {
-            if self.jobs.len() + self.launching >= MAX_PANES {
-                return Err(Refusal::Exhausted);
-            }
+            self.check_pane(pane)?;
             let binding = if let Some(p) = placement {
                 let tab = self.tab(id)?;
                 check_split(tab, p)?;
@@ -201,7 +214,7 @@ impl State {
             self.decisions.insert(operation, (fingerprint, Err(e)));
             return Err(e);
         }
-        self.launching += 1;
+        self.launching.insert(id, pane);
         self.operations.insert(
             operation,
             Reservation::new(self.layout.instance, fingerprint),
@@ -233,7 +246,7 @@ impl State {
 
     pub fn release(&mut self, id: TabId) {
         self.pending.remove(&id);
-        self.launching -= 1;
+        self.launching.remove(&id);
     }
     pub fn place(
         &mut self,

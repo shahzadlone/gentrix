@@ -180,6 +180,19 @@ pub enum StorageFault {
     Locked,
     Unavailable,
 }
+
+/// Separate from durable task bindings. Both the name and the allocation
+/// receipt disappear with this keeper; neither is a layout or a grant.
+pub const MAX_TEMPORARIES: usize = 4;
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Temporary {
+    pub operation: OperationId,
+    pub name: String,
+    pub target: Target,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum InputKind {
@@ -488,6 +501,13 @@ pub enum Action {
     },
     Tabs {},
     Storage {},
+    Temporaries {},
+    TemporaryOpen {
+        operation: OperationId,
+        instance: Instance,
+        fault: StorageFault,
+        name: String,
+    },
     KeeperWitness {},
     Saved {},
     Edit(Edit),
@@ -600,6 +620,7 @@ pub enum Outcome {
     Storage {
         fault: Option<StorageFault>,
     },
+    Temporaries(Vec<Temporary>),
     Journal(Journal),
     Pending(Vec<PendingOperation>),
     KeeperWitness(Vec<(OperationId, [u8; 32])>),

@@ -73,7 +73,7 @@ impl Job {
         task: TaskId,
         mut launch: Launch,
         parked: crate::desk::Gate,
-        feed: Arc<crate::events::Feed>,
+        feed: Option<Arc<crate::events::Feed>>,
     ) -> io::Result<(Self, mpsc::Sender<()>)> {
         let purpose = launch.purpose.take();
         let (wake, reader) = UnixStream::pair()?;
@@ -223,7 +223,7 @@ fn write_gesture(pty: &mut Pty, encoded: &[u8]) -> Result<(), Refusal> {
 
 struct Owner {
     target: Target,
-    feed: Arc<crate::events::Feed>,
+    feed: Option<Arc<crate::events::Feed>>,
     pty: Pty,
     terminal: Terminal,
     projection: crate::viewport::Projection,
@@ -245,7 +245,7 @@ impl Owner {
         target: Target,
         task: TaskId,
         launch: Launch,
-        feed: Arc<crate::events::Feed>,
+        feed: Option<Arc<crate::events::Feed>>,
     ) -> io::Result<Self> {
         let size = launch.size;
         let cell_pixels = launch.cell_pixels;
@@ -290,12 +290,14 @@ impl Owner {
         })
     }
     fn lifecycle(&self) {
-        self.feed.program(Program {
-            target: self.target,
-            size: self.size,
-            exit: self.exit,
-            eof: self.eof,
-        });
+        if let Some(feed) = &self.feed {
+            feed.program(Program {
+                target: self.target,
+                size: self.size,
+                exit: self.exit,
+                eof: self.eof,
+            });
+        }
     }
     fn status(&self) -> Status {
         Status {

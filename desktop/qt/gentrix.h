@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 11, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6, GX_SELECTED = 7 };
+enum { GX_ABI = 12, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+       GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
@@ -60,10 +61,10 @@ int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
 // Lines are at most 1 MiB. EOF without a receipt after confirmation is unknown.
 int gx_review_end(const uint8_t *tab, size_t len);
 
-// Called on one client thread. GX_VIEW cannot request grants; GX_IDLE observes
-// until an explicit request. Only GX_WRITER requests a grant on initial attach.
-// Address is a pane ID, except GX_SELECTED: a read-only Search ticket encoded
-// as [task, target, space, tab, tabRevision] JSON (at most 1024 bytes).
+// Called on one client thread. Only GX_WRITER and GX_TEMP_WRITER request
+// initial input. GX_IDLE waits for an explicit request. Address is a pane
+// ID, except for JSON tuples (at most 1024 bytes): GX_SELECTED observes
+// [task, target, space, tab, tabRevision]; GX_TEMP_* pins [operation, target].
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *address, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 // GX_ERROR with a prior screen only. Disable the old notifier first. Returns

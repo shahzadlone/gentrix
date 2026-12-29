@@ -3,7 +3,7 @@ use super::mailbox::Delivery;
 use super::{GX_ERROR, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER, Mailbox};
 use gentrix_client::{Client, View};
 use gentrix_protocol::{
-    PaneId, Refusal, Revision, Right, Selector, SpaceId, TabId, Target, TaskId,
+    OperationId, PaneId, Refusal, Revision, Right, Selector, SpaceId, TabId, Target, TaskId,
 };
 use std::{io, panic, sync::Arc, thread};
 
@@ -54,6 +54,11 @@ impl Selection {
 pub(super) enum Source {
     Open(PaneId, u32),
     Selected(Selection),
+    Temporary {
+        operation: OperationId,
+        target: Target,
+        access: u32,
+    },
     Reconnect {
         target: Target,
         frame: Revision,
@@ -111,6 +116,24 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
             let mut reader = Client::connect()?;
             selection.verify(&mut reader)?;
             (reader, selection.target, GX_VIEW)
+        }
+        Source::Temporary {
+            operation,
+            target,
+            access,
+        } => {
+            let mut reader = Client::connect()?;
+            // A temporary allocation cannot be moved or rebound. Never
+            // resolve an ordinary pane or substitute a replacement keeper.
+            if target.instance != reader.instance()
+                || !reader
+                    .temporaries()?
+                    .iter()
+                    .any(|s| s.operation == operation && s.target == target)
+            {
+                return Err(io::Error::other("Original temporary terminal unavailable"));
+            }
+            (reader, target, access)
         }
         Source::Reconnect {
             target,

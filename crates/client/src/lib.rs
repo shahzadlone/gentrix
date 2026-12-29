@@ -61,6 +61,19 @@ impl Client {
         };
         Ok(list)
     }
+    pub fn temporaries(&mut self) -> io::Result<Vec<Temporary>> {
+        let Outcome::Temporaries(sessions) = self.checked(Action::Temporaries {})? else {
+            return Err(unexpected());
+        };
+        if sessions.len() > MAX_TEMPORARIES
+            || sessions
+                .iter()
+                .any(|s| s.target.instance != self.instance() || validate_purpose(&s.name).is_err())
+        {
+            return Err(unexpected());
+        }
+        Ok(sessions)
+    }
     pub fn resolve(&mut self, selector: Selector) -> io::Result<Location> {
         let Outcome::Located(location) = self.checked(Action::Resolve(selector))? else {
             return Err(unexpected());

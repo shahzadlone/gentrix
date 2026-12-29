@@ -368,6 +368,20 @@ impl Writer {
                 });
             }
             Action::KeeperWitness {} => return Err(Refusal::Denied),
+            Action::TemporaryOpen {
+                instance,
+                fault,
+                name,
+                ..
+            } => {
+                if *instance != peer.instance || self.fault.get() != Some(fault) {
+                    return Err(Refusal::Stale);
+                }
+                validate_purpose(name)?;
+                // The keeper has a separate, bounded reservation namespace.
+                // Never run these through durable intent or publication.
+                return call(peer, action, &[]);
+            }
             Action::ReviewEnd { .. } | Action::Cancel { .. } if self.fault.get().is_some() => {
                 return Err(Refusal::StorageBlocked);
             }
