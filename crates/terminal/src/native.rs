@@ -1,5 +1,6 @@
-use super::{Cursor, MAX_CAPTURE_BYTES};
+use super::{Cursor, MAX_CAPTURE_BYTES, Modes};
 use std::{
+    cell::{RefCell, RefMut},
     ffi::{c_int, c_void},
     io, mem,
     ptr::{self, NonNull},
@@ -25,6 +26,38 @@ unsafe extern "C" {
     fn gentrix_vt_size(vt: Handle, cols: *mut u16, rows: *mut u16) -> c_int;
     fn gentrix_vt_history_len(vt: Handle, rows: *mut usize) -> c_int;
     fn gentrix_vt_synchronized(vt: Handle, held: *mut bool) -> c_int;
+    fn ghostty_render_state_new(allocator: *const c_void, state: *mut Handle) -> c_int;
+    fn ghostty_render_state_update(state: Handle, vt: Handle) -> c_int;
+    fn ghostty_render_state_free(state: Handle);
+    fn ghostty_render_state_row_iterator_free(rows: Handle);
+    fn ghostty_render_state_row_cells_free(cells: Handle);
+    fn gentrix_vt_modes(
+        vt: Handle,
+        state: Handle,
+        application_cursor: *mut bool,
+        bracketed_paste: *mut bool,
+        alternate: *mut bool,
+        cursor_shape: *mut u8,
+    ) -> c_int;
+    fn gentrix_vt_render_row(
+        state: Handle,
+        rows: *mut Handle,
+        cells: *mut Handle,
+        next: *mut u16,
+        y: u16,
+        wrapped: *mut bool,
+    ) -> c_int;
+    fn gentrix_vt_render_cell(
+        cells: Handle,
+        x: u16,
+        width: *mut u8,
+        scalars: *mut u32,
+        capacity: usize,
+        count: *mut usize,
+        fg: *mut u32,
+        bg: *mut u32,
+        flags: *mut u16,
+    ) -> c_int;
     fn gentrix_vt_cursor(
         vt: Handle,
         x: *mut u16,
@@ -102,6 +135,107 @@ pub(super) struct Cluster {
     spill: Vec<u32>,
 }
 
+impl Cluster {
+    #[inline]
+    fn read(
+        &mut self,
+        mut read: impl FnMut(&mut [u32], &mut usize) -> c_int,
+    ) -> io::Result<&[u32]> {
+        let mut count = 0;
+        let result = read(&mut self.inline, &mut count);
+        if result != OUT_OF_SPACE {
+            check(result)?;
+            return Ok(&self.inline[..count]);
+        }
+        if count > MAX_CAPTURE_BYTES {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.spill.resize(count, 0);
+        check(read(&mut self.spill, &mut count))?;
+        Ok(&self.spill[..count])
+    }
+}
+
+// One lazily allocated render state per VT. Ghostty updates consume native
+// dirty flags, so styled reads and cursor shapes must use the same snapshot.
+#[derive(Default)]
+pub(super) struct Render {
+    state: Handle,
+    rows: Handle,
+    cells: Handle,
+    next: u16,
+    current: bool,
+}
+
+pub(super) struct Paint {
+    pub fg: Option<u32>,
+    pub bg: Option<u32>,
+    pub flags: u16,
+}
+
+impl Render {
+    fn row(&mut self, y: u16) -> io::Result<bool> {
+        let mut wrapped = false;
+        // SAFETY: the bridge initializes the iterators on demand. They are
+        // exclusively borrowed and always rebound after an update.
+        check(unsafe {
+            gentrix_vt_render_row(
+                self.state,
+                &mut self.rows,
+                &mut self.cells,
+                &mut self.next,
+                y,
+                &mut wrapped,
+            )
+        })?;
+        Ok(wrapped)
+    }
+
+    pub(super) fn cell<'a>(
+        &mut self,
+        x: u16,
+        scratch: &'a mut Cluster,
+    ) -> io::Result<(u8, &'a [u32], Paint)> {
+        // Unset colors must be distinct from both explicit black and white.
+        let (mut fg, mut bg, mut flags, mut width) = (u32::MAX, u32::MAX, 0, 0);
+        let scalars = scratch.read(|buf, count| {
+            // SAFETY: row() bound the cells to this render state. The bridge
+            // keeps no pointers to the scratch buffer or style outputs.
+            unsafe {
+                gentrix_vt_render_cell(
+                    self.cells,
+                    x,
+                    &mut width,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    count,
+                    &mut fg,
+                    &mut bg,
+                    &mut flags,
+                )
+            }
+        })?;
+        let paint = Paint {
+            fg: (fg != u32::MAX).then_some(fg),
+            bg: (bg != u32::MAX).then_some(bg),
+            flags,
+        };
+        Ok((width, scalars, paint))
+    }
+}
+
+impl Drop for Render {
+    fn drop(&mut self) {
+        // SAFETY: sole owner. All three destructors accept NULL; the render
+        // state is an independent copy, not a borrow of the terminal.
+        unsafe {
+            ghostty_render_state_row_cells_free(self.cells);
+            ghostty_render_state_row_iterator_free(self.rows);
+            ghostty_render_state_free(self.state);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Line {
     Active(u16),
@@ -113,6 +247,7 @@ pub(super) struct Terminal {
     handle: NonNull<c_void>,
     origin: NonNull<c_void>,
     replies: Replies,
+    render: RefCell<Render>,
 }
 
 impl Terminal {
@@ -126,10 +261,12 @@ impl Terminal {
             handle: NonNull::new(handle).ok_or(io::ErrorKind::InvalidData)?,
             origin: NonNull::new(origin).ok_or(io::ErrorKind::InvalidData)?,
             replies: Replies::default(),
+            render: RefCell::default(),
         })
     }
 
     pub(super) fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.render.get_mut().current = false;
         // SAFETY: the byte slice and exclusive outbox borrow outlive this call.
         check(unsafe {
             gentrix_vt_feed(
@@ -143,6 +280,7 @@ impl Terminal {
     }
 
     pub(super) fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+        self.render.get_mut().current = false;
         // SAFETY: same synchronous outbox borrow as feed.
         check(unsafe {
             gentrix_vt_resize(self.handle.as_ptr(), self.replies.context(), cols, rows)
@@ -180,6 +318,51 @@ impl Terminal {
         Ok(held)
     }
 
+    fn render(&self) -> io::Result<RefMut<'_, Render>> {
+        let mut render = self.render.borrow_mut();
+        if !render.current {
+            // SAFETY: one live terminal and an exclusive borrow of its render
+            // cache. Row iterators are reset before the next cell read.
+            unsafe {
+                if render.state.is_null() {
+                    check(ghostty_render_state_new(ptr::null(), &mut render.state))?;
+                }
+                check(ghostty_render_state_update(
+                    render.state,
+                    self.handle.as_ptr(),
+                ))?;
+            }
+            render.next = 0;
+            render.current = true;
+        }
+        Ok(render)
+    }
+
+    // Never expose a cell iterator between an update and its next binding.
+    pub(super) fn render_row(&self, y: u16) -> io::Result<(RefMut<'_, Render>, bool)> {
+        let mut render = self.render()?;
+        let wrapped = render.row(y)?;
+        Ok((render, wrapped))
+    }
+
+    pub(super) fn modes(&self) -> io::Result<Modes> {
+        let render = self.render()?;
+        let mut modes = Modes::default();
+        // SAFETY: the render state and terminal reflect the same cut. All
+        // outputs are distinct, writable fields with matching C types.
+        check(unsafe {
+            gentrix_vt_modes(
+                self.handle.as_ptr(),
+                render.state,
+                &mut modes.application_cursor,
+                &mut modes.bracketed_paste,
+                &mut modes.alternate,
+                &mut modes.cursor_shape,
+            )
+        })?;
+        Ok(modes)
+    }
+
     pub(super) fn cursor(&self) -> io::Result<Cursor> {
         let mut cursor = Cursor::default();
         // SAFETY: outputs borrow distinct fields of a local cursor.
@@ -207,7 +390,7 @@ impl Terminal {
             Line::History(y) => (y, true),
         };
         let mut width = 0;
-        let mut read = |buf: &mut [u32], count: &mut usize| {
+        let scalars = scratch.read(|buf, count| {
             // SAFETY: all outputs are separate writable values, capacity is in
             // scalars, and the native grid reference never escapes the call.
             unsafe {
@@ -223,19 +406,8 @@ impl Terminal {
                     count,
                 )
             }
-        };
-        let mut count = 0;
-        let result = read(&mut scratch.inline, &mut count);
-        if result != OUT_OF_SPACE {
-            check(result)?;
-            return Ok((width, &scratch.inline[..count]));
-        }
-        if count > MAX_CAPTURE_BYTES {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        scratch.spill.resize(count, 0);
-        check(read(&mut scratch.spill, &mut count))?;
-        Ok((width, &scratch.spill[..count]))
+        })?;
+        Ok((width, scalars))
     }
 }
 

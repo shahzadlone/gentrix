@@ -17,6 +17,16 @@ pub struct Cursor {
     pub pending_wrap: bool,
 }
 
+/// Input encodings, active screen and DECSCUSR shape at one parser cut.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modes {
+    pub application_cursor: bool,
+    pub bracketed_paste: bool,
+    pub alternate: bool,
+    /// 0 block, 1 bar, 2 underline.
+    pub cursor_shape: u8,
+}
+
 /// One displayed cluster. `bytes` indexes the owning row's UTF-8 text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cell {
@@ -32,6 +42,28 @@ pub struct Row {
     pub text: String,
     pub cells: Vec<Cell>,
     pub wrapped: bool,
+}
+
+/// A non-default style span. Offsets count UTF-16 code units in the row,
+/// not cells. Colors are 0xRRGGBB; None leaves the display default in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StyleRun {
+    pub start: u32,
+    pub len: u32,
+    pub fg: Option<u32>,
+    pub bg: Option<u32>,
+    /// Bits 0..=6: bold, italic, underline, strike, faint, inverse, invisible.
+    pub flags: u16,
+}
+
+/// A physical row for display, with no trailing unstyled padding beyond
+/// the cursor. A visible cursor is anchored at its cluster's start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyledRow {
+    pub text: String,
+    pub wrapped: bool,
+    pub runs: Vec<StyleRun>,
+    pub cursor_utf16: Option<u32>,
 }
 
 pub struct Terminal {
@@ -80,6 +112,10 @@ impl Terminal {
         self.vt.cursor()
     }
 
+    pub fn modes(&self) -> io::Result<Modes> {
+        self.vt.modes()
+    }
+
     /// Whether DEC mode 2026 is holding presentation. Parsing and query
     /// replies continue during a hold; grid reads still see the live state.
     pub fn synchronized(&self) -> io::Result<bool> {
@@ -110,7 +146,7 @@ impl Terminal {
         self.read_row(Line::History(y), self.vt.size()?.0)
     }
 
-    pub fn row(&self, y: u16) -> io::Result<Row> {
+    fn row_cols(&self, y: u16) -> io::Result<u16> {
         let (cols, rows) = self.vt.size()?;
         if y >= rows {
             return Err(io::Error::new(
@@ -118,7 +154,85 @@ impl Terminal {
                 "row outside grid",
             ));
         }
-        self.read_row(Line::Active(y), cols)
+        Ok(cols)
+    }
+
+    pub fn row(&self, y: u16) -> io::Result<Row> {
+        self.read_row(Line::Active(y), self.row_cols(y)?)
+    }
+
+    /// Read the live active row with palette colors resolved at this cut.
+    /// Retain blank columns before the visible cursor and all styled blanks.
+    pub fn styled_row(&self, y: u16) -> io::Result<StyledRow> {
+        let cols = self.row_cols(y)?;
+        let cursor = self.cursor()?;
+        let (mut render, wrapped) = self.vt.render_row(y)?;
+        let mut text = String::with_capacity(cols.into());
+        let mut runs: Vec<StyleRun> = Vec::new();
+        let mut scratch = native::Cluster::default();
+        let mut cursor_utf16 = None;
+        let mut utf16 = 0;
+        let mut keep = 0;
+        for column in 0..cols {
+            let (width, scalars, paint) = render.cell(column, &mut scratch)?;
+            if cursor.visible
+                && cursor.y == y
+                && cursor_utf16.is_none()
+                && (cursor.x == column || (width == 2 && cursor.x == column + 1))
+            {
+                cursor_utf16 = Some(utf16);
+                keep = text.len();
+            }
+            if width == 0 {
+                continue;
+            }
+
+            let start = utf16;
+            if scalars.is_empty() {
+                text.push(' ');
+                utf16 += 1;
+            } else {
+                for &scalar in scalars {
+                    let ch = char::from_u32(scalar).ok_or(io::ErrorKind::InvalidData)?;
+                    text.push(ch);
+                    utf16 += ch.len_utf16() as u32;
+                }
+            }
+            if text.len() > MAX_CAPTURE_BYTES {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            if paint.fg.is_none() && paint.bg.is_none() && paint.flags == 0 {
+                if !scalars.is_empty() && scalars != [32] {
+                    keep = text.len();
+                }
+                continue;
+            }
+
+            keep = text.len();
+            if let Some(last) = runs.last_mut()
+                && last.start + last.len == start
+                && last.fg == paint.fg
+                && last.bg == paint.bg
+                && last.flags == paint.flags
+            {
+                last.len += utf16 - start;
+            } else {
+                runs.push(StyleRun {
+                    start,
+                    len: utf16 - start,
+                    fg: paint.fg,
+                    bg: paint.bg,
+                    flags: paint.flags,
+                });
+            }
+        }
+        text.truncate(keep);
+        Ok(StyledRow {
+            text,
+            wrapped,
+            runs,
+            cursor_utf16,
+        })
     }
 
     fn read_row(&self, line: Line, cols: u16) -> io::Result<Row> {

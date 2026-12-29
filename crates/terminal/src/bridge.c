@@ -64,10 +64,30 @@ int gentrix_vt_history_len(GhosttyTerminal vt, size_t *rows) {
     return ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, rows);
 }
 
-int gentrix_vt_synchronized(GhosttyTerminal vt, bool *held) {
-    GhosttyTerminalModeConfig mode = { .mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT };
+static GhosttyResult get_mode(GhosttyTerminal vt, GhosttyMode key, bool *value) {
+    GhosttyTerminalModeConfig mode = { .mode = key };
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_MODE, &mode));
-    *held = mode.value;
+    *value = mode.value;
+    return GHOSTTY_SUCCESS;
+}
+
+int gentrix_vt_synchronized(GhosttyTerminal vt, bool *held) {
+    return get_mode(vt, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, held);
+}
+
+int gentrix_vt_modes(GhosttyTerminal vt, GhosttyRenderState state, bool *application_cursor,
+                     bool *bracketed_paste, bool *alternate, uint8_t *cursor_shape) {
+    TRY(get_mode(vt, GHOSTTY_MODE_CURSOR_KEYS, application_cursor));
+    TRY(get_mode(vt, GHOSTTY_MODE_BRACKETED_PASTE, bracketed_paste));
+    GhosttyTerminalScreen screen;
+    TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen));
+    *alternate = screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+
+    // The terminal's cursor SGR is the pen style, not the DECSCUSR shape.
+    GhosttyCursorStyle shape;
+    TRY(ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &shape));
+    *cursor_shape = shape == GHOSTTY_CURSOR_STYLE_BAR ? 1 :
+                    shape == GHOSTTY_CURSOR_STYLE_UNDERLINE ? 2 : 0;
     return GHOSTTY_SUCCESS;
 }
 
@@ -103,4 +123,78 @@ int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, bool history, bo
     }
     *width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1;
     return ghostty_grid_ref_graphemes(&ref, scalars, capacity, count);
+}
+
+// Keep sequential viewport reads linear. Rebind both iterators after an
+// update, on backward seeks or after an unsuccessful row lookup.
+int gentrix_vt_render_row(GhosttyRenderState state, GhosttyRenderStateRowIterator *rows,
+                          GhosttyRenderStateRowCells *cells, uint16_t *next,
+                          uint16_t y, bool *wrapped) {
+    if (!*rows) TRY(ghostty_render_state_row_iterator_new(NULL, rows));
+    if (!*cells) TRY(ghostty_render_state_row_cells_new(NULL, cells));
+    uint16_t start = *next;
+    *next = 0;
+    if (!start || y < start) {
+        TRY(ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, rows));
+        start = 0;
+    }
+    for (uint16_t i = start; i <= y; ++i) {
+        if (!ghostty_render_state_row_iterator_next(*rows)) return GHOSTTY_INVALID_VALUE;
+    }
+    GhosttyRow row;
+    TRY(ghostty_render_state_row_get(*rows, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &row));
+    TRY(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, wrapped));
+    TRY(ghostty_render_state_row_get(*rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, cells));
+    *next = y + 1;
+    return GHOSTTY_SUCCESS;
+}
+
+static GhosttyResult render_color(GhosttyRenderStateRowCells cells,
+                                  GhosttyRenderStateRowCellsData key, uint32_t *color) {
+    GhosttyColorRgb rgb;
+    GhosttyResult result = ghostty_render_state_row_cells_get(cells, key, &rgb);
+    if (result == GHOSTTY_NO_VALUE) return GHOSTTY_SUCCESS;
+    if (result != GHOSTTY_SUCCESS) return result;
+    *color = (uint32_t)rgb.r << 16 | (uint32_t)rgb.g << 8 | rgb.b;
+    return GHOSTTY_SUCCESS;
+}
+
+int gentrix_vt_render_cell(GhosttyRenderStateRowCells cells, uint16_t x, uint8_t *width,
+                           uint32_t *scalars, size_t capacity, size_t *count,
+                           uint32_t *fg, uint32_t *bg, uint16_t *flags) {
+    TRY(ghostty_render_state_row_cells_select(cells, x));
+    GhosttyCell raw;
+    GhosttyCellWide wide;
+    TRY(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw));
+    TRY(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide));
+    if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) {
+        *width = 0;
+        *count = 0;
+        return GHOSTTY_SUCCESS;
+    }
+    *width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1;
+    GhosttyCodepointBuffer buf = { .ptr = scalars, .cap = capacity };
+    GhosttyResult result = ghostty_render_state_row_cells_get(
+        cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &buf);
+    *count = buf.len;
+    if (result != GHOSTTY_SUCCESS) return result;
+
+    bool styled;
+    TRY(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_STYLING, &styled));
+    // Erased cells can store a background directly in the cell content,
+    // without any SGR style. The render API resolves both against OSC 4.
+    if (styled || !buf.len)
+        TRY(render_color(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, bg));
+    if (!styled) return GHOSTTY_SUCCESS;
+    TRY(render_color(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, fg));
+    GhosttyStyle style;
+    TRY(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style));
+    *flags = (style.flags & GHOSTTY_STYLE_FLAG_BOLD ? 1 : 0) |
+             (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? 2 : 0) |
+             (GHOSTTY_STYLE_UNDERLINE(style) ? 4 : 0) |
+             (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH ? 8 : 0) |
+             (style.flags & GHOSTTY_STYLE_FLAG_FAINT ? 16 : 0) |
+             (style.flags & GHOSTTY_STYLE_FLAG_INVERSE ? 32 : 0) |
+             (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE ? 64 : 0);
+    return GHOSTTY_SUCCESS;
 }

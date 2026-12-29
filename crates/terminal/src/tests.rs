@@ -172,6 +172,143 @@ fn native_cursor_tracks_clusters_and_trailing_blanks() -> io::Result<()> {
 }
 
 #[test]
+fn styled_rows_use_utf16_clusters_and_resolve_live_colors() -> io::Result<()> {
+    let mut vt = Terminal::new(24, 2)?;
+    let cluster = format!("e{}", "\u{301}".repeat(10));
+    vt.feed(b"\x1b]4;1;#123456\x07")?;
+    vt.feed(format!("𐐀\x1b[31;48;2;0;0;0m界{cluster}").as_bytes())?;
+    vt.feed(b"\x1b[38;2;18;52;86m!\x1b[0m \x1b[1mB\x1b[m")?;
+    let row = vt.styled_row(0)?;
+    assert_eq!(row.text, format!("𐐀界{cluster}! B"));
+    assert_eq!(row.cursor_utf16, Some(17));
+    assert_eq!(
+        row.runs,
+        [
+            StyleRun {
+                start: 2,
+                len: 13,
+                fg: Some(0x123456),
+                bg: Some(0),
+                flags: 0,
+            },
+            StyleRun {
+                start: 16,
+                len: 1,
+                fg: None,
+                bg: None,
+                flags: 1,
+            }
+        ]
+    );
+    vt.feed(b"\x1b]4;1;#ffffff\x07\x1b[1;3H")?;
+    let repainted = vt.styled_row(0)?;
+    assert_eq!(repainted.cursor_utf16, Some(2));
+    assert_eq!(repainted.runs[0].fg, Some(0xffffff));
+    assert_eq!(repainted.runs[0].len, 12);
+    assert_eq!(repainted.runs[1].fg, Some(0x123456));
+    assert_eq!(row.runs[0].fg, Some(0x123456));
+    Ok(())
+}
+
+#[test]
+fn styled_blanks_and_cursor_gaps_survive_trimming_but_not_capture() -> io::Result<()> {
+    let mut vt = Terminal::new(10, 3)?;
+    vt.feed(b"A\x1b[6G\x1b[4m  \x1b[m  \r\nB\x1b[7G")?;
+    let row = vt.styled_row(0)?;
+    assert_eq!(row.text, "A      ");
+    assert_eq!(row.cursor_utf16, None);
+    assert_eq!(row.runs[0].start, 5);
+    assert_eq!(row.runs[0].len, 2);
+    assert_eq!(row.runs[0].flags, 4);
+    let cursor = vt.styled_row(1)?;
+    assert_eq!(cursor.text, "B     ");
+    assert_eq!(cursor.cursor_utf16, Some(6));
+    assert!(cursor.runs.is_empty());
+    assert!(vt.styled_row(2)?.text.is_empty());
+    assert_eq!(vt.styled_row(0)?, row);
+    assert_eq!(vt.capture()?, "A\nB\n");
+    vt.feed(b"\x1b[?25l\x1b[3;4H\x1b[48;2;1;2;3m\x1b[K")?;
+    assert_eq!(vt.styled_row(1)?.text, "B");
+    let erased = vt.styled_row(2)?;
+    assert_eq!(erased.text, "          ");
+    assert_eq!(erased.cursor_utf16, None);
+    assert_eq!(
+        erased.runs,
+        [StyleRun {
+            start: 3,
+            len: 7,
+            fg: None,
+            bg: Some(0x010203),
+            flags: 0,
+        }]
+    );
+    assert_eq!(
+        vt.styled_row(3).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    Ok(())
+}
+
+#[test]
+fn styled_wraps_skip_wide_spacers_and_track_attribute_changes() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 3)?;
+    vt.feed(b"\x1b[1mA\x1b[0;3mB\x1b[0;4:3mC\x1b[0;9mD\x1b[0;2mE\x1b[0;7mF\x1b[0;8mG")?;
+    vt.feed("界\x1b[0m!".as_bytes())?;
+    let row = vt.styled_row(0)?;
+    assert!(row.wrapped);
+    assert_eq!(row.text, "ABCDEFG");
+    assert_eq!(
+        row.runs.iter().map(|run| run.flags).collect::<Vec<_>>(),
+        [1, 2, 4, 8, 16, 32, 64]
+    );
+    let second = vt.styled_row(1)?;
+    assert_eq!(second.text, "界!");
+    assert_eq!(second.runs[0].len, 1);
+    assert_eq!(second.cursor_utf16, Some(2));
+    vt.resize(12, 3)?;
+    let joined = vt.styled_row(0)?;
+    assert_eq!(joined.text, "ABCDEFG界!");
+    assert!(!joined.wrapped);
+    assert_eq!(joined.runs[6].len, 2);
+    Ok(())
+}
+
+#[test]
+fn modes_follow_split_sequences_and_actual_screen() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 2)?;
+    vt.feed(b"main\x1b[?1h\x1b[?2004")?;
+    let partial = vt.modes()?;
+    assert!(partial.application_cursor);
+    assert!(!partial.bracketed_paste);
+    vt.feed(b"h\x1b[?47h\x1b[5 qalt")?;
+    assert_eq!(
+        vt.modes()?,
+        Modes {
+            application_cursor: true,
+            bracketed_paste: true,
+            alternate: true,
+            cursor_shape: 1,
+        }
+    );
+    assert_eq!(vt.styled_row(0)?.text, "    alt");
+    vt.feed(b"\x1b[?47l\x1b[?1l\x1b[?2004l\x1b[4 q")?;
+    // Unlike 1049, mode 47 switches buffers without restoring the cursor.
+    let primary = vt.styled_row(0)?;
+    assert_eq!(primary.text, "main   ");
+    assert_eq!(primary.cursor_utf16, Some(7));
+    assert_eq!(
+        vt.modes()?,
+        Modes {
+            cursor_shape: 2,
+            ..Modes::default()
+        }
+    );
+    vt.feed(b"\x1b[2 q")?;
+    assert_eq!(vt.modes()?.cursor_shape, 0);
+    Ok(())
+}
+
+#[test]
 fn reply_limit_reports_loss_instead_of_silently_truncating() -> io::Result<()> {
     let mut vt = Terminal::new(8, 2)?;
     let full = b"\x1b[5n".repeat(16_384);
