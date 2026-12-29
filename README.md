@@ -167,7 +167,7 @@ Moving a project tab keeps its binding. New splits in that tab start at the veri
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
 
-**Move tab** previews every pane and whether the source will be empty. Moving changes only membership on the same keeper. The PTYs, working directories, drafts, tasks and writer grants stay in place. A changed layout requires a fresh review. Recover a parked tab before moving it.
+Drag a tab to another space in the rail. Pause until **Release to review**, then release to open **Move tab** with that destination selected. Quick drops and Escape cancel. You can also use **Move tab** on the active tab. Review every pane and whether the source will be empty before confirming. Moving changes only membership on the same keeper. The PTYs, working directories, drafts, tasks and writer grants stay in place. A changed layout requires a fresh review. Recover a parked tab before moving it.
 
 For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix space-new NAME` creates an empty space and prints its ID. `gentrix open --space ID` opens there; omitting `--space` uses Home. Run `gentrix move-review TAB REV DEST` and pass its `tab`, `revision`, `source`, `destination` and `layout` to `gentrix move TAB REV SOURCE DEST LAYOUT_REV`. A lost reply is not a reason to move again: inspect the printed operation ID.
 

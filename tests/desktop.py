@@ -137,6 +137,22 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertIn('private draft', self.cli('capture', active))
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_drag_reviews_inactive_tab_and_exact_space(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        self.cli('space-new', 'Notes')
+        destination = self.cli('space-new', 'Studio')
+        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
+        original = next(t for t in tabs if t['root']['pane'] == pane)
+        untouched = next(t for t in tabs if t['root']['pane'] == other)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--transfer', original['id'], pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        after = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertCountEqual(after, [untouched, dict(original, space=destination, revision='2')])
+
     def test_move_preserves_widget_and_input_generation(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')

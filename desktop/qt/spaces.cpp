@@ -9,6 +9,8 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QScrollBar>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -216,7 +218,7 @@ public:
 class MoveDialog final : public SpaceDialog {
 public:
     MoveDialog(QWidget *parent, const QJsonObject &layout, const QString &tab,
-               std::function<void(QString)> moved)
+               const QString &initial, std::function<void(QString)> moved)
         : SpaceDialog(parent, "move", "Move tab", std::move(moved)), tab(tab),
           instance(layout["instance"].toObject()), layoutRevision(layout["revision"].toString())
     {
@@ -247,6 +249,8 @@ public:
             const auto space = value.toObject();
             addSpace(space["id"].toString(), space["name"].toString());
         }
+        if (!initial.isEmpty())
+            destination->setCurrentIndex(destination->findData(initial));
         fields->addWidget(note("Destination space"));
         destination->setObjectName("moveDestination");
         destination->setAccessibleName("Destination space");
@@ -325,13 +329,90 @@ private:
 
 } // namespace
 
+SpaceDrop::SpaceDrop(QListWidget *list, std::function<void(QString, QString)> review)
+    : QLabel(list->viewport()), list(list), review(std::move(review))
+{
+    setObjectName("spaceDrop");
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setTextFormat(Qt::PlainText);
+    setAlignment(Qt::AlignCenter);
+    hide();
+    pause.setSingleShot(true);
+    pause.setTimerType(Qt::PreciseTimer);
+    pause.setInterval(400);
+    connect(&pause, &QTimer::timeout, this, [this] { describe(true); });
+    connect(list->verticalScrollBar(), &QScrollBar::valueChanged, this, &SpaceDrop::cancel);
+}
+
+void SpaceDrop::cancel()
+{
+    pause.stop();
+    target.clear();
+    hide();
+}
+
+void SpaceDrop::setSource(const QString &space)
+{
+    if (source != space) {
+        cancel();
+        source = space;
+    }
+}
+
+QListWidgetItem *SpaceDrop::hit(QPoint global) const
+{
+    const auto point = list->viewport()->mapFromGlobal(global);
+    if (source.isEmpty() || !list->isVisible() || !list->viewport()->rect().contains(point))
+        return nullptr;
+    auto *item = list->itemAt(point);
+    return item && item->data(Qt::UserRole).toString() != source ? item : nullptr;
+}
+
+void SpaceDrop::describe(bool ready)
+{
+    const QString hint = ready ? "Release to review" : "Hold here";
+    setText(fontMetrics().elidedText(hint + " · " + name, Qt::ElideRight, width() - 10));
+    setStyleSheet(ready ? "background: #16452a; border: 2px solid #39e265; border-radius: 6px;"
+                        : "background: #232323; border: 1px dashed white; border-radius: 6px;");
+}
+
+void SpaceDrop::hover(QPoint global)
+{
+    auto *item = hit(global);
+    if (!item) {
+        cancel();
+        return;
+    }
+    const auto id = item->data(Qt::UserRole).toString();
+    const auto rect = list->visualItemRect(item);
+    if (target == id && geometry() == rect)
+        return;
+    target = id;
+    name = item->data(Qt::UserRole + 1).toString();
+    setGeometry(rect);
+    describe(false);
+    show();
+    pause.start();
+}
+
+void SpaceDrop::release(const QString &tab, QPoint global)
+{
+    auto *item = hit(global);
+    if (!isVisible() || pause.isActive() || !item || item->data(Qt::UserRole).toString() != target ||
+        list->visualItemRect(item) != geometry())
+        return;
+    const QString id = target;
+    cancel();
+    review(tab, id);
+}
+
 void newSpace(QWidget *parent, std::function<void(QString)> submit)
 {
     new NewSpaceDialog(parent, std::move(submit));
 }
 
 void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,
-             std::function<void(QString)> moved)
+             const QString &initial, std::function<void(QString)> moved)
 {
-    new MoveDialog(parent, layout, tab, std::move(moved));
+    new MoveDialog(parent, layout, tab, initial, std::move(moved));
 }

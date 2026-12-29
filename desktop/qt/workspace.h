@@ -7,12 +7,14 @@ class QStackedWidget;
 class QPushButton;
 class QWidget;
 struct InputFence;
+class SpaceDrop;
 
 // The strip owns presentation order. The coordinator owns tab membership.
 struct Strip {
     std::function<QPushButton *(const QString &, QWidget *)> add;
     std::function<void(QPushButton *, QWidget *)> remove;
     std::function<bool(const QString &)> navigate;
+    std::function<void(SpaceDrop *)> setSpaceDrop;
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,

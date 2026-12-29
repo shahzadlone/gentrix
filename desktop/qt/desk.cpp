@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "spaces.h"
 #include "terminal.h"
 #include "workspace.h"
 
@@ -7,6 +8,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -116,6 +118,8 @@ public:
         return true;
     }
 
+    QPointer<SpaceDrop> spaceDrop;
+
     void toggleFocus()
     {
         if (!active)
@@ -138,7 +142,11 @@ private:
             break;
         case QEvent::FocusOut:
         case QEvent::UngrabMouse:
-            cancelDrag();
+        case QEvent::WindowDeactivate:
+        case QEvent::TouchCancel:
+        case QEvent::Hide:
+            if (pressed == tab)
+                cancelDrag();
             break;
         case QEvent::KeyPress: {
             auto *key = static_cast<QKeyEvent *>(event);
@@ -190,6 +198,8 @@ private:
             dragging = true;
             tab->setDown(false);
             anchor = hit(pos);
+            if (spaceDrop)
+                spaceDrop->hover(pos);
             marker->setVisible(anchor && anchor != tab);
             if (anchor && anchor != tab) {
                 const auto r = anchor->geometry();
@@ -205,6 +215,8 @@ private:
             auto *target = hit(mouse->globalPosition().toPoint());
             const bool click = !dragging && target == tab;
             const bool move = dragging && target && target == anchor && target != tab;
+            if (dragging && !target && spaceDrop)
+                spaceDrop->release(tab->accessibleName(), mouse->globalPosition().toPoint());
             cancelDrag();
             if (click)
                 tab->click();
@@ -226,6 +238,8 @@ private:
 
     void cancelDrag()
     {
+        if (spaceDrop)
+            spaceDrop->cancel();
         if (pressed)
             pressed->setDown(false);
         pressed = anchor = nullptr;
@@ -309,7 +323,8 @@ std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
         openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
             [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
-            [tabs](const QString &which) { return tabs->navigate(which); }
+            [tabs](const QString &which) { return tabs->navigate(which); },
+            [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; }
         });
     } else {
         for (const auto &id : panes)

@@ -1,11 +1,30 @@
 #pragma once
 
-#include <QString>
+#include <QLabel>
+#include <QTimer>
 #include <functional>
 
 class QJsonObject;
-class QWidget;
+class QListWidget;
+class QListWidgetItem;
+
+class SpaceDrop final : public QLabel {
+public:
+    SpaceDrop(QListWidget *list, std::function<void(QString, QString)> review);
+    void setSource(const QString &space);
+    void hover(QPoint global);
+    void release(const QString &tab, QPoint global);
+    void cancel();
+
+private:
+    QListWidgetItem *hit(QPoint global) const;
+    void describe(bool ready);
+    QListWidget *list;
+    std::function<void(QString, QString)> review;
+    QTimer pause;
+    QString source, target, name;
+};
 
 void newSpace(QWidget *parent, std::function<void(QString)> submit);
 void moveTab(QWidget *parent, const QJsonObject &layout, const QString &tab,
-             std::function<void(QString)> moved);
+             const QString &initial, std::function<void(QString)> moved);

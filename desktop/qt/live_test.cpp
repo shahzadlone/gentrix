@@ -1311,6 +1311,85 @@ private slots:
         QTRY_VERIFY(QFile::exists("Tree A/work/here"));
     }
 
+    void dragTabToSpace()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1340, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *drop = rail->findChild<QLabel *>("spaceDrop");
+        QVERIFY(drop && !drop->isVisible());
+        QTRY_COMPARE(rail->count(), 3);
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        const auto buttons = strip->findChildren<QPushButton *>();
+        QCOMPARE(buttons.size(), 2);
+        auto *tab = buttons[0]->accessibleName() == panes[0] ? buttons[0] : buttons[1];
+        auto *other = tab == buttons[0] ? buttons[1] : buttons[0];
+        QCOMPARE(tab->accessibleName(), panes[0]);
+        auto *pane = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        other->click();
+        QTRY_VERIFY(!pane->isVisible() && other->isChecked());
+        auto point = [tab, rail](int row) {
+            return tab->mapFromGlobal(rail->viewport()->mapToGlobal(rail->visualItemRect(rail->item(row)).center()));
+        };
+        auto start = [tab] { QTest::mousePress(tab, Qt::LeftButton); };
+        auto hover = [tab, point](int row) { QTest::mouseMove(tab, point(row)); };
+        auto release = [tab, point](int row) { QTest::mouseRelease(tab, Qt::LeftButton, {}, point(row)); };
+        start();
+        hover(0);
+        QVERIFY(!drop->isVisible());
+        hover(1);
+        QVERIFY(drop->isVisible() && drop->text().startsWith("Hold here"));
+        release(1);
+        QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget());
+        start();
+        hover(2);
+        QTRY_VERIFY(drop->text().startsWith("Release to review"));
+        hover(1);
+        QVERIFY(drop->text().startsWith("Hold here"));
+        QTest::keyClick(tab, Qt::Key_Escape);
+        release(1);
+        QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget());
+        start();
+        hover(1);
+        QTRY_VERIFY(drop->isVisible() && drop->text().startsWith("Release to review"));
+        release(2);
+        QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget());
+        start();
+        hover(2);
+        QEvent cancel(QEvent::UngrabMouse);
+        QApplication::sendEvent(tab, &cancel);
+        release(2);
+        QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget());
+        start();
+        hover(2);
+        QTRY_VERIFY(drop->isVisible() && drop->text().startsWith("Release to review"));
+        QCOMPARE(drop->geometry(), rail->visualItemRect(rail->item(2)));
+        QVERIFY(other->isChecked() && !pane->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".transfer.png", "PNG"));
+        release(2);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QComboBox *>("moveDestination")->currentData().toString(),
+                 rail->item(2)->data(Qt::UserRole).toString());
+        auto *confirm = dialog->findChild<QPushButton *>("moveConfirm");
+        QTRY_VERIFY(confirm->isEnabled());
+        const auto text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
+        QVERIFY(text.contains("To: Studio") && text.contains(panes[0]) && text.contains(panes[1]));
+        QVERIFY(!text.contains(other->accessibleName()));
+        QVERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Other tabs stay"));
+        QVERIFY(other->isChecked() && !pane->isVisible());
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 2);
+        QTRY_VERIFY(pane->isVisible());
+        QVERIFY(rail->item(0)->text().contains("· 1"));
+        QVERIFY(rail->item(1)->text().contains("Empty"));
+        QCOMPARE(desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>(), pane);
+    }
+
     void spaceNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -1541,6 +1620,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
+    if (test.panes.size() == 3 && test.panes.first() == "--transfer") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "dragTabToSpace"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--spaces") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceNavigation"});

@@ -681,12 +681,20 @@ public:
         connect(addSpace, &QPushButton::clicked, this, [this] {
             newSpace(list->window(), [this](QString id) { enterAfterChange(id, {}); });
         });
-        connect(move, &QPushButton::clicked, this, [this] {
-            if (auto *page = active()) {
-                moveTab(list->window(), snapshot["layout"].toObject(), page->id,
-                    [this, id = page->id](QString destination) { enterAfterChange(destination, id); });
-            }
+        const auto reviewMove = [this](const QString &tab, const QString &initial) {
+            if (!move->isEnabled() || !byId.contains(tab) || this->fence.composing)
+                return;
+            moveTab(list->window(), snapshot["layout"].toObject(), tab, initial,
+                    [this, tab](QString destination) { enterAfterChange(destination, tab); });
+        };
+        connect(move, &QPushButton::clicked, this, [this, reviewMove] {
+            if (auto *page = active())
+                reviewMove(page->id, {});
         });
+        if (!readOnly) {
+            spaceDrop = new SpaceDrop(list, reviewMove);
+            this->strip.setSpaceDrop(spaceDrop);
+        }
         connect(list, &QListWidget::itemClicked, this, &Workspace::enter);
         connect(list, &QListWidget::itemActivated, this, &Workspace::enter);
         auto button = [header](const QString &name) {
@@ -921,6 +929,8 @@ private:
         forward->setEnabled(ready && !busy && !future.isEmpty());
         addSpace->setEnabled(canEdit);
         move->setEnabled(canEdit && active() && list->count() > 1);
+        if (spaceDrop)
+            spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
         split->setEnabled(canEdit && active());
         park->setEnabled(canEdit && active());
         parked->setEnabled(canEdit);
@@ -1298,6 +1308,7 @@ private:
     QString filter;
     bool navigating = false;
     QListWidget *list;
+    SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;
     QJsonObject snapshot;
     QString currentSpace;
