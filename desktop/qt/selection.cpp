@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "selection.h"
 #include "find.h"
 #include "history.h"
@@ -155,16 +156,17 @@ public:
     Preview(QPlainTextEdit *screen, Cut held, const Rectangle &rectangle)
         : QDialog(screen), cut(std::move(held)), colors(screen->palette())
     {
+        setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("copyPreview");
         setWindowTitle("Capture terminal output");
-        setStyleSheet(R"(
-            QCheckBox:focus { outline: 1px solid #39e265; }
-            QCheckBox:disabled { color: #888; }
-            QCheckBox::indicator { width: 15px; height: 15px; background: #0b0b0b; border: 1px solid #ababab; }
-            QCheckBox::indicator:checked { background: #39e265; border: 3px double #0b0b0b; }
-            QLabel#copySummary { color: #b5b5b5; }
-            QPushButton#copyConfirm:enabled { background: #10271a; color: #39e265; }
+        deskStyle(this, R"(
+            QCheckBox:focus { outline: 1px solid palette(bright-text); }
+            QCheckBox:disabled { color: palette(shadow); }
+            QCheckBox::indicator { width: 15px; height: 15px; background: palette(base); border: 1px solid palette(light); }
+            QCheckBox::indicator:checked { background: palette(bright-text); border: 3px double palette(base); }
+            QLabel#copySummary { color: palette(light); }
+            QPushButton#copyConfirm:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         const auto area = rectangle.bounds();

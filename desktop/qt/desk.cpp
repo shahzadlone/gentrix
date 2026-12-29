@@ -1,4 +1,7 @@
 #include "desk.h"
+#include "colors.h"
+#include "profile.h"
+#include "scene.h"
 #include "search.h"
 #include "spaces.h"
 #include "tab_list.h"
@@ -58,9 +61,9 @@ public:
             const bool left = edge == before;
             edge->setObjectName(left ? "tabsBefore" : "tabsAfter");
             edge->setFocusPolicy(Qt::NoFocus);
-            edge->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 6px; }"
-                                "QToolButton:hover { border-color: #39e265; }"
-                                "QToolButton:disabled { color: #888; }");
+            deskStyle(edge, "QToolButton { border: 1px solid palette(mid); border-radius: 6px; }"
+                                "QToolButton:hover { border-color: palette(link); }"
+                                "QToolButton:disabled { color: palette(shadow); }");
             edge->hide();
             connect(edge, &QToolButton::clicked, this, [this, left] { reveal(left); });
         }
@@ -69,8 +72,8 @@ public:
         more->setFocusPolicy(Qt::NoFocus);
         more->setAccessibleName("More tabs");
         more->setToolTip("More tabs · F6 then M");
-        more->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 6px; }"
-                            "QToolButton:hover { border-color: #39e265; }");
+        deskStyle(more, "QToolButton { border: 1px solid palette(mid); border-radius: 6px; }"
+                            "QToolButton:hover { border-color: palette(link); }");
         more->hide();
         connect(more, &QToolButton::clicked, this, [this] { showList(active); });
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Tabs::counts);
@@ -479,7 +482,63 @@ private:
 
 class Desk final : public QWidget {
 public:
+    Desk()
+    {
+        qApp->installEventFilter(this);
+        contrast->setObjectName("appearanceWarning");
+        contrast->setTextFormat(Qt::PlainText);
+        contrast->setWordWrap(true);
+        deskStyle(contrast, "color: palette(link-visited)");
+        contrast->hide();
+        applyAppearance({});
+    }
+
+    bool applyAppearance(const QJsonObject &look)
+    {
+        scene->configure(look);
+        const auto base = look["theme"].toString("Source");
+        const auto colors = base == "Custom" ? look["custom"].toObject() : QJsonObject();
+        if (base == theme && colors == custom)
+            return false;
+        theme = base;
+        custom = colors;
+        const bool adjusted = base == "Custom" && deskContrastAdjusted(look);
+        contrast->setVisible(adjusted);
+        if (adjusted)
+            contrast->setText("Custom colors adjusted for contrast in this window · Saved colors unchanged.");
+        const auto roles = deskColors(look);
+        setPalette(roles);
+        const auto children = findChildren<QWidget *>();
+        for (auto *widget : children)
+            widget->setPalette(roles);
+        refreshDeskStyle(this, roles);
+        for (auto *widget : children)
+            refreshDeskStyle(widget, roles);
+        return true;
+    }
+
     InputFence fence;
+    DeskScene *scene = new DeskScene(this);
+    QLabel *contrast = new QLabel(this);
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Polish && object->isWidgetType()) {
+            auto *widget = static_cast<QWidget *>(object);
+            auto *root = widget;
+            while (root->parentWidget())
+                root = root->parentWidget();
+            if (root == this && widget != this) {
+                widget->setPalette(palette());
+                refreshDeskStyle(widget, palette());
+            }
+        }
+        return false;
+    }
+
+    QString theme;
+    QJsonObject custom;
 };
 
 std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
@@ -489,21 +548,22 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     desk->setWindowIcon(QIcon(":/weave.png"));
     desk->resize(1000, 640);
     desk->setObjectName("desk");
-    desk->setStyleSheet(R"(
-        QWidget { background: #141414; color: #ebebeb; }
+    deskStyle(desk.get(), R"(
+        QDialog, QMenu, QToolTip { background: palette(window); color: palette(window-text); }
+        QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }
         QLabel#brand { font-size: 21px; font-weight: 500; padding-right: 14px; }
-        QWidget#drop { background: #39e265; }
-        QLabel#hint, QLabel#keyboardHelp { color: #b5b5b5; }
+        QWidget#drop { background: palette(link); }
+        QLabel#hint, QLabel#keyboardHelp { color: palette(light); }
         QLabel#status { font-weight: 600; }
-        QPushButton { background: #1c1c1c; border: 1px solid #393939;
+        QPushButton { background: palette(button); color: palette(button-text); border: 1px solid palette(mid);
                       border-radius: 8px; padding: 0 14px; min-height: 38px; }
-        QPushButton:disabled { color: #888; }
-        QPushButton:hover, QPushButton:pressed { background: #282828; }
-        QPushButton:checked { background: #10271a; border-color: #27653c; color: #39e265; }
-        QPushButton:focus { border-color: #39e265; }
-        QPlainTextEdit { background: #0b0b0b; border: 1px solid #303030; padding: 10px;
-                         selection-background-color: #216539; selection-color: white; }
-        QPlainTextEdit:focus { border-color: #06b250; }
+        QPushButton:disabled { color: palette(shadow); }
+        QPushButton:hover, QPushButton:pressed { background: palette(midlight); }
+        QPushButton:checked { background: palette(alternate-base); border-color: palette(bright-text); color: palette(link); }
+        QPushButton:focus { border-color: palette(link); }
+        QPlainTextEdit { background: palette(base); color: palette(text); border: 1px solid palette(mid); padding: 10px;
+                         selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+        QPlainTextEdit:focus { border-color: palette(bright-text); }
     )");
     auto *layout = new QVBoxLayout(desk.get());
     layout->setContentsMargins(14, 8, 14, 10);
@@ -526,15 +586,33 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     hint->setObjectName("keyboardHelp");
     hint->setWordWrap(true);
     layout->addWidget(hint);
+    layout->addWidget(desk->contrast);
     if (panes.isEmpty()) {
         openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
             [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
             [tabs](const QString &which) { return tabs->navigate(which); },
             [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
-            [tabs](const QString &setting) { tabs->setWheel(setting); }
+            [tabs](const QString &setting) { tabs->setWheel(setting); },
+            [window = desk.get()](const QJsonObject &look) { return window->applyAppearance(look); }
         });
     } else {
+        auto *warning = new QLabel;
+        warning->setTextFormat(Qt::PlainText);
+        warning->setWordWrap(true);
+        deskStyle(warning, "color: palette(link-visited)");
+        warning->hide();
+        layout->addWidget(warning);
+        auto *window = desk.get();
+        auto refresh = watchProfile(window, [window] {
+            return window->fence.composing || QApplication::activePopupWidget() || QApplication::activeModalWidget();
+        }, [window, warning](const QJsonObject &data, const QString &error) {
+            if (!data.isEmpty())
+                window->applyAppearance(data["appearance"].toObject());
+            warning->setText(error);
+            warning->setVisible(!error.isEmpty());
+        });
+        refresh();
         const auto access = temporary ? (readOnly ? Access::TemporaryObserve : Access::TemporaryWrite)
                                       : (readOnly ? Access::Observe : Access::Write);
         for (const auto &id : panes)
@@ -574,7 +652,7 @@ void showTemporary(const QJsonObject &session, bool readOnly)
     banner->setObjectName("temporaryWarning");
     banner->setWordWrap(true);
     banner->setTextFormat(Qt::PlainText);
-    banner->setStyleSheet("color: #ffd080; padding: 4px;");
+    deskStyle(banner, "color: palette(link-visited); padding: 4px;");
     banner->setText(QString("Temporary · Local host · %1%2\nNo saved session. Closing detaches; exit the shell to finish.")
                         .arg(session["name"].toString(), readOnly ? " · Read-only" : ""));
     static_cast<QVBoxLayout *>(desk->layout())->insertWidget(1, banner);

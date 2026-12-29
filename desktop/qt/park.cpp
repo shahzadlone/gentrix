@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "park.h"
 
 #include <QComboBox>
@@ -45,13 +46,13 @@ public:
         setObjectName("parkDialog");
         setWindowTitle("Park whole tab");
         resize(780, 440);
-        setStyleSheet(R"(
-            QTreeWidget, QSpinBox, QComboBox { background: #0b0b0b; border: 1px solid #393939;
-                padding: 5px; selection-background-color: #216539; selection-color: white; }
-            QTreeWidget:focus, QSpinBox:focus, QComboBox:focus { border-color: #39e265; }
-            QHeaderView::section { background: #1c1c1c; padding: 6px; border: none; }
-            QPushButton#parkConfirm:enabled { background: #10271a; color: #39e265; }
-            QLabel#parkWarning { color: #ffd080; }
+        deskStyle(this, R"(
+            QTreeWidget, QSpinBox, QComboBox { background: palette(base); border: 1px solid palette(mid);
+                padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QTreeWidget:focus, QSpinBox:focus, QComboBox:focus { border-color: palette(bright-text); }
+            QHeaderView::section { background: palette(button); padding: 6px; border: none; }
+            QPushButton#parkConfirm:enabled { background: palette(alternate-base); color: palette(link); }
+            QLabel#parkWarning { color: palette(link-visited); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);

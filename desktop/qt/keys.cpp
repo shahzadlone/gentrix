@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "keys.h"
 
 #include <QInputMethodEvent>
@@ -181,7 +182,7 @@ KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QStri
     panel->setObjectName("leaderGuide");
     panel->setAttribute(Qt::WA_TransparentForMouseEvents);
     panel->setTextFormat(Qt::RichText);
-    panel->setStyleSheet("background:#10271a; color:#ebebeb; border:1px solid #39e265; padding:8px;");
+    deskStyle(panel, "background:palette(alternate-base); color:palette(window-text); border:1px solid palette(link); padding:8px;");
     panel->hide();
     timer.setSingleShot(true);
     timer.setTimerType(Qt::PreciseTimer);
@@ -240,11 +241,12 @@ void KeyTable::showGuide()
     const int rows = qMax(1, (window->height() / 2 - 48) / (metrics.height() + 8));
     const int count = qMin(int(entries.size()), rows * columns);
     QString html = "<table cellspacing='5'>";
+    const auto keyCell = QString("<td><b style='color:%1'>").arg(panel->palette().color(QPalette::Link).name());
     for (int i = 0; i < count; ++i) {
         if (i % columns == 0)
             html += "<tr>";
         const auto &entry = entries.at(i);
-        html += "<td><b style='color:#39e265'>" + entry.section('\t', 0, 0).toHtmlEscaped()
+        html += keyCell + entry.section('\t', 0, 0).toHtmlEscaped()
             + "</b></td><td>" + entry.section('\t', 1).toHtmlEscaped() + "&nbsp;&nbsp;&nbsp;</td>";
         if ((i + 1) % columns == 0 || i + 1 == count)
             html += "</tr>";

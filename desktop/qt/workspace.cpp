@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "workspace.h"
 #include "activity.h"
 #include "arrange.h"
@@ -242,7 +243,7 @@ public:
     void review(const QString &initial)
     {
         reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane) {
-            return diagram(tab, true, this, pane, {}, QSize(216, 128));
+            return diagram(window()->palette(), tab, true, this, pane, {}, QSize(216, 128));
         }, commit);
     }
 
@@ -399,9 +400,9 @@ public:
             resumePane(leaf);
     }
 
-    void setDetailed(bool enabled)
+    void setDetailed(bool enabled, bool recolor)
     {
-        if (detailed != enabled) {
+        if (recolor || detailed != enabled) {
             detailed = enabled;
             updateMap();
         }
@@ -524,9 +525,9 @@ public:
 
     // Replay the committed branch order, borrowing proportions from this
     // window when available. Off-space previews require no new PTY views.
-    QIcon preview(const QString &side) const { return diagram(tree, true, this, current, side); }
+    QIcon preview(const QString &side) const { return diagram(window()->palette(), tree, true, this, current, side); }
 
-    static QIcon diagram(const QJsonObject &tab, bool detailed, const Page *page,
+    static QIcon diagram(const QPalette &colors, const QJsonObject &tab, bool detailed, const Page *page,
                          const QString &highlight = {}, const QString &proposed = {}, QSize size = {})
     {
         QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
@@ -566,14 +567,14 @@ public:
         // Only a drawing cell: no pane identity, reservation or PTY yet.
         if (!proposed.isEmpty())
             divide(active, {}, proposed, 0.5);
-        painter.setPen(QPen(QColor("#0b0b0b"), 1.5));
+        painter.setPen(QPen(colors.base().color(), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
             const auto rect = it.value();
             if (rect.width() <= 2 || rect.height() <= 2)
                 continue;
             const bool fresh = it.key().isEmpty();
             const bool selected = proposed.isEmpty() ? it.key() == active : fresh;
-            painter.fillRect(rect.adjusted(1, 1, -1, -1), selected ? QColor("#39e265") : QColor("#66776d"));
+            painter.fillRect(rect.adjusted(1, 1, -1, -1), selected ? colors.link() : colors.shadow());
             if (fresh) {
                 const auto center = rect.center();
                 const auto r = qMin(8.0, qMin(rect.width(), rect.height()) / 3);
@@ -663,8 +664,8 @@ private:
                 button->setObjectName("pane." + step);
                 button->setText(step == "next" ? "Next pane" : "Previous pane");
                 button->setFocusPolicy(Qt::TabFocus);
-                button->setStyleSheet("QToolButton { border: 1px solid #393939; border-radius: 4px; padding: 5px; }"
-                                      "QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
+                deskStyle(button, "QToolButton { border: 1px solid palette(mid); border-radius: 4px; padding: 5px; }"
+                                      "QToolButton:focus, QToolButton:hover { border-color: palette(link); }");
                 row->addWidget(button);
                 connect(button, &QToolButton::clicked, this, [this, step] {
                     if (!fence.composing)
@@ -733,7 +734,7 @@ private:
     {
         if (!button)
             return;
-        button->setIcon(diagram(tree, detailed, this));
+        button->setIcon(diagram(button->window()->palette(), tree, detailed, this));
         button->setIconSize(mapSize(detailed));
         if (mapChanged)
             mapChanged(button->icon());
@@ -875,14 +876,14 @@ public:
         profileWarning->setObjectName("workspaceProfileWarning");
         profileWarning->setTextFormat(Qt::PlainText);
         profileWarning->setWordWrap(true);
-        profileWarning->setStyleSheet("color: #ffd080");
+        deskStyle(profileWarning, "color: palette(link-visited)");
         profileWarning->hide();
         layout->insertWidget(2, profileWarning);
         toggle = new QToolButton;
         toggle->setObjectName("toggleRail");
         toggle->setFocusPolicy(Qt::TabFocus);
-        toggle->setStyleSheet("QToolButton { padding: 5px; border: 1px solid #393939; border-radius: 5px; }"
-                             "QToolButton:hover, QToolButton:focus { border-color: #39e265; }");
+        deskStyle(toggle, "QToolButton { padding: 5px; border: 1px solid palette(mid); border-radius: 5px; }"
+                             "QToolButton:hover, QToolButton:focus { border-color: palette(link); }");
         header->insertWidget(0, toggle);
         rail = new WorkspaceRail;
         rail->setObjectName("workspaceRail");
@@ -936,12 +937,12 @@ public:
         });
         recovery = new QPushButton("Interrupted layout");
         recovery->setObjectName("interruptedLayout");
-        recovery->setStyleSheet("color: #ffd080");
+        deskStyle(recovery, "color: palette(link-visited)");
         recovery->hide();
         place->addWidget(recovery);
         connect(recovery, &QPushButton::clicked, this, [this] {
-            inspectRecovery(recovery->window(), prior, [](const QJsonObject &tab, const QString &pane) {
-                return Page::diagram(tab, true, nullptr, pane, {}, QSize(200, 112));
+            inspectRecovery(recovery->window(), prior, [this](const QJsonObject &tab, const QString &pane) {
+                return Page::diagram(this->pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
             });
         });
         connect(search, &QPushButton::clicked, this, [this] {
@@ -958,7 +959,7 @@ public:
             searchTasks(search->window(), keeper, filter, order, std::move(names), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, [this](const QJsonObject &tab, const QString &pane) {
                 const auto id = tab["id"].toString();
-                return Page::diagram(tab, true, byId.value(id, cached.value(id)), pane);
+                return Page::diagram(this->pages->window()->palette(), tab, true, byId.value(id, cached.value(id)), pane);
             }, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
@@ -970,11 +971,11 @@ public:
         list->setObjectName("spaceList");
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setStyleSheet(R"(
+        deskStyle(list, R"(
             QListWidget { border: none; outline: 0; }
             QListWidget::item { padding: 7px 3px; border-radius: 6px; }
-            QListWidget::item:selected { background: #10271a; color: #39e265; }
-            QListWidget::item:focus { border: 1px solid #39e265; }
+            QListWidget::item:selected { background: palette(alternate-base); color: palette(link); }
+            QListWidget::item:focus { border: 1px solid palette(link); }
         )");
         column->addWidget(list, 1);
         addSpace = new QPushButton("New space");
@@ -1048,7 +1049,7 @@ public:
             const auto home = layout["space"].toString();
             showShelf(parked->window(), layout, currentSpace, [this](const QJsonObject &tab) {
                 const auto *page = cached.value(tab["id"].toString());
-                return Page::diagram(tab, true, page, {}, {}, QSize(180, 104));
+                return Page::diagram(this->pages->window()->palette(), tab, true, page, {}, {}, QSize(180, 104));
             }, [this, home](const QJsonObject &tab) {
                 const auto id = tab["id"].toString();
                 const auto *prior = cached.value(id);
@@ -1092,7 +1093,7 @@ public:
         reminders->setObjectName("launchReminders");
         reminders->setWordWrap(true);
         reminders->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        reminders->setStyleSheet("color: #ffd080");
+        deskStyle(reminders, "color: palette(link-visited)");
         reminders->hide();
         place->addWidget(reminders);
         auto refreshReminders = watchReminders(this, [reminders](int count, bool watched) {
@@ -1119,7 +1120,7 @@ public:
             return busy || interacting() || this->fence.keys->pending();
         }, [this](const QJsonObject &data, const QString &error) {
             if (!data.isEmpty())
-                applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject());
+                applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(), data["appearance"].toObject());
             if (!error.isEmpty()) {
                 profileWarning->setText(error);
                 profileWarning->show();
@@ -1152,7 +1153,7 @@ private:
         openProfile(parent, [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
-                              data["keyboard"].toObject());
+                              data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject());
             reloadProfile();
         }, setting, action);
     }
@@ -1211,18 +1212,20 @@ private:
         openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands, std::move(route));
     }
 
-    void applyPresentation(const QString &style, const QString &wheel, const QJsonObject &keyboard)
+    void applyPresentation(const QString &style, const QString &wheel, const QJsonObject &keyboard,
+                           const QJsonObject &appearance)
     {
         ++styleRevision;
         strip.setWheel(wheel);
         fence.keys->install(keyboard);
         profileWarning->hide();
+        const bool recolor = strip.applyAppearance(appearance);
         const bool next = style == "detailed_maps";
-        if (next == detailed)
+        if (!recolor && next == detailed)
             return;
         detailed = next;
         for (auto *page : std::as_const(byId))
-            page->setDetailed(detailed);
+            page->setDetailed(detailed, recolor);
         updateRail();
     }
 
@@ -1485,7 +1488,7 @@ private:
                 const auto tab = previews.value(id);
                 const auto tabId = tab["id"].toString();
                 const auto *page = byId.value(tabId, cached.value(tabId));
-                row->setIcon(page && page->button ? page->button->icon() : Page::diagram(tab, detailed, page));
+                row->setIcon(page && page->button ? page->button->icon() : Page::diagram(pages->window()->palette(), tab, detailed, page));
             } else {
                 row->setIcon({});
             }
@@ -1724,10 +1727,10 @@ private:
             // must not overwrite a newer settings apply or a failed reload.
             if (!ready && style == styleRevision && data.contains("profileRejected")) {
                 if (data["tabStyle"].isString())
-                    applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject());
+                    applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(), data["appearance"].toObject());
                 if (data["profileRejected"].toBool()) {
                     profileWarning->setText(data["tabStyle"].isString()
-                        ? "Profile rejected · Using the last approved maps and shortcuts."
+                        ? "Profile rejected · Using the last approved appearance, maps and shortcuts."
                         : "Profile unavailable · No profile shortcuts loaded.");
                     profileWarning->show();
                     reloadProfile();

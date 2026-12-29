@@ -1,4 +1,6 @@
 #include "desk.h"
+#include "colors.h"
+#include "scene.h"
 #include "search.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -24,6 +26,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTreeWidget>
+#include <QPainter>
+#include <cmath>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QScrollArea>
@@ -2272,7 +2276,9 @@ private slots:
             auto *item = side(id);
             QVERIFY(item);
             const auto image = item->icon().pixmap(192, 104).toImage();
-            const auto fresh = [&image](int x, int y) { return image.pixelColor(x, y) == QColor("#39e265"); };
+            const auto fresh = [&image, desk = desk.get()](int x, int y) {
+                return image.pixelColor(x, y) == desk->palette().link().color();
+            };
             QVERIFY(!fresh(5, 5));
             QCOMPARE(fresh(near, 5), id == "left" || id == "above");
             QCOMPARE(fresh(186, 96), id == "right" || id == "below");
@@ -2655,6 +2661,194 @@ private slots:
         terminal->setFocus();
         QTest::keyClicks(terminal, "right");
         QTRY_VERIFY(terminal->toPlainText().contains("left日right"));
+    }
+
+    void appearance()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto path = QDir::homePath() + "/.config/gentrix/gentrix.toml";
+        const auto save = [&path](const QByteArray &source) {
+            QSaveFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(source), source.size());
+            QVERIFY(file.commit());
+        };
+        const QByteArray header("schema=1\n[appearance]\n");
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 800);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *scene = desk->findChild<DeskScene *>();
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        auto *adjusted = desk->findChild<QLabel *>("appearanceWarning");
+        QVERIFY(scene && warning && adjusted);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled) && terminal->toPlainText().contains("REVERSE"));
+        QCOMPARE(terminal->palette().base().color(), QColor("#0c0c16"));
+        QCOMPARE(scene->effectiveMotion(), "Still");
+        QVERIFY(!scene->running());
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "before");
+        QTRY_VERIFY(terminal->toPlainText().contains("before"));
+        auto cursor = terminal->textCursor();
+        cursor.setPosition(0);
+        cursor.setPosition(3, QTextCursor::KeepAnchor);
+        terminal->setTextCursor(cursor);
+        QCOMPARE(cursor.selectedText(), "RGB");
+        const auto cut = terminal->toPlainText();
+        const auto tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        const auto original = tab->icon().pixmap(36, 24).toImage();
+        const auto light = header + "theme=\"Delft\"\nbackground=\"Contours\"\nmotion=\"Still\"\n";
+        save(light);
+        QTRY_COMPARE(desk->palette().window().color(), QColor("#fafbff"));
+        QCOMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
+        QVERIFY(original != tab->icon().pixmap(36, 24).toImage());
+        QCOMPARE(paintAt(terminal, 0, 0).foreground().color(), QColor("#0c0c16"));
+        QCOMPARE(paintAt(terminal, 0, 0).background().color(), QColor("#e8edf5"));
+        QCOMPARE(paintAt(terminal, 0, 4).background().color(), terminal->palette().text().color());
+        QCOMPARE(paintAt(terminal, 0, 4).foreground().color(), QColor("#e8edf5"));
+        QVERIFY(terminal->hasFocus());
+        QCOMPARE(terminal->textCursor().selectedText(), "RGB");
+        QCOMPARE(terminal->toPlainText(), cut);
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".light.png", "PNG"));
+        save(light + "speed=201\n");
+        QTRY_VERIFY(warning->isVisible());
+        QCOMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
+        QVERIFY(!scene->running());
+        QTest::keyClick(terminal, Qt::Key_Escape);
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *settings = QApplication::activeModalWidget();
+        auto *source = settings->findChild<QPlainTextEdit *>("profileSource");
+        QCOMPARE(source->palette().base().color(), QColor("#e8edf5"));
+        QTest::keyClick(settings, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto custom = header + "theme=\"Custom\"\nbackground=\"Off\"\n[appearance.custom]\n"
+                                     "base=\"#111819\"\npanel=\"#222729\"\naccent=\"#222729\"\nsecondary=\"#222729\"\n";
+        save(custom);
+        QTRY_VERIFY(!warning->isVisible() && adjusted->isVisible());
+        QCOMPARE(terminal->palette().base().color(), QColor("#111819"));
+        QVERIFY(!scene->running());
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        settings = QApplication::activeModalWidget();
+        source = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *plan = settings->findChild<QPushButton *>("profilePlan");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(plan->isEnabled());
+        source->setPlainText(header + "theme=\"Source\"\nbackground=\"Matrix\"\n");
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(terminal->palette().base().color(), QColor("#111819"));
+        apply->click();
+        QTRY_COMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+        QCOMPARE(source->palette().base().color(), QColor("#0b0b0b"));
+        QVERIFY(!adjusted->isVisible());
+        QTest::keyClick(settings, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "after");
+        QTRY_VERIFY(terminal->toPlainText().contains("beforeafter"));
+        if (!capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".source.png", "PNG"));
+    }
+
+    void paletteContrast()
+    {
+        auto luminance = [](QColor color) {
+            auto channel = [](double s) { return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4); };
+            return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF()) + 0.0722 * channel(color.blueF());
+        };
+        const auto names = deskThemes();
+        QCOMPARE(names.size(), 34);
+        for (const auto &name : names + QStringList{"Custom"}) {
+            const auto raw = name == "Custom"
+                ? QJsonObject{{"base", "#000000"}, {"panel", "#ffffff"}, {"accent", "#000000"}, {"secondary", "#ffffff"}}
+                : deskSwatches(name);
+            const QJsonObject look{{"theme", name}, {"custom", raw}};
+            const auto palette = deskColors(look);
+            const auto check = [&](QPalette::ColorRole a, QPalette::ColorRole b, double target) {
+                const auto fg = palette.color(a), bg = palette.color(b);
+                const auto first = luminance(fg), second = luminance(bg);
+                const auto ratio = (qMax(first, second) + 0.05) / (qMin(first, second) + 0.05);
+                QVERIFY2(ratio >= target, qPrintable(name + ": " + fg.name() + " on " + bg.name() + " " + QString::number(ratio)));
+            };
+            if (name == "Custom")
+                QVERIFY(deskContrastAdjusted(look));
+            else {
+                QCOMPARE(palette.base().color(), QColor(raw["base"].toString()));
+                QCOMPARE(palette.window().color(), QColor(raw["panel"].toString()));
+            }
+            for (const auto bg : {QPalette::Base, QPalette::Window, QPalette::Button, QPalette::AlternateBase}) {
+                check(QPalette::Text, bg, 4.5);
+                check(QPalette::Link, bg, 4.5);
+                check(QPalette::BrightText, bg, 3.0);
+            }
+            check(QPalette::HighlightedText, QPalette::Highlight, 4.5);
+        }
+    }
+
+    void scenes()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QWidget example;
+        example.resize(540, 240);
+        example.setPalette(deskColors({}));
+        DeskScene scene(&example);
+        scene.configure({});
+        example.show();
+        QVERIFY(QTest::qWaitForWindowActive(&example));
+        QCOMPARE(scene.size(), example.size());
+        QVERIFY(scene.testAttribute(Qt::WA_TransparentForMouseEvents));
+        if (qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION")) {
+            QVERIFY(!scene.running());
+            QCOMPARE(scene.effectiveMotion(), "Still");
+            return;
+        }
+        QTRY_VERIFY(scene.running());
+        const auto start = scene.phase();
+        QTRY_VERIFY(scene.phase() > start);
+        example.hide();
+        QTRY_VERIFY(!scene.running());
+        const auto held = scene.phase();
+        QTest::qWait(90);
+        QCOMPARE(scene.phase(), held);
+        example.show();
+        QTRY_VERIFY(scene.running());
+        scene.configure({{"motion", "Subtle"}, {"speed", 200}, {"intensity", 10}});
+        QCOMPARE(scene.effectiveMotion(), "Subtle");
+        QVERIFY(scene.phase() >= held);
+        QTRY_VERIFY(scene.running());
+        QImage sheet(1080, 720, QImage::Format_RGB32);
+        QPainter painter(&sheet);
+        QList<QImage> distinct;
+        for (const auto &name : {"Off", "Matrix", "Aurora", "Constellation", "Ripples", "Contours"}) {
+            QJsonObject values{{"motion", "Still"}, {"background", name}, {"intensity", 200}};
+            scene.configure(values);
+            QVERIFY(!scene.running());
+            const auto image = scene.grab().toImage();
+            QCOMPARE(image, scene.grab().toImage());
+            QVERIFY(!distinct.contains(image));
+            const int index = distinct.size();
+            painter.drawImage((index % 2) * 540, (index / 2) * 240, image);
+            distinct.append(image);
+            values.insert("intensity", 10);
+            scene.configure(values);
+            QCOMPARE(image == scene.grab().toImage(), index == 0);
+        }
+        painter.end();
+        if (!capture.isEmpty())
+            QVERIFY(sheet.save(capture + ".scenes.png"));
+        const auto stopped = scene.phase();
+        example.setPalette(deskColors({{"theme", "Clay"}}));
+        QCOMPARE(scene.phase(), stopped);
+        scene.configure({{"background", "Off"}, {"motion", "Expressive"}});
+        QVERIFY(!scene.running());
     }
 
     void profileConflict()
@@ -5370,6 +5564,7 @@ private slots:
 
 int main(int argc, char **argv)
 {
+    QCoreApplication::setAttribute(Qt::AA_UseStyleSheetPropagationInWidgetStyles);
     QApplication app(argc, argv);
     LiveTest test;
     test.panes = app.arguments().mid(1);
@@ -5415,6 +5610,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
+    if (test.panes.size() == 2 && test.panes.first() == "--appearance")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "appearance"});
+    if (test.panes == QStringList{"--scenes"})
+        return QTest::qExec(&test, QStringList{app.applicationName(), "paletteContrast", "scenes"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-conflict")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileConflict"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")

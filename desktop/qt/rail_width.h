@@ -43,7 +43,7 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const auto color = dragging || hasFocus() || underMouse() ? QColor("#39e265") : QColor("#393939");
+        const auto color = dragging || hasFocus() || underMouse() ? palette().link().color() : palette().mid().color();
         painter.fillRect(width() / 2, 4, 1, height() - 8, color);
         painter.fillRect(width() / 2 - 1, height() / 2 - 18, 3, 36, color);
     }

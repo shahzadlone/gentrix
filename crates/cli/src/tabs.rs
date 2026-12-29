@@ -191,10 +191,11 @@ fn report(client: &mut Client, mode: Listing) -> io::Result<serde_json::Value> {
         .filter(|t| t.hold.is_some_and(|h| h.needs_review(now)))
         .map(|t| t.id)
         .collect();
-    let (navigation, keyboard, rejected) = config::presentation();
-    let mut report = serde_json::json!({"layout":layout,"nowMs":now,"needsReview":review,"storageFault":fault,
-        "tabStyle":navigation["tabs"],"tabWheel":navigation["tab_wheel"],
-        "keyboard":keyboard,"profileRejected":rejected});
+    let mut report = config::presentation();
+    report["layout"] = serde_json::to_value(layout)?;
+    report["nowMs"] = serde_json::to_value(now)?;
+    report["needsReview"] = serde_json::to_value(review)?;
+    report["storageFault"] = serde_json::to_value(fault)?;
     if let Some(count) = temporary_count {
         report["temporaryCount"] = count.into();
     }

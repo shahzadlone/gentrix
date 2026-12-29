@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "profile.h"
 #include "profile_conflict.h"
 #include "list_editor.h"
@@ -182,19 +183,20 @@ public:
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
     {
+        setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("profileDialog");
         setWindowTitle("Settings · Profile");
         resize(1000, 660);
-        setStyleSheet(R"(
+        deskStyle(this, R"(
             QLabel#profilePath { font-weight: 600; }
-            QLabel#profileDigest { color: #b5b5b5; }
-            QLabel#profileWarning { color: #ffd080; }
-            QLineEdit, QTreeWidget { background: #0b0b0b; border: 1px solid #393939;
-                padding: 5px; selection-background-color: #216539; selection-color: white; }
-            QLineEdit:focus, QTreeWidget:focus { border-color: #39e265; }
-            QHeaderView::section, QTabBar::tab { background: #1c1c1c; padding: 6px; border: none; }
-            QTabBar::tab:selected, QPushButton#profileApply:enabled { background: #10271a; color: #39e265; }
+            QLabel#profileDigest { color: palette(light); }
+            QLabel#profileWarning { color: palette(link-visited); }
+            QLineEdit, QTreeWidget { background: palette(base); border: 1px solid palette(mid);
+                padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QLineEdit:focus, QTreeWidget:focus { border-color: palette(bright-text); }
+            QHeaderView::section, QTabBar::tab { background: palette(button); padding: 6px; border: none; }
+            QTabBar::tab:selected, QPushButton#profileApply:enabled { background: palette(alternate-base); color: palette(link); }
             QTabWidget::pane { border: none; }
         )");
         auto *box = new QVBoxLayout(this);
@@ -441,7 +443,7 @@ private:
             const QStringList columns{sequence, action, state, origin};
             auto *row = new QTreeWidgetItem(shortcuts, columns);
             if (!notes.isEmpty())
-                row->setForeground(2, QColor("#ffd080"));
+                row->setForeground(2, palette().color(QPalette::LinkVisited));
             if (leaf || action == "leader")
                 notes << "Release " + leader + " first. " + timeout + " s · Esc cancels.";
             if (action == "leader.send")
@@ -594,7 +596,16 @@ private:
         controls();
         status->setText(comparing ? "Comparing draft with disk…" : planning ? "Preparing review…" :
                         saving ? "Applying reviewed profile…" : "Reading profile…");
-        auto *proc = new QProcess(this);
+        // Escape can close the dialog during a read. A child QProcess
+        // destructor can emit finished after the editor has been deleted.
+        auto *proc = new QProcess(QCoreApplication::instance());
+        if (!saving)
+            connect(this, &QObject::destroyed, proc, &QProcess::kill);
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                proc->deleteLater();
+        });
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::started, proc, [proc, input] {
             if (!input.isEmpty())
@@ -602,15 +613,12 @@ private:
             proc->closeWriteChannel();
         });
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) {
+            if (error == QProcess::FailedToStart)
                 fail("Could not start the adjacent gentrix client: " + proc->errorString());
-                proc->deleteLater();
-            }
         });
         connect(proc, &QProcess::finished, this, [this, proc, comparing, planning, restore, input,
                                                    resolution, revision = source->revision()]
                 (int code, QProcess::ExitStatus result) {
-            proc->deleteLater();
             if (code || result != QProcess::NormalExit) {
                 const auto error = QString::fromUtf8(proc->readAllStandardError()).trimmed();
                 if ((planning || saving) && result == QProcess::NormalExit && !error.isEmpty()

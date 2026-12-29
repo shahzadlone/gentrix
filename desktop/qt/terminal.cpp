@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "terminal.h"
 #include "copy_mode.h"
 #include "find.h"
@@ -555,7 +556,7 @@ private:
                            frame.state == GX_FINISHED ? "Finished" :
                            frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
         status->setText(label);
-        status->setStyleSheet(writable() ? "color: #39e265" : "color: #ebebeb");
+        deskStyle(status, writable() ? "color: palette(link)" : "color: palette(window-text)");
         QString detail = requesting ? "Requesting input control…" : explanation;
         if (detail.isEmpty()) {
             if (maintenance)
@@ -713,6 +714,32 @@ private:
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
         viewport()->update(cursorRect().adjusted(-1, 0, 3, 0));
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QPlainTextEdit::changeEvent(event);
+        if (event->type() != QEvent::PaletteChange || !shown)
+            return;
+        // Repaint held output in place. Reattaching or loading a new frame
+        // would lose selection, history and the user's review position.
+        const auto colors = palette();
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            auto *layout = block.layout();
+            auto formats = layout->formats();
+            bool changed = false;
+            for (qsizetype i = 0; i < formats.size(); ++i) {
+                if (const auto roles = formats.at(i).format.intProperty(Paint::Defaults)) {
+                    Paint::recolor(formats[i].format, roles, colors);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                layout->setFormats(formats);
+                document()->markContentsDirty(block.position(), block.length());
+            }
+        }
+        viewport()->update();
     }
 
     void showEvent(QShowEvent *event) override
@@ -1274,7 +1301,7 @@ private:
         if (motions && motions->ready() && hasFocus()) {
             auto caret = cursorRect(motions->caret());
             caret.setWidth(3);
-            QPainter(viewport()).fillRect(caret, QColor("#39e265"));
+            QPainter(viewport()).fillRect(caret, palette().link());
             return;
         }
         if (review->isChecked() || frame.cursor_y < 0 || !hasFocus())
@@ -1291,7 +1318,7 @@ private:
             painter.drawLine(area.bottomLeft(), area.bottomRight());
             caret.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
         }
-        auto color = writable() ? QColor("#39e265") : palette().text().color();
+        auto color = writable() ? palette().link().color() : palette().text().color();
         if (preedit.isEmpty() && frame.cursor_shape != 1) {
             caret.setWidth(fontMetrics().horizontalAdvance('M'));
             if (frame.cursor_shape == 2)
@@ -1381,7 +1408,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     find->setText("Find");
     find->setAccessibleName("Find in terminal output");
     find->setToolTip("Find in held output and retained history");
-    find->setStyleSheet("QToolButton { padding: 4px; border: 1px solid #393939; border-radius: 4px; } QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
+    deskStyle(find, "QToolButton { padding: 4px; border: 1px solid palette(mid); border-radius: 4px; } QToolButton:focus, QToolButton:hover { border-color: palette(link); }");
     QObject::connect(find, &QToolButton::clicked, terminal, &Terminal::findOutput);
     auto *bar = new QHBoxLayout;
     bar->setSpacing(4);

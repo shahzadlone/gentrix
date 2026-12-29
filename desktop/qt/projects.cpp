@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "projects.h"
 
 #include <QCoreApplication>
@@ -78,12 +79,12 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("projectsDialog");
         resize(840, 440);
-        setStyleSheet(R"(
-            QTreeWidget, QLineEdit, QPlainTextEdit { background: #0b0b0b; border: 1px solid #393939;
-                padding: 5px; selection-background-color: #216539; selection-color: white; }
-            QTreeWidget:focus, QLineEdit:focus, QPlainTextEdit:focus { border-color: #39e265; }
-            QHeaderView::section { background: #1c1c1c; padding: 6px; border: none; }
-            QPushButton#projectSave:enabled, QPushButton#projectOpen:enabled { background: #10271a; color: #39e265; }
+        deskStyle(this, R"(
+            QTreeWidget, QLineEdit, QPlainTextEdit { background: palette(base); border: 1px solid palette(mid);
+                padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QTreeWidget:focus, QLineEdit:focus, QPlainTextEdit:focus { border-color: palette(bright-text); }
+            QHeaderView::section { background: palette(button); padding: 6px; border: none; }
+            QPushButton#projectSave:enabled, QPushButton#projectOpen:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);

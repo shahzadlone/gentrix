@@ -551,6 +551,8 @@ layout="PrivateLayout"
         self.assertFalse(self.path.exists())
         applied = self.apply(FIRST + b'[bindings]\n"ctrl+b"="leader"\n')
         self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None,
+                                                      appearance=dict(theme='Source', background='Matrix',
+                                                                      motion='Expressive', speed=100, intensity=100),
                                                       keyboard=applied['keyboard']))
         for setting in ('standard', 'deliberate', 'fast', 'off'):
             self.path.write_text(f'schema=1\n[navigation]\ntab_wheel="{setting}"\n')
@@ -565,6 +567,50 @@ layout="PrivateLayout"
         current = self.config('desktop')
         self.assertEqual(current['tabStyle'], 'detailed_maps')
         self.assertEqual(current['keyboard']['leader'], 'ctrl+space')
+
+    def test_appearance_projection_hides_unused_colors_and_private_fonts(self):
+        source = b'''schema=1
+[appearance]
+theme="Delft"
+background="Contours"
+intensity=10
+speed=200
+motion="Subtle"
+font="Unshared font"
+[appearance.custom]
+base="#004400"
+panel="#116611"
+accent="#ffee11"
+secondary="#ccffcc"
+[navigation]
+pinned=["Unshared"]
+[layout.test]
+axis="rows"
+weights=[50,50]
+panes=["terminal","work"]
+[[route]]
+id="Unshared"
+label="Unshared project"
+place="Local"
+workspace="Lab"
+entry="Draft"
+layout="test"
+'''
+        self.apply(source)
+        look = self.config('desktop')
+        self.assertNotIn('Unshared', str(look))
+        self.assertEqual(look['appearance'], dict(theme='Delft', background='Contours', intensity=10,
+                                                  speed=200, motion='Subtle'))
+        self.path.write_bytes(source.replace(b'Delft', b'Custom'))
+        custom = self.config('desktop')['appearance']
+        self.assertEqual(custom.pop('custom'), dict(base='#004400', panel='#116611', accent='#ffee11',
+                                                    secondary='#ccffcc'))
+        self.assertEqual(custom, dict(look['appearance'], theme='Custom'))
+        for invalid in (source.replace(b'10', b'9'), source.replace(b'200', b'201'),
+                        source.replace(b'Delft', b'delft'), source.replace(b'#004400', b'#00440')):
+            self.path.write_bytes(invalid)
+            self.config('desktop', failure='line')
+            self.assertEqual(self.config('show')['intent']['appearance']['theme'], 'Delft')
 
     def test_managed_symlink_read_only_and_destination_change(self):
         self.path.parent.mkdir(parents=True)

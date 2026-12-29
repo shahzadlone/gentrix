@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "activity.h"
 
 #include "desk.h"
@@ -72,12 +73,12 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Activity · Local · " + QSysInfo::machineHostName());
         resize(880, 550);
-        setStyleSheet(R"(
-            QLineEdit, QTreeWidget { background: #0b0b0b; border: 1px solid #393939; padding: 6px; }
-            QLineEdit:focus, QTreeWidget:focus { border-color: #39e265; }
+        deskStyle(this, R"(
+            QLineEdit, QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 6px; }
+            QLineEdit:focus, QTreeWidget:focus { border-color: palette(bright-text); }
             QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: #216539; color: white; }
-            QHeaderView::section { border: none; background: #1c1c1c; padding: 5px; }
+            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            QHeaderView::section { border: none; background: palette(button); padding: 5px; }
         )");
         auto *box = new QVBoxLayout(this);
         query->setObjectName("activityQuery");

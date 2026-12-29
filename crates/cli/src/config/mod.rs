@@ -82,16 +82,33 @@ pub(super) fn check_host(startup: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn presentation() -> (Value, Value, bool) {
-    let Ok(mut profile) = active() else {
-        return (Value::Null, Value::Null, true);
+// Keep the layout bootstrap and live reload on the same projection. In
+// particular, don't send local font names, project pins or route labels.
+fn desktop(resolved: &Resolved) -> Value {
+    let look = &resolved.intent["appearance"];
+    let mut appearance = serde_json::json!({
+        "theme":look["theme"], "background":look["background"], "motion":look["motion"],
+        "intensity":look["intensity"], "speed":look["speed"],
+    });
+    if look["theme"] == "Custom" {
+        appearance["custom"] = look["custom"].clone();
+    }
+    serde_json::json!({
+        "appearance":appearance,
+        "tabStyle":resolved.intent["navigation"]["tabs"],
+        "tabWheel":resolved.intent["navigation"]["tab_wheel"],
+        "keyboard":keyboard::desktop(resolved)
+    })
+}
+
+pub(super) fn presentation() -> Value {
+    let Ok(profile) = active() else {
+        return serde_json::json!({"tabStyle":null,"tabWheel":null,"keyboard":null,
+                                 "appearance":null,"profileRejected":true});
     };
-    let navigation = profile.value.intent["navigation"].take();
-    (
-        navigation,
-        serde_json::json!(keyboard::desktop(&profile.value)),
-        profile.warning.is_some(),
-    )
+    let mut data = desktop(&profile.value);
+    data["profileRejected"] = profile.warning.is_some().into();
+    data
 }
 
 pub(super) fn park_seconds() -> io::Result<Option<u32>> {
@@ -327,15 +344,9 @@ pub fn run(args: &[String]) -> io::Result<()> {
             // Reload never substitutes the approved backup for a rejected
             // edit. Each open window keeps its own last working presentation.
             let resolved = resolve(file.current.as_deref().unwrap_or(MINIMAL))?;
-            println!(
-                "{}",
-                serde_json::json!({
-                    "present":file.current.is_some(),
-                    "tabStyle":resolved.intent["navigation"]["tabs"],
-                    "tabWheel":resolved.intent["navigation"]["tab_wheel"],
-                    "keyboard":keyboard::desktop(&resolved)
-                })
-            );
+            let mut data = desktop(&resolved);
+            data["present"] = file.current.is_some().into();
+            println!("{data}");
             Ok(())
         }
         ("init", []) => {

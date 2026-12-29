@@ -741,6 +741,31 @@ with open('typed', 'wb', buffering=0) as f:
             self.assertEqual(self.cli('capture', pane), '')
         self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], tabs)
 
+    def test_scene_independence_visibility_and_reduced_motion(self):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for reduced in ('0', '1'):
+            sp.run([self.bin / 'gentrix-qt-test', '--scenes'], env=dict(env, GENTRIX_REDUCE_MOTION=reduced),
+                   cwd=self.root, timeout=12, check=True)
+
+    def test_appearance_does_not_rewrite_held_ansi_or_take_input(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[appearance]\ntheme="Iris"\nmotion="Still"\nfont="Private"\n')
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        r"printf '\033[38;2;12;12;22mRGB\033[0m \033[7mREVERSE\033[0m '; exec /bin/cat")
+        initial = json.loads(self.cli('tabs'))
+        self.assertNotIn('Private', str(initial))
+        self.assertEqual(initial['appearance']['theme'], 'Iris')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--appearance', pane], env=env, cwd=self.root, timeout=40, check=True)
+        self.assertEqual(self.cli('capture', pane), 'RGB REVERSE beforeafter')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('tabs'))['appearance']['theme'], 'Source')
+
     def test_profile_conflict_keeps_draft_and_reviews_against_actual_destination(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

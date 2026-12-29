@@ -115,8 +115,8 @@ bool Rectangle::show(QPoint end)
     QList<QTextEdit::ExtraSelection> highlights;
     highlights.reserve(area.height());
     QTextCharFormat format;
-    format.setBackground(QColor("#216539"));
-    format.setForeground(Qt::white);
+    format.setBackground(screen->palette().highlight());
+    format.setForeground(screen->palette().highlightedText());
     auto row = screen->document()->findBlockByNumber(area.top());
     QTextCursor caret;
     for (int y = area.top(); y <= area.bottom(); ++y, row = row.next()) {

@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "rearrange.h"
 
 #include <QApplication>
@@ -115,14 +116,16 @@ private:
             source = new QWidget(page);
             source->setAttribute(Qt::WA_TransparentForMouseEvents);
             source->setObjectName("dragSource");
-            source->setStyleSheet("#dragSource { background: transparent; border: 2px dashed #ebebeb; }");
+            deskStyle(source, "#dragSource { background: transparent; border: 2px dashed palette(window-text); }");
             source->setGeometry(bounds(leaves.value(pane)));
             source->show();
             marker = new QLabel(page);
             marker->setObjectName("dropCell");
             marker->setAttribute(Qt::WA_TransparentForMouseEvents);
             marker->setAlignment(Qt::AlignCenter);
-            marker->setStyleSheet("#dropCell { background: rgba(16, 54, 31, 210); border: 2px solid #39e265; color: white; font-weight: 600; }");
+            const auto fill = page->palette().color(QPalette::AlternateBase);
+            deskStyle(marker, QString("#dropCell { background: rgba(%1, %2, %3, 210); border: 2px solid palette(bright-text); color: palette(window-text); font-weight: 600; }")
+                                      .arg(fill.red()).arg(fill.green()).arg(fill.blue()));
         }
         const auto next = hit(pos);
         if (next == drop)
@@ -173,11 +176,11 @@ private:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
-        p.setPen(hasFocus() ? QColor("#39e265") : Qt::transparent);
-        p.setBrush(isDown() || underMouse() ? QColor("#24372b") : QColor("#1c1c1c"));
+        p.setPen(hasFocus() ? palette().color(QPalette::BrightText) : Qt::transparent);
+        p.setBrush(palette().color(isDown() || underMouse() ? QPalette::Midlight : QPalette::Button));
         p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 4, 4);
         p.setPen(Qt::NoPen);
-        p.setBrush(isEnabled() ? QColor("#d2dbd5") : QColor("#66776d"));
+        p.setBrush(palette().color(isEnabled() ? QPalette::ButtonText : QPalette::Shadow));
         for (int x : {10, 16})
             for (int y : {11, 17, 23})
                 p.drawEllipse(QPointF(x, y), 1.5, 1.5);

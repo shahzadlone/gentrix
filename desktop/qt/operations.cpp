@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "recovery.h"
 #include "fetch.h"
 
@@ -131,12 +132,12 @@ public:
         setObjectName("operationsDialog");
         setWindowTitle("Operations · Local · " + QSysInfo::machineHostName());
         resize(800, 585);
-        setStyleSheet(R"(
-            QListWidget, QLineEdit { background: #0b0b0b; border: 1px solid #393939; padding: 6px;
-                selection-background-color: #216539; selection-color: white; }
+        deskStyle(this, R"(
+            QListWidget, QLineEdit { background: palette(base); border: 1px solid palette(mid); padding: 6px;
+                selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
             QListWidget::item { padding: 5px; }
-            QLineEdit:focus, QListWidget:focus { border-color: #39e265; }
-            QPushButton#inspectOperation:enabled { background: #10271a; color: #39e265; }
+            QLineEdit:focus, QListWidget:focus { border-color: palette(bright-text); }
+            QPushButton#inspectOperation:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         auto *title = new QHBoxLayout;

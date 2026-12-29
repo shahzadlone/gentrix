@@ -1,5 +1,6 @@
 #pragma once
 
+#include "colors.h"
 #include <QMenu>
 #include <QPushButton>
 #include <QToolButton>
@@ -16,8 +17,8 @@ public:
         more->setText("Actions");
         more->setAccessibleName("More workspace actions");
         more->setPopupMode(QToolButton::InstantPopup);
-        more->setStyleSheet("QToolButton { border: 1px solid #393939; padding: 6px 14px; border-radius: 6px; }"
-                            "QToolButton:focus, QToolButton:hover { border-color: #39e265; }");
+        deskStyle(more, "QToolButton { border: 1px solid palette(mid); padding: 6px 14px; border-radius: 6px; }"
+                            "QToolButton:focus, QToolButton:hover { border-color: palette(link); }");
         auto *menu = new QMenu(more);
         more->setMenu(menu);
         connect(menu, &QMenu::aboutToShow, this, [this, menu] {

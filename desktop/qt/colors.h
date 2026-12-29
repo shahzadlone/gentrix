@@ -1,0 +1,18 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QPalette>
+#include <QStringList>
+
+// Packaged themes in gallery order. Swatches are the original profile values,
+// before contrast adjustments; Custom is stored separately in appearance.custom.
+QStringList deskThemes();
+QJsonObject deskSwatches(const QString &theme);
+QPalette deskColors(const QJsonObject &appearance);
+bool deskContrastAdjusted(const QJsonObject &appearance);
+
+class QWidget;
+// Qt resolves palette(...) in stylesheets against the application palette,
+// not the widget. Bind those tokens to this desk instead.
+void deskStyle(QWidget *widget, const QString &sheet);
+void refreshDeskStyle(QWidget *widget, const QPalette &palette);

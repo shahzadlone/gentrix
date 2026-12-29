@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "shelf.h"
 
 #include <QComboBox>
@@ -53,15 +54,15 @@ public:
         setObjectName("shelfDialog");
         setWindowTitle("Parked tabs · Local · " + QSysInfo::machineHostName());
         resize(880, 520);
-        setStyleSheet(R"(
-            QLineEdit, QComboBox, QTreeWidget { background: #0b0b0b; border: 1px solid #393939;
-                padding: 6px; selection-background-color: #216539; selection-color: white; }
-            QLineEdit:focus, QComboBox:focus, QTreeWidget:focus { border-color: #39e265; }
+        deskStyle(this, R"(
+            QLineEdit, QComboBox, QTreeWidget { background: palette(base); border: 1px solid palette(mid);
+                padding: 6px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QLineEdit:focus, QComboBox:focus, QTreeWidget:focus { border-color: palette(bright-text); }
             QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: #216539; color: white; }
-            QHeaderView::section { background: #1c1c1c; border: none; padding: 6px; }
-            QPushButton#shelfRecover:enabled { background: #10271a; color: #39e265; }
-            QPushButton#shelfEnd:enabled { color: #ffd080; }
+            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            QHeaderView::section { background: palette(button); border: none; padding: 6px; }
+            QPushButton#shelfRecover:enabled { background: palette(alternate-base); color: palette(link); }
+            QPushButton#shelfEnd:enabled { color: palette(link-visited); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);

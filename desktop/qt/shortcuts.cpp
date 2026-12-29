@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "shortcuts.h"
 #include "profile.h"
 
@@ -41,6 +42,7 @@ public:
     Shortcuts(QWidget *parent, const QByteArray &draft, Staged staged)
         : QDialog(parent), base(draft), staged(std::move(staged))
     {
+        setAttribute(Qt::WA_WindowPropagation);
         setObjectName("shortcutDialog");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Edit or import shortcuts");
@@ -111,7 +113,7 @@ public:
         content->addLayout(editor);
         note->setWordWrap(true);
         note->setTextFormat(Qt::PlainText);
-        note->setStyleSheet("color:#ffd080");
+        deskStyle(note, "color:palette(link-visited)");
         content->addWidget(note);
         auto *policy = new QHBoxLayout;
         mode->setObjectName("shortcutMode");
@@ -130,7 +132,7 @@ public:
         footer->addWidget(status, 1);
         button(footer, "shortcutCancel", "Cancel", [this] { reject(); })->setDefault(true);
         stage = button(footer, "shortcutStage", "Review changes", [this] { review(); });
-        stage->setStyleSheet("QPushButton:enabled { background:#10271a; color:#39e265; }");
+        deskStyle(stage, "QPushButton:enabled { background: palette(alternate-base); color: palette(link); }");
         body->addLayout(footer);
         connect(rows, &QTreeWidget::currentItemChanged, this, [this] { edit(); });
         connect(rows, &QTreeWidget::itemChanged, this, [this] {
@@ -189,7 +191,7 @@ private:
         auto *row = new QTreeWidgetItem(rows, {location, key, command, message});
         row->setData(0, Qt::UserRole, held);
         row->setCheckState(0, selected ? Qt::Checked : Qt::Unchecked);
-        if (held || command.isEmpty() || key.isEmpty()) row->setForeground(3, QColor("#ffd080"));
+        if (held || command.isEmpty() || key.isEmpty()) row->setForeground(3, palette().color(QPalette::LinkVisited));
         return row;
     }
 

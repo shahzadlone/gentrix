@@ -1,5 +1,6 @@
 #pragma once
 
+#include "colors.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QListWidget>
@@ -16,9 +17,9 @@ public:
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
         setAccessibleDescription(strip->accessibleDescription() + ". Enter opens the highlighted tab. Escape returns.");
-        setStyleSheet("QListWidget { border: 1px solid #39e265; background: #141414; }"
-                      "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: #216539; }"
-                      "QListWidget::item:disabled { color: #aaa; }");
+        deskStyle(this, "QListWidget { border: 1px solid palette(link); background: palette(window); }"
+                      "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
+                      "QListWidget::item:disabled { color: palette(shadow); }");
         setIconSize(QSize(36, 24));
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setTextElideMode(Qt::ElideMiddle);

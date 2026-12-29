@@ -98,7 +98,13 @@ If another editor saves while Settings is open, compare the original source, you
 
 The fingerprint covers the resolved portable intent, not machine availability. Read `readiness` before relying on a setting. Saving does not install dependencies, bind routes, run a tool or change an active hold. Set `navigation.tabs` to `"mini_maps"` (default) or `"detailed_maps"` for larger live diagrams with pane counts. Unavailable tools and Bay defaults never authorize a host substitute. A broken external edit blocks new launches. After an approved save, `config show` can still display the last approved revision with a warning. Repair the original before writing again.
 
-The Linux workspace watches the profile and its managed file target. External saves update tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints only file presence, tab settings and keyboard rules.
+The Linux workspace watches the profile and its managed file target. External saves update colors, background, tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints file presence and the active presentation choices, not font names, unused custom colors or project pins.
+
+### Change desktop colors and background
+
+Under `[appearance]`, set `theme` to one of the [34 palettes](design/palettes.js), such as `"Source"` (default), `"Delft"` or `"Nord"`. For `"Custom"`, set `base`, `panel`, `accent` and `secondary` to `"#rrggbb"` under `[appearance.custom]`. Low-contrast custom combinations can be adjusted for display without changing the file. A theme change affects terminal defaults, not colors explicitly set by a program.
+
+`background` is independent: `"Matrix"` (default), `"Aurora"`, `"Constellation"`, `"Ripples"`, `"Contours"` or `"Off"`. Set `intensity` and `speed` separately from 10 to 200 percent. `motion = "Subtle"` slows the scene, `"Still"` freezes it, and `"Expressive"` uses the selected speed. Set `GENTRIX_REDUCE_MOTION=1` to keep scenes still without editing the profile.
 
 ### Use terminal shortcuts
 

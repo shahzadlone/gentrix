@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "sizing.h"
 
 #include <QCheckBox>
@@ -47,9 +48,9 @@ SizeControl::SizeControl(QPlainTextEdit *screen, const QString &pane, bool obser
     : QToolButton(screen->parentWidget()), screen(screen), pane(pane), observer(observer)
 {
     setObjectName("sizeControl");
-    setStyleSheet(R"(
-        QToolButton#sizeControl { padding: 4px; border: 1px solid #393939; border-radius: 4px; }
-        QToolButton#sizeControl:focus, QToolButton#sizeControl:hover { border-color: #39e265; }
+    deskStyle(this, R"(
+        QToolButton#sizeControl { padding: 4px; border: 1px solid palette(mid); border-radius: 4px; }
+        QToolButton#sizeControl:focus, QToolButton#sizeControl:hover { border-color: palette(bright-text); }
     )");
     // A receipt or a new grid must not move a divider.
     setText("888×888 · Own");
@@ -105,18 +106,19 @@ void SizeControl::openDialog()
 void SizeControl::createDialog()
 {
     dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_WindowPropagation);
     dialog->setObjectName("sizeDialog");
     dialog->setWindowTitle("Terminal size");
-    dialog->setStyleSheet(R"(
-        QLabel#sizeActual { font-weight: 600; color: #39e265; }
-        QLabel#sizeHint { color: #b5b5b5; }
-        QSpinBox { padding: 6px; background: #0b0b0b; border: 1px solid #393939; border-radius: 4px; }
-        QSpinBox:focus { border-color: #39e265; }
-        QSpinBox:disabled, QCheckBox:disabled { color: #888; }
-        QCheckBox:focus { outline: 1px solid #39e265; }
-        QCheckBox::indicator { width: 15px; height: 15px; background: #0b0b0b; border: 1px solid #ababab; }
-        QCheckBox::indicator:checked { background: #39e265; border: 3px double #0b0b0b; }
-        QPushButton#sizeApply:enabled { background: #10271a; color: #39e265; }
+    deskStyle(dialog, R"(
+        QLabel#sizeActual { font-weight: 600; color: palette(link); }
+        QLabel#sizeHint { color: palette(light); }
+        QSpinBox { padding: 6px; background: palette(base); border: 1px solid palette(mid); border-radius: 4px; }
+        QSpinBox:focus { border-color: palette(bright-text); }
+        QSpinBox:disabled, QCheckBox:disabled { color: palette(shadow); }
+        QCheckBox:focus { outline: 1px solid palette(bright-text); }
+        QCheckBox::indicator { width: 15px; height: 15px; background: palette(base); border: 1px solid palette(light); }
+        QCheckBox::indicator:checked { background: palette(bright-text); border: 3px double palette(base); }
+        QPushButton#sizeApply:enabled { background: palette(alternate-base); color: palette(link); }
     )");
     auto *box = new QVBoxLayout(dialog);
     box->setSpacing(12);

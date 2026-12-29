@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "profile_conflict.h"
 #include "profile.h"
 
@@ -118,17 +119,18 @@ public:
                     const QJsonObject &comparison, Stage stage)
         : QDialog(parent), original(current["source"].toString().toUtf8())
     {
+        setAttribute(Qt::WA_WindowPropagation);
         setObjectName("profileConflict");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Settings · Compare profile");
         resize(1060, 580);
-        setStyleSheet(R"(
+        deskStyle(this, R"(
             QLabel#conflictSummary { font-weight: 600; }
-            QLabel#conflictDetail { color: #b5b5b5; }
-            QPlainTextEdit { background: #0b0b0b; border: 1px solid #393939; padding: 5px;
-                selection-background-color: #216539; selection-color: white; }
-            QPlainTextEdit:focus { border-color: #39e265; }
-            QPushButton:checked, QPushButton#stageResolution:enabled { background: #10271a; color: #39e265; }
+            QLabel#conflictDetail { color: palette(light); }
+            QPlainTextEdit { background: palette(base); border: 1px solid palette(mid); padding: 5px;
+                selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QPlainTextEdit:focus { border-color: palette(bright-text); }
+            QPushButton:checked, QPushButton#stageResolution:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);

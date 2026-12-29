@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "rearrange.h"
 
 #include <QComboBox>
@@ -37,11 +38,11 @@ public:
         setObjectName("arrangeDialog");
         setWindowTitle("Rearrange panes");
         connect(this, &QDialog::finished, parent, [parent] { parent->setFocus(); });
-        setStyleSheet(R"(
-            QComboBox { background: #0b0b0b; border: 1px solid #393939; padding: 5px;
-                selection-background-color: #216539; selection-color: white; }
-            QComboBox:focus { border-color: #39e265; }
-            QPushButton#arrangeApply:enabled { background: #39e265; color: #0b0b0b; font-weight: 600; }
+        deskStyle(this, R"(
+            QComboBox { background: palette(base); border: 1px solid palette(mid); padding: 5px;
+                selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QComboBox:focus { border-color: palette(bright-text); }
+            QPushButton#arrangeApply:enabled { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; }
             QPushButton:focus { border: 2px solid white; }
         )");
         auto *box = new QVBoxLayout(this);

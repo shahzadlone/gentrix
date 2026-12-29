@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "recovery.h"
 
 #include <QApplication>
@@ -40,13 +41,13 @@ public:
         setObjectName("recoveryDialog");
         setWindowTitle("Interrupted layout · Local · Read only");
         resize(890, 590);
-        setStyleSheet(R"(
-            QTreeWidget { background: #0b0b0b; border: 1px solid #393939; padding: 5px; }
-            QTreeWidget:focus { border-color: #39e265; }
+        deskStyle(this, R"(
+            QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
+            QTreeWidget:focus { border-color: palette(bright-text); }
             QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: #216539; color: white; }
-            QLabel#recoveryTime { color: #ffd080; font-weight: 600; }
-            QLabel#recoveryFacts { color: #b5b5b5; }
+            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            QLabel#recoveryTime { color: palette(link-visited); font-weight: 600; }
+            QLabel#recoveryFacts { color: palette(light); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);

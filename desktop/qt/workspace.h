@@ -3,6 +3,7 @@
 #include <QString>
 
 class QHBoxLayout;
+class QJsonObject;
 class QStackedWidget;
 class QPushButton;
 class QWidget;
@@ -16,6 +17,7 @@ struct Strip {
     std::function<bool(const QString &)> navigate;
     std::function<void(SpaceDrop *)> setSpaceDrop;
     std::function<void(const QString &)> setWheel;
+    std::function<bool(const QJsonObject &)> applyAppearance;
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,

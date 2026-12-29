@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "park.h"
 #include "gentrix.h"
 
@@ -31,14 +32,14 @@ public:
         setWindowTitle("End parked tab now?");
         setObjectName("endDialog");
         resize(800, 440);
-        setStyleSheet(R"(
-            QTreeWidget { background: #0b0b0b; border: 1px solid #393939; }
-            QHeaderView::section { background: #1c1c1c; padding: 6px; border: none; }
+        deskStyle(this, R"(
+            QTreeWidget { background: palette(base); border: 1px solid palette(mid); }
+            QHeaderView::section { background: palette(button); padding: 6px; border: none; }
             QPushButton#endConfirm:enabled { background: #742829; color: white; }
-            QCheckBox:focus { outline: 1px solid #39e265; }
-            QCheckBox::indicator { width: 15px; height: 15px; background: #0b0b0b; border: 1px solid #ababab; }
-            QCheckBox::indicator:checked { background: #39e265; border: 3px double #0b0b0b; }
-            QLabel#endWarning { color: #ffd080; }
+            QCheckBox:focus { outline: 1px solid palette(bright-text); }
+            QCheckBox::indicator { width: 15px; height: 15px; background: palette(base); border: 1px solid palette(light); }
+            QCheckBox::indicator:checked { background: palette(bright-text); border: 3px double palette(base); }
+            QLabel#endWarning { color: palette(link-visited); }
         )");
         auto *box = new QVBoxLayout(this);
         auto *path = new QLabel("Local · " + QSysInfo::machineHostName() + " / " + space + "\nTab "

@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "spaces.h"
 
 #include <QComboBox>
@@ -45,11 +46,11 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(title);
         setObjectName(prefix + "Dialog");
-        setStyleSheet(R"(
-            QLineEdit, QComboBox, QPlainTextEdit { background: #0b0b0b; border: 1px solid #393939;
-                padding: 5px; selection-background-color: #216539; selection-color: white; }
-            QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: #39e265; }
-            QPushButton[confirm="true"]:enabled { background: #10271a; color: #39e265; }
+        deskStyle(this, R"(
+            QLineEdit, QComboBox, QPlainTextEdit { background: palette(base); border: 1px solid palette(mid);
+                padding: 5px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: palette(bright-text); }
+            QPushButton[confirm="true"]:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(16, 14, 16, 14);
@@ -422,8 +423,8 @@ void SpaceDrop::describe(bool ready)
 {
     const QString hint = ready ? "Release to review" : "Hold here";
     setText(fontMetrics().elidedText(hint + " · " + name, Qt::ElideRight, width() - 10));
-    setStyleSheet(ready ? "background: #16452a; border: 2px solid #39e265; border-radius: 6px;"
-                        : "background: #232323; border: 1px dashed white; border-radius: 6px;");
+    deskStyle(this, ready ? "background: palette(alternate-base); border: 2px solid palette(link); border-radius: 6px;"
+                        : "background: palette(button); border: 1px dashed palette(window-text); border-radius: 6px;");
 }
 
 void SpaceDrop::hover(QPoint global)

@@ -136,7 +136,7 @@ private:
         }
         const auto style = data["tabStyle"].toString();
         if (data["present"].isBool() && (style == "mini_maps" || style == "detailed_maps") &&
-            data["keyboard"].toObject()["rules"].isArray()) {
+            data["appearance"].toObject()["theme"].isString() && data["keyboard"].toObject()["rules"].isArray()) {
             if (!seen || data["present"].toBool()) {
                 result(data, watching ? QString() : "Profile watch unavailable · Use Refresh after edits.");
                 return;

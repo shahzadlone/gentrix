@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "arrange.h"
 #include "keys.h"
 
@@ -163,8 +164,8 @@ private:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const auto color = hasFocus() ? "#39e265" : underMouse() ? "#8faca0" : "#435048";
-        painter.fillRect(horizontal() ? rect().adjusted(2, 0, -2, 0) : rect().adjusted(0, 2, 0, -2), QColor(color));
+        const auto role = hasFocus() ? QPalette::BrightText : underMouse() ? QPalette::Link : QPalette::Mid;
+        painter.fillRect(horizontal() ? rect().adjusted(2, 0, -2, 0) : rect().adjusted(0, 2, 0, -2), palette().color(role));
     }
     QWidget *page;
     const std::function<void(QSplitter *)> &committed;
@@ -203,6 +204,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
                  std::function<void(QString)> launch, const QString &selected, const KeyTable &keys)
 {
     auto *dialog = new QDialog(parent->window());
+    dialog->setAttribute(Qt::WA_WindowPropagation);
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Split pane");
@@ -236,7 +238,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     open->setAutoDefault(false);
     open->setEnabled(false);
     open->setObjectName("splitOpen");
-    open->setStyleSheet("QPushButton:enabled { background: #39e265; color: #0b0b0b; font-weight: 600; } QPushButton:focus { border: 2px solid white; }");
+    deskStyle(open, "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
     actions->addWidget(open);
     int i = 0;
     const auto path = project.isEmpty() ? QDir::homePath() : "Project " + project;
@@ -250,10 +252,10 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         item->setText(side.left(1).toUpper() + side.mid(1) + "  ·  " + (mapping.isEmpty() ? "Unbound" : mapping));
         item->setIconSize(QSize(192, 104));
         item->setIcon(preview(side));
-        item->setStyleSheet(R"(
-            QToolButton { background: #1c1c1c; border: 1px solid #393939; border-radius: 8px; padding: 7px; }
-            QToolButton:hover { background: #282828; }
-            QToolButton:checked { color: #39e265; background: #10271a; border-color: #39e265; }
+        deskStyle(item, R"(
+            QToolButton { background: palette(button); border: 1px solid palette(mid); border-radius: 8px; padding: 7px; }
+            QToolButton:hover { background: palette(midlight); }
+            QToolButton:checked { color: palette(link); background: palette(alternate-base); border-color: palette(bright-text); }
             QToolButton:focus { border-color: white; }
         )");
         item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

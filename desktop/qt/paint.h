@@ -14,16 +14,38 @@ struct Paint {
     Ranges ranges;
     bool available = true;
 
+    // Held rows can outlive the current frame. Remember which brushes
+    // came from theme defaults, not just their resolved RGB values.
+    static constexpr int Defaults = QTextFormat::UserProperty + 1;
+    static void recolor(QTextCharFormat &format, int roles, const QPalette &palette)
+    {
+        const auto text = palette.text().color(), base = palette.base().color();
+        if (roles & 3) {
+            auto color = roles & 1 ? text : base;
+            color.setAlpha(format.foreground().color().alpha());
+            format.setForeground(color);
+        }
+        if (roles & 12)
+            format.setBackground(roles & 4 ? text : base);
+    }
+
     static QTextCharFormat format(const GxPaint &run, const QPalette &palette)
     {
-        auto fg = run.fg == UINT32_MAX ? palette.text().color() : QColor::fromRgb(run.fg);
-        auto bg = run.bg == UINT32_MAX ? palette.base().color() : QColor::fromRgb(run.bg);
-        if (run.flags & 32)
+        int text = run.fg == UINT32_MAX ? 1 : 0, base = run.bg == UINT32_MAX ? 2 : 0;
+        auto fg = text ? palette.text().color() : QColor::fromRgb(run.fg);
+        auto bg = base ? palette.base().color() : QColor::fromRgb(run.bg);
+        if (run.flags & 32) {
             std::swap(fg, bg);
+            std::swap(text, base);
+        }
         if (run.flags & 16)
             fg.setAlpha(140);
         QTextCharFormat result;
-        result.setForeground((run.flags & 64) ? bg : fg);
+        const bool hidden = run.flags & 64;
+        const int roles = (hidden ? base : text) | (base << 2);
+        if (roles)
+            result.setProperty(Defaults, roles);
+        result.setForeground(hidden ? bg : fg);
         result.setBackground(bg);
         if (run.flags & 1)
             result.setFontWeight(QFont::Bold);

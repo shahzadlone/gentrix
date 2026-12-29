@@ -33,7 +33,7 @@ public:
         int at = recent.indexOf(this->command.id);
         recency = at < 0 ? recent.size() : at;
         if (!this->command.available)
-            setForeground(0, QColor("#ababab"));
+            setForeground(0, rows->palette().color(QPalette::Light));
     }
 
     void match(const QString &query, const QStringList &terms)
@@ -78,6 +78,7 @@ public:
         : QDialog(search), recent(recent), settings(std::move(settings))
     {
         setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
         setObjectName("commandPalette");
         setWindowTitle("Actions and settings");
         resize(760, 520);

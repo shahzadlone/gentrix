@@ -1,3 +1,4 @@
+#include "colors.h"
 #include "find.h"
 #include "history.h"
 #include "paint.h"
@@ -38,13 +39,13 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     : QWidget(screen->parentWidget()), screen(screen)
 {
     setObjectName("terminalFind");
-    setStyleSheet(R"(
-        QLineEdit { background: #0b0b0b; border: 1px solid #393939; padding: 4px; selection-background-color: #216539; }
-        QToolButton { border: 1px solid #393939; padding: 4px; border-radius: 4px; }
-        QToolButton:disabled, QLabel#findScope { color: #aaa; }
-        QToolButton:checked { background: #216539; color: white; }
-        QLineEdit:focus, QToolButton:focus { border-color: #39e265; }
-        QLabel#findCount { color: #39e265; }
+    deskStyle(this, R"(
+        QLineEdit { background: palette(base); border: 1px solid palette(mid); padding: 4px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+        QToolButton { border: 1px solid palette(mid); padding: 4px; border-radius: 4px; }
+        QToolButton:disabled, QLabel#findScope { color: palette(light); }
+        QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
+        QLineEdit:focus, QToolButton:focus { border-color: palette(bright-text); }
+        QLabel#findCount { color: palette(link); }
     )");
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
