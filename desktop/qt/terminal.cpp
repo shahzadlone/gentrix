@@ -1,0 +1,467 @@
+#include "terminal.h"
+#include "gentrix.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QFontDatabase>
+#include <QHBoxLayout>
+#include <QInputMethod>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSet>
+#include <QSocketNotifier>
+#include <QTextBlock>
+#include <optional>
+
+namespace {
+
+QByteArray terminalKey(const QKeyEvent &event)
+{
+    const auto mods = event.modifiers();
+    if (mods & Qt::MetaModifier)
+        return {};
+    const int key = event.key();
+    const bool shift = mods & Qt::ShiftModifier;
+    const bool alt = mods & Qt::AltModifier;
+    const bool ctrl = mods & Qt::ControlModifier;
+    // Preserve the platform's text for composed characters and AltGr layouts.
+    if ((mods & Qt::GroupSwitchModifier) || (ctrl && alt && !event.text().isEmpty()
+                                            && event.text().front().isPrint()))
+        return event.text().toUtf8();
+    const int modifier = 1 + shift + 2 * alt + 4 * ctrl;
+    auto sequence = [modifier](int n, char suffix, bool ss3 = false) {
+        if (modifier == 1 && suffix != '~')
+            return QByteArray(ss3 ? "\033O" : "\033[") + suffix;
+        QByteArray bytes = "\033[" + QByteArray::number(n);
+        if (modifier != 1)
+            bytes += ';' + QByteArray::number(modifier);
+        return bytes + suffix;
+    };
+    QByteArray bytes;
+    switch (key) {
+    case Qt::Key_Up: return sequence(1, 'A');
+    case Qt::Key_Down: return sequence(1, 'B');
+    case Qt::Key_Right: return sequence(1, 'C');
+    case Qt::Key_Left: return sequence(1, 'D');
+    case Qt::Key_Home: return sequence(1, 'H');
+    case Qt::Key_End: return sequence(1, 'F');
+    case Qt::Key_Insert: return sequence(2, '~');
+    case Qt::Key_Delete: return sequence(3, '~');
+    case Qt::Key_PageUp: return sequence(5, '~');
+    case Qt::Key_PageDown: return sequence(6, '~');
+    case Qt::Key_Escape: bytes = "\033"; break;
+    case Qt::Key_Backspace: bytes = ctrl ? "\b" : "\177"; break;
+    case Qt::Key_Enter: case Qt::Key_Return: bytes = "\r"; break;
+    case Qt::Key_Backtab: return "\033[Z";
+    case Qt::Key_Tab: bytes = shift ? "\033[Z" : "\t"; break;
+    default:
+        if (key >= Qt::Key_F1 && key <= Qt::Key_F4)
+            return sequence(1, char('P' + key - Qt::Key_F1), true);
+        if (key >= Qt::Key_F5 && key <= Qt::Key_F12) {
+            constexpr int codes[] = {15, 17, 18, 19, 20, 21, 23, 24};
+            return sequence(codes[key - Qt::Key_F5], '~');
+        }
+        if (ctrl && key >= Qt::Key_At && key <= Qt::Key_Underscore)
+            bytes.append(char(key & 31));
+        else if (ctrl && (key == Qt::Key_Space || key == Qt::Key_2))
+            bytes.append('\0');
+        else if (ctrl && key == Qt::Key_Question)
+            bytes = "\177";
+        else
+            bytes = event.text().toUtf8();
+    }
+    if (alt && !bytes.isEmpty())
+        bytes.prepend('\033');
+    return bytes;
+}
+
+class Terminal final : public QPlainTextEdit {
+public:
+    Terminal(QWidget *parent, const QString &id, bool readOnly, InputFence &fence,
+             QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton)
+        : QPlainTextEdit(parent), fence(fence), observer(readOnly), status(status),
+          reason(reason), review(review)
+    {
+        setAccessibleName("Terminal " + id);
+        setReadOnly(true); // Only keeper output may edit the accessible document.
+        setUndoRedoEnabled(false);
+        setAcceptDrops(false);
+        setLineWrapMode(NoWrap);
+        setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        setCursorWidth(0);
+        connect(copyButton, &QPushButton::clicked, this, [this] {
+            copy();
+            setFocus();
+        });
+        connect(this, &Terminal::copyAvailable, copyButton, &QPushButton::setEnabled);
+        connect(this, &Terminal::copyAvailable, this, [review](bool selected) {
+            if (selected)
+                review->setChecked(true);
+        });
+        connect(review, &QPushButton::clicked, this, [this] { setFocus(); });
+        connect(review, &QPushButton::toggled, this, [this](bool held) {
+            resetInput();
+            setCursorWidth(held ? 1 : 0);
+            updateMode();
+            if (!held)
+                present();
+            viewport()->update();
+        });
+        const auto bytes = id.toUtf8();
+        view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()),
+                       bytes.size(), !observer);
+        const int fd = view ? gx_notify_fd(view) : -1;
+        if (fd < 0) {
+            frame.state = GX_ERROR;
+            explanation = "Cannot open this view. Check the pane ID and client library.";
+        } else {
+            notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+            connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
+        }
+        updateMode();
+    }
+
+    ~Terminal() override
+    {
+        if (notifier)
+            notifier->setEnabled(false);
+        if (view)
+            gx_close(view);
+    }
+
+private:
+    bool writable() const { return !observer && frame.state == GX_WRITER; }
+    bool acceptsInput() const
+    {
+        return writable() && !resetting && !review->isChecked() && hasFocus() && isVisible();
+    }
+
+    void updateMode()
+    {
+        const bool held = review->isChecked();
+        setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
+        if (hasFocus())
+            QGuiApplication::inputMethod()->update(Qt::ImEnabled);
+        const auto label = frame.state == GX_ERROR ? "Unavailable" :
+                           frame.state == GX_FINISHED ? "Finished" :
+                           frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
+        status->setText(label);
+        status->setStyleSheet(writable() ? "color: #39e265" : "color: #ebebeb");
+        QString detail = explanation;
+        if (detail.isEmpty()) {
+            if (frame.state == GX_FINISHED)
+                detail = "Job ended · Final output";
+            else if (observer)
+                detail = "Opened without requesting input control";
+            else if (writable())
+                detail = held ? "Input paused" : "Input enabled · Size unchanged";
+            else
+                detail = "Waiting for the initial view";
+        }
+        if (held)
+            detail = "Output held · Esc to resume  —  " + detail;
+        reason->setText(detail);
+        setAccessibleDescription(status->text() + ". " + reason->text());
+    }
+
+    void take()
+    {
+        // gx_take consumes the wake and replaces the entire borrowed snapshot.
+        // Hidden and reviewing views drain too, but don't shape new text.
+        const auto state = frame.state;
+        if (!gx_take(view, &frame))
+            return;
+        if (frame.state == GX_ERROR || frame.state == GX_FINISHED)
+            notifier->setEnabled(false);
+        const auto message = QString::fromUtf8(reinterpret_cast<const char *>(frame.reason), frame.reason_len);
+        if (state != frame.state || message != explanation) {
+            if (state != frame.state)
+                resetInput();
+            explanation = message;
+            updateMode();
+        }
+        present();
+    }
+
+    void present()
+    {
+        if (!isVisible() || selecting || review->isChecked() || !frame.text)
+            return;
+        if (shown != frame.frame) {
+            const auto text = QString::fromUtf8(reinterpret_cast<const char *>(frame.text), frame.len);
+            // Replace only the changed physical rows so native layout, accessibility
+            // and selection don't see a full document reset on every keystroke.
+            if (displayed != text) {
+                qsizetype start = 0, end = displayed.size(), next = text.size();
+                while (start < end && start < next && displayed.at(start) == text.at(start))
+                    ++start;
+                while (start && text.at(start - 1) != '\n')
+                    --start;
+                while (end > start && next > start && displayed.at(end - 1) == text.at(next - 1)) {
+                    --end;
+                    --next;
+                }
+                while (next < text.size() && text.at(next) != '\n') {
+                    ++end;
+                    ++next;
+                }
+                QTextCursor edit(document());
+                edit.setPosition(int(start));
+                edit.setPosition(int(end), QTextCursor::KeepAnchor);
+                edit.insertText(text.mid(start, next - start));
+                displayed = text;
+            }
+            shown = frame.frame;
+        }
+        QTextCursor cursor(document());
+        if (frame.cursor_y >= 0) {
+            const auto block = document()->findBlockByNumber(frame.cursor_y);
+            if (block.isValid())
+                cursor.setPosition(block.position() + qBound(0, frame.cursor_x, block.length() - 1));
+        }
+        if (cursor != textCursor())
+            setTextCursor(cursor);
+        if (hasFocus())
+            QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+        viewport()->update(cursorRect().adjusted(-1, 0, 3, 0));
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QPlainTextEdit::showEvent(event);
+        present();
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        selecting = event->button() == Qt::LeftButton;
+        QPlainTextEdit::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QPlainTextEdit::mouseReleaseEvent(event);
+        if (event->button() == Qt::LeftButton) {
+            selecting = false;
+            present();
+            if (event->source() == Qt::MouseEventSynthesizedByQt && acceptsInput())
+                QGuiApplication::inputMethod()->show();
+        }
+    }
+
+    void resetInput()
+    {
+        ++epoch;
+        down.clear();
+        // Posted input addressed to this widget belongs to the old focus or
+        // grant, even if the same pane becomes active again before dispatch.
+        QCoreApplication::removePostedEvents(this, QEvent::InputMethod);
+        QCoreApplication::removePostedEvents(this, QEvent::KeyPress);
+        if (preedit.isEmpty())
+            return;
+        resetting = true;
+        fence.cancelledPreedit = true;
+        preedit.clear();
+        QGuiApplication::inputMethod()->reset();
+        resetting = false;
+        viewport()->update();
+    }
+
+    void focusOutEvent(QFocusEvent *event) override
+    {
+        resetInput();
+        selecting = false;
+        QPlainTextEdit::focusOutEvent(event);
+    }
+
+    void send(const QByteArray &bytes)
+    {
+        if (!bytes.isEmpty() && acceptsInput() &&
+            !gx_send(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size())) {
+            // Don't submit the remainder of a line after dropping a key.
+            review->setChecked(true);
+            reason->setText("Input not accepted · Check the line before resuming with Esc");
+        }
+    }
+
+    bool event(QEvent *event) override
+    {
+        // QWidget normally takes Tab for focus traversal before keyPressEvent.
+        if (event->type() == QEvent::KeyPress && acceptsInput()) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
+                keyPressEvent(key);
+                return true;
+            }
+        }
+        return QPlainTextEdit::event(event);
+    }
+
+    void keyReleaseEvent(QKeyEvent *event) override
+    {
+        if (!event->isAutoRepeat())
+            down.remove(event->key());
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const int key = event->key();
+        if (!hasFocus() || (event->isAutoRepeat() && !down.contains(key)))
+            return;
+        down.insert(key);
+        const auto mods = event->modifiers();
+        const bool chord = mods == (Qt::ControlModifier | Qt::ShiftModifier);
+        if (chord && key == Qt::Key_C) {
+            copy();
+        } else if ((chord && key == Qt::Key_S) || (key == Qt::Key_Escape && review->isChecked())) {
+            if (!event->isAutoRepeat())
+                review->toggle();
+        } else if (!acceptsInput()) {
+            QPlainTextEdit::keyPressEvent(event);
+        } else if (!preedit.isEmpty()) {
+            if (key == Qt::Key_Escape)
+                resetInput();
+            else if (key == Qt::Key_Enter || key == Qt::Key_Return)
+                QGuiApplication::inputMethod()->commit();
+        } else if ((chord && key == Qt::Key_V) || (mods == Qt::ShiftModifier && key == Qt::Key_Insert)) {
+            if (event->isAutoRepeat())
+                return;
+            const auto started = epoch;
+            const auto text = QGuiApplication::clipboard()->text();
+            if (started != epoch)
+                return;
+            // The bridge has no bracketed-paste mode or streaming transaction.
+            for (const QChar c : text) {
+                if (c.category() == QChar::Other_Control) {
+                    reason->setText("Paste refused · Only one line without control characters is supported");
+                    return;
+                }
+            }
+            send(text.toUtf8());
+        } else {
+            send(terminalKey(*event));
+        }
+    }
+
+    void inputMethodEvent(QInputMethodEvent *event) override
+    {
+        if (!acceptsInput()) {
+            event->ignore();
+            return;
+        }
+        // Never edit the server's text, replay a preedit, or turn a candidate
+        // selection into Return. The only bytes sent are the explicit commit.
+        if (event->replacementLength() || event->replacementStart()) {
+            reason->setText("The terminal cannot replace surrounding text");
+            resetInput();
+            return;
+        }
+        if (!event->commitString().isEmpty()) {
+            if (fence.cancelledPreedit)
+                reason->setText("Composition cancelled · Start a new composition here");
+            else
+                send(event->commitString().toUtf8());
+        }
+        preedit = event->preeditString();
+        if (!preedit.isEmpty() && fence.cancelledPreedit) {
+            fence.cancelledPreedit = false;
+            updateMode();
+        }
+        preeditCursor = int(preedit.size());
+        for (const auto &attr : event->attributes()) {
+            if (attr.type == QInputMethodEvent::Cursor)
+                preeditCursor = qBound(0, attr.start, int(preedit.size()));
+        }
+        event->accept();
+        viewport()->update();
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    }
+
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override
+    {
+        switch (query) {
+        case Qt::ImEnabled: return writable() && !review->isChecked();
+        case Qt::ImCursorRectangle: {
+            auto rect = cursorRect().translated(viewport()->pos());
+            rect.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
+            return rect;
+        }
+        case Qt::ImSurroundingText: case Qt::ImCurrentSelection:
+        case Qt::ImTextBeforeCursor: case Qt::ImTextAfterCursor: return QString();
+        case Qt::ImCursorPosition: case Qt::ImAnchorPosition: case Qt::ImAbsolutePosition: return 0;
+        default: return QPlainTextEdit::inputMethodQuery(query);
+        }
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPlainTextEdit::paintEvent(event);
+        if (review->isChecked() || frame.cursor_y < 0 || !hasFocus())
+            return;
+        QPainter painter(viewport());
+        auto caret = cursorRect();
+        caret.setWidth(2);
+        if (!preedit.isEmpty()) {
+            auto area = caret;
+            area.setWidth(fontMetrics().horizontalAdvance(preedit));
+            painter.fillRect(area, palette().base());
+            painter.setPen(palette().text().color());
+            painter.drawText(area, Qt::AlignLeft | Qt::AlignVCenter, preedit);
+            painter.drawLine(area.bottomLeft(), area.bottomRight());
+            caret.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
+        }
+        painter.fillRect(caret, writable() ? QColor("#39e265") : palette().text().color());
+    }
+
+    InputFence &fence;
+    const bool observer;
+    QLabel *status;
+    QLabel *reason;
+    QPushButton *review;
+    GxView *view = nullptr;
+    QSocketNotifier *notifier = nullptr;
+    GxFrame frame{};
+    std::optional<uint64_t> shown;
+    QString displayed, explanation, preedit;
+    QSet<int> down;
+    int preeditCursor = 0;
+    uint64_t epoch = 0;
+    bool resetting = false;
+    bool selecting = false;
+};
+
+} // namespace
+
+QWidget *makePane(QWidget *parent, const QString &id, bool readOnly, InputFence &fence)
+{
+    auto *page = new QWidget(parent);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *status = new QLabel;
+    status->setObjectName("status");
+    auto *reason = new QLabel;
+    reason->setTextFormat(Qt::PlainText);
+    reason->setObjectName("hint");
+    reason->setWordWrap(true);
+    auto *review = new QPushButton("Review");
+    review->setCheckable(true);
+    review->setToolTip("Hold output and use Shift + arrows to select · Ctrl + Shift + S");
+    auto *copy = new QPushButton("Copy");
+    copy->setToolTip("Copy selection · Ctrl + Shift + C");
+    copy->setEnabled(false);
+    auto *terminal = new Terminal(page, id, readOnly, fence, status, reason, review, copy);
+    layout->addWidget(terminal, 1);
+    auto *bar = new QHBoxLayout;
+    bar->addWidget(status);
+    bar->addSpacing(8);
+    bar->addWidget(reason, 1);
+    bar->addWidget(review);
+    bar->addWidget(copy);
+    layout->addLayout(bar);
+    page->setFocusProxy(terminal);
+    return page;
+}

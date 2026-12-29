@@ -68,6 +68,20 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. Restart **only
 - `open` prints a recovery operation ID on stderr and a pane ID on stdout. For scripts choose `open --operation ID -- /absolute/program args…` with a fresh 32-character lowercase nonzero hex ID. After a lost reply use `inspect ID`. `Unknown` means the effect is unresolved; **don't launch again with a different ID**. `Stale` means the original keeper is no longer authoritative.
 - This first build uses explicit services and one local domain. It retains up to 128 terminal records per keeper and 1,024 allocation intents in the private catalog. No automatic relaunch, permanent session recovery, parking timer or production desktop yet. See the [build sequence](design/build.md) for the remaining gates.
 
+### Native Linux client
+
+With the services above running, the Qt client can open the same terminals as the CLI. Build with Qt 6 Widgets and Test development packages, CMake 3.22+ and a C++20 compiler:
+
+```sh
+cargo build --locked -p gentrix-desktop
+cmake -S desktop/qt -B target/qt -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/target/debug"
+cmake --build target/qt --parallel 2
+python3 -B tests/desktop.py
+target/debug/gentrix-qt "$pane"
+```
+
+Keep the desktop executable alongside `gentrix-node` so it can verify the running service. Pass more pane IDs to open more views. Use `--read-only` before the IDs to observe. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs. These tabs organize this window only. This client projects text, not a full styled terminal grid.
+
 ## Try the design lab
 
 [Download the project ZIP](https://github.com/shahzadlone/gentrix/archive/refs/heads/main.zip), extract it and open **`design/spaces.html`** in your browser. Keep the folder together. No install, build or account required.

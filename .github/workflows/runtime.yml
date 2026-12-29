@@ -11,6 +11,9 @@ on:
       - tools/bootstrap-*.sh
       - tools/vt/**
       - tests/runtime.py
+      - desktop/qt/**
+      - design/marks/weave.png
+      - tests/desktop.py
       - .github/workflows/runtime.yml
 permissions:
   contents: read
@@ -30,3 +33,6 @@ jobs:
       - run: cargo test --locked --workspace --tests
       - run: cargo build --locked
       - run: python3 -B tests/runtime.py
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-qpa-plugins
+      - run: cmake -S desktop/qt -B target/qt -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/target/debug" && cmake --build target/qt --parallel 2
+      - run: python3 -B tests/desktop.py

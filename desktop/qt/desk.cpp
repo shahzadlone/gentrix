@@ -1,0 +1,256 @@
+#include "desk.h"
+#include "terminal.h"
+
+#include <QApplication>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QShortcut>
+#include <QStackedWidget>
+
+namespace {
+
+// Tab order is local presentation. Each button owns a stable connection to its
+// page, never an index into the stack. Moving focus is not an activation.
+class Tabs final : public QScrollArea {
+public:
+    explicit Tabs(QStackedWidget *pages) : pages(pages)
+    {
+        setAccessibleName("Panes");
+        setFocusPolicy(Qt::NoFocus);
+        setFrameShape(NoFrame);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidgetResizable(true);
+        setWidget(new QWidget);
+        widget()->setObjectName("tabs");
+        row = new QHBoxLayout(widget());
+        row->setContentsMargins(2, 2, 2, 2);
+        row->setSpacing(6);
+        row->setAlignment(Qt::AlignLeft);
+        row->setSizeConstraint(QLayout::SetMinimumSize);
+        marker = new QWidget(widget());
+        marker->setObjectName("drop");
+        marker->setAttribute(Qt::WA_TransparentForMouseEvents);
+        marker->hide();
+    }
+
+    void add(const QString &id, QWidget *page)
+    {
+        auto *tab = new QPushButton(id.left(10) + "…" + id.right(6), widget());
+        tab->setAccessibleName(id);
+        tab->setAccessibleDescription("Arrows to explore, Enter to open, Ctrl+Left or Ctrl+Right to move");
+        tab->setToolTip(id.toHtmlEscaped());
+        tab->setCheckable(true);
+        tab->setAutoExclusive(true);
+        tab->setFocusPolicy(Qt::StrongFocus);
+        tab->installEventFilter(this);
+        row->addWidget(tab);
+        pages->addWidget(page);
+        connect(tab, &QPushButton::clicked, this, [this, tab, page, id] {
+            cancelDrag();
+            active = tab;
+            pages->setCurrentWidget(page);
+            window()->setWindowTitle("Gentrix · " + id);
+            ensureWidgetVisible(tab, 4, 0);
+            page->setFocus();
+        });
+        if (!active) {
+            setFixedHeight(tab->sizeHint().height() + 6 + horizontalScrollBar()->sizeHint().height());
+            tab->click();
+        }
+    }
+
+    void toggleFocus()
+    {
+        if (isAncestorOf(QApplication::focusWidget()))
+            pages->currentWidget()->setFocus();
+        else
+            active->setFocus();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        auto *tab = qobject_cast<QPushButton *>(object);
+        if (!tab)
+            return QScrollArea::eventFilter(object, event);
+        switch (event->type()) {
+        case QEvent::FocusIn:
+            ensureWidgetVisible(tab, 4, 0);
+            break;
+        case QEvent::FocusOut:
+        case QEvent::UngrabMouse:
+            cancelDrag();
+            break;
+        case QEvent::KeyPress: {
+            auto *key = static_cast<QKeyEvent *>(event);
+            const int index = row->indexOf(tab);
+            int next = index;
+            switch (key->key()) {
+            case Qt::Key_Home: next = 0; break;
+            case Qt::Key_End: next = row->count() - 1; break;
+            case Qt::Key_Left: case Qt::Key_Up: --next; break;
+            case Qt::Key_Right: case Qt::Key_Down: ++next; break;
+            case Qt::Key_Escape:
+            case Qt::Key_Tab:
+            case Qt::Key_Backtab:
+                cancelDrag();
+                pages->currentWidget()->setFocus();
+                return true;
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+            case Qt::Key_Space:
+                if (!key->isAutoRepeat() && !pressed)
+                    tab->click();
+                return true;
+            default: return false;
+            }
+            if (!pressed && next >= 0 && next < row->count()) {
+                if (key->modifiers() == Qt::ControlModifier)
+                    moveTab(tab, next);
+                else
+                    row->itemAt(next)->widget()->setFocus();
+            }
+            return true;
+        }
+        case QEvent::MouseButtonPress: {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() != Qt::LeftButton)
+                break;
+            tab->setFocus(Qt::MouseFocusReason);
+            pressed = tab;
+            origin = mouse->globalPosition().toPoint();
+            tab->setDown(true);
+            return true;
+        }
+        case QEvent::MouseMove: {
+            if (pressed != tab)
+                break;
+            const auto pos = static_cast<QMouseEvent *>(event)->globalPosition().toPoint();
+            if (!dragging && (pos - origin).manhattanLength() < QApplication::startDragDistance())
+                return true;
+            dragging = true;
+            tab->setDown(false);
+            anchor = hit(pos);
+            marker->setVisible(anchor && anchor != tab);
+            if (anchor && anchor != tab) {
+                const auto r = anchor->geometry();
+                const int x = anchor->x() > tab->x() ? r.right() + 2 : r.left() - 4;
+                marker->setGeometry(x, r.y(), 3, r.height());
+            }
+            return true;
+        }
+        case QEvent::MouseButtonRelease: {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() != Qt::LeftButton || pressed != tab)
+                break;
+            auto *target = hit(mouse->globalPosition().toPoint());
+            const bool click = !dragging && target == tab;
+            const bool move = dragging && target && target == anchor && target != tab;
+            cancelDrag();
+            if (click)
+                tab->click();
+            else if (move)
+                moveTab(tab, row->indexOf(target));
+            return true;
+        }
+        default: break;
+        }
+        return QScrollArea::eventFilter(object, event);
+    }
+
+    QPushButton *hit(QPoint global) const
+    {
+        if (!viewport()->rect().contains(viewport()->mapFromGlobal(global)))
+            return nullptr;
+        return qobject_cast<QPushButton *>(widget()->childAt(widget()->mapFromGlobal(global)));
+    }
+
+    void cancelDrag()
+    {
+        if (pressed)
+            pressed->setDown(false);
+        pressed = anchor = nullptr;
+        dragging = false;
+        marker->hide();
+    }
+
+    void moveTab(QPushButton *tab, int index)
+    {
+        row->removeWidget(tab);
+        row->insertWidget(index, tab);
+        row->activate();
+        ensureWidgetVisible(tab, 4, 0);
+    }
+
+    QStackedWidget *pages;
+    QHBoxLayout *row;
+    QWidget *marker;
+    QPushButton *active = nullptr;
+    QPushButton *pressed = nullptr;
+    QPushButton *anchor = nullptr;
+    QPoint origin;
+    bool dragging = false;
+};
+
+class Desk final : public QWidget {
+public:
+    InputFence fence;
+};
+
+} // namespace
+
+std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly)
+{
+    auto desk = std::make_unique<Desk>();
+    desk->setWindowIcon(QIcon(":/weave.png"));
+    desk->resize(1000, 640);
+    desk->setObjectName("desk");
+    desk->setStyleSheet(R"(
+        QWidget { background: #141414; color: #ebebeb; }
+        QLabel#brand { font-size: 21px; font-weight: 500; padding-right: 14px; }
+        QWidget#drop { background: #39e265; }
+        QLabel#hint { color: #b5b5b5; }
+        QLabel#status { font-weight: 600; }
+        QPushButton { background: #1c1c1c; border: 1px solid #393939;
+                      border-radius: 8px; padding: 0 14px; min-height: 38px; }
+        QPushButton:disabled { color: #888; }
+        QPushButton:hover, QPushButton:pressed { background: #282828; }
+        QPushButton:checked { background: #10271a; border-color: #27653c; color: #39e265; }
+        QPushButton:focus { border-color: #39e265; }
+        QPlainTextEdit { background: #0b0b0b; border: 1px solid #303030; padding: 10px;
+                         selection-background-color: #216539; selection-color: white; }
+        QPlainTextEdit:focus { border-color: #06b250; }
+    )");
+    auto *layout = new QVBoxLayout(desk.get());
+    layout->setContentsMargins(14, 8, 14, 10);
+    layout->setSpacing(6);
+    auto *header = new QHBoxLayout;
+    layout->addLayout(header);
+    auto *weave = new QLabel;
+    weave->setPixmap(desk->windowIcon().pixmap(QSize(32, 32)));
+    header->addWidget(weave);
+    auto *brand = new QLabel("Gentrix");
+    brand->setObjectName("brand");
+    header->addWidget(brand);
+    auto *pages = new QStackedWidget;
+    auto *tabs = new Tabs(pages);
+    header->addWidget(tabs, 1);
+    layout->addWidget(pages, 1);
+    auto *hint = new QLabel("F6  Tabs    ·    ← →  Explore    ·    Ctrl + ← →  Move    ·    Enter  Open    ·    Esc  Return    ·    Ctrl + Shift + W  Close window");
+    hint->setObjectName("hint");
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    for (const auto &id : panes)
+        tabs->add(id, makePane(pages, id, readOnly, desk->fence));
+    auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
+    focus->setAutoRepeat(false);
+    auto *close = new QShortcut(QKeySequence("Ctrl+Shift+W"), desk.get(), desk.get(), &QWidget::close);
+    close->setAutoRepeat(false);
+    pages->currentWidget()->setFocus();
+    return desk;
+}

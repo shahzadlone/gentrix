@@ -110,6 +110,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gentrix-desktop"
+version = "0.1.0"
+dependencies = [
+ "gentrix-client",
+ "gentrix-protocol",
+ "libc",
+]
+
+[[package]]
 name = "gentrix-keeper"
 version = "0.1.0"
 dependencies = [

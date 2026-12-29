@@ -1,0 +1,169 @@
+use super::{GX_ERROR, GX_FINISHED, GX_VIEW, GX_WRITER};
+use gentrix_client::Snapshot;
+use std::{
+    collections::VecDeque,
+    fs::File,
+    io::{self, Read, Write},
+    os::fd::{AsRawFd, FromRawFd, RawFd},
+    sync::{Condvar, Mutex},
+};
+
+const PENDING_BYTES: usize = 64 << 10;
+const QUEUE_LIMIT: usize = 64;
+
+// Mode and display advance independently. Moving only the changed fields out
+// lets the UI retain a whole borrowed screen without copying its text.
+#[derive(Default)]
+pub(super) struct Update {
+    pub screen: Option<Snapshot>,
+    pub reason: Option<String>,
+}
+
+struct State {
+    wake: Option<File>,
+    pending: Option<Update>,
+    mode: u32,
+    input: VecDeque<Box<[u8]>>,
+    bytes: usize, // includes the in-flight write
+}
+
+impl State {
+    fn active(&self) -> bool {
+        self.wake.is_some() && !matches!(self.mode, GX_FINISHED | GX_ERROR)
+    }
+}
+
+pub(super) struct Mailbox {
+    state: Mutex<State>,
+    ready: Condvar,
+}
+
+impl Mailbox {
+    pub fn new() -> io::Result<Self> {
+        // SAFETY: eventfd takes two scalars and returns a new owned descriptor.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the successful eventfd call transferred sole ownership to us.
+        let wake = unsafe { File::from_raw_fd(fd) };
+        Ok(Self {
+            state: Mutex::new(State {
+                wake: Some(wake),
+                pending: None,
+                mode: GX_VIEW,
+                input: VecDeque::new(),
+                bytes: 0,
+            }),
+            ready: Condvar::new(),
+        })
+    }
+
+    pub fn fd(&self) -> RawFd {
+        self.state
+            .lock()
+            .unwrap()
+            .wake
+            .as_ref()
+            .map_or(-1, AsRawFd::as_raw_fd)
+    }
+
+    pub fn active(&self) -> bool {
+        self.state.lock().unwrap().active()
+    }
+
+    // Both transitions of pending and the corresponding eventfd operations
+    // occur under one lock. A racing publisher either contributes to this
+    // take or arms a new wake; the consumer can never drain the next wake.
+    pub fn publish(&self, screen: Option<Snapshot>, status: Option<(u32, String)>) {
+        let mut s = self.state.lock().unwrap();
+        if !s.active() {
+            return;
+        }
+        let mut reason = None;
+        if let Some((mode, message)) = status {
+            s.mode = mode;
+            reason = Some(message);
+        }
+        if screen.as_ref().is_some_and(|screen| screen.finished) {
+            s.mode = GX_FINISHED;
+        }
+        if s.mode != GX_WRITER && s.bytes != 0 {
+            if s.mode != GX_VIEW {
+                let message = reason.get_or_insert_default();
+                if !message.is_empty() {
+                    message.push(' ');
+                }
+                message.push_str("Input delivery unconfirmed; not retried.");
+            }
+            s.input.clear();
+            s.bytes = 0;
+        }
+        if !s.active() {
+            self.ready.notify_one();
+        }
+        if s.pending.is_none() {
+            // Nonblocking, with at most one outstanding count. write_all also
+            // handles EINTR; a counter overflow is impossible by construction.
+            s.wake
+                .as_mut()
+                .unwrap()
+                .write_all(&1_u64.to_ne_bytes())
+                .unwrap();
+        }
+        let update = s.pending.get_or_insert_default();
+        if screen.is_some() {
+            update.screen = screen;
+        }
+        if reason.is_some() {
+            update.reason = reason;
+        }
+    }
+
+    pub fn take(&self) -> Option<(u32, Update)> {
+        let mut s = self.state.lock().unwrap();
+        let update = s.pending.take()?;
+        s.wake.as_mut()?.read_exact(&mut [0; 8]).unwrap();
+        Some((s.mode, update))
+    }
+
+    pub fn enqueue(&self, bytes: &[u8]) -> bool {
+        let mut s = self.state.lock().unwrap();
+        if !s.active()
+            || s.mode != GX_WRITER
+            || s.input.len() == QUEUE_LIMIT
+            || s.bytes + bytes.len() > PENDING_BYTES
+        {
+            return false;
+        }
+        s.bytes += bytes.len();
+        s.input.push_back(bytes.into());
+        self.ready.notify_one();
+        true
+    }
+
+    pub fn next_input(&self) -> Option<Box<[u8]>> {
+        let s = self.state.lock().unwrap();
+        let mut s = self
+            .ready
+            .wait_while(s, |s| s.active() && s.input.is_empty())
+            .unwrap();
+        s.input.pop_front()
+    }
+
+    pub fn written(&self, bytes: usize) {
+        let mut s = self.state.lock().unwrap();
+        // A concurrent view failure has already discarded all input credit.
+        if s.active() {
+            s.bytes -= bytes;
+        }
+    }
+
+    pub fn close(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.wake = None;
+        s.pending = None;
+        s.input.clear();
+        self.ready.notify_one();
+    }
+}
