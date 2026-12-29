@@ -3,9 +3,9 @@ use super::{
 };
 use std::collections::BTreeSet;
 
-pub(super) const MAX_ROUTES: usize = 512;
+pub(in crate::config) const MAX_ROUTES: usize = 512;
 
-pub(super) fn id(name: &str) -> bool {
+pub(in crate::config) fn id(name: &str) -> bool {
     name.len() <= 64
         && name
             .as_bytes()

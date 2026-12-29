@@ -2,7 +2,7 @@
 
 pub(super) mod bindings;
 pub(super) mod lists;
-mod routes;
+pub(super) mod routes;
 
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -537,7 +537,7 @@ fn readiness(intent: &Value) -> Vec<String> {
     if let Some(routes) = intent["route"].as_array() {
         for route in routes {
             notes.push(format!(
-                "Route {} is unbound; bind the exact target locally before use.",
+                "Route {}: private workspace match not checked offline. Inspect with gentrix route. Layout launch unavailable.",
                 route["id"]
             ));
         }

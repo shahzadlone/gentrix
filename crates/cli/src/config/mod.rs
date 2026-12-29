@@ -5,6 +5,7 @@ mod edit;
 mod keyboard;
 mod list_keys;
 mod model;
+pub(super) mod routes;
 mod shortcuts;
 mod store;
 
@@ -189,6 +190,10 @@ struct Report<'a> {
     changes: Vec<Change<'a>>,
 }
 
+fn digest(value: &impl Serialize) -> io::Result<String> {
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
+}
+
 fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> io::Result<()> {
     let mut changes = Vec::new();
     let plan = review.map(|(prior, rollback)| {
@@ -200,10 +205,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         );
         file.plan(&active.source, rollback)
     });
-    let fingerprint = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&active.value.intent)?)
-    );
+    let fingerprint = digest(&active.value.intent)?;
     let can_rollback = active.warning.is_none()
         && file
             .previous()?

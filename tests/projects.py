@@ -4,6 +4,7 @@ import json
 import subprocess as sp
 import unittest
 
+from config import EXAMPLE
 from runtime import BIN, LocalDesk, OP, stop
 
 
@@ -438,6 +439,89 @@ class Projects(LocalDesk):
             dict(id=i, name=root.name, root=str(root), state='available')
             for i, root in zip(ids, roots)
         ])
+
+    def test_route_workspace_match_is_private_scoped_and_never_substitutes_a_machine(self):
+        root = self.root / 'one/same'
+        other = self.root / 'two/same'
+        for path in root, other:
+            path.mkdir(parents=True)
+        left, right = self.add(root), self.add(other)
+        source = EXAMPLE.read_bytes().replace(b'"studio"', b'"local"')
+        plan = json.loads(self.cli('config', 'plan', '-', data=source))
+        self.cli('config', 'apply', '-', plan['plan'], data=source)
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        export = self.cli('config', 'export', '--exact')
+        def routes():
+            return json.loads(self.cli('route'))
+        def state():
+            return routes()['routes'][0]['state']
+        def bind(project):
+            review = json.loads(self.cli('route', 'review', 'atlas', project))
+            self.assertEqual(review['fingerprint'], plan['fingerprint'])
+            self.assertEqual(review['root'], str(root if project == left else other))
+            return ('route', 'bind', 'atlas', project, review['review'])
+        self.assertEqual([r['state'] for r in routes()['routes']], ['unbound', 'unsupported place'])
+        self.cli('route', 'review', 'beacon', left, failure='no machine substitution')
+        self.cli('route', 'review', 'Atlas', left, failure='Missing route ID')
+        self.cli('route', 'review', 'atlas', '2' * 32, failure='Missing project ID')
+        first, second = bind(left), bind(right)
+        self.assertIsNone(routes()['revision'])
+        self.cli(*first[:-2], right, first[-1], failure='Stale')
+        self.restart(cold=True)
+        self.cli(*first, failure='Stale')
+        first = bind(left)
+        winner = json.loads(self.cli(*first))
+        self.assertEqual(winner['project'], left)
+        self.assertEqual(routes()['routes'][0]['project'], left)
+        self.assertEqual(state(), 'available')
+        self.assertEqual(routes()['fingerprint'], plan['fingerprint'])
+        self.assertEqual(self.cli('config', 'export', '--exact'), export)
+        self.assertEqual(profile.read_bytes(), source)
+        self.assertNotIn(left, self.cli('config', 'show'))
+        record = self.root / 'state/gentrix-desktop/route-bindings'
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(bytes(root), record.read_bytes())
+        second = bind(right)
+        for old, new, expected in [(b'"Atlas"', b'"Other"', 'available'),
+                                   (b'size = 14', b'size = 15', 'available'),
+                                   (b'"atlas-checkout"', b'"new"', 'review required'),
+                                   (b'"gents"', b'"shell"', 'review required'),
+                                   (b'"Host"', b'"Bay"', 'review required'),
+                                   (b'62, 38', b'61, 39', 'review required'),
+                                   (b'"local"', b'"laptop"', 'unsupported place')]:
+            profile.write_bytes(source.replace(old, new))
+            self.assertEqual(state(), expected, old)
+            self.assertNotEqual(self.invoke(*second).returncode, 0)
+        profile.write_bytes(source)
+        moved = root.rename(self.root / 'moved')
+        self.assertEqual(state(), 'missing')
+        root.mkdir()
+        self.assertEqual(state(), 'changed')
+        self.cli('route', 'review', 'atlas', left, failure='unavailable or changed')
+        root.rmdir()
+        moved.rename(root)
+        self.assertEqual(state(), 'available')
+        contenders = (bind(left), second)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda cmd: self.invoke(*cmd), contenders))
+        saved, = [json.loads(r.stdout) for r in results if r.returncode == 0]
+        self.cli('route', 'forget', 'atlas', winner['revision'], failure='changed')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        stop(self.node)
+        stop(self.keeper)
+        profile.write_bytes(b'schema = [')
+        self.assertEqual(json.loads(self.cli('route', 'saved'))['bindings'], {'atlas':saved['project']})
+        self.cli('route', 'forget', 'atlas', saved['revision'])
+        self.assertEqual(json.loads(self.cli('route', 'saved'))['bindings'], {})
+        self.assertEqual(profile.read_bytes(), b'schema = [')
+        profile.write_bytes(source)
+        self.restart(cold=True)
+        self.assertEqual(state(), 'unbound')
+        record.write_bytes(b'broken')
+        self.cli('route', failure='damaged')
+        self.cli('route', 'forget', 'atlas', saved['revision'], failure='damaged')
+        self.assertEqual(record.read_bytes(), b'broken')
+        self.assertEqual(self.cli('config', 'export', '--exact'), export)
 
     def test_host_profile_and_blocked_storage_refuse_without_launch(self):
         root = self.root / 'project'

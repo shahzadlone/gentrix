@@ -43,6 +43,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix route [review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
+  gentrix route saved | route forget ID REV  (private workspace matches, no launch)\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
@@ -267,6 +269,13 @@ fn run() -> io::Result<()> {
     if command == "config" {
         return config::run(rest);
     }
+    if command == "route"
+        && rest
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "saved" | "forget"))
+    {
+        return config::routes::local(rest);
+    }
     if command == "recovery-focus" {
         return focus::run(rest);
     }
@@ -302,7 +311,7 @@ fn run() -> io::Result<()> {
         (
             "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
             | "temporary" | "finish-review" | "finish" | "health" | "footprint" | "events"
-            | "recovery-review" | "recovery-shell",
+            | "recovery-review" | "recovery-shell" | "route",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -387,6 +396,7 @@ fn run() -> io::Result<()> {
         }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
+        ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
         ("project-add", [path, review, options @ ..]) => {
             projects::add(&mut client, path, review, options)?

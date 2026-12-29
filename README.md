@@ -99,6 +99,10 @@ If another editor saves while Settings is open, compare the original source, you
 
 The fingerprint covers the resolved portable intent, not machine availability. Read `readiness` before relying on a setting. Saving does not install dependencies, bind routes, run a tool or change an active hold. Set `navigation.tabs` to `"mini_maps"` (default) or `"detailed_maps"` for larger live diagrams with pane counts. Unavailable tools and Bay defaults never authorize a host substitute. A broken external edit blocks new launches. After an approved save, `config show` can still display the last approved revision with a warning. Repair the original before writing again.
 
+`gentrix route` checks the default profile against this device’s project catalog. Only `place = "local"` accepts a local workspace match. Use `gentrix route review ID PROJECT` with an exact route ID and adopted project ID. Check the directory, environment, layout name, tool and any previous match, then use `gentrix route bind ID PROJECT REVIEW`. **Available** means the workspace identity matches, not that the layout or tool is available. Binding never starts a job or grants execution. A changed target or layout requires another review; a renamed label or changed font does not.
+
+`gentrix route saved` lists the private matches, including removed routes. `gentrix route forget ID REV` removes one using the returned device revision. Both work offline, even with a broken profile. Neither changes the shared file, fingerprint, running jobs or project catalog.
+
 The Linux workspace watches the profile and its managed file target. External saves update colors, background, tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints file presence and the active presentation choices, not font names, unused custom colors or project pins.
 
 ### Change desktop colors and background
