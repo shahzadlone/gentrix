@@ -133,6 +133,26 @@ class Bookmarks(runtime.LocalDesk):
         self.cli('map', 'review', FIRST, rev, *self.place(pane), failure='Project directory')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_search_large_maps_by_identity_across_rendering_boundaries(self):
+        path = self.root / 'duplicate names.json'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        pane = self.cli('open', '--', '/bin/cat')
+        previous = 0
+        for visit, count in enumerate((199, 200, 201, 10000), start=1):
+            with self.subTest(count=count):
+                path.write_text(json.dumps(dict(version=1, entries=[
+                    dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i)
+                    for i in range(count, previous, -1)])))
+                token = json.loads(self.cli('map', 'preview', path))['review']
+                self.cli('map', 'import', path, token)
+                sp.run([self.bin / 'gentrix-qt-test', '--map-size', pane, str(count)],
+                       cwd=self.root, env=env, check=True, timeout=25)
+                self.assertEqual(self.cli('capture', pane), 'echo original' * visit)
+                self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+                previous = count
+
     def test_desktop_review_cancel_import_bind_and_focus(self):
         path = library(self.root)
         left = self.cli('open', '--', '/bin/sh', '-i')

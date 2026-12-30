@@ -9,6 +9,7 @@
 #include "temporary.h"
 
 #include <QAccessible>
+#include <QAbstractItemModelTester>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -3672,6 +3673,66 @@ private slots:
         plainRetained(screen, true);
     }
 
+    static void largeMap(QWidget *map, int count)
+    {
+        auto *tree = map->findChild<QTreeView *>("mapTree");
+        auto *model = tree->model();
+        auto *query = map->findChild<QLineEdit *>("mapTreeFind");
+        auto *status = map->findChild<QLabel *>("mapTreeCount");
+        auto *details = map->findChild<QPlainTextEdit *>("mapDetails");
+        auto *review = map->findChild<QPushButton *>("mapTerminal");
+        QTRY_COMPARE(model->rowCount(), count);
+        QTRY_VERIFY(tree->hasFocus());
+        auto *accessible = QAccessible::queryAccessibleInterface(tree);
+        QVERIFY(accessible && accessible->text(QAccessible::Name).contains("Session Map"));
+        auto *table = accessible->tableInterface();
+        QVERIFY(table && table->rowCount() == count);
+        QTest::keyClick(tree, Qt::Key_End);
+        QTRY_COMPARE(tree->currentIndex().row(), count - 1);
+        QVERIFY(tree->viewport()->rect().intersects(tree->visualRect(tree->currentIndex())));
+        QVERIFY(table->cellAt(count - 1, 0)->state().selected);
+        QTest::keyClick(tree, Qt::Key_Home);
+        QCOMPARE(tree->currentIndex().row(), 0);
+        QTest::keyClick(tree, Qt::Key_End);
+        const auto target = count == 10000 ? 5000 : count / 2;
+        const auto id = QString("%1").arg(target, 32, 16, QChar('0'));
+        QTest::keyClick(tree, Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(query->hasFocus());
+        query->setText(id.toUpper());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(!tree->currentIndex().isValid());
+        QVERIFY(!review->isEnabled());
+        QCOMPARE(details->toPlainText(), QString());
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(tree->hasFocus() && review->isEnabled());
+        QCOMPARE(tree->currentIndex().siblingAtColumn(3).data().toString(), id);
+        QVERIFY(details->toPlainText().contains(id));
+        QTest::keyClick(tree, Qt::Key_Escape);
+        QCOMPARE(model->rowCount(), count);
+        QCOMPARE(tree->currentIndex().row(), target - 1);
+        QCOMPARE(table->rowCount(), count);
+        auto *cell = table->cellAt(target - 1, 0);
+        QVERIFY(cell && cell->state().selected && cell->text(QAccessible::Name) == "Duplicate");
+        QTRY_VERIFY(tree->viewport()->rect().intersects(tree->visualRect(tree->currentIndex())));
+        QVERIFY(status->text().contains(QString::number(count)) && tree->viewport()->findChildren<QWidget *>().size() < 80);
+        if (count == 10000) {
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(map->grab().save(capture + ".map-large.png", "PNG"));
+        }
+        QTest::keyClick(tree, Qt::Key_F, Qt::ControlModifier);
+        query->setText("no such entry");
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(query->hasFocus() && !review->isEnabled() && !tree->currentIndex().isValid());
+        QCOMPARE(model->rowCount(), 0);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QCOMPARE(model->rowCount(), count);
+        QVERIFY(!review->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(tree->hasFocus() && review->isEnabled());
+        QTest::keyClick(tree, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void sessionMap()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -3702,29 +3763,55 @@ private slots:
             QTest::keyClick(modal()->findChild<QPushButton *>(name), Qt::Key_Space);
         };
         const auto select = [&] {
-            auto *tree = modal()->findChild<QTreeWidget *>("mapTree");
-            QTRY_COMPARE(tree->topLevelItemCount(), 2);
-            auto *group = tree->topLevelItem(1);
-            QCOMPARE(group->text(0), "Work / API");
-            QCOMPARE(group->childCount(), 2);
-            QCOMPARE(group->child(0)->text(3), QString(32, 'c'));
-            QCOMPARE(group->child(1)->text(3), QString(32, 'b'));
-            tree->setCurrentItem(group->child(1));
+            auto *tree = modal()->findChild<QTreeView *>("mapTree");
+            auto *model = tree->model();
+            QTRY_COMPARE(model->rowCount(), 2);
+            QAbstractItemModelTester audit(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+            const auto group = model->index(1, 0);
+            QCOMPARE(group.data().toString(), "Work / API");
+            QCOMPARE(model->rowCount(group), 2);
+            QCOMPARE(model->index(0, 3, group).data().toString(), QString(32, 'c'));
+            QCOMPARE(model->index(1, 3, group).data().toString(), QString(32, 'b'));
+            tree->setCurrentIndex(model->index(1, 0, group));
+            tree->collapse(group);
+            QVERIFY(!modal()->findChild<QPushButton *>("mapTerminal")->isEnabled());
+            auto *query = modal()->findChild<QLineEdit *>("mapTreeFind");
+            query->setText(QString(32, 'b'));
+            QCOMPARE(model->rowCount(), 1);
+            QVERIFY(tree->isExpanded(model->index(0, 0)));
+            QCOMPARE(model->rowCount(model->index(0, 0)), 1);
+            QTest::keyClick(query, Qt::Key_Down);
+            QCOMPARE(tree->currentIndex().siblingAtColumn(3).data().toString(), QString(32, 'b'));
+            QTest::keyClick(tree, Qt::Key_Escape);
+            QVERIFY(!tree->isExpanded(model->index(1, 0)) && !tree->currentIndex().isValid());
+            QVERIFY(!modal()->findChild<QPushButton *>("mapFocus")->isEnabled());
+            tree->expand(model->index(1, 0));
+            tree->setCurrentIndex(model->index(1, 0, model->index(1, 0)));
         };
         open(left);
         auto *map = modal();
+        if (panes.first() == "--map-size") return largeMap(map, panes[2].toInt());
         if (!native) {
             map->findChild<QLineEdit *>("mapPath")->setText(panes[3]);
             for (bool apply : {false, true}) {
                 press("mapPreview");
                 QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
-                const auto *tree = modal()->findChild<QTreeWidget *>("mapCandidate");
-                QCOMPARE(tree->topLevelItemCount(), 2);
-                QCOMPARE(tree->topLevelItem(1)->child(1)->text(4), QString(32, 'a'));
+                auto *tree = modal()->findChild<QTreeView *>("mapCandidate");
+                auto *model = tree->model();
+                QCOMPARE(model->rowCount(), 2);
+                QCOMPARE(model->index(1, 0, model->index(1, 0)).data(Qt::UserRole).toJsonObject()["parent"].toString(), QString(32, 'a'));
+                auto *query = modal()->findChild<QLineEdit *>("mapCandidateFind");
+                query->setFocus();
+                QTest::keyClicks(query, "notes");
+                QVERIFY(!modal()->findChild<QPushButton *>("mapImport")->isEnabled());
+                QVERIFY(modal()->findChild<QPlainTextEdit *>("mapProof")->toPlainText().contains("all additions"));
+                QCOMPARE(model->rowCount(model->index(0, 0)), 2);
+                QTest::keyClick(query, Qt::Key_Escape);
+                QVERIFY(modal()->findChild<QPushButton *>("mapImport")->isEnabled());
                 press(apply ? "mapImport" : "mapCancel");
                 QTRY_VERIFY(modal() == map);
                 if (!apply)
-                    QCOMPARE(map->findChild<QTreeWidget *>("mapTree")->topLevelItemCount(), 0);
+                    QCOMPARE(map->findChild<QTreeView *>("mapTree")->model()->rowCount(), 0);
             }
         }
         select();
@@ -14274,7 +14361,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});
-    if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map")
+    if ((test.panes.size() == 3 && test.panes.first() == "--map-size") ||
+        ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--map"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-reply")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});

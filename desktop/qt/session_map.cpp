@@ -1,20 +1,17 @@
 #include "session_map.h"
 #include "fetch.h"
+#include "map_browser.h"
 #include "palette.h"
 
 #include <QDialog>
 #include <QFileDialog>
-#include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSet>
 #include <QTextDocument>
-#include <QTreeWidget>
 #include <QVBoxLayout>
-#include <algorithm>
 #include <utility>
 
 namespace {
@@ -83,61 +80,6 @@ QString destinationText(const QJsonObject &binding)
         " · Boot: " + instance["boot"].toString();
 }
 
-QTreeWidget *tree(const QString &name, const QString &description)
-{
-    auto *result = new QTreeWidget;
-    result->setObjectName(name);
-    result->setAccessibleName(description);
-    result->setHeaderLabels({"Name", "Kind", "State", "Entry ID", "Parent ID", "Order", "Bay ID", "Repository", "Recipe SHA-256"});
-    result->setUniformRowHeights(true);
-    result->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    result->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    result->header()->setStretchLastSection(false);
-    result->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    // Keep long URLs, pins and the exact parent in the selectable details.
-    for (const int column : {4, 7, 8})
-        result->setColumnHidden(column, true);
-    result->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    result->setIndentation(16);
-    return result;
-}
-
-void fill(QTreeWidget *rows, const QJsonObject &data, const QString &selection = {})
-{
-    const bool preview = data.contains("added");
-    const auto bindings = data["bindings"].toObject();
-    QSet<QString> additions;
-    for (const auto &value : data["added"].toArray())
-        additions.insert(value.toString());
-
-    // Index the whole validated candidate first: a child can precede its group.
-    struct Row { QTreeWidgetItem *item; int rank; };
-    QList<Row> ordered;
-    QHash<QString, QTreeWidgetItem *> byId;
-    for (const auto &value : data["entries"].toArray()) {
-        const auto entry = value.toObject();
-        const auto id = entry["id"].toString(), kind = entry["kind"].toString();
-        const auto bookmark = bindings[id].toString();
-        const int order = entry["order"].toInt();
-        const QString state = preview ? (additions.contains(id) ? "Add" : "Unchanged") : kind == "group" ? "Group"
-            : bookmark == "terminal" ? "Terminal bookmark" : bookmark == "gents" ? "Gents bookmark"
-            : kind == "local" ? "Unresolved · no bookmark" : "Unresolved · reference only";
-        auto *item = new QTreeWidgetItem(QStringList{entry["name"].toString(), kind, state, id, entry["parent"].toString(),
-            order ? QString::number(order) : QString(), entry["bay_id"].toString(), entry["repo"].toString(), entry["recipe_sha256"].toString()});
-        item->setData(0, Qt::UserRole, entry);
-        ordered.append(Row{item, order ? order : 65536});
-        byId.insert(id, item);
-    }
-    std::stable_sort(ordered.begin(), ordered.end(), [](const Row &a, const Row &b) {
-        return a.rank == b.rank ? a.item->text(0) < b.item->text(0) : a.rank < b.rank;
-    });
-    for (const auto &row : std::as_const(ordered))
-        byId.value(row.item->text(4), rows->invisibleRootItem())->addChild(row.item);
-    rows->expandAll();
-    if (!ordered.isEmpty())
-        rows->setCurrentItem(byId.value(selection, rows->topLevelItem(0)));
-}
-
 class SessionMap final : public QDialog {
 public:
     SessionMap(QWidget *parent, const QJsonObject &owner, const Ticket &current, bool writable, std::function<void(Ticket)> jump)
@@ -199,7 +141,7 @@ public:
         });
         connect(path, &QLineEdit::textChanged, this, &SessionMap::changed);
         connect(scope, &QPlainTextEdit::textChanged, this, &SessionMap::changed);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &SessionMap::select);
+        rows->selected = [this] { select(); };
         inspectDelay.setSingleShot(true);
         connect(&inspectDelay, &QTimer::timeout, this, &SessionMap::readBookmark);
         connect(preview, &QPushButton::clicked, this, &SessionMap::previewFile);
@@ -232,7 +174,7 @@ private:
 
     void controls()
     {
-        const bool local = !busy && !revision.isEmpty() && entry["kind"] == "local" &&
+        const bool local = !busy && !revision.isEmpty() && entry.value("kind") == "local" &&
             (!bindings.contains(id()) || !binding.isEmpty());
         const bool live = local && !instance.isEmpty();
         rows->setEnabled(!busy);
@@ -281,17 +223,17 @@ private:
     {
         const auto selected = selection.isEmpty() ? id() : selection;
         revision.clear();
-        rows->clear();
-        select();
+        rows->load({});
         request({"map", "list"}, "Reading this device’s map…", [this, selected, receipt](const QJsonObject &data) {
             if (!data["entries"].isArray() || !data["bindings"].isObject())
                 return failed(data, receipt + "Library unavailable. Check private storage and refresh.");
             revision = data["revision"].toString();
             bindings = data["bindings"].toObject();
-            fill(rows, data, selected);
-            status->setText(receipt + (rows->topLevelItemCount() ? "Bookmarks are not checked for availability until you ask."
-                                                                 : "No entries yet. Choose a file to preview."));
-            if (rows->topLevelItemCount())
+            rows->load(data, selected);
+            status->setText(receipt + (rows->empty() ? "No entries yet. Choose a file to preview."
+                : !selected.isEmpty() && id().isEmpty() ? "Previous entry unavailable or hidden. Choose an entry to continue."
+                : "Bookmarks are not checked for availability until you ask."));
+            if (!rows->empty())
                 rows->setFocus();
             else
                 path->setFocus();
@@ -300,14 +242,16 @@ private:
 
     void select()
     {
+        const auto next = rows->entry();
+        if (next == entry) return;
+        ++visit;
         inspectDelay.stop();
         status->clear();
-        auto *item = rows->currentItem();
-        entry = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+        entry = next;
         binding = {};
         scope->clear();
         changed();
-        details->setPlainText(entry.isEmpty() ? QString() : item->text(2) + "\n" + routeText(entry));
+        details->setPlainText(entry.isEmpty() ? QString() : rows->state() + "\n" + routeText(entry));
         if (!revision.isEmpty() && bindings.contains(id()))
             inspectDelay.start(100);
     }
@@ -315,8 +259,8 @@ private:
     void readBookmark()
     {
         // Cursor navigation only reads private map data, never a provider or pane.
-        fetch(this, {"map", "inspect", id(), revision}, [this, key = id(), rev = revision](const QJsonObject &data) {
-            if (key != id() || rev != revision)
+        fetch(this, {"map", "inspect", id(), revision}, [this, key = id(), rev = revision, shown = visit](const QJsonObject &data) {
+            if (shown != visit || key != id() || rev != revision)
                 return;
             const auto value = data["binding"].toObject();
             if (data["revision"] != rev || data["entry"] != entry || !value[bindings[key].toString()].isObject())
@@ -388,14 +332,10 @@ private:
         box->addWidget(note(summary));
         auto *proof = plain("mapProof", "Review details");
         proof->setPlainText(text);
+        MapBrowser *candidateRows = nullptr;
         if (importing) {
-            auto *candidateRows = tree("mapCandidate", "Candidate entries and proposed changes");
+            candidateRows = new MapBrowser("mapCandidate", "Candidate entries and proposed changes");
             box->addWidget(candidateRows, 3);
-            connect(candidateRows, &QTreeWidget::currentItemChanged, proof, [proof, text](QTreeWidgetItem *item) {
-                if (item)
-                    proof->setPlainText(text + "\n\n" + item->text(2) + ": " + routeText(item->data(0, Qt::UserRole).toJsonObject()));
-            });
-            fill(candidateRows, candidate);
         }
         box->addWidget(proof, 2);
         auto *bar = new QHBoxLayout;
@@ -403,7 +343,17 @@ private:
         auto *cancel = button("mapCancel", "Cancel");
         auto *approve = button(importing ? "mapImport" : "mapConfirm", title);
         const auto added = candidate["added"].toArray();
-        approve->setEnabled(!importing || !added.isEmpty());
+        if (candidateRows) {
+            candidateRows->selected = [candidateRows, proof, text, approve, any = !added.isEmpty()] {
+                const auto entry = candidateRows->entry();
+                const bool filtered = candidateRows->filtered();
+                const auto warning = filtered ? QString("Clear the filter to import. Import applies to all additions.\n") : QString();
+                proof->setPlainText(warning + text + (entry.isEmpty() ? QString() :
+                    "\n\n" + candidateRows->state() + ": " + routeText(entry)));
+                approve->setEnabled(any && !filtered);
+            };
+            candidateRows->load(candidate);
+        }
         bar->addWidget(cancel);
         bar->addWidget(approve);
         box->addLayout(bar);
@@ -464,10 +414,10 @@ private:
     QString revision;
     QJsonObject bindings, entry, binding;
     QTimer inspectDelay;
-    quint64 generation = 0;
+    quint64 generation = 0, visit = 0;
     bool busy = false, writing = false;
     QLineEdit *path = new QLineEdit;
-    QTreeWidget *rows = tree("mapTree", "Session Map library on this device");
+    MapBrowser *rows = new MapBrowser("mapTree", "Session Map library on this device");
     QPlainTextEdit *details = plain("mapDetails", "Portable entry and private bookmark");
     QPlainTextEdit *scope = plain("mapScope", "Private Gents session scope JSON");
     QLabel *status = note();
