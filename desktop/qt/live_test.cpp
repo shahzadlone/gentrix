@@ -4441,11 +4441,30 @@ private slots:
         }
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(message->isEnabled());
+        rows->clearSelection();
+        QVERIFY(!message->isEnabled() && rows->currentItem());
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(!message->isEnabled() && rows->selectedItems().isEmpty());
+        auto *filter = queue->findChild<QLineEdit *>("gentsRequestFind");
+        auto *matches = queue->findChild<QLabel *>("gentsRequestMatches");
+        QTest::keyClick(rows, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(filter->hasFocus());
+        filter->setText("two identical messages");
+        QCOMPARE(matches->text(), "Showing 0 of 2");
+        QTest::keyClick(filter, Qt::Key_Return);
+        QVERIFY(filter->hasFocus() && !message->isEnabled());
+        filter->setText(panes[6]);
+        QCOMPARE(matches->text(), "Showing 1 of 2");
+        QTest::keyClick(filter, Qt::Key_Down);
+        QVERIFY(message->isEnabled() && rows->currentItem() == rows->topLevelItem(1));
         QVERIFY(!queue->findChild<QPushButton *>("gentsEarlier") && !queue->findChild<QPushButton *>("gentsLater"));
         refresh->click();
         QVERIFY(!message->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(rows->currentItem() && rows->currentItem()->text(3) == panes[6]);
+        QCOMPARE(filter->text(), panes[6]);
+        QVERIFY(rows->topLevelItem(0)->isHidden() && message->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(queue->grab().save(capture + ".queue.png", "PNG"));
@@ -4474,6 +4493,9 @@ private slots:
             QCOMPARE(rows->topLevelItem(i)->text(3), replacements[i].toString());
         QVERIFY(rows->selectedItems().isEmpty() && !message->isEnabled());
         QVERIFY(summary->text().contains("no longer"));
+        QCOMPARE(matches->text(), "Showing 0 of 2");
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QVERIFY(filter->text().isEmpty() && rows->selectedItems().isEmpty() && !message->isEnabled());
         queue->close();
         work->close();
     }
@@ -4504,6 +4526,16 @@ private slots:
         QVERIFY(earlier && earlier->isVisible() && later && later->isVisible());
         const QStringList documents{rows->topLevelItem(0)->text(3), rows->topLevelItem(1)->text(3)};
         const QStringList requests{rows->topLevelItem(0)->text(4), rows->topLevelItem(1)->text(4)};
+        auto *filter = queue->findChild<QLineEdit *>("gentsRequestFind");
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(earlier->isEnabled());
+        filter->setText(documents[1]);
+        QVERIFY(!earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
+        QTest::keyClick(filter, Qt::Key_Return);
+        QVERIFY(message->isEnabled() && !earlier->isEnabled() && !later->isEnabled());
+        QCOMPARE(rows->currentItem()->text(1), "2");
+        QTest::keyClick(rows, Qt::Key_Escape);
+        QVERIFY(filter->text().isEmpty() && !earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
         QString previous, operation;
         for (bool apply : {false, true}) {
             rows->setCurrentItem(rows->topLevelItem(0));
@@ -4660,6 +4692,23 @@ private slots:
             QCOMPARE(rows->topLevelItemCount(), 2);
             QCOMPARE(rows->currentItem(), original);
             QVERIFY(status->text().contains("Other rows"));
+            auto *search = work->findChild<QLineEdit *>("gentsSessionFind");
+            auto *found = work->findChild<QLabel *>("gentsSessionMatches");
+            QTest::keyClick(details, Qt::Key_F, Qt::ControlModifier);
+            QTRY_VERIFY(search->hasFocus());
+            search->setText(scope["requesterDid"].toString());
+            QVERIFY(!original->isHidden() && copy->isEnabled());
+            search->setText("private-message-original");
+            QCOMPARE(found->text(), "Showing 0 of 2");
+            QVERIFY(!copy->isEnabled() && !inspect->isEnabled() && !history->isEnabled() && details->toPlainText().isEmpty());
+            search->setText("ORIGINAL");
+            QCOMPARE(found->text(), "Showing 1 of 2");
+            QVERIFY(!copy->isEnabled() && !inspect->isEnabled());
+            QTest::keyClick(search, Qt::Key_Down);
+            QCOMPARE(rows->currentItem(), original);
+            QVERIFY(inspect->isEnabled() && !copy->isEnabled());
+            QTest::keyClick(rows, Qt::Key_Escape);
+            QVERIFY(search->text().isEmpty() && !newer->isHidden());
             rows->clearSelection();
             QVERIFY(!inspect->isEnabled() && !copy->isEnabled() && !history->isEnabled() && !questions->isEnabled() && !pending->isEnabled());
             QVERIFY(details->toPlainText().isEmpty());
@@ -4692,12 +4741,23 @@ private slots:
             QCOMPARE(physical->currentItem()->text(1), "pending");
             const auto request = physical->currentItem()->text(4);
             QVERIFY(!request.isEmpty());
+            auto *filter = requests->findChild<QLineEdit *>("gentsRequestFind");
+            filter->setText("private-message-original");
+            QVERIFY(!physical->currentItem() && !read->isEnabled());
+            for (const auto *control : {"gentsReadReply", "gentsReadUsage", "gentsReadTools"})
+                QVERIFY(!requests->findChild<QPushButton *>(control)->isEnabled());
+            filter->setText("PENDING");
+            QVERIFY(!read->isEnabled());
+            QTest::keyClick(filter, Qt::Key_Return);
+            QVERIFY(read->isEnabled() && physical->currentItem()->text(4) == request);
+            filter->setText(request);
             refresh->click();
             QCOMPARE(physical->topLevelItemCount(), 0);
             QVERIFY(!read->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
             QVERIFY(physical->currentItem());
             QCOMPARE(physical->currentItem()->text(4), request);
+            QCOMPARE(filter->text(), request);
             const auto requestCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!requestCapture.isEmpty())
                 QVERIFY(requests->grab().save(requestCapture + ".requests.png", "PNG"));

@@ -274,6 +274,91 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     });
 }
 
+// Only the metadata already in this snapshot is searchable. A current
+// keyboard index is not evidence of a selection (e.g. after Ctrl+click).
+class GentsFind final : public QWidget {
+public:
+    GentsFind(QTreeWidget *tree, const QString &name, const QString &prompt) : rows(tree)
+    {
+        auto *bar = new QHBoxLayout(this);
+        bar->setContentsMargins(0, 0, 0, 0);
+        query->setObjectName(name + "Find");
+        query->setAccessibleName(prompt + ", metadata only");
+        query->setPlaceholderText(prompt + " · Ctrl+F");
+        query->setClearButtonEnabled(true);
+        query->setMaxLength(256);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
+        bar->addWidget(query, 1);
+        matches->setObjectName(name + "Matches");
+        bar->addWidget(matches);
+        new QShortcut(QKeySequence::Find, this, [this] { query->setFocus(); query->selectAll(); });
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            apply();
+            if (changed) changed();
+        });
+    }
+
+    std::function<void()> changed;
+    bool filtered() const { return !query->text().trimmed().isEmpty(); }
+    void resetCount() { matches->clear(); }
+
+    QTreeWidgetItem *selected() const
+    {
+        auto *row = rows->currentItem();
+        return row && row->isSelected() && !row->isHidden() ? row : nullptr;
+    }
+
+    void apply()
+    {
+        const auto term = query->text().trimmed();
+        int visible = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            bool show = term.isEmpty();
+            if (!show) {
+                const auto route = row->data(0, Qt::UserRole + 1);
+                if (route.isValid()) show = route.toString().contains(term, Qt::CaseInsensitive);
+                else for (int column = 0; !show && column < rows->columnCount(); ++column)
+                    show = row->text(column).contains(term, Qt::CaseInsensitive);
+            }
+            if (!show && row == rows->currentItem()) rows->setCurrentItem(nullptr);
+            row->setHidden(!show);
+            if (show) ++visible;
+        }
+        matches->setText(term.isEmpty() ? QString() : QString("Showing %1 of %2").arg(visible).arg(rows->topLevelItemCount()));
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress || !isEnabled()) return false;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() & ~Qt::KeypadModifier) return false;
+        if (key->key() == Qt::Key_Escape && !query->text().isEmpty()) {
+            query->clear();
+            return true;
+        }
+        if (object != query || (key->key() != Qt::Key_Return && key->key() != Qt::Key_Enter && key->key() != Qt::Key_Down))
+            return false;
+        auto *row = selected();
+        for (int i = 0; !row && i < rows->topLevelItemCount(); ++i) {
+            auto *candidate = rows->topLevelItem(i);
+            if (!candidate->isHidden()) row = candidate;
+        }
+        if (row) {
+            rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect);
+            rows->scrollToItem(row);
+            rows->setFocus();
+        }
+        return true;
+    }
+
+    QTreeWidget *rows;
+    QLineEdit *query = new QLineEdit;
+    QLabel *matches = new QLabel;
+};
+
 class Requests final : public QDialog {
 public:
     enum View { History, Queue };
@@ -293,6 +378,13 @@ public:
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
+        find = new GentsFind(rows, "gentsRequest", queued ? "Find position, group, date, document or request ID" : "Find request ID, date, lifecycle, admission or origin");
+        find->changed = [this] {
+            // Never carry a choice made in a partial order into a move.
+            if (earlier) rows->setCurrentItem(nullptr);
+            controls();
+        };
+        box->addWidget(find);
         rows->setObjectName("gentsRequestRows");
         rows->setAccessibleName(queued ? "Pending user messages in native queue order" : "Physical requests for this exact session");
         rows->setRootIsDecorated(false);
@@ -343,8 +435,7 @@ public:
                 button->setEnabled(false);
                 bar->addWidget(button);
                 connect(button, &QPushButton::clicked, this, [this, kind] {
-                    const auto *row = rows->currentItem();
-                    if (row && row->isSelected())
+                    if (const auto *row = find->selected())
                         showActivity(this, this->scope, guard, row->text(4), row->text(0), {}, kind);
                 });
                 return button;
@@ -366,6 +457,7 @@ public:
         connect(close, &QPushButton::clicked, this, &Requests::reject);
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Requests::controls);
         connect(message, &QPushButton::clicked, this, [this] { showText(RequestText::Input); });
         open();
         load();
@@ -374,8 +466,7 @@ public:
 private:
     void showText(RequestText field)
     {
-        const auto *row = rows->currentItem();
-        if (row && row->isSelected())
+        if (const auto *row = find->selected())
             readText(this, scope, guard, row->text(4), row->text(0), queued ? row->text(3) : QString(), field);
     }
 
@@ -389,8 +480,8 @@ private:
     // observed queue and the two physical documents, never a row number.
     const QTreeWidgetItem *neighbor(int step) const
     {
-        auto *row = rows->currentItem();
-        if (snapshot.isEmpty() || !row || !row->isSelected())
+        auto *row = find->selected();
+        if (snapshot.isEmpty() || !row || find->filtered())
             return nullptr;
         const auto index = rows->indexOfTopLevelItem(row);
         const auto entries = snapshot["entries"].toArray();
@@ -401,12 +492,15 @@ private:
 
     void controls()
     {
-        const auto *row = rows->currentItem();
-        message->setEnabled(rows->isEnabled() && row && row->isSelected());
+        find->setEnabled(rows->isEnabled() && refresh->isEnabled() && rows->topLevelItemCount());
+        message->setEnabled(rows->isEnabled() && find->selected());
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
         if (tools) tools->setEnabled(message->isEnabled());
         if (earlier) {
+            const auto hint = find->filtered() ? "Clear the filter and select a message in the full queue to review a move." : "Move one position within a compatible group.";
+            earlier->setToolTip(hint);
+            later->setToolTip(hint);
             earlier->setVisible(!snapshot.isEmpty());
             later->setVisible(!snapshot.isEmpty());
             earlier->setEnabled(rows->isEnabled() && neighbor(-1));
@@ -418,6 +512,7 @@ private:
     {
         snapshot = {};
         rows->clear();
+        find->resetCount();
         controls();
     }
 
@@ -543,12 +638,13 @@ private:
     {
         // Never arm a move from a previous selection, even if the same
         // physical message survived a refresh.
-        const auto *item = earlier ? nullptr : rows->currentItem();
+        const auto *item = earlier ? nullptr : find->selected();
         const auto original = item ? item->text(4) : QString();
         const auto created = item ? item->text(0) : QString();
         const auto document = queued && item ? item->text(3) : QString();
         clearSnapshot();
         refresh->setEnabled(false);
+        rows->setFocus();
         status->setText(queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
         fetch(this, args, [this, original, created, document](const QJsonObject &data) {
             refresh->setEnabled(true);
@@ -556,7 +652,6 @@ private:
             if (data["scope"] != scope || !records.isArray() ||
                 (!queued && (!data["sessionCount"].isString() || !data["limited"].isBool()))) {
                 status->setText(repair(data["refused"].toString()));
-                refresh->setFocus();
                 return;
             }
             QTreeWidgetItem *match = nullptr;
@@ -582,6 +677,8 @@ private:
             }
             if (earlier && compatible && data["canReorder"].toBool())
                 snapshot = data;
+            find->apply();
+            if (match && match->isHidden()) match = nullptr;
             rows->setCurrentItem(match);
             controls();
             QString summary;
@@ -596,16 +693,15 @@ private:
                 summary += " Separate session count: " + data["sessionCount"].toString() + ". These observations are not a transcript or a delivery receipt.";
             }
             if (!original.isEmpty() && !match)
-                summary += " Selected request no longer in this window.";
+                summary += " Selected request no longer visible in this window.";
             status->setText(summary);
-            if (requests.isEmpty() || (!original.isEmpty() && !match)) refresh->setFocus();
-            else rows->setFocus();
         });
     }
 
     const QJsonObject instance, scope;
     const bool queued;
     const QStringList guard, args;
+    GentsFind *find;
     QJsonObject snapshot;
     bool writing = false;
     QPushButton *earlier = nullptr, *later = nullptr;
@@ -787,22 +883,9 @@ public:
         note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
         if (inbox) {
-            auto *filter = new QHBoxLayout;
-            query = new QLineEdit;
-            query->setObjectName("gentsInboxFind");
-            query->setAccessibleName("Find question routes, metadata only");
-            query->setPlaceholderText("Find session, agent, requester, document or request ID · Ctrl+F");
-            query->setClearButtonEnabled(true);
-            query->setMaxLength(256);
-            query->installEventFilter(this);
-            rows->installEventFilter(this);
-            filter->addWidget(query, 1);
-            matches = new QLabel;
-            matches->setObjectName("gentsInboxMatches");
-            filter->addWidget(matches);
-            box->addLayout(filter);
-            new QShortcut(QKeySequence::Find, this, [this] { query->setFocus(); query->selectAll(); });
-            connect(query, &QLineEdit::textChanged, this, &Questions::filterRoutes);
+            find = new GentsFind(rows, "gentsInbox", "Find session, agent, requester, document or request ID");
+            find->changed = [this] { controls(); };
+            box->addWidget(find);
         }
         rows->setObjectName("gentsQuestionRows");
         rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
@@ -852,44 +935,6 @@ public:
     }
 
 private:
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        if (event->type() != QEvent::KeyPress) return false;
-        const auto *key = static_cast<QKeyEvent *>(event);
-        if (key->modifiers() & ~Qt::KeypadModifier) return false;
-        if (key->key() == Qt::Key_Escape && !query->text().isEmpty()) {
-            query->clear();
-            return true;
-        }
-        if (object != query || (key->key() != Qt::Key_Return && key->key() != Qt::Key_Enter && key->key() != Qt::Key_Down))
-            return false;
-        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-            auto *row = rows->topLevelItem(i);
-            if (row->isHidden()) continue;
-            if (selected().isEmpty()) rows->setCurrentItem(row);
-            rows->scrollToItem(rows->currentItem());
-            rows->setFocus();
-            break;
-        }
-        return true;
-    }
-
-    void filterRoutes()
-    {
-        if (!query) return;
-        const auto term = query->text().trimmed();
-        int visible = 0;
-        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-            auto *row = rows->topLevelItem(i);
-            const bool show = row->data(0, Qt::UserRole + 1).toString().contains(term, Qt::CaseInsensitive);
-            if (!show && row == rows->currentItem()) rows->setCurrentItem(nullptr);
-            row->setHidden(!show);
-            if (show) ++visible;
-        }
-        matches->setText(term.isEmpty() ? QString() : QString("Showing %1 of %2").arg(visible).arg(rows->topLevelItemCount()));
-        controls();
-    }
-
     QJsonObject selected() const
     {
         const auto *row = rows->currentItem();
@@ -913,14 +958,14 @@ private:
     {
         rows->setEnabled(!active);
         refresh->setEnabled(!active);
-        if (query) query->setEnabled(!active);
+        if (find) find->setEnabled(!active && rows->topLevelItemCount());
         controls();
     }
 
     void clear()
     {
         rows->clear();
-        if (matches) matches->clear();
+        if (find) find->resetCount();
         if (attention)
             attention->reload();
     }
@@ -975,7 +1020,7 @@ private:
                 if (entry == original)
                     match = row;
             }
-            filterRoutes();
+            if (find) find->apply();
             rows->setCurrentItem(match);
             if (attention)
                 attention->reload();
@@ -1157,7 +1202,7 @@ private:
                     auto *row = rows->currentItem();
                     rows->setCurrentItem(nullptr);
                     delete row;
-                    filterRoutes();
+                    if (find) find->apply();
                     if (attention)
                         attention->reload();
                     controls();
@@ -1173,8 +1218,7 @@ private:
     const bool inbox;
     const QStringList guard;
     QString installation, node;
-    QLineEdit *query = nullptr;
-    QLabel *matches = nullptr;
+    GentsFind *find = nullptr;
     QJsonObject displayed;
     QPlainTextEdit *route = nullptr;
     QuestionAttention *attention = nullptr;
@@ -1201,6 +1245,9 @@ public:
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
+        find = new GentsFind(rows, "gentsSession", "Find session, node, agent, requester or state");
+        find->setEnabled(false);
+        layout->addWidget(find);
         rows->setObjectName("gentsRows");
         rows->setAccessibleName("Existing Gents sessions. Enter to inspect the exact session.");
         rows->setRootIsDecorated(false);
@@ -1271,8 +1318,8 @@ private:
 
     void select()
     {
-        const auto *row = rows->currentItem();
-        const auto next = row && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+        const auto *row = find->selected();
+        const auto next = row ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
         if (next == scope) return;
         ++visit;
         scope = next;
@@ -1295,7 +1342,11 @@ private:
         inbox->setEnabled(false);
         actionsFor(false);
         details->clear();
-        if (!exact) rows->clear();
+        if (!exact) {
+            rows->clear();
+            find->resetCount();
+            find->setEnabled(false);
+        }
         rows->setFocus();
         status->setText("Reading local Gents metadata…");
         fetch(this, args, [this, exact, wanted, at = visit](const QJsonObject &data) {
@@ -1335,7 +1386,14 @@ private:
             row->setText(1, entry["state"].toString());
             row->setText(2, entry["agent"].toString());
             row->setText(3, entry["requestCount"].toString());
+            row->setData(0, Qt::UserRole + 1, identity(key) + "\n" + row->text(1) + "\n" + row->text(2));
             if (key == wanted) match = row;
+        }
+        find->setEnabled(!sessions.isEmpty());
+        find->apply();
+        if (match && match->isHidden()) {
+            status->setText("The session is hidden by the filter. Clear it and select a session to inspect.");
+            return;
         }
         if (rows->currentItem() != match) rows->setCurrentItem(match);
         const auto prefix = "Gents rc8 · Runtime: " + data["readiness"].toString() + " · ";
@@ -1355,6 +1413,7 @@ private:
     }
 
     const QJsonObject instance;
+    GentsFind *find;
     quint64 visit = 0;
     QJsonObject scope;
     QLabel *status = new QLabel("No provider read yet.");
